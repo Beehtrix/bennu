@@ -1,0 +1,42 @@
+** Guides
+:PROPERTIES:
+:CUSTOM_ID: guides
+:END:
+This documentation is split into three categories . We have the API reference in
+the Go package documentation, that's where you will learn more about the =live= (TODO: Link to pkg)
+package, the generated code, and so on. livetempl also has many guides to help you on your journey,
+there's also documentation fully covering the implementation.
+
+*** Server-side
+:PROPERTIES:
+:CUSTOM_ID: server-side
+:END:
+These guides focus on server-side functionality:
+
+- [[TODO][State structs and templ templates]]
+- [[TODO][Deployments and recovery]]
+- [[TODO][Error and exception handling]]
+- [[TODO][Internationalization]]
+- [[TODO][Live layouts]]
+- [[TODO][Live navigation]]
+- [[TODO][Security considerations]]
+- [[TODO][Telemetry]]
+- [[TODO][Uploads]]
+
+*** Client-side
+:PROPERTIES:
+:CUSTOM_ID: client-side
+:END:
+These guides focus on bindings and client-side integration:
+
+- [[TODO][Bindings]]
+- [[TODO][External uploads]]
+- [[TODO][Form bindings]]
+- [[TODO][JavaScript interoperability]]
+- [[TODO][Syncing changes and optimistic UIs]]
+
+  * Implementation
+
+    This documentation is a literate program, the source code and documentation artifacts are generated from org mode files. This means that the following comprehensively covers all the implementation details:
+
+    - [[file:book/IMPLEMENTATION.org::#implementation][Implementation]]
