@@ -1,0 +1,364 @@
+* Welcome
+:PROPERTIES:
+:CUSTOM_ID: welcome
+:END:
+
+#+begin_quote
+Adapted from Phoenix LiveView's "Welcome" guide (=guides/introduction/welcome.md=
+at =phoenix_live_view= v1.2.8, MIT license, Copyright (c) 2018 Chris McCord).
+#+end_quote
+
+Welcome to the livetempl documentation. livetempl is Phonenix LiveView for Go.
+It enables rich, real-time user experiences with server-rendered HTML. A
+LiveView application keep its state on the server; each browser tab has a
+corresponding process that receives events, updates its state, and renders
+updates to a page as diffs, using WebSockets.
+
+The project combines Phoenix's own client with a protocol-compatible Go server
+library built on [[https://github.com/a-h/templ][github.com/a-h/templ]], a templating language for Go.
+
+Its compatibility with the Phoenix client is tested using Phoenix's own
+Playwright specs plus additional tests based on reverse engineering its wire
+protocol.
+
+** What is a live page?
+:PROPERTIES:
+:CUSTOM_ID: what-is-a-live-page
+:ID:       73aa7d65-26a4-4af2-bce1-8b5445227c07
+:END:
+Live pages are server-side sessions that receive events, update their state, and
+render updates to a page as diffs.
+
+The livetempl programming model is declarative: instead of saying "once event X
+happens, change Y on the page", events in livetempl are regular messages which
+may cause changes to the state. Once the state changes, the live page will
+re-render the relevant parts of its HTML template and push them to the browser,
+which updates the page in the most efficient way.
+
+Live page state is nothing more than a plain Go struct. The events (for example
+clicks) are sent by the client/browser and dispatched to methods on that struct.
+
+Every live page is first rendered statically as part of a regular HTTP request
+(coloquially called a "dead render"). That works even with JavaScript disabled,
+which is great for SEO. Then, a persistent WebSocket connection is then
+established between the client and server. This allows live applications to
+react faster to user events as there is less work to be done and less data to be
+sent compared to stateless requests that have to authenticate, decode, load, and
+encode data on every request.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix runs each LiveView in its own BEAM
+process. livetempl runs each session on a pluggable execution backend
+(goroutines and channels, or ergo actors; pick one with
+=live.WithBackend=). Either way, one browser tab maps to one isolated
+session, and a crash in one session never affects another. See
+[[../server/error-handling.md][Error handling]]. (TODO)
+#+end_quote
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: example
+:END:
+livetempl is a Go library. To use it, add the =livetempl= module to your =go.mod=
+and install the two code generation tools it builds on: [[https://templ.guide][templ]] (=templ= on your
+PATH) and livetempl's own generator (=livetempl/cmd/livegen=). (TODO)
+
+The behavior of a live page is defined by a state struct, its handler methods, a
+templ template, and a mount closure. Let's see an example. Write the two files
+below to a =main= package:
+
+#+begin_src go
+// thermostat.templ
+package main
+
+import "livetempl/live"
+
+templ thermostatPage(t *Thermostat) {
+    Current temperature: { t.Temperature }°F
+    <button phx-click={ live.On(t.IncTemperature) }>+</button>
+}
+#+end_src
+
+#+begin_src go
+// thermostat.go
+package main
+
+type Thermostat struct {
+    Temperature int
+}
+
+func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+    return &Thermostat{Temperature: 70}, nil
+}
+
+func (t *Thermostat) IncTemperature() {
+    t.Temperature++
+}
+#+end_src
+
+The first file is the template, which receives the state struct as its one
+parameter and is responsible for the content rendered on the page. templ
+templates are HTML plus Go: typed parameters, expressions in braces, and plain
+=phx-*= attributes. Running =templ generate= produces the render function, and
+running =livegen thermostat.templ= produces everything live beside it: the tree
+builder used for diffing, the =thermostatPageComponent= pairing function, and the
+event table scanned from the =live.On= calls in =phx-*= attributes. You can learn
+more about the template syntax in the [[https://templ.guide][templ documentation]].
+
+The second file contains the definition of the state, its transformations, and
+event handlers. State is encapsulated in a regular Go type. A new instance is
+created for every new session (think: browser tab) and kept in memory while the
+session is alive. The struct is passed to the template (=thermostatPage=) and used
+to render the page.
+
+The initial state comes from the mount closure, =mountThermostat=, which
+you pass to =app.Handler= when wiring the route (shown below). The mount closure
+is invoked when the live page starts. In it, you can access the request (URL,
+headers, cookies, typically information which identifies who is the current
+user) through =live.Ctx=, and you return the initial state struct. Mount assigns a
+default temperature of 70 to the state. Returning =(*Thermostat, error)= with a
+nil error signals that we were able to mount the live page successfully. After
+mount, livetempl renders the page with the values from the state struct and
+sends it to the client.
+
+#+begin_quote
+The mount closure is called twice every time page loads. It's initially called
+when the page first renders statically, and then after the WebSocket connection
+is established.
+#+end_quote
+
+If you look at the HTML rendered, you will notice there is a button with a
+=phx-click= attribute. When the button is clicked, an event is sent to the server,
+which is dispatched to the =IncTemperature= method. Handler methods in livetempl
+are invoked based on some action, in this case, the user clicking a button. The
+method mutates the state through its pointer receiver and returns nothing,
+meaning there is no additional reply sent to the browser, only that a new
+version of the page is rendered. livetempl then computes diffs and sends them to
+the client.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix expresses these pieces as callbacks on one module
+(=render/1=, =mount/3=, =handle_event/3=) with an immutable socket threaded through
+them. livetempl splits them across a templ template, a mount closure, and plain
+methods on a mutable state struct. There is no socket value to return: the state
+struct IS the state, and the method having run is the "noreply".
+#+end_quote
+
+Now we are ready to render our live page. You can serve it directly from a
+standard =http.ServeMux=:
+
+#+begin_src go
+// main.go
+package main
+
+import (
+    "log"
+    "net/http"
+
+    "livetempl/live"
+    "livetempl/live/backend/chanbackend" // TODO: Better package name.
+)
+
+func main() {
+    app := live.NewApp(live.WithBackend(chanbackend.New()))
+    defer app.Close()
+
+    mux := http.NewServeMux()
+    mux.Handle("GET /thermostat", app.Handler(thermostatPageComponent, mountThermostat))
+    mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
+    mux.Handle("GET /live/websocket", app.Socket())
+
+    log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
+}
+#+end_src
+
+#+begin_quote
+TODO: Think of a better API for installing the standard app routes.
+#+end_quote
+
+Once the live page is rendered, a regular HTML response is sent. The default
+root layout links the two pinned client bundles served by =app.Assets()= (=phoenix=
+1.8.9+ and =phoenix_live_view= 1.2.8+, embedded in your binary) and emits the
+following boot script:
+
+#+begin_src javascript
+window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
+window.liveSocket.connect();
+#+end_src
+
+Because of this, the JavaScript client will connect over WebSockets to
+=app.Socket()= and the mount closure will be invoked again inside a fresh session
+on the chosen backend. Mount runs on the HTTP GET, again on the WebSocket join,
+and again on every reconnect; tab state lives only as long as the socket.
+
+#+begin_quote
+*Phoenix vs livetempl:* in Phoenix, =mix phx.new= generates an =assets/js/app.js= that
+builds the LiveSocket and passes a CSRF token in its params. livetempl's default
+layout emits the boot script itself, and the client bundles are unmodified npm
+builds embedded in the binary. The session and static tokens are generated but
+opaque and unverified in this prototype: there is no signing and no CSRF
+enforcement at the transport yet. See [[TODO][Security considerations]].
+#+end_quote
+
+** Parameters and session
+:PROPERTIES:
+:CUSTOM_ID: parameters-and-session
+:END:
+The mount closure receives one argument, a =live.Ctx=. It carries a
+=context.Context=, the =*http.Request= that dead-rendered the page, and a
+=Connected()= method reporting whether this mount run has a live socket. It
+returns =false= on the dead render (i.e. initial static render), =true= on WebSocket
+join and reconnect.
+
+The request can be used to read information, such as path values and query
+strings, from the page URL. For example, assuming you have a =thermostat= package
+defined somewhere that can provide a temperature in a house based on its name, you
+could write this:
+
+#+begin_src go
+func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+    house := ctx.Request.PathValue("house")
+    return &Thermostat{Temperature: thermostat.GetHouseReading(house)}, nil
+}
+#+end_src
+
+And then in your mux:
+
+#+begin_src go
+mux.Handle("GET /thermostat/{house}", app.Handler(thermostatPageComponent, mountThermostat))
+#+end_src
+
+Session information lives in cookies, which arrive on the same request. This is
+where you can store authentication information, such as the current user's id,
+using whatever cookie or session library your application already uses:
+
+#+begin_src go
+func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+    userID, err := auth.UserIDFromRequest(ctx.Request)
+    if err != nil {
+        return nil, err
+    }
+    return &Thermostat{Temperature: thermostat.GetUserReading(userID)}, nil
+}
+#+end_src
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix separates URL parameters and the signed session
+store into two distinct =mount/3= arguments, and ships authentication generators
+(=mix phx.gen.auth=). livetempl gives you the request and stays out of the way.
+This gives you a freedom to use your library of choice to handle parameters,
+cookies, headers, session handling, etc.
+#+end_quote
+
+Most times, in practice, you will use both:
+
+#+begin_src go
+func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+    userID, err := auth.UserIDFromRequest(ctx.Request)
+    if err != nil {
+        return nil, err
+    }
+    house := ctx.Request.PathValue("house")
+    return &Thermostat{Temperature: thermostat.GetHouseReading(userID, house)}, nil
+}
+#+end_src
+
+In other words, you want to read the information about a given house, as long as
+the user has access to it. And because mount reruns on the join and on every
+reconnect, the check holds for the whole life of the session, not only for the
+first HTTP request. If there's no user ID in the session, the connection will be rejected.
+
+** Bindings
+:PROPERTIES:
+:CUSTOM_ID: bindings
+:END:
+livetempl supports DOM element bindings for client-server interaction. For
+example, to react to a click on a button, you would render the element:
+
+#+begin_src templ
+<button phx-click={ live.On(t.IncTemperature) }>+</button>
+#+end_src
+
+Then on the server, the binding is handled by the referenced method:
+
+#+begin_src go
+func (t *Thermostat) IncTemperature() {
+    t.Temperature++
+}
+#+end_src
+
+A handler method may also take one tagged args struct to receive the event's
+payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"= for
+form fields, converted and checked at generation time. All the =phx-*= bindings
+the client pushes (click, submit, change, keyup, keydown, blur, focus, and their
+window variants) dispatch this way.
+
+livetempl has built-in support for forms: bind =phx-change= and =phx-submit= to
+handler methods, and receive the inputs through a =form:"..."= tagged struct. The
+[[TODO][Form bindings]] guide provides more information. File uploads (=live.NewUpload=,
+entry progress, =Consume=) are proposed but not implemented; see the [[TODO][Uploads]]
+guide.
+
+** Code generation
+:PROPERTIES:
+:CUSTOM_ID: code-generation
+:END:
+livetempl uses two generation steps. =templ generate= compiles each =.templ= file to
+ a Go render function, and =livegen= reads the same file and the package's state
+ structs to emit the live half:
+
+#+begin_src shell
+$ templ generate
+$ livegen thermostat.templ
+#+end_src
+
+TODO: Should livegen invoke templ?
+
+For a structured example, read =examples/counter= and =examples/todomvc= in the
+repository.  (TODO)
+
+
+TODO: Talk about components, including nested components (or create a guide)
+
+** Guides
+:PROPERTIES:
+:CUSTOM_ID: guides
+:END:
+This documentation is split into three categories . We have the API reference in
+the Go package documentation, that's where you will learn more about the =live= (TODO: Link to pkg)
+package, the generated code, and so on. livetempl also has many guides to help you on your journey,
+there's also documentation fully covering the implementation.
+
+*** Server-side
+:PROPERTIES:
+:CUSTOM_ID: server-side
+:END:
+These guides focus on server-side functionality:
+
+- [[TODO][State structs and templ templates]]
+- [[TODO][Deployments and recovery]]
+- [[TODO][Error and exception handling]]
+- [[TODO][Internationalization]]
+- [[TODO][Live layouts]]
+- [[TODO][Live navigation]]
+- [[TODO][Security considerations]]
+- [[TODO][Telemetry]]
+- [[TODO][Uploads]]
+
+*** Client-side
+:PROPERTIES:
+:CUSTOM_ID: client-side
+:END:
+These guides focus on bindings and client-side integration:
+
+- [[TODO][Bindings]]
+- [[TODO][External uploads]]
+- [[TODO][Form bindings]]
+- [[TODO][JavaScript interoperability]]
+- [[TODO][Syncing changes and optimistic UIs]]
+
+  * Implementation
+
+    This documentation is a literate program, the source code and documentation artifacts are generated from org mode files. This means that the following comprehensively covers all the implementation details:
+
+    - [[file:book/IMPLEMENTATION.org::#implementation][Implementation]]
