@@ -1,0 +1,9 @@
+book-weave.*
+.devbox/
+.venv/
+node_modules/
+test-results/
+.claude/
+*_templ.go
+/lit/
+*.pdf

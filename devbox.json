@@ -1,0 +1,15 @@
+{
+  "packages": [
+    "go@latest",
+    "gnumake@latest",
+    "git@latest",
+    "emacs-nox@latest",
+    "python@latest",
+    "pandoc@latest",
+    "tectonic@latest",
+    "mermaid-cli@latest",
+    "nodejs@latest",
+    "librsvg@latest",
+    "templ@latest"
+  ]
+}
