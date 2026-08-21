@@ -9,8 +9,8 @@ COPY --chown=${DEVBOX_USER}:${DEVBOX_USER} devbox.lock devbox.lock
 RUN devbox run -- echo "Installed Packages." && nix-store --gc && nix-store --optimise
 
 # Fill tectonic's resource cache.
-COPY --chown=${DEVBOX_USER}:${DEVBOX_USER} .ci/warm.tex /tmp/warm/warm.tex
-RUN devbox run -- sh -c 'cd /tmp/warm && tectonic warm.tex'
+COPY --chown=${DEVBOX_USER}:${DEVBOX_USER} .ci/ /tmp/warm/
+RUN devbox run -- sh /tmp/warm/warm.sh
 
 CMD ["devbox", "shell"]
 
