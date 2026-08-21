@@ -5,7 +5,7 @@ I'll start by designing the API, at least in broad strokes, and creating a test 
 After this modest milestone, you'll be able to render a simple component without dynamics (only dead render). Static layouts will also be supported since it's easy enough.
 ** The differ
 Elixir uses immutable data structures. Go doesn't. This means that in Go we need to diff the render tree, instead of relying on identity to see what changed on a page. In this milestone I'll make the render tree more comprehensive and implement diffing.
-** Dynamics, events, and the session runtime
+** Dynamics, events, and the execution engine
 This is where it's getting interesting. The goal of this milestone is to be able to use the library to build TodoMVC. This means handling dynamics, events and WebSocket sections. The latter will use a simple execution engine using goroutines and channels.
 ** Server-initiated updates
 This makes it possible for the server to push changes to the frontend via pubsub. It will also add other smaller features, such as flash, updating page titles.

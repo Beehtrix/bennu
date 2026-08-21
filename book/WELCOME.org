@@ -26,8 +26,8 @@ protocol.
 :CUSTOM_ID: what-is-a-live-page
 :ID:       73aa7d65-26a4-4af2-bce1-8b5445227c07
 :END:
-Live pages are server-side sessions that receive events, update their state, and
-render updates to a page as diffs.
+Live pages receive events, update their state, and render the updates as
+diffs.
 
 The livetempl programming model is declarative: instead of saying "once event X
 happens, change Y on the page", events in livetempl are regular messages which
@@ -48,10 +48,10 @@ encode data on every request.
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix runs each LiveView in its own BEAM
-process. livetempl runs each session on a pluggable execution backend
+process. livetempl runs each live page on a pluggable execution backend
 (goroutines and channels, or ergo actors; pick one with
 =live.WithBackend=). Either way, one browser tab maps to one isolated
-session, and a crash in one session never affects another. See
+live page, and a crash in one page never affects another. See
 [[../server/error-handling.md][Error handling]]. (TODO)
 #+end_quote
 
@@ -105,8 +105,8 @@ more about the template syntax in the [[https://templ.guide][templ documentation
 
 The second file contains the definition of the state, its transformations, and
 event handlers. State is encapsulated in a regular Go type. A new instance is
-created for every new session (think: browser tab) and kept in memory while the
-session is alive. The struct is passed to the template (=thermostatPage=) and used
+created on every mount, one per browser tab, and kept in memory while the
+connection is alive. The struct is passed to the template (=thermostatPage=) and used
 to render the page.
 
 The initial state comes from the mount closure, =mountThermostat=, which
@@ -199,7 +199,7 @@ window.liveSocket.connect();
 #+end_src
 
 Because of this, the JavaScript client will connect over WebSockets to
-=app.Socket()= and the mount closure will be invoked again inside a fresh session
+=app.Socket()= and the mount closure will be invoked again inside a fresh live page
 on the chosen backend. Mount runs on the HTTP GET, again on the WebSocket join,
 and again on every reconnect; tab state lives only as long as the socket.
 
@@ -327,7 +327,7 @@ mux.Handle("GET /my/houses/{house}/thermostat", app.Handler(thermostatPageCompon
 
 In other words, you want to read the information about a given house, as long as
 the user has access to it. And because mount reruns on the join and on every
-reconnect, the check holds for the whole life of the session, not only for the
+reconnect, the check holds for the whole life of the live page, not only for the
 first HTTP request. If there's no user ID in the session, the connection will be rejected.
 
 ** Bindings
