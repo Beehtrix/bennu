@@ -1,0 +1,10 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ thermostatPage(t *Thermostat) {
+    Current temperature: { t.Temperature }°F
+	<button phx-click={ live.On(t.IncTemperature) }>+</button>
+}

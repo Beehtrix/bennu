@@ -23,3 +23,9 @@ Every message after the WebSocket upgrade is a JSON array with five slots:
 names the conversation (~lv:<container-id>~ for a component, ~phoenix~ for
 heartbeats). A client-initiated event gets its diff inside the reply frame; a
 server-initiated render is pushed as a standalone diff event.
+
+#+begin_src gomod :tangle go.mod
+module github.com/bilus/live-templ
+
+go 1.27
+#+end_src

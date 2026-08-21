@@ -1,6 +1,24 @@
 CHECK_EXTRA = -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go'
 include lit/lit.mk
 
+before_tangle::
+	@echo "Running before_tangle hook"
+
+# templ runs before tidy: the code it generates carries imports that
+# tidy must see, and *_templ.go is generated rather than committed.
+after_tangle::
+	@if [ -d . ]; then \
+		set -e; \
+		for d in $$(find . -name go.mod -exec dirname {} \; | sort); do \
+			if [ -n "$$(find "$$d" -name '*.templ' -print -quit)" ]; then \
+				echo "templ generate: $$d"; \
+				( cd "$$d" && templ generate ); \
+			fi; \
+			echo "go mod tidy: $$d"; \
+			( cd "$$d" && go mod tidy ); \
+		done; \
+	fi
+
 .PHONY: generate test
 generate:
 	templ generate

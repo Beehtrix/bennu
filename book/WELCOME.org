@@ -67,21 +67,21 @@ The behavior of a live page is defined by a state struct, its handler methods, a
 templ template, and a mount closure. Let's see an example. Write the two files
 below to a =main= package:
 
-#+begin_src go
-// thermostat.templ
+#+begin_src go :tangle examples/thermostat/thermostat.templ :noweb yes inline
 package main
 
-import "livetempl/live"
+import "github.com/bilus/live-templ/live"
 
 templ thermostatPage(t *Thermostat) {
     Current temperature: { t.Temperature }°F
-    <button phx-click={ live.On(t.IncTemperature) }>+</button>
+	<<thermostat-click>>
 }
 #+end_src
 
-#+begin_src go
-// thermostat.go
+#+begin_src go :tangle examples/thermostat/thermostat.go :noweb yes inline
 package main
+
+import "github.com/bilus/live-templ/live"
 
 type Thermostat struct {
     Temperature int
@@ -91,9 +91,7 @@ func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: 70}, nil
 }
 
-func (t *Thermostat) IncTemperature() {
-    t.Temperature++
-}
+<<thermostat-inc-temperature>>
 #+end_src
 
 The first file is the template, which receives the state struct as its one
@@ -147,16 +145,15 @@ struct IS the state, and the method having run is the "noreply".
 Now we are ready to render our live page. You can serve it directly from a
 standard =http.ServeMux=:
 
-#+begin_src go
-// main.go
+#+begin_src go :tangle examples/thermostat/main.go :noweb yes
 package main
 
 import (
     "log"
     "net/http"
 
-    "livetempl/live"
-    "livetempl/live/backend/chanbackend" // TODO: Better package name.
+    "github.com/bilus/live-templ/live"
+    "github.com/bilus/live-templ/live/backend/chanbackend" // TODO: Better package name.
 )
 
 func main() {
@@ -165,6 +162,9 @@ func main() {
 
     mux := http.NewServeMux()
     mux.Handle("GET /thermostat", app.Handler(thermostatPageComponent, mountThermostat))
+	<<house-thermostat-route>>
+	<<user-thermostat-route>>
+	<<user-house-thermostat-route>>
     mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
     mux.Handle("GET /live/websocket", app.Socket())
 
@@ -176,12 +176,24 @@ func main() {
 TODO: Think of a better API for installing the standard app routes.
 #+end_quote
 
+See the example project here: [[examples/thermostat]].
+
+#+begin_src gomod :tangle examples/thermostat/go.mod :exports none
+module thermostat
+go 1.27
+#+end_src
+
+#+begin_src gomod :tangle examples/thermostat/go.mod :exports none
+replace github.com/bilus/live-templ => ../..
+#+end_src
+#+RESULTS:
+
 Once the live page is rendered, a regular HTML response is sent. The default
 root layout links the two pinned client bundles served by =app.Assets()= (=phoenix=
 1.8.9+ and =phoenix_live_view= 1.2.8+, embedded in your binary) and emits the
 following boot script:
 
-#+begin_src javascript
+#+begin_src javascript :tangle no
 window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
 window.liveSocket.connect();
 #+end_src
@@ -215,31 +227,74 @@ strings, from the page URL. For example, assuming you have a =thermostat= packag
 defined somewhere that can provide a temperature in a house based on its name, you
 could write this:
 
-#+begin_src go
-func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+#+begin_src go :tangle examples/thermostat/thermostat.go
+func mountHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
     house := ctx.Request.PathValue("house")
-    return &Thermostat{Temperature: thermostat.GetHouseReading(house)}, nil
+    return &Thermostat{Temperature: getHouseReading(house)}, nil
+}
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/support.go :exports none
+package main
+
+import "net/http"
+
+func getHouseReading(house string) int {
+	switch house {
+	case "mine":
+		return 21
+	default:
+		return 10
+	}
+}
+
+func userIDFromRequest(req *http.Request) (string, error) {
+	return "101", nil
+}
+
+func getUserReading(userID string) int {
+	switch userID {
+	case "101":
+			return 21
+	default:
+			return 10
+	}
+}
+
+func getUserHouseReading(userID, house string) int {
+	if userID == "101" && house == "mine" {
+		return 21
+	}
+	return 10
 }
 #+end_src
 
 And then in your mux:
 
+#+name: house-thermostat-route
 #+begin_src go
-mux.Handle("GET /thermostat/{house}", app.Handler(thermostatPageComponent, mountThermostat))
+mux.Handle("GET /houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountHouseThermostat))
 #+end_src
 
 Session information lives in cookies, which arrive on the same request. This is
 where you can store authentication information, such as the current user's id,
 using whatever cookie or session library your application already uses:
 
-#+begin_src go
-func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := auth.UserIDFromRequest(ctx.Request)
+#+begin_src go :tangle examples/thermostat/thermostat.go
+func mountUserThermostat(ctx live.Ctx) (*Thermostat, error) {
+    userID, err := userIDFromRequest(ctx.Request)
     if err != nil {
         return nil, err
     }
-    return &Thermostat{Temperature: thermostat.GetUserReading(userID)}, nil
+    return &Thermostat{Temperature: getUserReading(userID)}, nil
 }
+#+end_src
+
+And then in your mux:
+
+#+name: user-thermostat-route
+#+begin_src go
+mux.Handle("GET /my/thermostat", app.Handler(thermostatPageComponent, mountUserThermostat))
 #+end_src
 
 #+begin_quote
@@ -252,15 +307,22 @@ cookies, headers, session handling, etc.
 
 Most times, in practice, you will use both:
 
-#+begin_src go
-func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := auth.UserIDFromRequest(ctx.Request)
+#+begin_src go :tangle examples/thermostat/thermostat.go
+func mountUserHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
+    userID, err := userIDFromRequest(ctx.Request)
     if err != nil {
         return nil, err
     }
     house := ctx.Request.PathValue("house")
-    return &Thermostat{Temperature: thermostat.GetHouseReading(userID, house)}, nil
+    return &Thermostat{Temperature: getUserHouseReading(userID, house)}, nil
 }
+#+end_src
+
+And then in your mux:
+
+#+name: user-house-thermostat-route
+#+begin_src go
+mux.Handle("GET /my/houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountUserHouseThermostat))
 #+end_src
 
 In other words, you want to read the information about a given house, as long as
@@ -275,12 +337,14 @@ first HTTP request. If there's no user ID in the session, the connection will be
 livetempl supports DOM element bindings for client-server interaction. For
 example, to react to a click on a button, you would render the element:
 
+#+name: thermostat-click
 #+begin_src templ
 <button phx-click={ live.On(t.IncTemperature) }>+</button>
 #+end_src
 
 Then on the server, the binding is handled by the referenced method:
 
+#+name: thermostat-inc-temperature
 #+begin_src go
 func (t *Thermostat) IncTemperature() {
     t.Temperature++
@@ -320,4 +384,4 @@ repository.  (TODO)
 
 TODO: Talk about components, including nested components (or create a guide)
 
-# #+INCLUDE: "GUIDES_TOC.org"
+#+INCLUDE: "GUIDES_TOC.org"
