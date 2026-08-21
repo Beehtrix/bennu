@@ -1,0 +1,15 @@
+book.pdf
+book-weave.*
+dist/
+
+.git/
+.github/
+.devbox/
+.venv/
+node_modules/
+test-results/
+*_templ.go
+
+# The toolchain is vendored inside the image by babble, never
+# inherited from the working tree.
+lit/

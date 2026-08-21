@@ -1,0 +1,89 @@
+name: book
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Two runs on master would race for the same release asset. A
+# superseded pull request build is cancelled; a master build is not,
+# since it is halfway through publishing.
+concurrency:
+  group: book-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  book:
+    name: Weave the book
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out the book
+        uses: actions/checkout@v4
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Weave the PDF
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: pdf
+          outputs: type=local,dest=dist
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Stamp the file with the commit
+        id: pdf
+        run: |
+          sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          short="${sha:0:7}"
+          mv dist/book.pdf "dist/book-${short}.pdf"
+          {
+            echo "name=book-${short}.pdf"
+            echo "path=dist/book-${short}.pdf"
+            echo "sha=${sha}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the PDF as an artifact
+        id: artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: book-${{ github.run_id }}
+          path: dist/*.pdf
+          if-no-files-found: error
+
+      - name: Link the PDF on the pull request
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment "${{ github.event.number }}" \
+            --edit-last --create-if-none \
+            --body "Book for ${{ steps.pdf.outputs.sha }}: [${{ steps.pdf.outputs.name }}](${{ steps.artifact.outputs.artifact-url }})
+
+          The link downloads a zip and asks for a GitHub sign-in. The same file is under Artifacts on [the run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+
+      # The newest book at: /releases/latest/download/book.pdf
+      - name: Publish the release asset
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha="${{ steps.pdf.outputs.sha }}"
+          tag="book-${sha:0:7}"
+          cp "${{ steps.pdf.outputs.path }}" dist/book.pdf
+          notes="Built from ${sha} on $(date -u '+%Y-%m-%d %H:%M UTC')."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/book.pdf --clobber
+          else
+            gh release create "$tag" dist/book.pdf \
+              --title "Book ${sha:0:7}" --notes "$notes" --latest
+          fi

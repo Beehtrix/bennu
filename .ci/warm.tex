@@ -1,0 +1,30 @@
+% Not part of the book. Tectonic downloads TeX resources the first time
+% it needs them, which puts a network fetch inside every book build and
+% makes a dropped connection a build failure. Compiling this file in the
+% image layer that installs the packages fills that cache once, so the
+% weave finds everything locally.
+%
+% It loads what the weave's preamble and pandoc's LaTeX template load
+% between them, and sets bold, italic, monospace and math so the Latin
+% Modern faces are fetched too. A package added to the preamble later is
+% simply downloaded during the weave, as before.
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{iftex}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{xcolor}
+\usepackage[normalem]{ulem}
+\usepackage{framed}
+\usepackage{marginnote}
+\usepackage{bookmark}
+\usepackage{hyperref}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{fancyvrb}
+\begin{document}
+\textbf{bold} \textit{italic} \texttt{mono} $x^{2}$
+\end{document}
