@@ -1,8 +1,6 @@
 * Roadmap
-** TODO Foundations and conformance tests
+** Foundations and conformance tests
 I'll start by designing the API, at least in broad strokes, and creating a test harness with a set of reference tests, mostly adapted from Phoenix Playwright specs.
-** DONE Tangle WELCOME code into examples/hello1
-** TODO Static render, no layout
 ** Static rendering and layouts
 After this modest milestone, you'll be able to render a simple component without dynamics (only dead render). Static layouts will also be supported since it's easy enough.
 ** The differ

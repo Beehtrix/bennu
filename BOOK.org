@@ -1,3 +1,15 @@
+#+options: ^:nil
 #+INCLUDE: "book/WELCOME.org"
 #+INCLUDE: "book/IMPLEMENTATION.org"
-# #+INCLUDE: "book/VOCABULARY.org"
+#+INCLUDE: "book/CONFORMANCE.org"
+#+INCLUDE: "book/VOCABULARY.org"
+
+#+begin_export latex
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
+#+end_export
+
+#+begin_src gomod :tangle go.mod :exports none
+module github.com/bilus/live-templ
+
+go 1.27
+#+end_src

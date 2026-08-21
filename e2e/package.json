@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "phoenix": "1.8.9",
+    "phoenix_live_view": "1.2.8"
+  }
+}

@@ -1,0 +1,163 @@
+* Conformance tests
+
+To ensure compatibility with the client, the test harness uses adapted Phoenix tests to verify the server-side implementation.
+
+Phoenix's Playwright suite is in the ~e2e/~ directory:
+
+#+begin_example
+e2e/
+  package.json          pinned node.js packages
+  playwright.config.js  Playwright configuration
+  tests/                specs
+  support/              the Go fixture server
+#+end_example
+
+There are two primary make targets:
+
+#+begin_example
+make setup   once after checkout: exact npm install under e2e/
+make test    templ generate, go tests, then the playwright specs
+#+end_example
+
+As I mentioned above, the test suite uses Playwright specs, which manages the
+web server. The config points it at the fixture web server, and defines the
+command starting the server. Playwright kills it automatically, when it's no
+longer needed.
+
+#+begin_src js :tangle e2e/playwright.config.js
+const { defineConfig } = require('@playwright/test');
+
+module.exports = defineConfig({
+  testDir: './tests',
+  use: { baseURL: 'http://127.0.0.1:4004' },
+  webServer: {
+    command: 'go run ./support',
+    port: 4004,
+  },
+});
+#+end_src
+
+Current versions of the JS packages:
+
+#+begin_src json :tangle no
+{
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "phoenix": "1.8.9",
+    "phoenix_live_view": "1.2.8"
+  }
+}
+#+end_src
+
+The fixture server has one route per fixture, i.e. a live page and serves them on port 4004:
+
+#+name: fixture-main
+#+begin_src go :tangle e2e/support/main.go :noweb yes
+package main
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/bilus/live-templ/live"
+)
+
+func main() {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	<<conformance-test-routes>>
+	<<live-templ-routes>>
+	log.Println("fixture server on http://127.0.0.1:4004")
+	log.Fatal(http.ListenAndServe("127.0.0.1:4004", mux))
+}
+#+end_src
+
+Here are the live pages used for tests:
+
+#+name: conformance-test-routes
+#+begin_src go
+#+end_src
+
+Additionally, every livetempl server needs these routes. The first one
+serves the client the browser boots from; the socket endpoint joins it
+once there is a protocol to speak.
+
+#+name: live-templ-routes
+#+begin_src go
+mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
+#+end_src
+
+The two helpers are adapted from the Phoenix suite. They ensure tests fail if there are unhandled JS errors
+or if a data-phx-skip marker leaks into the final DOM.
+
+#+begin_quote
+TODO: Upstream writes ESM instead of CommonJS you see here, until I migrate it.
+#+end_quote
+
+#+begin_src js :tangle e2e/test-fixtures.js
+const { test: testBase, expect } = require("@playwright/test");
+
+const pageChecks = async (page, ignoreJSErrors) => {
+  const unhandledErrors = [];
+  page.on("pageerror", (exception) => {
+    unhandledErrors.push(exception);
+  });
+
+  const cleanup = async () => {
+    if (!ignoreJSErrors) {
+      testBase
+        .expect(unhandledErrors, "Detected an unhandled JavaScript Error!")
+        .toEqual([]);
+    }
+
+    await expect(page.locator("[data-phx-skip]")).toHaveCount(0);
+  };
+
+  return { cleanup };
+};
+
+const test = testBase.extend({
+  ignoreJSErrors: [false, { option: true }],
+
+  page: async ({ page, ignoreJSErrors }, use) => {
+    const { cleanup } = await pageChecks(page, ignoreJSErrors);
+    await use(page);
+    await cleanup();
+  },
+});
+
+module.exports = { test, expect };
+#+end_src
+
+I kept syncLV verbatim from Phoenix's suite (apart from the module system): the
+promise is satisfied when the component reports connected and no loading class
+remains.
+
+#+begin_src js :tangle e2e/utils.js
+const { expect } = require("@playwright/test");
+
+const syncLV = async (page) => {
+  const promises = [
+    expect(page.locator(".phx-connected").first()).toBeVisible(),
+    expect(page.locator(".phx-change-loading")).toHaveCount(0),
+    expect(page.locator(".phx-click-loading")).toHaveCount(0),
+    expect(page.locator(".phx-submit-loading")).toHaveCount(0),
+  ];
+  return Promise.all(promises);
+};
+
+module.exports = { syncLV };
+#+end_src
+
+This is a test that simply checks if the server is up and running.
+
+#+begin_src js :tangle e2e/tests/server.spec.js
+const { test, expect } = require('@playwright/test');
+
+test('the fixture server is running', async ({ request }) => {
+  const resp = await request.get('/assets/phoenix.min.js');
+  expect(resp.status()).toBe(200);
+  expect(await resp.text()).toContain('Phoenix');
+});
+#+end_src
