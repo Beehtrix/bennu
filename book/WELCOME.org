@@ -216,7 +216,7 @@ enforcement at the transport yet. See [[TODO][Security considerations]].
 :PROPERTIES:
 :CUSTOM_ID: parameters-and-session
 :END:
-The mount closure receives one argument, a =live.Ctx=. It carries a
+The mount closure receives one argument, a =live.Ctx=. It contains a
 =context.Context=, the =*http.Request= that dead-rendered the page, and a
 =Connected()= method reporting whether this mount run has a live socket. It
 returns =false= on the dead render (i.e. initial static render), =true= on WebSocket

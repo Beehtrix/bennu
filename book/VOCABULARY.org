@@ -24,9 +24,9 @@ definition links to its own entry.
   [[term-live-container][live container]]. It is rendered once per HTTP request
   and never updated over the socket.
 - <<term-session>> session :: the signed cookie data for a request, and the
-  token carrying it to the [[term-join][join]].
+  token that sends it to the [[term-join][join]].
 - <<term-join>> join :: the exchange that opens a
-  [[term-component][component]]'s channel. Its reply carries the
+  [[term-component][component]]'s channel. Its reply contains the
   [[term-render-tree][render tree]].
 - <<term-frame>> frame :: one message on the socket: the five-slot JSON
   array.

@@ -1,0 +1,159 @@
+* Dead render
+
+When the browser navigates to a live page, it does so with ordinary HTTP GET.
+The server responds to the request with with full static HTML; the component's
+markup is wrapped inside a live container, the div element the client finds and
+boots from. The container has these four attributes:
+
+- an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
+  it),
+- ~data-phx-main~, marking the main component,
+- ~data-phx-session~, a session token the client echoes back at join. It is opaque
+  to the client.
+- ~data-phx-static~, a second token, opaque the same way.
+
+The container contains the component's HTML, rendered by templ.
+
+Let's start with something simple: a hello world page.
+
+#+name: hello-templ
+#+begin_src go :tangle e2e/support/hello.templ
+package main
+
+templ helloPage() {
+	<h1>Hello, world!</h1>
+}
+#+end_src
+
+The fixture pairs that template with a state struct. =component.New= turns
+templ's own render method into a =component.Component=, which is the whole
+of the adapter.
+
+#+name: hello-fixture
+#+begin_src go :tangle e2e/support/hello.go
+package main
+
+import (
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+)
+
+type hello struct{}
+
+func helloComponent(*hello) component.Component {
+	return component.New(helloPage().Render)
+}
+
+func mountHello(live.Ctx) (*hello, error) {
+	return &hello{}, nil
+}
+#+end_src
+
+Rendering the page produces this markup. The live container around it is not
+shown here: its id and both tokens are random, so the spec matches the
+container by shape and this markup by text.
+
+#+NAME: dead-render-hello-html
+#+begin_src html
+<h1>Hello, world!</h1>
+#+end_src
+
+The spec fetches the page over plain HTTP. A browser would normalise
+entities and attribute order, and that normalisation hides drift. The
+spec matches the container first, then the attributes the client needs
+at boot, then the component's markup inside the response.
+
+#+name: dead-render-spec
+#+begin_src js :tangle e2e/tests/dead-render.spec.js :noweb yes
+const { test, expect } = require('@playwright/test');
+
+const helloHTML = '<<dead-render-hello-html>>';
+
+test('dead render: the hello page inside a live container', async ({ request }) => {
+  const resp = await request.get('/hello');
+  expect(resp.status()).toBe(200);
+  const body = await resp.text();
+
+  const container = body.match(/<div[^>]*\bid="phx-[^"]+"[^>]*>/);
+  expect(container, 'no live container in the response').toBeTruthy();
+  expect(container[0]).toContain('data-phx-main');
+  expect(container[0]).toContain('data-phx-session="');
+  expect(container[0]).toContain('data-phx-static="');
+
+  expect(body).toContain(helloHTML);
+});
+#+end_src
+
+This is how dead render is implemented in the live page handler.
+
+The handler mounts the state, renders the component into a buffer,
+and wraps the container around the result. Mount runs on every GET, and
+its return value lasts no longer than the response.
+
+#+name: app-handler-implementation
+#+begin_src go :tangle no :noweb yes
+return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	state, err := mount(Ctx{})
+	if err != nil {
+		http.Error(w, "mount: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var inner strings.Builder
+	if err := pageFn(state).Render(r.Context(), &inner); err != nil {
+		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// write errors mean the client left
+	_, _ = io.WriteString(w, container(inner.String()))
+})
+#+end_src
+
+The container is a plain string. It contains an id, which the client
+turns into a topic, and the two tokens it echoes back at join.
+
+#+name: session-container
+#+begin_src go :exports none
+return fmt.Sprintf(
+	`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
+	s.ID, s.Token, s.Static, inner)
+#+end_src
+
+#+begin_src go :tangle live/container.go :exports none
+package live
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+)
+#+end_src
+
+#+name: live-container
+#+begin_src go :tangle live/container.go :noweb yes
+// container wraps markup in the boot div.
+func container(inner string) string {
+	return fmt.Sprintf(
+		`<div id="phx-%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
+		token(), token(), token(), inner)
+}
+
+// token is random hex, sixteen bytes.
+func token() string {
+	<<live-token>>
+}
+#+end_src
+
+
+At its lowest layer, the handler generates the two tokens. Phoenix signs them, and the client hands them back when initiating WebSocket connection. Any server with the same secret can verify that signature, so a different machine behind the load balancer is able to answer a reconnect. The tokens identify the page but its state does not not survive a reconnect.
+
+Ours are sixteen random bytes as hex, unsigned and unverified. They need
+no uniqueness guarantee, only enough randomness for their purpose.
+
+#+name: live-token
+#+begin_src go
+b := make([]byte, 16)
+// crypto/rand.Read is documented never to fail.
+_, _ = rand.Read(b)
+return hex.EncodeToString(b)
+#+end_src

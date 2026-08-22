@@ -1,0 +1,276 @@
+* The big picture
+
+The protocol runs in three stages (@@latex:Figure~\ref{fig:flow}@@). First the
+dead render: the browser GETs a page and receives full HTML. Then the client
+opens a WebSocket and joins, and the server replies with the render tree. The
+client caches that tree, which separates the constant parts of the page from the
+dynamic slots between them. After that, events go up as small JSON messages and
+diffs come back with only the changed slots. The client stitches the tree back
+into HTML and patches the DOM. Scroll position, focus, and half-typed input
+survive a patch, so the page behaves like an SPA.
+
+#+name: fig:flow
+#+caption: The protocol: dead render, join, then events and diffs.
+[[file:book/diagrams/flow.svg]]
+
+Every message after the WebSocket upgrade is a JSON array with five slots:
+~[join_ref, ref, topic, event, payload]~. Refs are integers formatted as strings.
+The topic identifies the channel: ~lv:<container-id>~ for a component, ~phoenix~
+for heartbeats. The diff for a client event goes back in the reply to that
+event. A render the server starts on its own arrives as a separate diff message.
+
+Each live page has its own route. Providing handlers for these routes in the
+responsibility of the =App= type in the =live= package. Its methods return the HTTP
+handlers for your own mux.
+
+#+name: app-type
+#+begin_src go
+// App is shared by a group of live pages.
+type App struct{}
+
+// NewApp creates an [App].
+func NewApp() App {
+	return App{}
+}
+#+end_src
+
+There are two versions of the =Handler= method. One is a generic method, providing compile-time type safety, and it kicks in when the user of the library uses Go 1.27 or later. The other works for older Go versions.
+
+#+name: handler-go127
+#+begin_src go :tangle live/handler_go127.go
+//go:build go1.27
+
+package live
+
+import (
+	"net/http"
+
+	"github.com/bilus/live-templ/component"
+)
+
+// Handler serves a stateful live page. Mount runs on the GET, on the
+// join, and on every reconnect, so it must be safe to repeat.
+func (app App) Handler[T any](
+	page func(*T) component.Component,
+	mount func(Ctx) (*T, error),
+	options ...Option,
+) http.Handler {
+	return newPageHandler(app,
+		func(state any) component.Component { return page(state.(*T)) },
+		func(ctx Ctx) (any, error) { return mount(ctx) },
+		options)
+}
+#+end_src
+
+The version aimed at older Go compilers, checks its arguments at runtime, it
+also calls the passed functions using reflection, so it's slower.
+
+#+begin_src go :tangle live/handler_pre127.go :noweb yes
+//go:build !go1.27
+
+package live
+
+import (
+	"fmt"
+	"net/http"
+	"reflect"
+
+	"github.com/bilus/live-templ/component"
+)
+
+// Handler serves a stateful live page: page maps the state struct to its
+// live.Component, mount builds the state. Mount runs on the HTTP GET, again
+// on the WebSocket join, and again on every reconnect; tab state lives only
+// as long as the socket.
+//
+// This is the pre-go1.27 form: Go methods could not have type parameters before
+// 1.27, so page and mount are typed `any` here and validated by reflection when
+// the route is registered (a mispaired call panics at startup). page must be a
+// func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
+// 1.27+ this method is generic and the same call sites are checked by the
+// compiler instead.
+func (app App) Handler(page any, mount any, options ...Option) http.Handler {
+	<<handler-runtime-checks>>
+	pageFn := func(state any) component.Component {
+		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(component.Component)
+	}
+	mountFn := func(ctx Ctx) (any, error) {
+		out := mv.Call([]reflect.Value{reflect.ValueOf(ctx)})
+		var err error
+		if !out[1].IsNil() {
+			err = out[1].Interface().(error)
+		}
+		return out[0].Interface(), err
+	}
+	return newPageHandler(app, pageFn, mountFn, options)
+}
+#+end_src
+
+#+name: handler-runtime-checks
+#+begin_src go
+pv := reflect.ValueOf(page)
+pt := pv.Type()
+componentType := reflect.TypeFor[component.Component]()
+if pt.Kind() != reflect.Func || pt.NumIn() != 1 || pt.NumOut() != 1 ||
+    pt.Out(0) != componentType || pt.In(0).Kind() != reflect.Pointer {
+    panic(fmt.Sprintf("live: Handler: page must be func(*T) component.Component, got %T", page))
+}
+stateType := pt.In(0) // *T
+
+mv := reflect.ValueOf(mount)
+mt := mv.Type()
+if mt.Kind() != reflect.Func || mt.NumIn() != 1 || mt.In(0) != reflect.TypeFor[Ctx]() ||
+    mt.NumOut() != 2 || mt.Out(0) != stateType || mt.Out(1) != reflect.TypeFor[error]() {
+    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
+        stateType, mount))
+}
+#+end_src
+
+The test below illustrates what shapes of arguments are acceptable and which are not.
+
+#+name: handler-shapes-test
+#+begin_src go :tangle live/handler_pre127_test.go
+//go:build !go1.27
+
+package live_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+)
+
+type state struct{}
+type other struct{}
+
+func page(*state) component.Component     { return component.Component{} }
+func mount(live.Ctx) (*state, error) { return &state{}, nil }
+
+// Rows are the contract: what Handler takes, and what it refuses.
+func TestHandlerArgumentShapes(t *testing.T) {
+	tests := []struct {
+		name   string
+		page   any
+		mount  any
+		panics bool
+	}{
+		{"matching pair", page, mount, false},
+		{"page is not a func", "nope", mount, true},
+		{"page takes a value", func(state) component.Component { return component.Component{} }, mount, true},
+		{"page returns nothing", func(*state) {}, mount, true},
+		{"mount is not a func", page, 42, true},
+		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true},
+		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true},
+		{"mount omits the error", page, func(live.Ctx) *state { return nil }, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if got := recover() != nil; got != tc.panics {
+					t.Fatalf("panics = %v, want %v", got, tc.panics)
+				}
+			}()
+			live.NewApp().Handler(tc.page, tc.mount)
+		})
+	}
+}
+#+end_src
+
+The actual handler implementation is delegated to the =newPageHandler= function. It is not a method so it can be generic in all modern Go versions.
+
+#+begin_src go :tangle live/handler.go :exports none
+package live
+
+import (
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/bilus/live-templ/component"
+)
+#+end_src
+
+#+name: new-page-handler
+#+begin_src go :tangle live/handler.go :noweb yes
+// newPageHandler is the actual handler implementation shared by the generic
+// (go1.27) and reflective (earlier) forms of App.Handler.
+func newPageHandler(
+	app App,
+	pageFn func(any) component.Component,
+	mount func(Ctx) (any, error),
+	options []Option,
+) http.Handler {
+	<<app-handler-implementation>>
+}
+#+end_src
+
+#+begin_src go :tangle live/app.go :noweb yes :exports none
+// Package live serves live pages. A group of pages shares one App, and its
+// methods return the http.Handlers for a server's mux.
+package live
+
+import (
+	"embed"
+	"io/fs"
+	"net/http"
+)
+
+<<app-type>>
+
+<<app-assets>>
+#+end_src
+
+There are two additional types used by =App=:
+- =Ctx= contains TODO: write as if it already had all the functionality but mark missing functionality with red font color;
+- =Component= is responsible for TODO: write as if it already had all the functionality but mark missing functionality with red font color.
+
+=Ctx= contains nothing yet. Mount takes one anyway, so its signature
+stays the same when the request, its context and the =Connected= method
+arrive with the join.
+
+#+name: live-options
+#+begin_src go :tangle live/option.go
+package live
+
+// Option configures how a page is served.
+type Option func()
+#+end_src
+
+#+name: live-ctx
+#+begin_src go :tangle live/ctx.go
+package live
+
+// Ctx is what a mount receives.
+type Ctx struct{}
+#+end_src
+
+=Component= implements the same =Render= method that =templ.Component= exposes. It will also have a method for generating render trees later.
+
+#+name: component-type
+#+begin_src go :tangle component/component.go
+package component
+
+import (
+	"context"
+	"io"
+)
+
+// Component is a renderable piece of UI.
+type Component struct {
+	render func(ctx context.Context, w io.Writer) error
+}
+
+// New wraps a render function.
+func New(render func(ctx context.Context, w io.Writer) error) Component {
+	return Component{render: render}
+}
+
+// Render streams the component's markup.
+func (c Component) Render(ctx context.Context, w io.Writer) error {
+	if c.render == nil {
+		return nil
+	}
+	return c.render(ctx, w)
+}
+#+end_src

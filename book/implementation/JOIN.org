@@ -1,0 +1,32 @@
+* The join
+
+One of the jobs =live.App= has is serving the required assets, including the bundled
+builds of the Phoenix client libraries.
+
+#+name: app-assets
+#+begin_src go
+// Assets serves the embedded client bundles. A request for
+// /assets/phoenix.min.js returns the pinned phoenix build. The handler is
+// served under assets/ already, so use http.StripPrefix.
+func (App) Assets() http.Handler {
+	sub, err := fs.Sub(assets, "assets")
+	if err != nil {
+		// the embedded tree always contains assets/
+		panic(err)
+	}
+	return http.FileServer(http.FS(sub))
+}
+
+// assets holds the two client bundles, compiled in from live/assets.
+//go:embed assets
+var assets embed.FS
+#+end_src
+
+When mounting the assets handler, remember to use =http.StripPrefix=.
+
+#+CAPTION: An example of mounting assets
+#+begin_src go :tangle no :noweb yes inline
+mux := http.NewServeMux()
+...
+<<live-templ-routes>>
+#+end_src
