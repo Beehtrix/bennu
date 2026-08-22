@@ -1,4 +1,9 @@
 CHECK_EXTRA = -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go'
+# A checkout has no lit/: the toolchain is vendored, not committed. Make
+# remakes a missing include and restarts, so any target bootstraps it.
+lit/lit.mk:
+	go run github.com/bilus/babble@latest vendor
+
 include lit/lit.mk
 
 before_tangle::
