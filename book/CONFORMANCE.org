@@ -87,13 +87,15 @@ once there is a protocol to speak.
 #+name: live-templ-routes
 #+begin_src go
 mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
+mux.Handle("GET /live/websocket", app.Socket())
 #+end_src
 
 The two helpers are adapted from the Phoenix suite. They ensure tests fail if there are unhandled JS errors
 or if a data-phx-skip marker leaks into the final DOM.
 
 #+begin_quote
-TODO: Upstream writes ESM instead of CommonJS you see here, until I migrate it.
+Note: Upstream writes ESM. These files use CommonJS until the harness migrates
+to ESM as a whole.
 #+end_quote
 
 #+begin_src js :tangle e2e/test-fixtures.js

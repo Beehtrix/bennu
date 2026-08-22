@@ -1,5 +1,7 @@
 #+options: ^:nil
+#+macro: missing @@latex:\textcolor{red}{$1}@@
 #+INCLUDE: "book/WELCOME.org"
+#+INCLUDE: "book/GUIDES_TOC.org"
 #+INCLUDE: "book/IMPLEMENTATION.org"
 #+INCLUDE: "book/CONFORMANCE.org"
 #+INCLUDE: "book/VOCABULARY.org"

@@ -86,9 +86,14 @@ test('dead render: the hello page inside a live container', async ({ request }) 
 
 This is how dead render is implemented in the live page handler.
 
-The handler mounts the state, renders the component into a buffer,
-and wraps the container around the result. Mount runs on every GET, and
+The handler mounts the state, renders the component into a buffer, and wraps
+the container and the layout around the result. Mount runs on every GET, and
 its return value lasts no longer than the response.
+
+The rendered markup is also stored as a tree, under the container id. Nothing
+reads it during the dead render. The join does, and by then the request is
+over, so the tree has to outlive it. At this stage the whole page is one
+static, which is why the tree is built from a single string.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes
@@ -103,21 +108,16 @@ return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	id := "phx-" + token()
+	app.trees.put(id, tree.New([]string{inner.String()}))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// write errors mean the client left
-	_, _ = io.WriteString(w, container(inner.String()))
+	_, _ = io.WriteString(w, layout(container(id, inner.String())))
 })
 #+end_src
 
-The container is a plain string. It contains an id, which the client
-turns into a topic, and the two tokens it echoes back at join.
-
-#+name: session-container
-#+begin_src go :exports none
-return fmt.Sprintf(
-	`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
-	s.ID, s.Token, s.Static, inner)
-#+end_src
+The container is a plain string. It contains the id, which the client turns
+into a topic, and the two tokens it hands back at join.
 
 #+begin_src go :tangle live/container.go :exports none
 package live
@@ -132,10 +132,10 @@ import (
 #+name: live-container
 #+begin_src go :tangle live/container.go :noweb yes
 // container wraps markup in the boot div.
-func container(inner string) string {
+func container(id, inner string) string {
 	return fmt.Sprintf(
-		`<div id="phx-%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
-		token(), token(), token(), inner)
+		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
+		id, token(), token(), inner)
 }
 
 // token is random hex, sixteen bytes.

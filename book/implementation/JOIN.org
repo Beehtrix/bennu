@@ -1,7 +1,57 @@
 * The join
 
-One of the jobs =live.App= has is serving the required assets, including the bundled
-builds of the Phoenix client libraries.
+After dead render, the page goes live over a WebSocket. The client connects,
+joins the component's topic, and receives the rendered tree in JSON format.
+First, it's the full tree. Following that, it's only diffs.
+
+The spec drives the whole exchange with the same hello page. It loads
+the page, waits for the client to report itself connected, and then checks that
+the markup is untouched. A join that changes nothing is the point: the tree the
+server sends has to stitch back to the DOM the dead render already produced, so
+the observer records no mutation.
+
+#+name: join-spec
+#+begin_src js :tangle e2e/tests/join.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The observer is planted from outside the page. It attaches on
+// DOMContentLoaded, after the boot script runs and at least one round
+// trip before any patch could arrive.
+test('join: the page goes live and nothing changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__mutations = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.target === container && m.type === 'attributes') continue;
+          window.__mutations.push({ type: m.type, target: m.target.nodeName });
+        }
+      }).observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+  });
+
+  const resp = await page.goto('/hello');
+  expect(resp.status()).toBe(200);
+
+  await syncLV(page);
+
+  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
+  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
+});
+#+end_src
+
+The observer skips attribute changes on the container itself, because the
+client writes its own lifecycle classes there. Anything else it records is a
+mutation the join was not allowed to make.
+
+** Serving bundled JS libraries
+
+Let's first take a basic prerequisite out of the way; the client uses stock
+Phoenix client libraries so the server needs to serve the bundled builds.
+
+One of the jobs =live.App= has is serving the required assets.
 
 #+name: app-assets
 #+begin_src go
@@ -22,11 +72,649 @@ func (App) Assets() http.Handler {
 var assets embed.FS
 #+end_src
 
-When mounting the assets handler, remember to use =http.StripPrefix=.
+#+begin_quote
+*Important:* When mounting the assets handler, remember to use =http.StripPrefix=.
 
 #+CAPTION: An example of mounting assets
 #+begin_src go :tangle no :noweb yes inline
 mux := http.NewServeMux()
 ...
 <<live-templ-routes>>
+#+end_src
+#+end_quote
+
+Serving the bundles is only half of it. The document has to load them and
+start the client, which is what the root layout does. It wraps the live
+container and is sent once, with the dead render.
+
+#+begin_src go :tangle live/layout.go :exports none
+package live
+
+import "fmt"
+#+end_src
+
+#+name: live-layout
+#+begin_src go :tangle live/layout.go
+// layout is the document the client boots from.
+func layout(container string) string {
+	return fmt.Sprintf(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/assets/phoenix.min.js"></script>
+<script src="/assets/phoenix_live_view.min.js"></script>
+</head>
+<body>
+%s
+<script>
+  window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
+  window.liveSocket.connect();
+</script>
+</body>
+</html>`, container)
+}
+#+end_src
+
+The client appends =/websocket= to the path it is given, so =/live= here means
+the endpoint answers at =/live/websocket=.
+
+** Socket connection
+
+The client connects to the socket mount path plus /websocket, and the query
+names the serializer version: /live/websocket?vsn=2.0.0. The server requires
+exactly that version and refuses anything else. The client sends a =phx-join=
+message and the server replies with a render tree.
+
+#+begin_example
+["4","4","lv:phx-abc","phx_join",{"url":"http://127.0.0.1:4004/hello", ...}]
+["4","4","lv:phx-abc","phx_reply",{"status":"ok","response":
+  {"rendered":{"s":["<h1>Hello, world!</h1>"]},"liveview_version":"1.2.8"}}]
+#+end_example
+
+#+name: app-socket
+#+begin_src go
+if r.URL.Query().Get("vsn") != "2.0.0" {
+	http.Error(w, "unsupported vsn", http.StatusBadRequest)
+	return
+}
+conn, err := upgrader.Upgrade(w, r, nil)
+if err != nil {
+	return
+}
+defer conn.Close()
+for {
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		return
+	}
+	var f channel.Frame
+	if err := json.Unmarshal(data, &f); err != nil {
+		log.Println("bad frame:", err)
+		return
+	}
+	response := json.RawMessage(`{}`)
+	if f.Event == "phx_join" {
+		if t, ok := app.trees.get(strings.TrimPrefix(f.Topic, "lv:")); ok {
+			wire, err := t.MarshalJSON()
+			if err != nil {
+				log.Println("encode tree:", err)
+				return
+			}
+			response = fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire)
+		}
+	}
+	out, err := json.Marshal(channel.Reply(f, response))
+	if err != nil {
+		log.Println("encode reply:", err)
+		return
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, out); err != nil {
+		return
+	}
+}
+#+end_src
+
+
+The join finds the tree by container id, so the dead render has to leave it
+somewhere. An =App= holds one registry for all of its pages.
+
+#+begin_src go :tangle live/socket.go :exports none
+package live
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: live-registry
+#+begin_src go :tangle live/socket.go
+// registry holds one tree per live page.
+type registry struct {
+	mu    sync.Mutex
+	trees map[string]*tree.Tree
+}
+
+func newRegistry() *registry {
+	return &registry{trees: map[string]*tree.Tree{}}
+}
+
+func (r *registry) put(id string, t *tree.Tree) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.trees[id] = t
+}
+
+func (r *registry) get(id string) (*tree.Tree, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.trees[id]
+	return t, ok
+}
+#+end_src
+
+Nothing removes an entry, so every page served leaks one tree. A live page
+whose socket closes should drop its entry, and that needs the socket to know
+which id it joined.
+
+The handler with the above logic is provided by the =Socket= method of an =App=.
+
+#+begin_src go :tangle live/socket.go :comments org :noweb yes
+var upgrader websocket.Upgrader
+
+// Socket returns the handler for the client's WebSocket connection.
+func (app App) Socket() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<<app-socket>>
+	})
+}
+#+end_src
+
+** Wire format
+
+Now we're getting to the interesting part, starting the format the client and
+the server use for communicating over a WebSocket.
+
+Every message after the WebSocket upgrade is a JSON array with five slots:
+~[join_ref, ref, topic, event, payload]~. It's called a "frame". Refs are strings
+of integers; the topic names the conversation (~lv:<container-id>~ for a
+component, ~phoenix~ for heartbeats). A client-initiated event gets its diff
+inside the reply frame; a server-initiated render is pushed as a standalone diff
+event.
+
+Every frame on the socket is the same five-slot JSON array, whatever the
+message (@@latex:Figure~\ref{fig:frame}@@).
+
+#+name: fig:frame
+#+caption: Frame anatomy; this exact shape was captured from a real click.
+[[file:book/diagrams/frame.svg]]
+
+Refs are integers encoded as strings ("4", "8", "9", ...), counted up by the
+client per connection, possibly with gaps. A reply echoes ~join_ref~ and ~ref~,
+names its event ~phx_reply~, and wraps its content as ~{"status": ..., "response":
+...}~. A server-initiated push is sent with the channel's ~join_ref~ and a null ~ref~
+because it's not a reply.
+
+Note: Refs are strings, it's "4" not 4.
+
+Three topics exist:
+
+| topic           | meaning                                         |
+|-----------------+-------------------------------------------------|
+| ~phoenix~         | heartbeats, handled at the socket layer         |
+| ~lv:<element-id>~ | a LiveView, named after its container's DOM id  |
+| ~lvu:<ref>~       | a file upload; its token is in the join payload |
+
+Note: The heartbeat is a hard deadline: the client sends one every thirty
+seconds on topic phoenix, and if the server does not answer ok with an empty
+response, the client closes the socket and reconnects.
+
+Package channel defines the Phoenix Channels v2 support: five element JSON
+arrays of join_ref, ref, topic, event, and payload.
+
+#+begin_src go :tangle channel/frame.go :comments org
+package channel
+
+import (
+	"encoding/json"
+	"fmt"
+)
+#+end_src
+
+Frame is a single socket message. An empty ref is null on the wire: a heartbeat
+has no join_ref, and a server push also no ref.
+
+#+begin_src go :tangle channel/frame.go :comments org
+type Frame struct {
+	JoinRef string
+	Ref     string
+	Topic   string
+	Event   string
+	Payload json.RawMessage
+}
+#+end_src
+
+We will discuss encoding frames into JSON and decoding them a bit later but at a
+high level, it's two standard methods.
+
+UnmarshalJSON fills the named fields from the JSON array.
+
+#+begin_src go :tangle channel/frame.go :comments org :noweb yes
+func (f *Frame) UnmarshalJSON(b []byte) error {
+	<<frame-decode>>
+}
+#+end_src
+
+MarshalJSON encodes the frame as a JSON array: empty refs become nulls, and a
+nil payload becomes the empty object.
+
+#+begin_src go :tangle channel/frame.go :comments org :noweb yes
+func (f Frame) MarshalJSON() ([]byte, error) {
+	<<frame-encode>>
+}
+#+end_src
+
+Decoding reads the five slots by position. A literal null leaves the field
+empty, which is how a heartbeat's missing join_ref survives the round trip.
+
+#+name: frame-decode
+#+begin_src go
+var parts [5]json.RawMessage
+if err := json.Unmarshal(b, &parts); err != nil {
+	return err
+}
+for i, dst := range []*string{&f.JoinRef, &f.Ref, &f.Topic, &f.Event} {
+	if string(parts[i]) == "null" {
+		continue
+	}
+	if err := json.Unmarshal(parts[i], dst); err != nil {
+		return err
+	}
+}
+f.Payload = parts[4]
+return nil
+#+end_src
+
+Encoding reverses it. Empty refs become nulls again, and a nil payload becomes
+the empty object, so a zero Frame is still a legal frame.
+
+#+name: frame-encode
+#+begin_src go
+parts := [5]any{nil, nil, f.Topic, f.Event, f.Payload}
+if f.JoinRef != "" {
+	parts[0] = f.JoinRef
+}
+if f.Ref != "" {
+	parts[1] = f.Ref
+}
+if f.Payload == nil {
+	parts[4] = json.RawMessage("{}")
+}
+return json.Marshal(parts)
+#+end_src
+
+
+#+begin_src go :tangle channel/frame_test.go :exports none
+package channel_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/bilus/live-templ/channel"
+)
+#+end_src
+
+TestFrameRoundTrip requires decoding and encoding to return the original bytes.
+The client and the server exchange frames in both directions, so a codec that
+loses a slot, or fills an empty one, is incorrect.
+
+#+name: TestFrameRoundTrip
+#+begin_src go :tangle channel/frame_test.go :comments org
+func TestFrameRoundTrip(t *testing.T) {
+	tests := []struct {
+		name string
+		wire string
+	}{
+		{"join", `["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]`},
+		{"heartbeat", `[null,"12","phoenix","heartbeat",{}]`},
+		{"reply", `["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]`},
+		{"server push", `["4",null,"lv:phx-a","diff",{"0":"1"}]`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var f channel.Frame
+			if err := json.Unmarshal([]byte(tc.wire), &f); err != nil {
+				t.Fatal(err)
+			}
+			out, err := json.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != tc.wire {
+				t.Fatalf("got %s, want %s", out, tc.wire)
+			}
+		})
+	}
+}
+#+end_src
+
+
+Reply wraps a raw response payload in the ok phx_reply envelope, echoing the
+refs and topic of the frame.
+
+#+begin_src go :tangle channel/frame.go :comments org
+func Reply(f Frame, response json.RawMessage) Frame {
+	return Frame{
+		JoinRef: f.JoinRef,
+		Ref:     f.Ref,
+		Topic:   f.Topic,
+		Event:   "phx_reply",
+		Payload: fmt.Appendf(nil, `{"status":"ok","response":%s}`, response),
+	}
+}
+#+end_src
+
+TestHeartbeatRoundTrip checks that an empty join_ref is a null on the wire in
+both directions. The client reads frame slots by position, and an empty string
+is not the same as a null.
+
+#+name: TestHeartbeatRoundTrip
+#+begin_src go :tangle channel/frame_test.go :comments org
+func TestHeartbeatRoundTrip(t *testing.T) {
+	var f channel.Frame
+	if err := json.Unmarshal([]byte(`[null,"12","phoenix","heartbeat",{}]`), &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.JoinRef != "" || f.Ref != "12" || f.Topic != "phoenix" || f.Event != "heartbeat" {
+		t.Fatalf("decoded %+v", f)
+	}
+	out, err := json.Marshal(channel.Reply(f, json.RawMessage(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[null,"12","phoenix","phx_reply",{"status":"ok","response":{}}]`
+	if string(out) != want {
+		t.Fatalf("got %s, want %s", out, want)
+	}
+}
+#+end_src
+
+TestServerPushHasNullRef requires a server-initiated frame to encode a join_ref
+and a null ref to mark the frame as a push rather than a reply.
+
+#+name: TestServerPushHasNullRef
+#+begin_src go :tangle channel/frame_test.go :comments org
+func TestServerPushHasNullRef(t *testing.T) {
+	f := channel.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
+		Payload: json.RawMessage(`{"0":"1"}`)}
+	out, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `["4",null,"lv:phx-x","diff",{"0":"1"}]`
+	if string(out) != want {
+		t.Fatalf("got %s, want %s", out, want)
+	}
+}
+#+end_src
+
+So going back to the topic at hand, the page HTML has already been sent to the
+client, and now we are ready to send the initial frame.
+
+** Full render tree
+
+The first frame contains the full render tree, generated by the =tree= package. So what is a render tree?
+
+The idea behind the tree is to split every template into strings that never
+change (the statics) and holes that do (the dynamics). The split happens once,
+at build time. The statics are sent to the client once, at join, and cached; the
+dynamics are re-sent whenever their values change
+(@@latex:Figure~\ref{fig:tree-split}@@).
+
+#+name: fig:tree-split
+#+caption: A template splits once into constant strings around dynamic slots.
+[[file:book/diagrams/tree.svg]]
+
+The first render contains the entire tree, statics under an "s" key and each
+dynamic slot under its index; the client caches all of it:
+
+#+begin_example
+{"s": ["<div>Hello ", "!</div>"], "0": "World"}
+#+end_example
+
+Every later render includes only the slots whose values changed;
+the client merges them into its cached tree, restitches the
+string, and patches the DOM:
+
+#+begin_example
+{"0": "Gopher"}
+#+end_example
+
+The statics are sent once; after that only changed slots are sent. In the full
+protocol a slot can hold more than a string: a nested tree with its own statics
+(that is how if/else branches work), a keyed list, or a component reference. The
+Tree here holds strings in its slots.
+
+Note: A statically rendered page and its tree sent over WebSocket must be identical.
+
+Package tree contains the types and functions for manipulating the result of
+rendering a template to a tree.
+
+#+name: tree-imports
+#+begin_src go :tangle tree/tree.go :comments org
+package tree
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+#+end_src
+
+Tree holds the results of rendering a template: the statics and the dynamic
+values in the slots between them.
+
+#+name: tree-struct
+#+begin_src go :tangle tree/tree.go :comments org
+type Tree struct {
+	Statics []string
+	Dyns    []any
+}
+
+// New creates a new [Tree] with len(statics)-1 empty dynamic slots.
+func New(statics []string) *Tree {
+	return &Tree{Statics: statics, Dyns: make([]any, len(statics)-1)}
+}
+
+// Set assigns dynamic slot i.
+func (t *Tree) Set(i int, v any) { t.Dyns[i] = v }
+#+end_src
+
+Dynamic values are stored pre-escaped, in Go's html.EscapeString style,
+exactly as templ's writer emits them; statics pass through verbatim. Both
+marshalers are escaping-unaware: they concatenate and encode what they are
+given.
+
+MarshalHTML interleaves the statics with the dynamic values into HTML. The
+output is identical to what the template engine renders for the same component
+and state (the dead render).
+
+#+name: tree-marshalhtml
+#+begin_src go :tangle tree/tree.go :comments org
+func (t *Tree) MarshalHTML() ([]byte, error) {
+	var b strings.Builder
+	for i, s := range t.Statics {
+		b.WriteString(s)
+		if i >= len(t.Dyns) {
+			continue
+		}
+		d, ok := t.Dyns[i].(string)
+		if !ok {
+			return nil, fmt.Errorf("tree: unknown dynamic %T", t.Dyns[i])
+		}
+		b.WriteString(d)
+	}
+	return []byte(b.String()), nil
+}
+#+end_src
+
+MarshalJSON returns the join payload sent over a WebSocket connection.
+Encoding/json's HTML escaping is turned off; the statics and dynamics keep
+their markup exactly as Phoenix sends it.
+
+#+name: tree-marshaljson
+#+begin_src go :tangle tree/tree.go :comments org
+func (t *Tree) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	if err := t.encode(&b); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+func (t *Tree) encode(b *bytes.Buffer) error {
+	b.WriteString(`{"s":`)
+	if err := encRaw(b, t.Statics); err != nil {
+		return err
+	}
+	for i, d := range t.Dyns {
+		s, ok := d.(string)
+		if !ok {
+			return fmt.Errorf("tree: unknown dynamic %T", d)
+		}
+		b.WriteString(`,"` + strconv.Itoa(i) + `":`)
+		if err := encRaw(b, s); err != nil {
+			return err
+		}
+	}
+	b.WriteByte('}')
+	return nil
+}
+
+func encRaw(b *bytes.Buffer, v any) error {
+	enc := json.NewEncoder(b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	b.Truncate(b.Len() - 1) // drop Encode's trailing newline
+	return nil
+}
+#+end_src
+
+The tree's wire shape is the statics under an "s" key and each dynamic
+value under its slot index. The statics hold raw
+markup, and Phoenix sends the markup unescaped. encoding/json escapes angle
+brackets by default, and parsing restores them: the escape is semantically
+harmless, but the bytes differ. The encoder turns it off.
+
+#+begin_src go :tangle tree/tree_test.go :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+TestMarshalJSONKeepsMarkupRaw checks that the angle brackets in the statics
+reach the wire as literal characters. Phoenix sends unescaped markup, and
+encoding/json escapes it by default.
+
+#+name: TestMarshalJSONKeepsMarkupRaw
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
+	got, err := tree.New([]string{"<div>hi</div>"}).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<div>hi</div>"]}`
+	if string(got) != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+#+end_src
+
+TestMarshalHTMLRejectsUnknownDynamic requires every tree dynamic to be a
+pre-escaped string.
+
+#+name: TestMarshalHTMLRejectsUnknownDynamic
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
+	tr := tree.New([]string{"<p>", "</p>"})
+	tr.Set(0, 42)
+	if _, err := tr.MarshalHTML(); err == nil {
+		t.Error("expected an error for an unknown dynamic type, got none")
+	}
+}
+#+end_src
+
+The tree does not fill the payload slot by itself. In a join reply the payload
+is the status envelope, its response field is {"rendered": <tree>,
+"liveview_version": ...}, and the tree is the value under rendered. The captured
+frames in The join chapter show the nesting verbatim.
+(@@latex:Figure~\ref{fig:tree-wire}@@)
+
+#+name: fig:tree-wire
+#+caption: A captured statics-only payload: the tree inside the reply envelope.
+[[file:book/diagrams/treewire.svg]]
+
+TestMarshalAgreeWithHTML requires both marshalers, HTML and render tree JSON, to
+match. The client stitches the statics and dynamics it receives and compares the
+result against the DOM the dead render produced, so any disagreement between the
+two outputs appears in a browser as a mutation on join.
+
+#+name: TestMarshalAgreeWithHTML
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestMarshalAgreeWithHTML(t *testing.T) {
+	tests := []struct {
+		name    string
+		statics []string
+		dyns    []string
+		html    string
+		wire    string
+	}{
+		{"statics only", []string{"<p>hi</p>"}, nil,
+			"<p>hi</p>", `{"s":["<p>hi</p>"]}`},
+		{"one slot", []string{"<p>", "</p>"}, []string{"hi"},
+			"<p>hi</p>", `{"s":["<p>","</p>"],"0":"hi"}`},
+		{"markup in a slot", []string{"<p>", "</p>"}, []string{"&amp;"},
+			"<p>&amp;</p>", `{"s":["<p>","</p>"],"0":"&amp;"}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := tree.New(tc.statics)
+			for i, d := range tc.dyns {
+				tr.Set(i, d)
+			}
+			html, err := tr.MarshalHTML()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(html) != tc.html {
+				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
+			}
+			wire, err := tr.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(wire) != tc.wire {
+				t.Errorf("MarshalJSON: got %s, want %s", wire, tc.wire)
+			}
+		})
+	}
+}
 #+end_src

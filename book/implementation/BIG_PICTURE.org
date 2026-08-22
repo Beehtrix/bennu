@@ -26,11 +26,13 @@ handlers for your own mux.
 #+name: app-type
 #+begin_src go
 // App is shared by a group of live pages.
-type App struct{}
+type App struct {
+	trees *registry
+}
 
 // NewApp creates an [App].
 func NewApp() App {
-	return App{}
+	return App{trees: newRegistry()}
 }
 #+end_src
 
@@ -188,6 +190,7 @@ import (
 	"strings"
 
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -221,9 +224,10 @@ import (
 <<app-assets>>
 #+end_src
 
-There are two additional types used by =App=:
-- =Ctx= contains TODO: write as if it already had all the functionality but mark missing functionality with red font color;
-- =Component= is responsible for TODO: write as if it already had all the functionality but mark missing functionality with red font color.
+Two more types belong to =App=. Red marks what is absent.
+
+- =Ctx= is what a mount closure receives: {{{missing(the request behind the page)}}} and {{{missing(a Connected method reporting whether a socket exists)}}}. Mount runs on the GET, on the join, and on every reconnect, and =Ctx= is how it tells those apart.
+- =Component= is a renderable piece of UI. It exposes the same =Render= method as =templ.Component=, {{{missing(and a Tree method reporting the statics and dynamics behind that markup)}}}.
 
 =Ctx= contains nothing yet. Mount takes one anyway, so its signature
 stays the same when the request, its context and the =Connected= method

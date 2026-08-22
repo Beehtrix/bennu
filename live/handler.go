@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/tree"
 )
 
 // newPageHandler is the actual handler implementation shared by the generic
@@ -29,8 +30,10 @@ func newPageHandler(
 			http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+		id := "phx-" + token()
+		app.trees.put(id, tree.New([]string{inner.String()}))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
-		_, _ = io.WriteString(w, container(inner.String()))
+		_, _ = io.WriteString(w, layout(container(id, inner.String())))
 	})
 }

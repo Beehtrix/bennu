@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" font-family="Helvetica, Arial, sans-serif">
+  <text x="26" y="66" font-size="22" fill="#64748B" font-family="Menlo, Consolas, monospace">[</text>
+  <rect x="46" y="40" width="64" height="36" rx="8" fill="#DBEAFE" stroke="#2563EB"/>
+  <text x="78" y="63" text-anchor="middle" font-size="13" fill="#1E40AF" font-family="Menlo, Consolas, monospace">"4"</text>
+  <text x="118" y="66" font-size="16" fill="#64748B" font-family="Menlo, Consolas, monospace">,</text>
+  <rect x="130" y="40" width="64" height="36" rx="8" fill="#DBEAFE" stroke="#2563EB"/>
+  <text x="162" y="63" text-anchor="middle" font-size="13" fill="#1E40AF" font-family="Menlo, Consolas, monospace">"8"</text>
+  <text x="202" y="66" font-size="16" fill="#64748B" font-family="Menlo, Consolas, monospace">,</text>
+  <rect x="214" y="40" width="170" height="36" rx="8" fill="#FEF3C7" stroke="#F59E0B"/>
+  <text x="299" y="63" text-anchor="middle" font-size="13" fill="#B45309" font-family="Menlo, Consolas, monospace">"lv:phx-abc"</text>
+  <text x="392" y="66" font-size="16" fill="#64748B" font-family="Menlo, Consolas, monospace">,</text>
+  <rect x="404" y="40" width="110" height="36" rx="8" fill="#D1FAE5" stroke="#059669"/>
+  <text x="459" y="63" text-anchor="middle" font-size="13" fill="#065F46" font-family="Menlo, Consolas, monospace">"event"</text>
+  <text x="522" y="66" font-size="16" fill="#64748B" font-family="Menlo, Consolas, monospace">,</text>
+  <rect x="534" y="40" width="150" height="36" rx="8" fill="#F1F5F9" stroke="#94A3B8"/>
+  <text x="609" y="63" text-anchor="middle" font-size="13" fill="#475569" font-family="Menlo, Consolas, monospace">{ payload }</text>
+  <text x="694" y="66" font-size="22" fill="#64748B" font-family="Menlo, Consolas, monospace">]</text>
+
+  <line x1="78" y1="76" x2="78" y2="128" stroke="#CBD5E1"/>
+  <text x="78" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#1E40AF">join_ref</text>
+  <text x="78" y="162" text-anchor="middle" font-size="11" fill="#64748B">which channel session</text>
+  <text x="78" y="176" text-anchor="middle" font-size="11" fill="#64748B">this belongs to</text>
+
+  <line x1="162" y1="76" x2="162" y2="200" stroke="#CBD5E1"/>
+  <text x="162" y="218" text-anchor="middle" font-size="13" font-weight="bold" fill="#1E40AF">ref</text>
+  <text x="162" y="234" text-anchor="middle" font-size="11" fill="#64748B">matches reply to request</text>
+
+  <line x1="299" y1="76" x2="299" y2="128" stroke="#CBD5E1"/>
+  <text x="299" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#B45309">topic</text>
+  <text x="299" y="162" text-anchor="middle" font-size="11" fill="#64748B">which conversation</text>
+
+  <line x1="459" y1="76" x2="459" y2="200" stroke="#CBD5E1"/>
+  <text x="459" y="218" text-anchor="middle" font-size="13" font-weight="bold" fill="#065F46">event</text>
+  <text x="459" y="234" text-anchor="middle" font-size="11" fill="#64748B">what kind of message</text>
+
+  <line x1="609" y1="76" x2="609" y2="128" stroke="#CBD5E1"/>
+  <text x="609" y="146" text-anchor="middle" font-size="13" font-weight="bold" fill="#475569">payload</text>
+  <text x="609" y="162" text-anchor="middle" font-size="11" fill="#64748B">the actual content</text>
+</svg>

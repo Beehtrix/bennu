@@ -11,11 +11,13 @@ import (
 )
 
 // App is shared by a group of live pages.
-type App struct{}
+type App struct {
+	trees *registry
+}
 
 // NewApp creates an [App].
 func NewApp() App {
-	return App{}
+	return App{trees: newRegistry()}
 }
 
 // Assets serves the embedded client bundles. A request for

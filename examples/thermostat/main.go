@@ -7,7 +7,7 @@ import (
     "net/http"
 
     "github.com/bilus/live-templ/live"
-    "github.com/bilus/live-templ/live/backend/chanbackend" // TODO: Better package name.
+    "github.com/bilus/live-templ/live/backend/chanbackend"
 )
 
 func main() {

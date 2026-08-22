@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 200" font-family="Helvetica, Arial, sans-serif">
+  <text x="63" y="40" font-size="12" font-family="Menlo, Consolas, monospace" fill="#334155">{"status":"ok","response":{"rendered":<tspan fill="#1E40AF">{"s":["Hello world"]}</tspan>,"liveview_version":"1.2.8"}}</text>
+
+  <path d="M 336.6 56 v 8 h 151.2 v -8" stroke="#2563EB" fill="none" stroke-width="1.5"/>
+  <text x="412" y="82" text-anchor="middle" font-size="12" font-weight="bold" fill="#1E40AF">the tree: statics only</text>
+
+  <path d="M 250.2 96 v 8 h 439.2 v -8" stroke="#F59E0B" fill="none" stroke-width="1.5"/>
+  <text x="470" y="122" text-anchor="middle" font-size="12" font-weight="bold" fill="#B45309">response</text>
+
+  <path d="M 63 136 v 8 h 633.6 v -8" stroke="#94A3B8" fill="none" stroke-width="1.5"/>
+  <text x="380" y="162" text-anchor="middle" font-size="12" font-weight="bold" fill="#475569">payload, slot five of the frame</text>
+</svg>

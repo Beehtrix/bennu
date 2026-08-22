@@ -52,7 +52,7 @@ process. livetempl runs each live page on a pluggable execution backend
 (goroutines and channels, or ergo actors; pick one with
 =live.WithBackend=). Either way, one browser tab maps to one isolated
 live page, and a crash in one page never affects another. See
-[[../server/error-handling.md][Error handling]]. (TODO)
+[[TODO][Error handling]].
 #+end_quote
 
 ** Example
@@ -61,7 +61,7 @@ live page, and a crash in one page never affects another. See
 :END:
 livetempl is a Go library. To use it, add the =livetempl= module to your =go.mod=
 and install the two code generation tools it builds on: [[https://templ.guide][templ]] (=templ= on your
-PATH) and livetempl's own generator (=livetempl/cmd/livegen=). (TODO)
+PATH) and livetempl's own generator (=livetempl/cmd/livegen=), which does not exist yet.
 
 The behavior of a live page is defined by a state struct, its handler methods, a
 templ template, and a mount closure. Let's see an example. Write the two files
@@ -153,7 +153,7 @@ import (
     "net/http"
 
     "github.com/bilus/live-templ/live"
-    "github.com/bilus/live-templ/live/backend/chanbackend" // TODO: Better package name.
+    "github.com/bilus/live-templ/live/backend/chanbackend"
 )
 
 func main() {
@@ -173,7 +173,6 @@ func main() {
 #+end_src
 
 #+begin_quote
-TODO: Think of a better API for installing the standard app routes.
 #+end_quote
 
 See the example project here: [[examples/thermostat]].
@@ -376,12 +375,6 @@ $ templ generate
 $ livegen thermostat.templ
 #+end_src
 
-TODO: Should livegen invoke templ?
 
 For a structured example, read =examples/counter= and =examples/todomvc= in the
-repository.  (TODO)
-
-
-TODO: Talk about components, including nested components (or create a guide)
-
-#+INCLUDE: "GUIDES_TOC.org"
+repository.

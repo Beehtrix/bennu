@@ -3,7 +3,7 @@
 :CUSTOM_ID: guides
 :END:
 This documentation is split into three categories . We have the API reference in
-the Go package documentation, that's where you will learn more about the =live= (TODO: Link to pkg)
+the Go package documentation, that's where you will learn more about the =live=
 package, the generated code, and so on. livetempl also has many guides to help you on your journey,
 there's also documentation fully covering the implementation.
 

@@ -9,10 +9,10 @@ import (
 )
 
 // container wraps markup in the boot div.
-func container(inner string) string {
+func container(id, inner string) string {
 	return fmt.Sprintf(
-		`<div id="phx-%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
-		token(), token(), token(), inner)
+		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
+		id, token(), token(), inner)
 }
 
 // token is random hex, sixteen bytes.
