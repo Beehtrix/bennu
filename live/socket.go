@@ -3,12 +3,11 @@
 package live
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
-	"sync"
 
 	"github.com/gorilla/websocket"
 
@@ -16,27 +15,38 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// registry holds one tree per live page.
-type registry struct {
-	mu    sync.Mutex
-	trees map[string]*tree.Tree
-}
-
-func newRegistry() *registry {
-	return &registry{trees: map[string]*tree.Tree{}}
-}
-
-func (r *registry) put(id string, t *tree.Tree) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.trees[id] = t
-}
-
-func (r *registry) get(id string) (*tree.Tree, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	t, ok := r.trees[id]
-	return t, ok
+// join answers a phx_join: verify the token, find the route, render the page
+// again, and encode the tree the client boots from.
+func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
+	var payload struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal(f.Payload, &payload); err != nil {
+		return nil, fmt.Errorf("join payload: %w", err)
+	}
+	claims, err := verifySession(app.secret, payload.Session)
+	if err != nil {
+		return nil, err
+	}
+	page, ok := app.routes.get(claims.Route)
+	if !ok {
+		return nil, fmt.Errorf("unknown route %q", claims.Route)
+	}
+	// Mount sees the URL from the token. The payload has a url of its own,
+	// but the client controls that one, so it is ignored.
+	req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
+	}
+	inner, err := render(page, newCtx(ctx, req, true))
+	if err != nil {
+		return nil, err
+	}
+	wire, err := tree.New([]string{inner}).MarshalJSON()
+	if err != nil {
+		return nil, fmt.Errorf("encode tree: %w", err)
+	}
+	return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
 }
 
 // The handler with the above logic is provided by the =Socket= method of an =App=.
@@ -66,13 +76,13 @@ func (app App) Socket() http.Handler {
 			}
 			response := json.RawMessage(`{}`)
 			if f.Event == "phx_join" {
-				if t, ok := app.trees.get(strings.TrimPrefix(f.Topic, "lv:")); ok {
-					wire, err := t.MarshalJSON()
-					if err != nil {
-						log.Println("encode tree:", err)
-						return
-					}
-					response = fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire)
+				rendered, err := app.join(r.Context(), f)
+				if err != nil {
+					// an unanswerable join is the client's problem; the socket
+					// stays up and the reply says nothing
+					log.Println("join:", err)
+				} else {
+					response = rendered
 				}
 			}
 			out, err := json.Marshal(channel.Reply(f, response))

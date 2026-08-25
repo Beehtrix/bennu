@@ -41,7 +41,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 					t.Fatalf("panics = %v, want %v", got, tc.panics)
 				}
 			}()
-			live.NewApp().Handler(tc.page, tc.mount)
+			live.NewApp().Handler("probe", tc.page, tc.mount)
 		})
 	}
 }

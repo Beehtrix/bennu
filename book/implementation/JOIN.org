@@ -4,11 +4,11 @@ After dead render, the page goes live over a WebSocket. The client connects,
 joins the component's topic, and receives the rendered tree in JSON format.
 First, it's the full tree. Following that, it's only diffs.
 
-The spec drives the whole exchange with the same hello page. It loads
-the page, waits for the client to report itself connected, and then checks that
-the markup is untouched. A join that changes nothing is the point: the tree the
-server sends has to stitch back to the DOM the dead render already produced, so
-the observer records no mutation.
+The spec tests the exchange with the same hello page as in the last chapter. It
+loads the page, waits for the client to report itself connected, and then checks
+that the markup is untouched. A join that changes nothing is the point: the tree
+the server sends has to perfectly match the DOM the dead render already produced
+during the initial request, so the observer records no mutation.
 
 #+name: join-spec
 #+begin_src js :tangle e2e/tests/join.spec.js
@@ -154,13 +154,13 @@ for {
 	}
 	response := json.RawMessage(`{}`)
 	if f.Event == "phx_join" {
-		if t, ok := app.trees.get(strings.TrimPrefix(f.Topic, "lv:")); ok {
-			wire, err := t.MarshalJSON()
-			if err != nil {
-				log.Println("encode tree:", err)
-				return
-			}
-			response = fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire)
+		rendered, err := app.join(r.Context(), f)
+		if err != nil {
+			// an unanswerable join is the client's problem; the socket
+			// stays up and the reply says nothing
+			log.Println("join:", err)
+		} else {
+			response = rendered
 		}
 	}
 	out, err := json.Marshal(channel.Reply(f, response))
@@ -174,20 +174,24 @@ for {
 }
 #+end_src
 
+The client sends the session token in the join payload. The server verifies
+the signature, reads the route name out of the token, and looks that route up
+in the table written at registration. Then it renders the page a second time.
 
-The join finds the tree by container id, so the dead render has to leave it
-somewhere. An =App= holds one registry for all of its pages.
+Rendering twice is what this costs. In exchange the server keeps nothing per
+page: everything a join needs is in the token and in the route table, so any
+process holding the secret can answer one. A browser that reconnects to a
+different machine behind a load balancer is answered like any other join.
 
 #+begin_src go :tangle live/socket.go :exports none
 package live
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
-	"sync"
 
 	"github.com/gorilla/websocket"
 
@@ -196,35 +200,85 @@ import (
 )
 #+end_src
 
-#+name: live-registry
-#+begin_src go :tangle live/socket.go
-// registry holds one tree per live page.
-type registry struct {
-	mu    sync.Mutex
-	trees map[string]*tree.Tree
-}
+Verifying reverses the signing. It recomputes the HMAC over the payload and
+compares, in constant time, before it trusts a single field. A token that
+fails any step is a token from another server, or a forged one, and either
+way the claims inside it are worthless.
 
-func newRegistry() *registry {
-	return &registry{trees: map[string]*tree.Tree{}}
-}
-
-func (r *registry) put(id string, t *tree.Tree) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.trees[id] = t
-}
-
-func (r *registry) get(id string) (*tree.Tree, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	t, ok := r.trees[id]
-	return t, ok
+#+name: verify-session
+#+begin_src go :tangle live/session.go
+// verifySession checks the signature and returns the claims it protects.
+func verifySession(secret []byte, token string) (sessionClaims, error) {
+	var c sessionClaims
+	enc := base64.RawURLEncoding
+	body, sig, ok := strings.Cut(token, ".")
+	if !ok {
+		return c, errors.New("malformed session token")
+	}
+	payload, err := enc.DecodeString(body)
+	if err != nil {
+		return c, fmt.Errorf("session token payload: %w", err)
+	}
+	want, err := enc.DecodeString(sig)
+	if err != nil {
+		return c, fmt.Errorf("session token signature: %w", err)
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(payload)
+	if !hmac.Equal(want, mac.Sum(nil)) {
+		return c, errors.New("session token signature mismatch")
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return c, fmt.Errorf("session token claims: %w", err)
+	}
+	return c, nil
 }
 #+end_src
 
-Nothing removes an entry, so every page served leaks one tree. A live page
-whose socket closes should drop its entry, and that needs the socket to know
-which id it joined.
+The join itself is one function. An actor will own exactly this work once
+each connection gets one, so the function takes its inputs as arguments and
+touches no state outside the =App=.
+
+#+name: app-join
+#+begin_src go :tangle live/socket.go
+// join answers a phx_join: verify the token, find the route, render the page
+// again, and encode the tree the client boots from.
+func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
+	var payload struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal(f.Payload, &payload); err != nil {
+		return nil, fmt.Errorf("join payload: %w", err)
+	}
+	claims, err := verifySession(app.secret, payload.Session)
+	if err != nil {
+		return nil, err
+	}
+	page, ok := app.routes.get(claims.Route)
+	if !ok {
+		return nil, fmt.Errorf("unknown route %q", claims.Route)
+	}
+	// Mount sees the URL from the token. The payload has a url of its own,
+	// but the client controls that one, so it is ignored.
+	req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
+	}
+	inner, err := render(page, newCtx(ctx, req, true))
+	if err != nil {
+		return nil, err
+	}
+	wire, err := tree.New([]string{inner}).MarshalJSON()
+	if err != nil {
+		return nil, fmt.Errorf("encode tree: %w", err)
+	}
+	return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
+}
+#+end_src
+
+The tree here holds one static and no dynamics: the whole page as a single
+string. Splitting markup into slots is what makes diffs small, and that comes
+later.
 
 The handler with the above logic is provided by the =Socket= method of an =App=.
 
@@ -236,6 +290,142 @@ func (app App) Socket() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<<app-socket>>
 	})
+}
+#+end_src
+
+A Go test drives that exchange without a browser. It serves one page, reads
+the container id and the session token out of the dead render, then joins on
+a real socket and reads the reply.
+
+What it fixes is the reply payload. The client caches the statics it receives
+here and stitches them back into HTML on every later diff, so a static has to
+equal the markup the dead render already put on the page. A reply that
+differs by one character shows up in a browser as a mutation on join, and by
+then the cause is several layers away.
+
+The test compares the decoded statics, not the raw bytes of the reply. The
+tree encoder keeps markup raw, and then the frame encoder escapes the angle
+brackets again on its way out, so =<h1>= travels as =\u003ch1\u003e=. JSON
+decoding reverses that, and the client sees the original markup either way.
+
+#+begin_src go :tangle live/join_test.go :exports none
+package live_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+)
+
+type greeting struct{}
+
+func greetingPage(*greeting) component.Component {
+	return component.New(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
+		return err
+	}, nil)
+}
+
+func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
+#+end_src
+
+#+name: TestJoinRepliesWithStatics
+#+begin_src go :tangle live/join_test.go :comments org
+func TestJoinRepliesWithStatics(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle("GET /hello", app.Handler("hello", greetingPage, mountGreeting))
+	mux.Handle("GET /live/websocket", app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string `json:"status"`
+		Response struct {
+			Rendered json.RawMessage `json:"rendered"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" {
+		t.Fatalf("join replied %q, want ok", reply.Status)
+	}
+	var rendered struct {
+		Statics []string `json:"s"`
+	}
+	if err := json.Unmarshal(reply.Response.Rendered, &rendered); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"<h1>Hello, world!</h1>"}
+	if !slices.Equal(rendered.Statics, want) {
+		t.Fatalf("statics = %q, want %q", rendered.Statics, want)
+	}
+}
+#+end_src
+
+The helper reads what a browser would read: the container id becomes the
+topic, and the session token goes back in the join payload.
+
+#+begin_src go :tangle live/join_test.go
+// deadRender fetches the page and returns the container id and the session
+// token the client echoes back.
+func deadRender(t *testing.T, url string) (id, session string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return match(t, `id="(phx-[^"]+)"`, body), match(t, `data-phx-session="([^"]+)"`, body)
+}
+
+func match(t *testing.T, pattern string, body []byte) string {
+	t.Helper()
+	m := regexp.MustCompile(pattern).FindSubmatch(body)
+	if m == nil {
+		t.Fatalf("no %s in the dead render", pattern)
+	}
+	return string(m[1])
 }
 #+end_src
 
@@ -362,7 +552,6 @@ if f.Payload == nil {
 return json.Marshal(parts)
 #+end_src
 
-
 #+begin_src go :tangle channel/frame_test.go :exports none
 package channel_test
 
@@ -407,7 +596,6 @@ func TestFrameRoundTrip(t *testing.T) {
 	}
 }
 #+end_src
-
 
 Reply wraps a raw response payload in the ok phx_reply envelope, echoing the
 refs and topic of the frame.

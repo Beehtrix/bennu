@@ -19,24 +19,46 @@ The topic identifies the channel: ~lv:<container-id>~ for a component, ~phoenix~
 for heartbeats. The diff for a client event goes back in the reply to that
 event. A render the server starts on its own arrives as a separate diff message.
 
-Each live page has its own route. Providing handlers for these routes in the
+Each live page has its own route. Providing handlers for these routes is the
 responsibility of the =App= type in the =live= package. Its methods return the HTTP
 handlers for your own mux.
+
+An =App= holds two things its pages share. The route table records what each
+registered page needs to render itself, and the secret signs the session
+tokens that name those routes.
+
+The table is there because the two halves of a visit arrive at different
+URLs. The dead render handler sits on the page's own route, so it knows which
+live page the browser asked for. The socket handler sits on /live/websocket,
+and every page in the app connects through that one URL, so it has no idea
+which page a given connection belongs to. The route name inside the session
+token is how the first handler tells the second.
 
 #+name: app-type
 #+begin_src go
 // App is shared by a group of live pages.
 type App struct {
-	trees *registry
+	// secret signs session tokens.
+	//
+	// TODO(bilus): persist it. A secret generated per App dies with the
+	// process, so a restart invalidates every token in every open tab, and
+	// two machines behind a load balancer reject each other's tokens.
+	secret []byte
+	routes *routes
 }
 
 // NewApp creates an [App].
 func NewApp() App {
-	return App{trees: newRegistry()}
+	secret := make([]byte, 32)
+	// crypto/rand.Read is documented never to fail.
+	_, _ = rand.Read(secret)
+	return App{secret: secret, routes: newRoutes()}
 }
 #+end_src
 
-There are two versions of the =Handler= method. One is a generic method, providing compile-time type safety, and it kicks in when the user of the library uses Go 1.27 or later. The other works for older Go versions.
+There are two versions of the =Handler= method. One is a generic method, providing
+compile-time type safety, and it kicks in when the user of the library uses Go
+1.27 or later. The other works for older Go versions.
 
 #+name: handler-go127
 #+begin_src go :tangle live/handler_go127.go
@@ -50,14 +72,18 @@ import (
 	"github.com/bilus/live-templ/component"
 )
 
-// Handler serves a stateful live page. Mount runs on the GET, on the
-// join, and on every reconnect, so it must be safe to repeat.
+// Handler serves a stateful live page under the given id. The id names the
+// page in its session tokens and roots the ids of everything the page
+// renders, so it must be unique within the App and stable across builds.
+// Mount runs on the GET, on the join, and on every reconnect, so it must be
+// safe to repeat.
 func (app App) Handler[T any](
+	id string,
 	page func(*T) component.Component,
 	mount func(Ctx) (*T, error),
 	options ...Option,
 ) http.Handler {
-	return newPageHandler(app,
+	return newPageHandler(app, id,
 		func(state any) component.Component { return page(state.(*T)) },
 		func(ctx Ctx) (any, error) { return mount(ctx) },
 		options)
@@ -67,6 +93,7 @@ func (app App) Handler[T any](
 The version aimed at older Go compilers, checks its arguments at runtime, it
 also calls the passed functions using reflection, so it's slower.
 
+#+name: handler-pre127
 #+begin_src go :tangle live/handler_pre127.go :noweb yes
 //go:build !go1.27
 
@@ -80,10 +107,12 @@ import (
 	"github.com/bilus/live-templ/component"
 )
 
-// Handler serves a stateful live page: page maps the state struct to its
-// live.Component, mount builds the state. Mount runs on the HTTP GET, again
-// on the WebSocket join, and again on every reconnect; tab state lives only
-// as long as the socket.
+// Handler serves a stateful live page under the given id: page maps the state
+// struct to its live.Component, mount builds the state. The id names the page
+// in its session tokens and roots the ids of everything the page renders, so
+// it must be unique within the App and stable across builds. Mount runs on the
+// HTTP GET, again on the WebSocket join, and again on every reconnect; tab
+// state lives only as long as the socket.
 //
 // This is the pre-go1.27 form: Go methods could not have type parameters before
 // 1.27, so page and mount are typed `any` here and validated by reflection when
@@ -91,7 +120,7 @@ import (
 // func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
 // 1.27+ this method is generic and the same call sites are checked by the
 // compiler instead.
-func (app App) Handler(page any, mount any, options ...Option) http.Handler {
+func (app App) Handler(id string, page any, mount any, options ...Option) http.Handler {
 	<<handler-runtime-checks>>
 	pageFn := func(state any) component.Component {
 		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(component.Component)
@@ -104,7 +133,7 @@ func (app App) Handler(page any, mount any, options ...Option) http.Handler {
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, pageFn, mountFn, options)
+	return newPageHandler(app, id, pageFn, mountFn, options)
 }
 #+end_src
 
@@ -173,33 +202,36 @@ func TestHandlerArgumentShapes(t *testing.T) {
 					t.Fatalf("panics = %v, want %v", got, tc.panics)
 				}
 			}()
-			live.NewApp().Handler(tc.page, tc.mount)
+			live.NewApp().Handler("probe", tc.page, tc.mount)
 		})
 	}
 }
 #+end_src
 
-The actual handler implementation is delegated to the =newPageHandler= function. It is not a method so it can be generic in all modern Go versions.
+The actual handler implementation is delegated to the =newPageHandler= function.
+It is not a method so it can be generic in all modern Go versions.
 
 #+begin_src go :tangle live/handler.go :exports none
 package live
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
 #+name: new-page-handler
 #+begin_src go :tangle live/handler.go :noweb yes
 // newPageHandler is the actual handler implementation shared by the generic
-// (go1.27) and reflective (earlier) forms of App.Handler.
+// (go1.27) and reflective (earlier) forms of App.Handler. The id names the
+// page in its session tokens and roots the ids it renders.
 func newPageHandler(
 	app App,
+	id string,
 	pageFn func(any) component.Component,
 	mount func(Ctx) (any, error),
 	options []Option,
@@ -214,6 +246,7 @@ func newPageHandler(
 package live
 
 import (
+	"crypto/rand"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -226,12 +259,20 @@ import (
 
 Two more types belong to =App=. Red marks what is absent.
 
-- =Ctx= is what a mount closure receives: {{{missing(the request behind the page)}}} and {{{missing(a Connected method reporting whether a socket exists)}}}. Mount runs on the GET, on the join, and on every reconnect, and =Ctx= is how it tells those apart.
-- =Component= is a renderable piece of UI. It exposes the same =Render= method as =templ.Component=, {{{missing(and a Tree method reporting the statics and dynamics behind that markup)}}}.
+- =Ctx= is what a mount closure receives. Mount runs on the GET, on the join, and
+  on every reconnect, and =Ctx= is how it tells those runs apart.
+  {{{missing(The page id also reaches the Ctx as the component id of the page
+  component. Ctx.WithID extends that id at composition sites.)}}}
+- =Component= is a renderable piece of UI. It exposes the same =Render= method as
+  =templ.Component=, and a =Tree= method reporting the statics and dynamics behind
+  that markup. {{{missing(No component splits its markup into slots. Every tree it
+  returns holds one static.)}}}
 
-=Ctx= contains nothing yet. Mount takes one anyway, so its signature
-stays the same when the request, its context and the =Connected= method
-arrive with the join.
+=Ctx= holds the request the page was rendered for, and reports whether a
+socket is open. The dead render builds one from the live HTTP request. The
+join has no HTTP request of its own, so it rebuilds one from the URL inside
+the session token, and mount cannot tell the difference except by asking
+=Connected=. Guard side effects with it: mount runs at least twice per visit.
 
 #+name: live-options
 #+begin_src go :tangle live/option.go
@@ -245,11 +286,34 @@ type Option func()
 #+begin_src go :tangle live/ctx.go
 package live
 
+import (
+	"context"
+	"net/http"
+)
+
 // Ctx is what a mount receives.
-type Ctx struct{}
+type Ctx struct {
+	context.Context
+
+	// Request dead-rendered the page. On a join it is rebuilt from the URL
+	// in the session token, so it has that request's URL and nothing else.
+	Request *http.Request
+
+	connected bool
+}
+
+// Connected reports whether a socket is open: false on the dead render,
+// true on a join. Guard side effects with it.
+func (c Ctx) Connected() bool { return c.connected }
+
+// newCtx builds the Ctx for one mount run.
+func newCtx(ctx context.Context, r *http.Request, connected bool) Ctx {
+	return Ctx{Context: ctx, Request: r, connected: connected}
+}
 #+end_src
 
-=Component= implements the same =Render= method that =templ.Component= exposes. It will also have a method for generating render trees later.
+=Component= implements the same =Render= method that =templ.Component= exposes plus a
+method for generating render trees.
 
 #+name: component-type
 #+begin_src go :tangle component/component.go
@@ -258,16 +322,23 @@ package component
 import (
 	"context"
 	"io"
+
+	"github.com/bilus/live-templ/tree"
 )
 
 // Component is a renderable piece of UI.
 type Component struct {
 	render func(ctx context.Context, w io.Writer) error
+	build  func(ctx context.Context) (*tree.Tree, error)
 }
 
-// New wraps a render function.
-func New(render func(ctx context.Context, w io.Writer) error) Component {
-	return Component{render: render}
+// New pairs a render function with the split behind the same markup. A nil
+// build means the markup has no slots, and Tree then answers with one static.
+func New(
+	render func(ctx context.Context, w io.Writer) error,
+	build func(ctx context.Context) (*tree.Tree, error),
+) Component {
+	return Component{render: render, build: build}
 }
 
 // Render streams the component's markup.
@@ -276,5 +347,14 @@ func (c Component) Render(ctx context.Context, w io.Writer) error {
 		return nil
 	}
 	return c.render(ctx, w)
+}
+
+// Tree generates the render tree from the markup; the join payload sent over
+// a WebSocket is built from it.
+func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
+	if c.build == nil {
+		return tree.New([]string{""}), nil
+	}
+	return c.build(ctx)
 }
 #+end_src

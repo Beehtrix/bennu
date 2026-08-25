@@ -5,3 +5,4 @@
 #+INCLUDE: "implementation/BIG_PICTURE.org"
 #+INCLUDE: "implementation/DEAD_RENDER.org"
 #+INCLUDE: "implementation/JOIN.org"
+#+INCLUDE: "implementation/DYNAMICS.org"

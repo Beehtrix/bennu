@@ -12,7 +12,7 @@ import (
 func main() {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle("GET /hello", app.Handler(helloComponent, mountHello))
+	mux.Handle("GET /hello", app.Handler("hello", helloComponent, mountHello))
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
 	mux.Handle("GET /live/websocket", app.Socket())
 	log.Println("fixture server on http://127.0.0.1:4004")

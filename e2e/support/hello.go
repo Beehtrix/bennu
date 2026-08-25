@@ -10,7 +10,7 @@ import (
 type hello struct{}
 
 func helloComponent(*hello) component.Component {
-	return component.New(helloPage().Render)
+	return component.New(helloPage().Render, nil)
 }
 
 func mountHello(live.Ctx) (*hello, error) {

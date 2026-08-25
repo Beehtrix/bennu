@@ -23,8 +23,7 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 }
 
 // TestMarshalHTMLRejectsUnknownDynamic requires every tree dynamic to be a
-// pre-escaped string. Any other type is a mistake at the call site, and an error
-// is safer than unescaped markup on the page.
+// pre-escaped string.
 func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
 	tr := tree.New([]string{"<p>", "</p>"})
 	tr.Set(0, 42)
@@ -33,10 +32,10 @@ func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
 	}
 }
 
-// TestMarshalAgreeWithHTML requires both marshalers to describe the same page.
-// The client stitches the statics and dynamics it receives and compares the
-// result against the DOM the dead render produced, so any disagreement between
-// the two outputs appears in a browser as a mutation on join.
+// TestMarshalAgreeWithHTML requires both marshalers, HTML and render tree JSON, to
+// match. The client stitches the statics and dynamics it receives and compares the
+// result against the DOM the dead render produced, so any disagreement between the
+// two outputs appears in a browser as a mutation on join.
 func TestMarshalAgreeWithHTML(t *testing.T) {
 	tests := []struct {
 		name    string

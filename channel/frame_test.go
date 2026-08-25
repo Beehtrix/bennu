@@ -11,8 +11,7 @@ import (
 
 // TestFrameRoundTrip requires decoding and encoding to return the original bytes.
 // The client and the server exchange frames in both directions, so a codec that
-// loses a slot, or fills an empty one, breaks a conversation that looked fine in
-// one direction.
+// loses a slot, or fills an empty one, is incorrect.
 func TestFrameRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string
@@ -42,7 +41,7 @@ func TestFrameRoundTrip(t *testing.T) {
 
 // TestHeartbeatRoundTrip checks that an empty join_ref is a null on the wire in
 // both directions. The client reads frame slots by position, and an empty string
-// is not a null.
+// is not the same as a null.
 func TestHeartbeatRoundTrip(t *testing.T) {
 	var f channel.Frame
 	if err := json.Unmarshal([]byte(`[null,"12","phoenix","heartbeat",{}]`), &f); err != nil {
@@ -62,8 +61,7 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 }
 
 // TestServerPushHasNullRef requires a server-initiated frame to encode a join_ref
-// and a null ref. The client reads frame slots by position, and the null ref
-// marks the frame as a push rather than a reply.
+// and a null ref to mark the frame as a push rather than a reply.
 func TestServerPushHasNullRef(t *testing.T) {
 	f := channel.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
 		Payload: json.RawMessage(`{"0":"1"}`)}

@@ -5,6 +5,7 @@
 package live
 
 import (
+	"crypto/rand"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -12,12 +13,21 @@ import (
 
 // App is shared by a group of live pages.
 type App struct {
-	trees *registry
+	// secret signs session tokens.
+	//
+	// TODO(bilus): persist it. A secret generated per App dies with the
+	// process, so a restart invalidates every token in every open tab, and
+	// two machines behind a load balancer reject each other's tokens.
+	secret []byte
+	routes *routes
 }
 
 // NewApp creates an [App].
 func NewApp() App {
-	return App{trees: newRegistry()}
+	secret := make([]byte, 32)
+	// crypto/rand.Read is documented never to fail.
+	_, _ = rand.Read(secret)
+	return App{secret: secret, routes: newRoutes()}
 }
 
 // Assets serves the embedded client bundles. A request for

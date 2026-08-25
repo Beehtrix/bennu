@@ -12,10 +12,12 @@ import (
 	"github.com/bilus/live-templ/component"
 )
 
-// Handler serves a stateful live page: page maps the state struct to its
-// live.Component, mount builds the state. Mount runs on the HTTP GET, again
-// on the WebSocket join, and again on every reconnect; tab state lives only
-// as long as the socket.
+// Handler serves a stateful live page under the given id: page maps the state
+// struct to its live.Component, mount builds the state. The id names the page
+// in its session tokens and roots the ids of everything the page renders, so
+// it must be unique within the App and stable across builds. Mount runs on the
+// HTTP GET, again on the WebSocket join, and again on every reconnect; tab
+// state lives only as long as the socket.
 //
 // This is the pre-go1.27 form: Go methods could not have type parameters before
 // 1.27, so page and mount are typed `any` here and validated by reflection when
@@ -23,7 +25,7 @@ import (
 // func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
 // 1.27+ this method is generic and the same call sites are checked by the
 // compiler instead.
-func (app App) Handler(page any, mount any, options ...Option) http.Handler {
+func (app App) Handler(id string, page any, mount any, options ...Option) http.Handler {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
 	componentType := reflect.TypeFor[component.Component]()
@@ -51,5 +53,5 @@ func (app App) Handler(page any, mount any, options ...Option) http.Handler {
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, pageFn, mountFn, options)
+	return newPageHandler(app, id, pageFn, mountFn, options)
 }
