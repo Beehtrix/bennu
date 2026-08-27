@@ -14,7 +14,7 @@ import (
 
 // sessionClaims is the token's content. Identity only, never view state.
 type sessionClaims struct {
-	Route string `json:"r"`
+	Path string `json:"p"`
 	URL   string `json:"u"`
 }
 

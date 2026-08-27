@@ -55,16 +55,16 @@ One of the jobs =live.App= has is serving the required assets.
 
 #+name: app-assets
 #+begin_src go
-// Assets serves the embedded client bundles. A request for
-// /assets/phoenix.min.js returns the pinned phoenix build. The handler is
-// served under assets/ already, so use http.StripPrefix.
-func (App) Assets() http.Handler {
+// Assets serves the embedded client bundles and the pattern to mount them
+// under: mux.Handle(app.Assets()). A request for /assets/phoenix.min.js
+// returns the pinned phoenix build.
+func (App) Assets() (string, http.Handler) {
 	sub, err := fs.Sub(assets, "assets")
 	if err != nil {
 		// the embedded tree always contains assets/
 		panic(err)
 	}
-	return http.FileServer(http.FS(sub))
+	return "GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub)))
 }
 
 // assets holds the two client bundles, compiled in from live/assets.
@@ -241,8 +241,8 @@ touches no state outside the =App=.
 
 #+name: app-join
 #+begin_src go :tangle live/socket.go
-// join answers a phx_join: verify the token, find the route, render the page
-// again, and encode the tree the client boots from.
+// join answers a phx_join: verify the token, find the page by its path,
+// render it again, and encode the tree the client boots from.
 func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
 	var payload struct {
 		Session string `json:"session"`
@@ -254,9 +254,9 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 	if err != nil {
 		return nil, err
 	}
-	page, ok := app.routes.get(claims.Route)
+	page, ok := app.routes.get(claims.Path)
 	if !ok {
-		return nil, fmt.Errorf("unknown route %q", claims.Route)
+		return nil, fmt.Errorf("unknown page %q", claims.Path)
 	}
 	// Mount sees the URL from the token. The payload has a url of its own,
 	// but the client controls that one, so it is ignored.
@@ -282,12 +282,14 @@ later.
 
 The handler with the above logic is provided by the =Socket= method of an =App=.
 
+#+name: socket-method
 #+begin_src go :tangle live/socket.go :comments org :noweb yes
 var upgrader websocket.Upgrader
 
-// Socket returns the handler for the client's WebSocket connection.
-func (app App) Socket() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// Socket returns the WebSocket handler and the pattern to mount it under:
+// mux.Handle(app.Socket()).
+func (app App) Socket() (string, http.Handler) {
+	return "GET /live/websocket", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<<app-socket>>
 	})
 }
@@ -346,8 +348,8 @@ func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
 func TestJoinRepliesWithStatics(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle("GET /hello", app.Handler("hello", greetingPage, mountGreeting))
-	mux.Handle("GET /live/websocket", app.Socket())
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

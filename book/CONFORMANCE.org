@@ -77,7 +77,7 @@ Here are the live pages used for tests:
 
 #+name: conformance-test-routes
 #+begin_src go
-mux.Handle("GET /hello", app.Handler("hello", helloComponent, mountHello))
+mux.Handle(app.Handler("/hello", helloComponent, mountHello))
 #+end_src
 
 Additionally, every livetempl server needs these routes. The first one
@@ -86,8 +86,8 @@ once there is a protocol to speak.
 
 #+name: live-templ-routes
 #+begin_src go
-mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
-mux.Handle("GET /live/websocket", app.Socket())
+mux.Handle(app.Assets())
+mux.Handle(app.Socket())
 #+end_src
 
 The two helpers are adapted from the Phoenix suite. They ensure tests fail if there are unhandled JS errors

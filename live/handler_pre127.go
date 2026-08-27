@@ -12,10 +12,10 @@ import (
 	"github.com/bilus/live-templ/component"
 )
 
-// Handler serves a stateful live page under the given id: page maps the state
-// struct to its live.Component, mount builds the state. The id names the page
-// in its session tokens and roots the ids of everything the page renders, so
-// it must be unique within the App and stable across builds. Mount runs on the
+// Handler serves a stateful live page at path: page maps the state
+// struct to its live.Component, mount builds the state. The path identifies
+// the page in its session tokens, and its hash is the id of the container the
+// page renders into, so two pages cannot share one. Mount runs on the
 // HTTP GET, again on the WebSocket join, and again on every reconnect; tab
 // state lives only as long as the socket.
 //
@@ -25,7 +25,7 @@ import (
 // func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
 // 1.27+ this method is generic and the same call sites are checked by the
 // compiler instead.
-func (app App) Handler(id string, page any, mount any, options ...Option) http.Handler {
+func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
 	componentType := reflect.TypeFor[component.Component]()
@@ -53,5 +53,5 @@ func (app App) Handler(id string, page any, mount any, options ...Option) http.H
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, id, pageFn, mountFn, options)
+	return newPageHandler(app, path, pageFn, mountFn, options)
 }

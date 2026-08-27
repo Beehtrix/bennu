@@ -51,8 +51,9 @@ func mountHello(live.Ctx) (*hello, error) {
 #+end_src
 
 Rendering the page produces this markup. The live container around it is not
-shown here: its id and both tokens are random, so the spec matches the
-container by shape and this markup by text.
+shown here: both its tokens are random
+and its id is derived, so the spec matches the container by shape and this
+markup by text.
 
 #+NAME: dead-render-hello-html
 #+begin_src html
@@ -95,8 +96,8 @@ return value lasts no longer than the response.
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
 page := &livePage{mount: mount, pageFn: pageFn}
-app.routes.add(id, page)
-return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+app.routes.add(path, page)
+return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	inner, err := render(page, newCtx(r.Context(), r, false))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -104,10 +105,10 @@ return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	}
 	// The token is the session: it names the route to boot and the URL
 	// mount saw. No record of this render stays on the server.
-	session := signSession(app.secret, sessionClaims{Route: id, URL: r.URL.String()})
+	session := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// write errors mean the client left
-	_, _ = io.WriteString(w, layout(container("phx-"+id, session, inner)))
+	_, _ = io.WriteString(w, layout(container(pageID(path), session, inner)))
 })
 #+end_src
 
@@ -154,15 +155,15 @@ before that build names a different page after it, and the join renders the
 wrong page rather than refusing. A name the caller chose moves only when the
 caller moves it.
 
-Two consequences come with a chosen name. It is wire-visible, because it
-appears in the container id and inside the channel topic, so renaming a page is
-a change the client can see. And a page cannot appear twice in one document,
-because the two copies would claim one id.
+Two consequences come with a chosen name. It reaches the client, because its hash is
+the container id and the channel topic, so renaming a page is a change the
+client can see. And a page cannot appear twice in one document, because the two
+copies would claim one identity.
 
 #+name: live-routes
 #+begin_src go :tangle live/routes.go
-// routes maps page ids to pages. The caller chooses an id, so a name means
-// the same page across builds and a token stays valid across a deploy.
+// routes maps page paths to pages. The caller writes the path once, at
+// registration, so a token stays valid for as long as the route does.
 type routes struct {
 	mu    sync.Mutex
 	pages map[string]*livePage
@@ -172,25 +173,25 @@ func newRoutes() *routes {
 	return &routes{pages: map[string]*livePage{}}
 }
 
-// add registers a page under id. It panics on an empty or duplicate id:
+// add registers a page under path. It panics on an empty or duplicate path:
 // both produce two pages that cannot be told apart, and registration is the
 // last moment at which that is visible.
-func (t *routes) add(id string, p *livePage) {
-	if id == "" {
-		panic("live: page id must not be empty")
+func (t *routes) add(path string, p *livePage) {
+	if path == "" {
+		panic("live: page path must not be empty")
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if _, taken := t.pages[id]; taken {
-		panic(fmt.Sprintf("live: page id %q registered twice", id))
+	if _, taken := t.pages[path]; taken {
+		panic(fmt.Sprintf("live: page path %q registered twice", path))
 	}
-	t.pages[id] = p
+	t.pages[path] = p
 }
 
-func (t *routes) get(id string) (*livePage, bool) {
+func (t *routes) get(path string) (*livePage, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	p, ok := t.pages[id]
+	p, ok := t.pages[path]
 	return p, ok
 }
 #+end_src
@@ -244,7 +245,7 @@ import (
 #+begin_src go :tangle live/session.go
 // sessionClaims is the token's content. Identity only, never view state.
 type sessionClaims struct {
-	Route string `json:"r"`
+	Path string `json:"p"`
 	URL   string `json:"u"`
 }
 #+end_src
@@ -268,11 +269,13 @@ func signSession(secret []byte, c sessionClaims) string {
 The container holds that token. It also holds the id, which the client turns
 into a topic, and a second token under =data-phx-static=.
 
+#+name: container-imports
 #+begin_src go :tangle live/container.go :exports none
 package live
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 )
@@ -290,6 +293,21 @@ func container(id, session, inner string) string {
 // token is random hex, sixteen bytes.
 func token() string {
 	<<live-token>>
+}
+#+end_src
+
+A path makes a poor DOM id. A slash is legal in one and awkward everywhere
+else, and the topic the client derives would read ~lv:phx-/hello~. Hashing the
+path gives a short opaque id that changes only when the path does, which is
+exactly when every token for that page stops verifying anyway.
+
+#+name: page-id
+#+begin_src go :tangle live/container.go
+// pageID is the DOM id and channel topic for a page, derived from its path so
+// it is stable across builds and holds no slashes.
+func pageID(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return "phx-" + hex.EncodeToString(sum[:4])
 }
 #+end_src
 

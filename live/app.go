@@ -30,16 +30,16 @@ func NewApp() App {
 	return App{secret: secret, routes: newRoutes()}
 }
 
-// Assets serves the embedded client bundles. A request for
-// /assets/phoenix.min.js returns the pinned phoenix build. The handler is
-// served under assets/ already, so use http.StripPrefix.
-func (App) Assets() http.Handler {
+// Assets serves the embedded client bundles and the pattern to mount them
+// under: mux.Handle(app.Assets()). A request for /assets/phoenix.min.js
+// returns the pinned phoenix build.
+func (App) Assets() (string, http.Handler) {
 	sub, err := fs.Sub(assets, "assets")
 	if err != nil {
 		// the embedded tree always contains assets/
 		panic(err)
 	}
-	return http.FileServer(http.FS(sub))
+	return "GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub)))
 }
 
 // assets holds the two client bundles, compiled in from live/assets.

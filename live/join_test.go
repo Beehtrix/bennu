@@ -34,8 +34,8 @@ func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
 func TestJoinRepliesWithStatics(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle("GET /hello", app.Handler("hello", greetingPage, mountGreeting))
-	mux.Handle("GET /live/websocket", app.Socket())
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

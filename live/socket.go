@@ -15,8 +15,8 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// join answers a phx_join: verify the token, find the route, render the page
-// again, and encode the tree the client boots from.
+// join answers a phx_join: verify the token, find the page by its path,
+// render it again, and encode the tree the client boots from.
 func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
 	var payload struct {
 		Session string `json:"session"`
@@ -28,9 +28,9 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 	if err != nil {
 		return nil, err
 	}
-	page, ok := app.routes.get(claims.Route)
+	page, ok := app.routes.get(claims.Path)
 	if !ok {
-		return nil, fmt.Errorf("unknown route %q", claims.Route)
+		return nil, fmt.Errorf("unknown page %q", claims.Path)
 	}
 	// Mount sees the URL from the token. The payload has a url of its own,
 	// but the client controls that one, so it is ignored.
@@ -52,9 +52,10 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 // The handler with the above logic is provided by the =Socket= method of an =App=.
 var upgrader websocket.Upgrader
 
-// Socket returns the handler for the client's WebSocket connection.
-func (app App) Socket() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// Socket returns the WebSocket handler and the pattern to mount it under:
+// mux.Handle(app.Socket()).
+func (app App) Socket() (string, http.Handler) {
+	return "GET /live/websocket", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("vsn") != "2.0.0" {
 			http.Error(w, "unsupported vsn", http.StatusBadRequest)
 			return

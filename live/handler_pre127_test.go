@@ -5,6 +5,8 @@
 package live_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/component"
@@ -24,24 +26,31 @@ func TestHandlerArgumentShapes(t *testing.T) {
 		page   any
 		mount  any
 		panics bool
+		// blames names the argument the panic must mention, so a row
+		// cannot pass on a panic about the other one.
+		blames string
 	}{
-		{"matching pair", page, mount, false},
-		{"page is not a func", "nope", mount, true},
-		{"page takes a value", func(state) component.Component { return component.Component{} }, mount, true},
-		{"page returns nothing", func(*state) {}, mount, true},
-		{"mount is not a func", page, 42, true},
-		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true},
-		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true},
-		{"mount omits the error", page, func(live.Ctx) *state { return nil }, true},
+		{"matching pair", page, mount, false, ""},
+		{"page is not a func", "nope", mount, true, "page"},
+		{"page takes a value", func(state) component.Component { return component.Component{} }, mount, true, "page"},
+		{"page returns nothing", func(*state) {}, mount, true, "page"},
+		{"mount is not a func", page, 42, true, "mount"},
+		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true, "mount"},
+		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true, "mount"},
+		{"mount omits the error", page, func(live.Ctx) *state { return nil }, true, "mount"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
-				if got := recover() != nil; got != tc.panics {
+				r := recover()
+				if got := r != nil; got != tc.panics {
 					t.Fatalf("panics = %v, want %v", got, tc.panics)
 				}
+				if tc.blames != "" && !strings.Contains(fmt.Sprint(r), tc.blames) {
+					t.Fatalf("panic %v, want it to blame %s", r, tc.blames)
+				}
 			}()
-			live.NewApp().Handler("probe", tc.page, tc.mount)
+			live.NewApp().Handler("/probe", tc.page, tc.mount)
 		})
 	}
 }
