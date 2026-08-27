@@ -67,7 +67,9 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		if !ok {
 			return fmt.Errorf("tree: unknown dynamic %T", d)
 		}
-		b.WriteString(`,"` + strconv.Itoa(i) + `":`)
+		b.WriteString(`,"`)
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString(`":`)
 		if err := encRaw(b, s); err != nil {
 			return err
 		}
