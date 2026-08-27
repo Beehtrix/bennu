@@ -87,33 +87,11 @@ Serving the bundles is only half of it. The document has to load them and
 start the client, which is what the root layout does. It wraps the live
 container and is sent once, with the dead render.
 
-#+begin_src go :tangle live/layout.go :exports none
-package live
-
-import "fmt"
+#+caption: This goes into <head>.
+#+begin_src html :tangle no :noweb yes inline
+<<head-phoenix-script-tags>>
 #+end_src
 
-#+name: live-layout
-#+begin_src go :tangle live/layout.go
-// layout is the document the client boots from.
-func layout(container string) string {
-	return fmt.Sprintf(`<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<script src="/assets/phoenix.min.js"></script>
-<script src="/assets/phoenix_live_view.min.js"></script>
-</head>
-<body>
-%s
-<script>
-  window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
-  window.liveSocket.connect();
-</script>
-</body>
-</html>`, container)
-}
-#+end_src
 
 The client appends =/websocket= to the path it is given, so =/live= here means
 the endpoint answers at =/live/websocket=.
@@ -784,7 +762,9 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		if !ok {
 			return fmt.Errorf("tree: unknown dynamic %T", d)
 		}
-		b.WriteString(`,"` + strconv.Itoa(i) + `":`)
+		b.WriteString(`,"`)
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString(`":`)
 		if err := encRaw(b, s); err != nil {
 			return err
 		}

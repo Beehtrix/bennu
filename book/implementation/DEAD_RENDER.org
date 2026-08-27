@@ -1,9 +1,47 @@
 * Dead render
 
 When the browser navigates to a live page, it does so with ordinary HTTP GET.
-The server responds to the request with with full static HTML; the component's
-markup is wrapped inside a live container, the div element the client finds and
-boots from. The container has these four attributes:
+The server responds to the request with with full static HTML.
+
+The live page itself is wrapped in layout HTML. It is not live{{{missing(, though there are ways to interact it in some limited ways)}}}.
+
+
+#+begin_src go :tangle live/layout.go :exports none
+package live
+
+import "fmt"
+#+end_src
+
+#+name: live-layout
+#+begin_src go :tangle live/layout.go :noweb yes inline
+// layout is the document the client boots from.
+func layout(container string) string {
+	return fmt.Sprintf(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<<head-phoenix-script-tags>>
+</head>
+<body>
+%s
+<script>
+  window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
+  window.liveSocket.connect();
+</script>
+</body>
+</html>`, container)
+}
+#+end_src
+
+#+name: head-phoenix-script-tags
+#+begin_src html
+<script src="/assets/phoenix.min.js"></script>
+<script src="/assets/phoenix_live_view.min.js"></script>
+#+end_src
+
+
+The component's markup is wrapped inside a live container, the div element the
+client finds and boots from. The container has these four attributes:
 
 - an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
   it),
@@ -311,9 +349,9 @@ func pageID(path string) string {
 }
 #+end_src
 
-Phoenix uses =data-phx-static= for the statics of a page rendered inside
-another one. Nothing here nests pages yet, so ours is sixteen random bytes as
-hex. The client stores it and hands it back, and the server ignores it.
+Phoenix uses =data-phx-static= for the statics of a page rendered inside another
+one. {{{missing(Nothing here nests pages yet, so ours is sixteen random bytes as
+hex. The client stores it and hands it back, and the server ignores it.)}}}
 
 #+name: live-token
 #+begin_src go
