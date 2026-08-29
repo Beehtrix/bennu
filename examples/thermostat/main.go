@@ -15,12 +15,12 @@ func main() {
     defer app.Close()
 
     mux := http.NewServeMux()
-    mux.Handle("GET /thermostat", app.Handler(thermostatPageComponent, mountThermostat))
-	mux.Handle("GET /houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountHouseThermostat))
-	mux.Handle("GET /my/thermostat", app.Handler(thermostatPageComponent, mountUserThermostat))
-	mux.Handle("GET /my/houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountUserHouseThermostat))
-    mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
-    mux.Handle("GET /live/websocket", app.Socket())
+    mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
+	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent, mountHouseThermostat))
+	mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat))
+	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat))
+    mux.Handle(app.Assets())
+    mux.Handle(app.Socket())
 
     log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
 }
