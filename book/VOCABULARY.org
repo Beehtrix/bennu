@@ -7,6 +7,10 @@ definition links to its own entry.
   itself and knows which parts of its markup are dynamic.
 - <<term-page>> live page :: a [[term-component][component]] served at a route,
   wrapped in the [[term-root-layout][root layout]].
+- <<term-mount>> mount :: the closure that builds a [[term-page][live page]]'s
+  state. One visit runs it at least twice: once for the
+  [[term-dead-render][dead render]], again for the [[term-join][join]], and once
+  more for every reconnect. Repeating it has to be safe.
 - <<term-render-tree>> render tree :: one render, split into the parts that
   never change and the values between them.
 - <<term-statics>> statics :: the constant strings of that split, sent once
