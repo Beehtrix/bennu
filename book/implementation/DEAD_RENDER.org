@@ -40,7 +40,7 @@ GET.
 [Respond with HTML page]
 #+end_src
 
-The live page itself is wrapped in layout HTML. It is not live{{{missing(, though there are ways to interact it in some limited ways)}}}.
+The live page itself is wrapped in layout HTML. It is not live{{{missing(\, though there are ways to interact it in some limited ways)}}}.
 
 
 #+begin_src go :tangle live/layout.go :exports none
@@ -50,48 +50,13 @@ import "fmt"
 #+end_src
 
 #+name: live-layout
-#+begin_src go :tangle live/layout.go :noweb yes inline
+#+begin_src go :tangle live/layout.go :noweb yes
 // layout is the document the client boots from.
 func layout(container string) string {
 	return fmt.Sprintf(`<!doctype html>
 <<layout-core>>`, container)
 }
 #+end_src
-
-#+name: layout-core
-#+begin_src html :noweb yes inline :exports none
-<html>
-<head>
-<meta charset="utf-8">
-<<head-phoenix-script-tags>>
-</head>
-<body>
-<<container-wrapped-component>>
-<<layout-scripts>>
-</body>
-</html>
-#+end_src
-
-#+name:  container-wrapped-component
-#+begin_src html :exports none
-%s
-#+end_src
-
-#+name: layout-scripts
-#+begin_src html :exports none
-<script>
-  window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
-  window.liveSocket.connect();
-</script>
-#+end_src
-
-
-#+name: head-phoenix-script-tags
-#+begin_src html :exports none
-<script src="/assets/phoenix.min.js"></script>
-<script src="/assets/phoenix_live_view.min.js"></script>
-#+end_src
-
 
 The component's markup is wrapped inside a live container, the div element the
 client finds and boots from. The container has these four attributes:
@@ -155,8 +120,40 @@ Rendering the component produces the same markup you saw in the template.
 The page itself contains more. Below is you can see its simplified contents.
 
 #+caption: Page layout
-#+begin_src html :tangle no :noweb yes inline
-<<layout-core>>
+#+name: layout-core
+#+begin_src html :noweb yes inline
+<html>
+<head>
+<meta charset="utf-8">
+<<head-phoenix-script-tags>>
+</head>
+<body>
+<<container-wrapped-component>>
+<<layout-scripts>>
+</body>
+</html>
+#+end_src
+
+The three pieces it names, in order: the scripts the document loads, the slot
+the container is written into, and the boot script that opens the socket.
+
+#+name: head-phoenix-script-tags
+#+begin_src html
+<script src="/assets/phoenix.min.js"></script>
+<script src="/assets/phoenix_live_view.min.js"></script>
+#+end_src
+
+#+name: container-wrapped-component
+#+begin_src html
+%s
+#+end_src
+
+#+name: layout-scripts
+#+begin_src html
+<script>
+  window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
+  window.liveSocket.connect();
+</script>
 #+end_src
 
 
@@ -243,22 +240,22 @@ type livePage struct {
 The table maps a route name to those two functions. Registration writes it,
 the join reads it, and nothing else changes it while the server runs.
 
-A name has to identify one registration, and nothing about the page itself
-qualifies. Two routes can serve the same state type, the same component, even
-the same pair of functions, and a join still has to reach the one the browser
-opened. The caller separates them, by naming each page when it
-registers it.
+{{{revise(A name has to identify one registration\, and nothing about the page itself
+qualifies. Two routes can serve the same state type\, the same component\, even
+the same pair of functions\, and a join still has to reach the one the browser
+opened. The caller separates them\, by naming each page when it
+registers it.)}}}
 
-A name generated from registration order would be shorter to write and wrong
-to keep. It changes when an unrelated page is added above, so a token signed
-before that build names a different page after it, and the join renders the
+{{{revise(A name generated from registration order would be shorter to write and wrong
+to keep. It changes when an unrelated page is added above\, so a token signed
+before that build names a different page after it\, and the join renders the
 wrong page rather than refusing. A name the caller chose moves only when the
-caller moves it.
+caller moves it.)}}}
 
-Two consequences come with a chosen name. It reaches the client, because its hash is
-the container id and the channel topic, so renaming a page is a change the
-client can see. And a page cannot appear twice in one document, because the two
-copies would claim one identity.
+{{{revise(Two consequences come with a chosen name. It reaches the client\, because its hash is
+the container id and the channel topic\, so renaming a page is a change the
+client can see. And a page cannot appear twice in one document\, because the two
+copies would claim one identity.)}}}
 
 #+name: live-routes
 #+begin_src go :tangle live/routes.go
@@ -422,9 +419,14 @@ func pageID(path string) string {
 }
 #+end_src
 
-Phoenix uses =data-phx-static= for the statics of a page rendered inside another
-one. {{{missing(Nothing here nests pages yet, so ours is sixteen random bytes as
-hex. The client stores it and hands it back, and the server ignores it.)}}}
+The second token is sixteen random bytes as hex. The client stores it and hands
+it back at join, and the server ignores it.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix puts the statics of a page rendered inside
+another one in =data-phx-static=. livetempl nests no pages, so its token means
+nothing and the server ignores it on the way back.
+#+end_quote
 
 #+name: live-token
 #+begin_src go
