@@ -370,3 +370,100 @@ func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
 	return c.tree(ctx)
 }
 #+end_src
+
+
+#+begin_src go :tangle component/component_test.go :exports none
+package component_test
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+TestNewRefusesAComponentWithNoSplit is what makes the nil impossible to reach
+later: without it, a component that cannot report its split would fail at join
+time instead of at construction.
+
+#+name: TestNewRefusesAComponentWithNoSplit
+#+begin_src go :tangle component/component_test.go :comments org
+func TestNewRefusesAComponentWithNoSplit(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New accepted a nil tree function")
+		}
+	}()
+	component.New(func(context.Context, io.Writer) error { return nil }, nil)
+}
+#+end_src
+
+TestZeroComponentReportsItHasNoTree covers the one value New cannot police: a
+caller can still write component.Component{}, and Tree has to answer with an
+error rather than dereference nil.
+
+#+name: TestZeroComponentReportsItHasNoTree
+#+begin_src go :tangle component/component_test.go :comments org
+func TestZeroComponentReportsItHasNoTree(t *testing.T) {
+	var c component.Component
+	if _, err := c.Tree(context.Background()); err == nil {
+		t.Fatal("the zero Component returned a tree")
+	}
+}
+#+end_src
+
+TestRenderWithoutARenderFunctionWritesNothing pairs with it: Render is the
+half that stays quiet rather than failing, and the asymmetry is deliberate.
+
+#+name: TestRenderWithoutARenderFunctionWritesNothing
+#+begin_src go :tangle component/component_test.go :comments org
+func TestRenderWithoutARenderFunctionWritesNothing(t *testing.T) {
+	var c component.Component
+	var b strings.Builder
+	if err := c.Render(context.Background(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != "" {
+		t.Fatalf("wrote %q", b.String())
+	}
+}
+#+end_src
+
+TestNewPairsRenderWithItsSplit checks the pairing itself, which is all this type
+does: New keeps both functions and hands each one back through its own method.
+
+#+name: TestNewPairsRenderWithItsSplit
+#+begin_src go :tangle component/component_test.go :comments org
+func TestNewPairsRenderWithItsSplit(t *testing.T) {
+	const markup = "<p>hi</p>"
+	c := component.New(
+		func(_ context.Context, w io.Writer) error {
+			_, err := io.WriteString(w, markup)
+			return err
+		},
+		func(context.Context) (*tree.Tree, error) {
+			return tree.New([]string{markup}), nil
+		},
+	)
+
+	var b strings.Builder
+	if err := c.Render(context.Background(), &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := c.Tree(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := tr.MarshalHTML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != string(got) {
+		t.Fatalf("render wrote %q, tree stitches to %q", b.String(), got)
+	}
+}
+#+end_src
