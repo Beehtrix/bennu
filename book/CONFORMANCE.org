@@ -75,9 +75,11 @@ func main() {
 
 Here are the live pages used for tests:
 
+
 #+name: conformance-test-routes
 #+begin_src go
 mux.Handle(app.Handler("/hello", helloComponent, mountHello))
+mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
 #+end_src
 
 Additionally, every livetempl server needs these routes. The first one

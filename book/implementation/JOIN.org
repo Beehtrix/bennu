@@ -4,6 +4,48 @@ After dead render, the page goes live over a WebSocket. The client connects,
 joins the component's topic, and receives the rendered tree in JSON format.
 First, it's the full tree. Following that, it's only diffs.
 
+@@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
+connection and reads the frame. =App.join= takes over at the payload and returns
+the tree, and the handler encodes the reply around it.
+
+#+name: fig:join
+#+caption: The join
+#+begin_src dfd
+[GET /live/websocket]
+> request
+[Upgrade request]
+> connection
+[Read message from socket]
+> join message
+[Decode frame]
+> join frame
+[Decode payload]
+> session
+[Read session secret]
+    < secret
+    |App configuration|
+> secret, session
+[Verify session signature]
+> page path, request URL
+[Find live page]
+    > page path
+    < live page
+    |Registry|
+> mountFn
+[Mount]
+> state
+[Create component]
+> component, tree
+[Build render tree]
+> render tree
+[Build reply frame]
+> reply frame
+[Encode reply frame]
+> reply
+[Write on the socket]
+#+end_src
+
+
 The spec tests the exchange with the same hello page as in the last chapter. It
 loads the page, waits for the client to report itself connected, and then checks
 that the markup is untouched. A join that changes nothing is the point: the tree
@@ -161,6 +203,8 @@ page: everything a join needs is in the token and in the route table, so any
 process holding the secret can answer one. A browser that reconnects to a
 different machine behind a load balancer is answered like any other join.
 
+
+#+name: socket-imports
 #+begin_src go :tangle live/socket.go :exports none
 package live
 
@@ -174,7 +218,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -242,11 +285,15 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 	if err != nil {
 		return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
 	}
-	inner, err := render(page, newCtx(ctx, req, true))
+	c, err := mountPage(page, newCtx(ctx, req, true))
 	if err != nil {
 		return nil, err
 	}
-	wire, err := tree.New([]string{inner}).MarshalJSON()
+	rendered, err := c.Tree(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("build tree: %w", err)
+	}
+	wire, err := rendered.MarshalJSON()
 	if err != nil {
 		return nil, fmt.Errorf("encode tree: %w", err)
 	}
@@ -254,9 +301,10 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 }
 #+end_src
 
-The tree here holds one static and no dynamics: the whole page as a single
-string. Splitting markup into slots is what makes diffs small, and that comes
-later.
+The split comes from the component, not from the join. For a page with
+no slots the reply holds the whole markup in one static, and the hello fixture
+is such a page. For a page with slots the reply holds the constant strings and
+the values between them, and small diffs follow from that split.
 
 The handler with the above logic is provided by the =Socket= method of an =App=.
 
@@ -307,6 +355,7 @@ import (
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
 )
 
 type greeting struct{}
@@ -315,7 +364,9 @@ func greetingPage(*greeting) component.Component {
 	return component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
-	}, nil)
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
+	})
 }
 
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }

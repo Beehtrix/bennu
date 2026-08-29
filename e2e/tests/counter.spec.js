@@ -1,0 +1,30 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The same observer as the hello spec: it attaches on
+// DOMContentLoaded and records everything the join changes beyond
+// the container's own attributes.
+test('counter: one dynamic slot joins quietly', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__mutations = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.target === container && m.type === 'attributes') continue;
+          window.__mutations.push({type: m.type, target: m.target.nodeName});
+        }
+      }).observe(container, {subtree: true, childList: true, attributes: true, characterData: true});
+    });
+  });
+
+  const resp = await page.goto('/counter');
+  expect(resp.status()).toBe(200);
+
+  await syncLV(page);
+
+  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
+  await expect(page.locator('#counter .count')).toHaveText('0');
+});

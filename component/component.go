@@ -4,6 +4,7 @@ package component
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/bilus/live-templ/tree"
@@ -12,16 +13,19 @@ import (
 // Component is a renderable piece of UI.
 type Component struct {
 	render func(ctx context.Context, w io.Writer) error
-	build  func(ctx context.Context) (*tree.Tree, error)
+	tree   func(ctx context.Context) (*tree.Tree, error)
 }
 
-// New pairs a render function with the split behind the same markup. A nil
-// build means the markup has no slots, and Tree then answers with one static.
+// New pairs a render function with the split behind the same markup. The
+// split is required: without one, a component cannot serve a join.
 func New(
 	render func(ctx context.Context, w io.Writer) error,
-	build func(ctx context.Context) (*tree.Tree, error),
+	tree func(ctx context.Context) (*tree.Tree, error),
 ) Component {
-	return Component{render: render, build: build}
+	if tree == nil {
+		panic("component: tree must not be nil")
+	}
+	return Component{render: render, tree: tree}
 }
 
 // Render streams the component's markup.
@@ -35,8 +39,8 @@ func (c Component) Render(ctx context.Context, w io.Writer) error {
 // Tree generates the render tree from the markup; the join payload sent over
 // a WebSocket is built from it.
 func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
-	if c.build == nil {
-		return tree.New([]string{""}), nil
+	if c.tree == nil {
+		return nil, errors.New("component: no tree")
 	}
-	return c.build(ctx)
+	return c.tree(ctx)
 }

@@ -1,0 +1,11 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "strconv"
+
+templ counterPage(count int) {
+	<div id="counter">
+		<span class="count">{ strconv.Itoa(count) }</span>
+	</div>
+}

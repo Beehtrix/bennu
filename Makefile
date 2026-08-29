@@ -1,3 +1,5 @@
+export DFD_ARGS := --theme plex --background ffffff
+
 CHECK_EXTRA = -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go'
 # A checkout has no lit/: the toolchain is vendored, not committed. Make
 # remakes a missing include and restarts, so any target bootstraps it.

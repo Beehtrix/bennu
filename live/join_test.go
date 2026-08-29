@@ -18,6 +18,7 @@ import (
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
 )
 
 type greeting struct{}
@@ -26,7 +27,9 @@ func greetingPage(*greeting) component.Component {
 	return component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
-	}, nil)
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
+	})
 }
 
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }

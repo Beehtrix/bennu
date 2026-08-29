@@ -12,7 +12,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/tree"
 )
 
 // join answers a phx_join: verify the token, find the page by its path,
@@ -38,11 +37,15 @@ func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, erro
 	if err != nil {
 		return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
 	}
-	inner, err := render(page, newCtx(ctx, req, true))
+	c, err := mountPage(page, newCtx(ctx, req, true))
 	if err != nil {
 		return nil, err
 	}
-	wire, err := tree.New([]string{inner}).MarshalJSON()
+	rendered, err := c.Tree(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("build tree: %w", err)
+	}
+	wire, err := rendered.MarshalJSON()
 	if err != nil {
 		return nil, fmt.Errorf("encode tree: %w", err)
 	}

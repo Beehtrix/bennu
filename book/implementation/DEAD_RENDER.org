@@ -3,6 +3,43 @@
 When the browser navigates to a live page, it does so with ordinary HTTP GET.
 The server responds to the request with with full static HTML.
 
+@@latex:Figure~\ref{fig:dead-render}@@ traces one visit. The two registration
+steps run once at startup, and everything below the request runs again for each
+GET.
+
+#+name: fig:dead-render
+#+caption: Dead render
+#+begin_src dfd
+[Register route with mux]
+> page path, mountFn, pageFn
+[Register live page for join]
+    > page path, mountFn, pageFn
+    |Registry|
+[Start server and listen]
+>
+[GET /page]
+>
+[Receive GET request]
+> page path, mountFn
+[Mount]
+> state
+[Create component]
+> component
+[Render component]
+> inner HTML
+[Read session secret]
+    < secret
+    |App configuration|
+> secret, page path, request URL
+[Sign session claims]
+> session, inner HTML, page id
+[Wrap component in container]
+> container HTML
+[Wrap in layout]
+> page HTML
+[Respond with HTML page]
+#+end_src
+
 The live page itself is wrapped in layout HTML. It is not live{{{missing(, though there are ways to interact it in some limited ways)}}}.
 
 
@@ -16,25 +53,41 @@ import "fmt"
 #+begin_src go :tangle live/layout.go :noweb yes inline
 // layout is the document the client boots from.
 func layout(container string) string {
-	return fmt.Sprintf(`<!doctype html>
+	return fmt.Sprintf(`<<layout-core>>`, container)
+}
+#+end_src
+
+#+name: layout-core
+#+begin_src html :noweb yes inline :exports none
+<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <<head-phoenix-script-tags>>
 </head>
 <body>
+<<container-wrapped-component>>
+<<layout-scripts>>
+</body>
+</html>
+#+end_src
+
+#+name:  container-wrapped-component
+#+begin_src html :exports none
 %s
+#+end_src
+
+#+name: layout-scripts
+#+begin_src html :exports none
 <script>
   window.liveSocket = new LiveView.LiveSocket("/live", Phoenix.Socket, {params: {}});
   window.liveSocket.connect();
 </script>
-</body>
-</html>`, container)
-}
 #+end_src
 
+
 #+name: head-phoenix-script-tags
-#+begin_src html
+#+begin_src html :exports none
 <script src="/assets/phoenix.min.js"></script>
 <script src="/assets/phoenix_live_view.min.js"></script>
 #+end_src
@@ -63,24 +116,28 @@ templ helloPage() {
 }
 #+end_src
 
-The fixture pairs that template with a state struct. =component.New= turns
-templ's own render method into a =component.Component=, which is the whole of
-the adapter. The second argument splits the same markup into statics and
-slots, and this page has none, so it passes nil.
+{{{missing(TODO: Show usage of live generator and the generated Go code. This is the last time we are looking at that but for a simple example like that it's actually quite easy to follow. Explain step by step what the generated code does and what the component is.)}}}
 
 #+name: hello-fixture
-#+begin_src go :tangle e2e/support/hello.go
+#+begin_src go :tangle e2e/support/hello.go :noweb yes
 package main
 
 import (
+	"context"
+
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
 )
 
 type hello struct{}
 
 func helloComponent(*hello) component.Component {
-	return component.New(helloPage().Render, nil)
+	return component.New(helloPage().Render, helloPageTree)
+}
+
+func helloPageTree(context.Context) (*tree.Tree, error) {
+	return tree.New([]string{`<<dead-render-hello-html>>`}), nil
 }
 
 func mountHello(live.Ctx) (*hello, error) {
@@ -88,15 +145,20 @@ func mountHello(live.Ctx) (*hello, error) {
 }
 #+end_src
 
-Rendering the page produces this markup. The live container around it is not
-shown here: both its tokens are random
-and its id is derived, so the spec matches the container by shape and this
-markup by text.
+Rendering the component produces the same markup you saw in the template.
 
 #+NAME: dead-render-hello-html
 #+begin_src html
 <h1>Hello, world!</h1>
 #+end_src
+
+The page itself contains more. Below is you can see its simplified contents.
+
+#+caption: Page layout
+#+begin_src html :tangle no :noweb yes inline
+<<layout-core>>
+#+end_src
+
 
 The spec fetches the page over plain HTTP. A browser would normalise
 entities and attribute order, and that normalisation hides drift. The
@@ -234,20 +296,31 @@ func (t *routes) get(path string) (*livePage, bool) {
 }
 #+end_src
 
-Rendering a page is the same work in both stages, so both call one function.
-The dead render writes the result into the response; the join wraps it in a
-render tree.
+Both stages mount the page and pair its state with a component,
+but while the dead render writes the component's HTML markup into the response,
+the join asks the component for its render tree.
 
 #+name: live-render
 #+begin_src go :tangle live/handler.go
-// render mounts the page and renders its markup.
-func render(p *livePage, ctx Ctx) (string, error) {
+// mountPage mounts the page and returns the component for this run. Mount
+// runs on the GET, on the join, and on every reconnect, so it must be safe
+// to repeat.
+func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
 	state, err := p.mount(ctx)
 	if err != nil {
-		return "", fmt.Errorf("mount: %w", err)
+		return component.Component{}, fmt.Errorf("mount: %w", err)
+	}
+	return p.pageFn(state), nil
+}
+
+// render mounts the page and renders its markup.
+func render(p *livePage, ctx Ctx) (string, error) {
+	c, err := mountPage(p, ctx)
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
-	if err := p.pageFn(state).Render(ctx, &b); err != nil {
+	if err := c.Render(ctx, &b); err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
 	return b.String(), nil

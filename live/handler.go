@@ -38,14 +38,25 @@ func newPageHandler(
 	})
 }
 
-// render mounts the page and renders its markup.
-func render(p *livePage, ctx Ctx) (string, error) {
+// mountPage mounts the page and returns the component for this run. Mount
+// runs on the GET, on the join, and on every reconnect, so it must be safe
+// to repeat.
+func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
 	state, err := p.mount(ctx)
 	if err != nil {
-		return "", fmt.Errorf("mount: %w", err)
+		return component.Component{}, fmt.Errorf("mount: %w", err)
+	}
+	return p.pageFn(state), nil
+}
+
+// render mounts the page and renders its markup.
+func render(p *livePage, ctx Ctx) (string, error) {
+	c, err := mountPage(p, ctx)
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
-	if err := p.pageFn(state).Render(ctx, &b); err != nil {
+	if err := c.Render(ctx, &b); err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
 	return b.String(), nil
