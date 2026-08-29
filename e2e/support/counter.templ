@@ -2,10 +2,16 @@
 
 package main
 
-import "strconv"
+import (
+	"strconv"
 
-templ counterPage(count int) {
+	"github.com/bilus/live-templ/live"
+)
+
+templ counterPage(c *counter) {
 	<div id="counter">
-		<span class="count">{ strconv.Itoa(count) }</span>
+		<span class="count">{ strconv.Itoa(c.Count) }</span>
+		<button phx-click={ live.On(c.Dec) }>-</button>
+		<button phx-click={ live.On(c.Inc) }>+</button>
 	</div>
 }

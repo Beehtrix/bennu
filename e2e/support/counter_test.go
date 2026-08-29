@@ -12,11 +12,12 @@ import (
 // render: stitching the tree must reproduce the render's bytes for the same count.
 func TestCounterTreeMatchesRender(t *testing.T) {
 	ctx := context.Background()
+	c := &counter{Count: 3}
 	var b strings.Builder
-	if err := counterPage(3).Render(ctx, &b); err != nil {
+	if err := counterPage(c).Render(ctx, &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := counterPageTree(ctx, 3)
+	tr, err := counterPageTree(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}

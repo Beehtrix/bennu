@@ -20,22 +20,27 @@ func mountCounter(live.Ctx) (*counter, error) {
 	return &counter{}, nil
 }
 
+// The buttons name these two handlers.
+func (c *counter) Inc() { c.Count++ }
+
+func (c *counter) Dec() { c.Count-- }
+
 // TODO: hand-written until the generator port arrives. livegen will
 // emit both functions from counter.templ, with the same split.
 func counterComponent(c *counter) component.Component {
 	return component.New(
-		counterPage(c.Count).Render,
+		counterPage(c).Render,
 		func(ctx context.Context) (*tree.Tree, error) {
-			return counterPageTree(ctx, c.Count)
+			return counterPageTree(ctx, c)
 		},
 	)
 }
 
-func counterPageTree(ctx context.Context, count int) (*tree.Tree, error) {
+func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
 	t := tree.New([]string{
 		`<div id="counter"><span class="count">`,
-		`</span></div>`,
+		`</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>`,
 	})
-	t.Set(0, strconv.Itoa(count))
+	t.Set(0, strconv.Itoa(c.Count))
 	return t, nil
 }

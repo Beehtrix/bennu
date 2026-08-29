@@ -53,7 +53,9 @@ import "fmt"
 #+begin_src go :tangle live/layout.go :noweb yes inline
 // layout is the document the client boots from.
 func layout(container string) string {
-	return fmt.Sprintf(`<<layout-core>>`, container)
+	return fmt.Sprintf(`
+<<layout-core>>
+`, container)
 }
 #+end_src
 

@@ -6,7 +6,8 @@ import "fmt"
 
 // layout is the document the client boots from.
 func layout(container string) string {
-	return fmt.Sprintf(`<!doctype html>
+	return fmt.Sprintf(`
+<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -20,5 +21,6 @@ func layout(container string) string {
   window.liveSocket.connect();
 </script>
 </body>
-</html>`, container)
+</html>
+`, container)
 }
