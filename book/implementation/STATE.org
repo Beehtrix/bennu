@@ -1,0 +1,391 @@
+* Page state
+:PROPERTIES:
+:CUSTOM_ID: page-state
+:END:
+
+Every browser tab gets a process of its own. It starts when that tab joins over
+the socket, it owns the tab's page state for the life of the connection, and it
+ends with the connection. Each event from the tab runs inside it, one after
+another, and a render the server starts on its own runs there too.
+{{{missing(No page reaches the seam yet. The join renders and forgets.)}}}
+
+That process is what lets a handler mutate state without locking anything. A
+live page's state is a plain Go struct, and its handler methods change it
+through a pointer receiver. Two frames arriving close together would otherwise
+race, because the socket reads them on one goroutine and answers them there.
+
+The seam is an interface rather than a bare goroutine, because the mechanics
+have to stay replaceable. Goroutines and channels are the obvious first
+implementation. An actor that can run on another machine is the reason to keep
+the choice open.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix gets this from the BEAM, where a LiveView is a
+process and a process handles one message at a time. Go has no such thing, so
+livetempl names the guarantee in an interface and leaves the mechanics to the
+implementation.
+#+end_quote
+
+
+#+name: backend-interfaces
+#+begin_src go :tangle live/backend/backend.go
+// Package backend defines the execution seam: how one page's work is
+// serialized. The runtime enqueues everything a page does onto that page's
+// Executor, and the Executor runs those closures one at a time, in order.
+// Implementations decide the mechanics, and that choice stays invisible to
+// the runtime.
+package backend
+
+// Executor serializes one page's work.
+//
+// Do enqueues f. Enqueued closures run one at a time, in submission order,
+// never concurrently, though the enqueueing itself may block briefly. Do does
+// not wait for f. After Close, Do does nothing.
+//
+// Close stops the executor. An enqueued closure may or may not run first.
+// Close is idempotent.
+type Executor interface {
+	Do(f func())
+	Close()
+}
+
+// Backend creates one Executor per page and owns whatever those executors
+// share: nothing for goroutines, a node for ergo.
+type Backend interface {
+	// NewExecutor returns a fresh executor for one page.
+	NewExecutor() Executor
+	// Close releases the shared machinery. Every executor is closed or
+	// unusable afterwards. Idempotent.
+	Close() error
+	// Name identifies the backend in logs.
+	Name() string
+}
+#+end_src
+
+The plainest thing that satisfies the seam is a goroutine reading a channel. One
+page, one goroutine, one queue.
+
+#+name: native-types
+#+begin_src go :tangle live/backend/native/native.go
+// Package native runs each page on its own goroutine, fed by a channel: the
+// plainest implementation of the backend seam.
+package native
+
+import (
+	"log"
+	"runtime/debug"
+	"sync"
+	"sync/atomic"
+
+	"github.com/bilus/live-templ/live/backend"
+)
+
+// queueSize bounds one page's buffered work.
+const queueSize = 64
+
+// New returns the goroutines-and-channels backend.
+func New() backend.Backend {
+	return &nativeBackend{}
+}
+
+type nativeBackend struct {
+	closed atomic.Bool
+}
+
+func (b *nativeBackend) NewExecutor() backend.Executor {
+	e := &nativeExecutor{
+		queue: make(chan func(), queueSize),
+		done:  make(chan struct{}),
+	}
+	if b.closed.Load() {
+		// A closed backend hands back an executor born closed, so no
+		// drain goroutine leaks.
+		e.Close()
+		return e
+	}
+	go e.drain()
+	return e
+}
+
+func (b *nativeBackend) Close() error {
+	b.closed.Store(true)
+	return nil
+}
+
+func (b *nativeBackend) Name() string { return "native" }
+
+type nativeExecutor struct {
+	queue     chan func() // never closed; Close signals through done
+	done      chan struct{}
+	closeOnce sync.Once
+}
+#+end_src
+
+A panicking handler would unwind the drain goroutine and take the process with
+it. An ergo actor dies alone, and so does a Phoenix process, so the goroutine
+has to do the same by hand. =contain= recovers and logs, and the executor keeps
+serving its queue.
+
+#+name: native-drain
+#+begin_src go :tangle live/backend/native/native.go
+// drain runs closures one at a time until Close closes done.
+func (e *nativeExecutor) drain() {
+	for {
+		select {
+		case <-e.done:
+			return
+		case f := <-e.queue:
+			contain(f)
+		}
+	}
+}
+
+// contain keeps one closure's panic off the executor goroutine.
+func contain(f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("native: contained a closure panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	f()
+}
+#+end_src
+
+=Do= and =Close= race by nature: a socket goroutine can enqueue while the
+connection closes underneath it. The queue channel is never closed, so a send
+can never meet a closed channel; =Close= signals through =done= instead, and
+every send watches both.
+
+#+name: native-do-close
+#+begin_src go :tangle live/backend/native/native.go
+// Do enqueues f, or drops it once the executor is closed.
+func (e *nativeExecutor) Do(f func()) {
+	// Check closed first: after Close returns, Do must do nothing even
+	// when the buffer is full, so the send below must stay out of reach.
+	select {
+	case <-e.done:
+		return
+	default:
+	}
+	select {
+	case e.queue <- f:
+	case <-e.done:
+		// Closed while waiting for room; drop f.
+	}
+}
+
+// Close stops the executor. Safe from inside a running closure.
+func (e *nativeExecutor) Close() {
+	e.closeOnce.Do(func() { close(e.done) })
+}
+#+end_src
+
+
+#+begin_src go :tangle live/backend/native/native_test.go :exports none
+package native_test
+
+import (
+	"io"
+	"log"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bilus/live-templ/live/backend/native"
+)
+#+end_src
+
+TestClosuresRunInOrderAndAlone is the promise the whole seam exists for: a
+page's state has no locking, so two closures overlapping would corrupt it
+silently.
+
+#+name: TestClosuresRunInOrderAndAlone
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestClosuresRunInOrderAndAlone(t *testing.T) {
+	b := native.New()
+	defer b.Close()
+	e := b.NewExecutor()
+	defer e.Close()
+
+	const n = 200
+	var inFlight atomic.Int32
+	var overlapped atomic.Bool
+	order := make([]int, 0, n)
+	done := make(chan struct{})
+
+	for i := range n {
+		e.Do(func() {
+			if inFlight.Add(1) != 1 {
+				overlapped.Store(true)
+			}
+			order = append(order, i)
+			inFlight.Add(-1)
+			if len(order) == n {
+				close(done)
+			}
+		})
+	}
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the executor never drained its queue")
+	}
+	if overlapped.Load() {
+		t.Error("two closures ran at the same time")
+	}
+	for i, got := range order {
+		if got != i {
+			t.Fatalf("closure %d ran at position %d", got, i)
+		}
+	}
+}
+#+end_src
+
+TestDoDoesNotWaitForTheClosure guards the socket's read loop: an event handler
+that takes a second must not stall the goroutine reading the next frame.
+
+#+name: TestDoDoesNotWaitForTheClosure
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestDoDoesNotWaitForTheClosure(t *testing.T) {
+	b := native.New()
+	defer b.Close()
+	e := b.NewExecutor()
+	defer e.Close()
+
+	release := make(chan struct{})
+	running := make(chan struct{})
+	e.Do(func() {
+		close(running)
+		<-release
+	})
+	<-running
+
+	returned := make(chan struct{})
+	go func() {
+		e.Do(func() {})
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("Do blocked while an earlier closure was still running")
+	}
+	close(release)
+}
+#+end_src
+
+TestDoAfterCloseDoesNothing is what lets a disconnect be abrupt: the socket
+closes the executor and stops caring, and a frame already in flight cannot
+resurrect the page.
+
+#+name: TestDoAfterCloseDoesNothing
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestDoAfterCloseDoesNothing(t *testing.T) {
+	b := native.New()
+	defer b.Close()
+	e := b.NewExecutor()
+
+	e.Close()
+	e.Do(func() { t.Error("a closure ran after Close") })
+	time.Sleep(50 * time.Millisecond)
+}
+#+end_src
+
+TestCloseIsIdempotent covers the ordinary shape of a teardown path, where a
+deferred Close meets an explicit one.
+
+#+name: TestCloseIsIdempotent
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestCloseIsIdempotent(t *testing.T) {
+	b := native.New()
+	e := b.NewExecutor()
+	e.Close()
+	e.Close()
+	if err := b.Close(); err != nil {
+		t.Fatalf("first backend Close: %v", err)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("second backend Close: %v", err)
+	}
+}
+#+end_src
+
+TestCloseFromInsideRunningClosure covers the case the contract does not
+mention and this implementation can still deadlock on: a handler that ends the
+page closes the executor from the drain goroutine itself, while other
+goroutines are enqueueing against a full queue.
+
+#+name: TestCloseFromInsideRunningClosure
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestCloseFromInsideRunningClosure(t *testing.T) {
+	b := native.New()
+	defer b.Close()
+	e := b.NewExecutor()
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					e.Do(func() {})
+				}
+			}
+		}()
+	}
+
+	closed := make(chan struct{})
+	e.Do(func() {
+		e.Close()
+		close(closed)
+	})
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close from inside a running closure deadlocked")
+	}
+
+	close(stop)
+	wg.Wait()
+
+	e.Do(func() { t.Error("a closure ran after Close") })
+	e.Close()
+	time.Sleep(50 * time.Millisecond)
+}
+#+end_src
+
+
+TestAPanickingClosureDoesNotStopTheExecutor is what =contain= is for: without
+the recover, one bad handler would unwind the drain goroutine and take the
+process with it, and every later closure on that page would be lost.
+
+#+name: TestAPanickingClosureDoesNotStopTheExecutor
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestAPanickingClosureDoesNotStopTheExecutor(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	b := native.New()
+	defer b.Close()
+	e := b.NewExecutor()
+	defer e.Close()
+
+	e.Do(func() { panic("boom") })
+
+	ran := make(chan struct{})
+	e.Do(func() { close(ran) })
+	select {
+	case <-ran:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the executor stopped after a closure panicked")
+	}
+}
+#+end_src
