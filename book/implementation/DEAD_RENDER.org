@@ -1,11 +1,11 @@
 * Dead render
 
-When the browser navigates to a live page, it does so with ordinary HTTP GET.
-The server responds to the request with with full static HTML.
+When the browser navigates to a live page, it sends an ordinary HTTP GET. The
+server answers that request with full static HTML.
 
-@@latex:Figure~\ref{fig:dead-render}@@ traces one visit. The two registration
-steps run once at startup, and everything below the request runs again for each
-GET.
+@@latex:Figure~\ref{fig:dead-render}@@ illustrates the flow. Note that the two
+"registration" steps run once at startup, in =App.Handler=, as the server is
+starting.
 
 #+name: fig:dead-render
 #+caption: Dead render
@@ -40,8 +40,208 @@ GET.
 [Respond with HTML page]
 #+end_src
 
-The live page itself is wrapped in layout HTML. It is not live{{{missing(\, though there are ways to interact it in some limited ways)}}}.
+The =Handler= method has two versions. One is generic and gives you compile-time
+type safety. A build tag selects it when the caller builds with Go 1.27 or
+later, and the other works for older Go versions.
 
+#+begin_src go :tangle live/handler_go127.go :exports none
+//go:build go1.27
+
+package live
+
+import (
+	"net/http"
+
+	"github.com/bilus/live-templ/component"
+)
+#+end_src
+
+#+name: handler-go127
+#+begin_src go :tangle live/handler_go127.go
+// Handler serves a stateful live page at path, and returns the mux pattern to
+// register it under along with the handler itself: mux.Handle(app.Handler(...)).
+// The path identifies the page in its session tokens, so two pages cannot share
+// one. Mount runs on the GET, on the join, and on every reconnect, so it must be
+// safe to repeat.
+func (app App) Handler[T any](
+	path string,
+	page func(*T) component.Component,
+	mount func(Ctx) (*T, error),
+	options ...Option,
+) (string, http.Handler) {
+	return newPageHandler(app, path,
+		func(state any) component.Component { return page(state.(*T)) },
+		func(ctx Ctx) (any, error) { return mount(ctx) },
+		options)
+}
+#+end_src
+
+The version for older Go compilers checks its arguments at runtime. It also
+calls =page= and =mount= through reflection, so it runs slower.
+
+#+begin_src go :tangle live/handler_pre127.go :exports none
+//go:build !go1.27
+
+package live
+
+import (
+	"fmt"
+	"net/http"
+	"reflect"
+
+	"github.com/bilus/live-templ/component"
+)
+#+end_src
+
+#+name: handler-pre127
+#+begin_src go :tangle live/handler_pre127.go :noweb yes
+// Handler serves a stateful live page at path: page maps the state
+// struct to its live.Component, mount builds the state. The path identifies
+// the page in its session tokens, and its hash is the id of the container the
+// page renders into, so two pages cannot share one. Mount runs on the
+// HTTP GET, again on the WebSocket join, and again on every reconnect; tab
+// state lives only as long as the socket.
+//
+// This is the pre-go1.27 form: Go methods could not have type parameters before
+// 1.27, so page and mount are typed `any` here and validated by reflection when
+// the route is registered (a mispaired call panics at startup). page must be a
+// func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
+// 1.27+ this method is generic and the same call sites are checked by the
+// compiler instead.
+func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
+	<<handler-runtime-checks>>
+	pageFn := func(state any) component.Component {
+		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(component.Component)
+	}
+	mountFn := func(ctx Ctx) (any, error) {
+		out := mv.Call([]reflect.Value{reflect.ValueOf(ctx)})
+		var err error
+		if !out[1].IsNil() {
+			err = out[1].Interface().(error)
+		}
+		return out[0].Interface(), err
+	}
+	return newPageHandler(app, path, pageFn, mountFn, options)
+}
+#+end_src
+
+XXX: Add an explanation here, mark with {{{revise(...)}}}
+
+#+name: handler-runtime-checks
+#+begin_src go
+pv := reflect.ValueOf(page)
+pt := pv.Type()
+componentType := reflect.TypeFor[component.Component]()
+if pt.Kind() != reflect.Func || pt.NumIn() != 1 || pt.NumOut() != 1 ||
+    pt.Out(0) != componentType || pt.In(0).Kind() != reflect.Pointer {
+    panic(fmt.Sprintf("live: Handler: page must be func(*T) component.Component, got %T", page))
+}
+stateType := pt.In(0) // *T
+
+mv := reflect.ValueOf(mount)
+mt := mv.Type()
+if mt.Kind() != reflect.Func || mt.NumIn() != 1 || mt.In(0) != reflect.TypeFor[Ctx]() ||
+    mt.NumOut() != 2 || mt.Out(0) != stateType || mt.Out(1) != reflect.TypeFor[error]() {
+    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
+        stateType, mount))
+}
+#+end_src
+
+=Handler= accepts a matching =page= and =mount= pair. Every other combination in
+the test below makes it panic at registration.
+
+#+name: handler-shapes-test
+#+begin_src go :tangle live/handler_pre127_test.go
+//go:build !go1.27
+
+package live_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+)
+
+type state struct{}
+type other struct{}
+
+func page(*state) component.Component     { return component.Component{} }
+func mount(live.Ctx) (*state, error) { return &state{}, nil }
+
+// Rows are the contract: what Handler takes, and what it refuses.
+func TestHandlerArgumentShapes(t *testing.T) {
+	tests := []struct {
+		name   string
+		page   any
+		mount  any
+		panics bool
+		// blames names the argument the panic must mention, so a row
+		// cannot pass on a panic about the other one.
+		blames string
+	}{
+		{"matching pair", page, mount, false, ""},
+		{"page is not a func", "nope", mount, true, "page"},
+		{"page takes a value", func(state) component.Component { return component.Component{} }, mount, true, "page"},
+		{"page returns nothing", func(*state) {}, mount, true, "page"},
+		{"mount is not a func", page, 42, true, "mount"},
+		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true, "mount"},
+		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true, "mount"},
+		{"mount omits the error", page, func(live.Ctx) *state { return nil }, true, "mount"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if got := r != nil; got != tc.panics {
+					t.Fatalf("panics = %v, want %v", got, tc.panics)
+				}
+				if tc.blames != "" && !strings.Contains(fmt.Sprint(r), tc.blames) {
+					t.Fatalf("panic %v, want it to blame %s", r, tc.blames)
+				}
+			}()
+			live.NewApp().Handler("/probe", tc.page, tc.mount)
+		})
+	}
+}
+#+end_src
+
+Both versions of =Handler= hand the real work to the =newPageHandler= function.
+It is a function rather than a method, so it can be generic in all modern Go
+versions.
+
+#+begin_src go :tangle live/handler.go :exports none
+package live
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/bilus/live-templ/component"
+)
+#+end_src
+
+#+name: new-page-handler
+#+begin_src go :tangle live/handler.go :noweb yes
+// newPageHandler is the actual handler implementation shared by the generic
+// (go1.27) and reflective (earlier) forms of App.Handler. The path identifies
+// the page in its session tokens, and its hash roots the ids it renders.
+func newPageHandler(
+	app App,
+	path string,
+	pageFn func(any) component.Component,
+	mount func(Ctx) (any, error),
+	options []Option,
+) (string, http.Handler) {
+	<<app-handler-implementation>>
+}
+#+end_src
+
+The server wraps the page HTML in layout HTML. That layout is not live{{{missing(\, though there are ways to interact it in some limited ways. For example, you can dynamically change the page title.)}}}.
 
 #+begin_src go :tangle live/layout.go :exports none
 package live
@@ -59,16 +259,17 @@ func layout(container string) string {
 #+end_src
 
 The component's markup is wrapped inside a live container, the div element the
-client finds and boots from. The container has these four attributes:
+client finds and boots from.  The container has these four attributes:
 
 - an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
   it),
-- ~data-phx-main~, marking the main component,
-- ~data-phx-session~, a signed token the client echoes back at join. It is opaque
-  to the client, and it is what tells the join which page to render.
+- ~data-phx-main~, which marks the main component,
+- ~data-phx-session~, a signed token the client echoes back at join. The token
+  is opaque to the client, and it names the page the server renders on that
+  join.
 - ~data-phx-static~, a second token, opaque the same way.
 
-The container contains the component's HTML, rendered by templ.
+The container holds the HTML that templ rendered for the component.
 
 Let's start with something simple: a hello world page.
 
@@ -117,7 +318,8 @@ Rendering the component produces the same markup you saw in the template.
 <h1>Hello, world!</h1>
 #+end_src
 
-The page itself contains more. Below is you can see its simplified contents.
+The page itself holds more than that. The listing below shows its contents in
+simplified form.
 
 #+caption: Page layout
 #+name: layout-core
@@ -134,18 +336,13 @@ The page itself contains more. Below is you can see its simplified contents.
 </html>
 #+end_src
 
-The three pieces it names, in order: the scripts the document loads, the slot
-the container is written into, and the boot script that opens the socket.
+Besides the component, the page loads the Phoenix client scripts and connects
+to the WebSocket.
 
 #+name: head-phoenix-script-tags
 #+begin_src html
 <script src="/assets/phoenix.min.js"></script>
 <script src="/assets/phoenix_live_view.min.js"></script>
-#+end_src
-
-#+name: container-wrapped-component
-#+begin_src html
-%s
 #+end_src
 
 #+name: layout-scripts
@@ -157,10 +354,16 @@ the container is written into, and the boot script that opens the socket.
 #+end_src
 
 
-The spec fetches the page over plain HTTP. A browser would normalise
-entities and attribute order, and that normalisation hides drift. The
-spec matches the container first, then the attributes the client needs
-at boot, then the component's markup inside the response.
+#+name: container-wrapped-component :exports none
+#+begin_src html
+%s
+#+end_src
+
+
+To test if dead render works correctly, the spec fetches the page over plain
+HTTP, and first checks the presence of the container wrapping the component,
+then the attributes the client needs at boot, and finally the component's
+markup.
 
 #+name: dead-render-spec
 #+begin_src js :tangle e2e/tests/dead-render.spec.js :noweb yes
@@ -183,37 +386,96 @@ test('dead render: the hello page inside a live container', async ({ request }) 
 });
 #+end_src
 
-This is how dead render is implemented in the live page handler.
+Let's walk through how dead render is implemented in the live page handler.
 
-Registering the page happens once, at route construction. The handler then
-runs per request: it mounts the state, renders the component, signs a session
-token, and wraps the container and the layout around the markup. Mount's
-return value lasts no longer than the response.
+The caller registers each live page route with a call to =App.Handler=.
+Registration comes first, ahead of the server's own start and ahead of the first
+request. See Route registration for more details. XXX: Link
+
+True to its name, the method itself returns the handler.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
 page := &livePage{mount: mount, pageFn: pageFn}
 app.routes.add(path, page)
 return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-	inner, err := render(page, newCtx(r.Context(), r, false))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	// The token is the session: it names the route to boot and the URL
-	// mount saw. No record of this render stays on the server.
-	session := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// write errors mean the client left
-	_, _ = io.WriteString(w, layout(container(pageID(path), session, inner)))
+	<<dead-render-body>>
 })
 #+end_src
 
-** What registration records
+The handler mounts the state, renders the component, signs a session token, and
+wraps the container and the layout around the markup.
 
-Registration stores both functions behind the page. The join needs
-both, because it renders the page a second time, and by then the HTTP request
-that produced the first render is long finished.
+Mount runs first and builds the initial state. Then the handler renders the
+page's inner HTML from that state, then discards it. When mount returns an
+error, the handler answers with a 500, and the browser never sees a
+half-rendered page.
+
+#+name: dead-render-body
+#+begin_src go :tangle no :noweb yes inline
+inner, err := render(page, newCtx(r.Context(), r, false))
+if err != nil {
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+	return
+}
+<<dead-render-response>>
+#+end_src
+
+#+name: live-render
+#+begin_src go :tangle live/handler.go
+// render mounts the page and renders its markup.
+func render(p *livePage, ctx Ctx) (string, error) {
+	c, err := mountPage(p, ctx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if err := c.Render(ctx, &b); err != nil {
+		return "", fmt.Errorf("render: %w", err)
+	}
+	return b.String(), nil
+}
+
+// mountPage mounts the page and returns the component for this run. Mount
+// runs on the GET, on the join, and on every reconnect, so it must be safe
+// to repeat.
+func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
+	state, err := p.mount(ctx)
+	if err != nil {
+		return component.Component{}, fmt.Errorf("mount: %w", err)
+	}
+	return p.pageFn(state), nil
+}
+#+end_src
+
+Finally, the handler assembles the response: the inner page HTML, wrapped in the
+container, and the container wrapped in the layout, and writes it in a response.
+
+#+name: dead-render-response
+#+begin_src go :tangle no :noweb yes inline
+// The token is the session: it names the route to boot and the URL
+// mount saw. No record of this render stays on the server.
+session := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
+w.Header().Set("Content-Type", "text/html; charset=utf-8")
+// write errors mean the client left
+_, _ = io.WriteString(w, layout(container(pageID(path), session, inner)))
+#+end_src
+
+The HTML also contains the session claims. What are those?
+
+So far we covered the first half of loading a live page: the dead render, where
+the browser asks for page HTML. Later we will describe how the client opens a
+WebSocket and keeps the page alive. That socket goes to a different URL. The
+server keeps no state between the two requests, so the client has to take the
+page's identifier out of the HTML. To facilitate that the server stores the
+session claims in the page markup.
+
+The server signs that identifier before it goes into the HTML, so the client
+cannot fake one.
+
+** Route registration
+
+=App.Handler= stores both functions that render the page HTML and return its tree.
 
 #+name: routes-imports
 #+begin_src go :tangle live/routes.go :exports none
@@ -237,25 +499,9 @@ type livePage struct {
 }
 #+end_src
 
-The table maps a route name to those two functions. Registration writes it,
-the join reads it, and nothing else changes it while the server runs.
-
-{{{revise(A name has to identify one registration\, and nothing about the page itself
-qualifies. Two routes can serve the same state type\, the same component\, even
-the same pair of functions\, and a join still has to reach the one the browser
-opened. The caller separates them\, by naming each page when it
-registers it.)}}}
-
-{{{revise(A name generated from registration order would be shorter to write and wrong
-to keep. It changes when an unrelated page is added above\, so a token signed
-before that build names a different page after it\, and the join renders the
-wrong page rather than refusing. A name the caller chose moves only when the
-caller moves it.)}}}
-
-{{{revise(Two consequences come with a chosen name. It reaches the client\, because its hash is
-the container id and the channel topic\, so renaming a page is a change the
-client can see. And a page cannot appear twice in one document\, because the two
-copies would claim one identity.)}}}
+It uses the path as the key. When initiating the WebSocket connection, the
+client will take it from the session claims stored in HTML, and include it in
+the =join= message.
 
 #+name: live-routes
 #+begin_src go :tangle live/routes.go
@@ -293,47 +539,16 @@ func (t *routes) get(path string) (*livePage, bool) {
 }
 #+end_src
 
-Both stages mount the page and pair its state with a component,
-but while the dead render writes the component's HTML markup into the response,
-the join asks the component for its render tree.
-
-#+name: live-render
-#+begin_src go :tangle live/handler.go
-// mountPage mounts the page and returns the component for this run. Mount
-// runs on the GET, on the join, and on every reconnect, so it must be safe
-// to repeat.
-func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
-	state, err := p.mount(ctx)
-	if err != nil {
-		return component.Component{}, fmt.Errorf("mount: %w", err)
-	}
-	return p.pageFn(state), nil
-}
-
-// render mounts the page and renders its markup.
-func render(p *livePage, ctx Ctx) (string, error) {
-	c, err := mountPage(p, ctx)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	if err := c.Render(ctx, &b); err != nil {
-		return "", fmt.Errorf("render: %w", err)
-	}
-	return b.String(), nil
-}
-#+end_src
 
 ** The session token
 
-Phoenix signs the session token, and the client hands it back when it opens
-the WebSocket. Any server holding the same secret can verify that signature,
-so a machine that never served the dead render can still answer the join.
-That is what lets a reconnect succeed behind a load balancer.
+Phoenix signs the session token containing the session claims. Any server with
+the same secret can verify that signature, so a machine that never served the
+dead render can still answer the join. A reconnect therefore works even if there
+are multiple servers behind a load balancer without session affinity, etc.
 
-Ours holds the two facts a join cannot recover on its own: which route to
-boot, and the URL from the first mount. It holds no page state. Mount rebuilds
-that, which is why mount has to be safe to repeat.
+The token contains the page's route, and the URL from the dead render mount, but
+no page state, which the server obtains once more from mount while joining.
 
 #+begin_src go :tangle live/session.go :exports none
 package live
@@ -358,8 +573,8 @@ type sessionClaims struct {
 }
 #+end_src
 
-Signing encodes the claims, appends an HMAC over them, and joins the two with
-a dot. The client stores the result and treats it as opaque, exactly as it
+The server encodes the claims, appends an HMAC over them, and joins the two
+with a dot. The client stores the result and treats it as opaque, exactly as it
 treats Phoenix's own.
 
 #+name: sign-session
@@ -374,7 +589,7 @@ func signSession(secret []byte, c sessionClaims) string {
 }
 #+end_src
 
-The container holds that token. It also holds the id, which the client turns
+The container contains that token. It also holds the id, which the client turns
 into a topic, and a second token under =data-phx-static=.
 
 #+name: container-imports
@@ -405,9 +620,9 @@ func token() string {
 #+end_src
 
 A path makes a poor DOM id. A slash is legal in one and awkward everywhere
-else, and the topic the client derives would read ~lv:phx-/hello~. Hashing the
-path gives a short opaque id that changes only when the path does, which is
-exactly when every token for that page stops verifying anyway.
+else, and the client would derive a topic that reads ~lv:phx-/hello~. Hashing
+the path gives a short opaque id instead. That id changes only with the path,
+which is exactly when every token for that page stops verifying anyway.
 
 #+name: page-id
 #+begin_src go :tangle live/container.go
@@ -423,9 +638,9 @@ The second token is sixteen random bytes as hex. The client stores it and hands
 it back at join, and the server ignores it.
 
 #+begin_quote
-*Phoenix vs livetempl:* Phoenix puts the statics of a page rendered inside
-another one in =data-phx-static=. livetempl nests no pages, so its token means
-nothing and the server ignores it on the way back.
+*Phoenix vs livetempl:* Phoenix uses =data-phx-static= for the statics of a page
+that renders inside another page. livetempl nests no pages, so its token means
+nothing, and the server ignores it on the way back.
 #+end_quote
 
 #+name: live-token

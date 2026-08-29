@@ -34,9 +34,3 @@ These guides focus on bindings and client-side integration:
 - [[TODO][Form bindings]]
 - [[TODO][JavaScript interoperability]]
 - [[TODO][Syncing changes and optimistic UIs]]
-
-  * Implementation
-
-    This documentation is a literate program, the source code and documentation artifacts are generated from org mode files. This means that the following comprehensively covers all the implementation details:
-
-    - [[file:book/IMPLEMENTATION.org::#implementation][Implementation]]
