@@ -161,12 +161,12 @@ func main() {
     defer app.Close()
 
     mux := http.NewServeMux()
-    mux.Handle("GET /thermostat", app.Handler(thermostatPageComponent, mountThermostat))
+    mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
 	<<house-thermostat-route>>
 	<<user-thermostat-route>>
 	<<user-house-thermostat-route>>
-    mux.Handle("GET /assets/", http.StripPrefix("/assets/", app.Assets()))
-    mux.Handle("GET /live/websocket", app.Socket())
+    mux.Handle(app.Assets())
+    mux.Handle(app.Socket())
 
     log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
 }
@@ -272,7 +272,7 @@ And then in your mux:
 
 #+name: house-thermostat-route
 #+begin_src go
-mux.Handle("GET /houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountHouseThermostat))
+mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent, mountHouseThermostat))
 #+end_src
 
 Session information lives in cookies, which arrive on the same request. This is
@@ -293,7 +293,7 @@ And then in your mux:
 
 #+name: user-thermostat-route
 #+begin_src go
-mux.Handle("GET /my/thermostat", app.Handler(thermostatPageComponent, mountUserThermostat))
+mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat))
 #+end_src
 
 #+begin_quote
@@ -321,13 +321,26 @@ And then in your mux:
 
 #+name: user-house-thermostat-route
 #+begin_src go
-mux.Handle("GET /my/houses/{house}/thermostat", app.Handler(thermostatPageComponent, mountUserHouseThermostat))
+mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat))
 #+end_src
 
 In other words, you want to read the information about a given house, as long as
 the user has access to it. And because mount reruns on the join and on every
 reconnect, the check holds for the whole life of the live page, not only for the
 first HTTP request. If there's no user ID in the session, the connection will be rejected.
+
+Middleware wraps the handler, not the live page. =Handler= returns the pattern
+and the handler separately, so you can split the call and wrap the second half:
+
+#+caption: Wrapping a page handler in middleware
+#+begin_src go :tangle no
+path, h := app.Handler("/admin", adminComponent, mountAdmin)
+mux.Handle(path, requireAuth(h))
+#+end_src
+
+The guard then covers the dead render alone. The join arrives at
+=/live/websocket=, and the wrapper never runs there, which is the other half of
+why the check above belongs in mount.
 
 ** Bindings
 :PROPERTIES:
