@@ -1,0 +1,103 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+// Package interpreter encapsulates the generic behaviour of a processes behind
+// a live page connection.
+package interpreter
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"runtime/debug"
+
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live/message"
+)
+
+// Page represents a live page definition. Mount runs the connected mount
+// and pairs the fresh state with its component; url is the dead render's
+// URL, for the mount context.
+type Page interface {
+	Mount(ctx context.Context, url string) (component.Component, error)
+}
+
+const liveviewVersion = "1.2.8"
+
+// Interpreter evaluates one page process's messages. Handle runs serially,
+// one message at a time; a dead interpreter ignores everything.
+type Interpreter struct {
+	page    Page
+	joinRef string
+	dead    bool
+}
+
+// New builds the interpreter over one page definition.
+func New(p Page) *Interpreter { return &Interpreter{page: p} }
+
+// Handle consumes one message and returns the frames to write, plus
+// whether the interpreter is now dead.
+func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
+	if s.dead {
+		return nil, true
+	}
+	switch m := m.(type) {
+	case message.Join:
+		return s.join(m), s.dead
+	case message.ClientEvent:
+		return s.event(m), s.dead
+	default:
+		log.Printf("interpreter: unknown message %T", m)
+		return nil, false
+	}
+}
+
+// join runs the connected mount and replies {rendered, liveview_version}.
+func (s *Interpreter) join(j message.Join) []channel.Frame {
+	s.joinRef = j.JoinRef
+	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
+	var out []channel.Frame
+	err := guard(func() error {
+		comp, err := s.page.Mount(context.Background(), j.URL)
+		if err != nil {
+			return err
+		}
+		t, err := comp.Tree(context.Background())
+		if err != nil {
+			return err
+		}
+		wire, err := t.MarshalJSON()
+		if err != nil {
+			return err
+		}
+		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, wire, liveviewVersion)))
+		return nil
+	})
+	if err != nil {
+		return s.crash(j.Topic, "join", err)
+	}
+	return out
+}
+
+// event answers one browser event with the empty ok reply.
+func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
+	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+	return []channel.Frame{channel.Reply(f, []byte(`{}`))}
+}
+
+// crash logs the reason, goes dead, and pushes phx_error on the topic.
+func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
+	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
+	s.dead = true
+	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+}
+
+// guard runs f and converts a panic into an error with its stack.
+func guard(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return f()
+}

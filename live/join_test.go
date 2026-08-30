@@ -34,6 +34,7 @@ func greetingPage(*greeting) component.Component {
 
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
 
+// TestJoinRepliesWithStatics checks the join sends the dead render's statics.
 func TestJoinRepliesWithStatics(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()

@@ -404,6 +404,8 @@ func greetingPage(*greeting) component.Component {
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
 #+end_src
 
+TestJoinRepliesWithStatics checks the join sends the dead render's statics.
+
 #+name: TestJoinRepliesWithStatics
 #+begin_src go :tangle live/join_test.go :comments org
 func TestJoinRepliesWithStatics(t *testing.T) {
@@ -629,7 +631,7 @@ import (
 )
 #+end_src
 
-TestFrameRoundTrip requires decoding and encoding to return the original bytes.
+TestFrameRoundTrip checks decode then encode returns the original bytes.
 
 #+name: TestFrameRoundTrip
 #+begin_src go :tangle channel/frame_test.go :comments org
@@ -676,9 +678,7 @@ func Reply(f Frame, response json.RawMessage) Frame {
 }
 #+end_src
 
-TestHeartbeatRoundTrip checks that an empty join_ref is a null on the wire in
-both directions. The client reads frame slots by position, and an empty string
-is not the same as a null.
+TestHeartbeatRoundTrip checks an empty join_ref stays null on the wire.
 
 #+name: TestHeartbeatRoundTrip
 #+begin_src go :tangle channel/frame_test.go :comments org
@@ -701,8 +701,7 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 }
 #+end_src
 
-TestServerPushHasNullRef requires a server-initiated frame to encode a join_ref
-and a null ref to mark the frame as a push rather than a reply.
+TestServerPushHasNullRef checks a push is not marked as a reply.
 
 #+name: TestServerPushHasNullRef
 #+begin_src go :tangle channel/frame_test.go :comments org
@@ -885,9 +884,8 @@ import (
 )
 #+end_src
 
-TestMarshalJSONKeepsMarkupRaw checks that the angle brackets in the statics
-reach the wire as literal characters. Phoenix sends unescaped markup, and
-encoding/json escapes it by default.
+TestMarshalJSONKeepsMarkupRaw checks markup reaches the wire unescaped, as
+Phoenix sends.
 
 #+name: TestMarshalJSONKeepsMarkupRaw
 #+begin_src go :tangle tree/tree_test.go :comments org
@@ -903,8 +901,8 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 }
 #+end_src
 
-TestMarshalHTMLRejectsUnknownDynamic requires every tree dynamic to be a
-pre-escaped string.
+TestMarshalHTMLRejectsUnknownDynamic checks every dynamic is a pre-escaped
+string.
 
 #+name: TestMarshalHTMLRejectsUnknownDynamic
 #+begin_src go :tangle tree/tree_test.go :comments org
@@ -927,10 +925,7 @@ frames in The join chapter show the nesting verbatim.
 #+caption: A captured statics-only payload: the tree inside the reply envelope.
 [[file:book/diagrams/treewire.svg]]
 
-TestMarshalAgreeWithHTML requires both marshalers, HTML and render tree JSON, to
-match. The client stitches the statics and dynamics it receives and compares the
-result against the DOM the dead render produced, so any disagreement between the
-two outputs appears in a browser as a mutation on join.
+TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
 
 #+name: TestMarshalAgreeWithHTML
 #+begin_src go :tangle tree/tree_test.go :comments org

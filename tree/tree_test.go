@@ -8,9 +8,8 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// TestMarshalJSONKeepsMarkupRaw checks that the angle brackets in the statics
-// reach the wire as literal characters. Phoenix sends unescaped markup, and
-// encoding/json escapes it by default.
+// TestMarshalJSONKeepsMarkupRaw checks markup reaches the wire unescaped, as
+// Phoenix sends.
 func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 	got, err := tree.New([]string{"<div>hi</div>"}).MarshalJSON()
 	if err != nil {
@@ -22,8 +21,8 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 	}
 }
 
-// TestMarshalHTMLRejectsUnknownDynamic requires every tree dynamic to be a
-// pre-escaped string.
+// TestMarshalHTMLRejectsUnknownDynamic checks every dynamic is a pre-escaped
+// string.
 func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
 	tr := tree.New([]string{"<p>", "</p>"})
 	tr.Set(0, 42)
@@ -32,10 +31,7 @@ func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
 	}
 }
 
-// TestMarshalAgreeWithHTML requires both marshalers, HTML and render tree JSON, to
-// match. The client stitches the statics and dynamics it receives and compares the
-// result against the DOM the dead render produced, so any disagreement between the
-// two outputs appears in a browser as a mutation on join.
+// TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
 func TestMarshalAgreeWithHTML(t *testing.T) {
 	tests := []struct {
 		name    string

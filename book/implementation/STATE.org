@@ -3,307 +3,620 @@
 :CUSTOM_ID: page-state
 :END:
 
-Every browser tab gets a process of its own. It starts when that tab joins over
-the socket, it owns the tab's page state for the life of the connection, and it
-ends with the connection. Each event from the tab runs inside it, one after
-another, and a render the server starts on its own runs there too.
-{{{missing(No page reaches the seam yet. The join renders and forgets.)}}}
+When the client joins a live page, the server creates a background process to
+manage that page's state. Every browser tab gets its own process. The process
+receives the tab's events, such as clicks, and generates the UI updates. It
+handles one event at a time, so the state is a plain Go struct and mutating it
+needs no lock.
 
-That process is what lets a handler mutate state without locking anything. A
-live page's state is a plain Go struct, and its handler methods change it
-through a pointer receiver. Two frames arriving close together would otherwise
-race, because the socket reads them on one goroutine and answers them there.
+{{{missing(There are two implementations. The native implementation uses
+goroutines and channels\, and fits local development and small-scale production
+deployments. An implementation on Go's version of OTP\,
+[[https://github.com/ergo-services/ergo][Ergo]]\, runs real actors\, locally or
+distributed over a network cluster. It forces our hand: some of the
+implementation has to hide behind interfaces.)}}}
 
-The seam is an interface rather than a bare goroutine, because the mechanics
-have to stay replaceable. Goroutines and channels are the obvious first
-implementation. An actor that can run on another machine is the reason to keep
-the choice open.
+** The messages
 
-#+begin_quote
-*Phoenix vs livetempl:* Phoenix gets this from the BEAM, where a LiveView is a
-process and a process handles one message at a time. Go has no such thing, so
-livetempl names the guarantee in an interface and leaves the mechanics to the
-implementation.
-#+end_quote
+Messages are sent between processes. For example, a join asks the page's
+process to mount and render by sending a message, instead of making a direct
+method call. {{{missing(This indirection allows distributing the server across
+the network.)}}}
 
+#+name: message-vocabulary
+#+begin_src go :tangle live/message/message.go
+// Package message defines the messages a live page's process receives. They
+// are plain data: strings and bytes, no closures, no interfaces to live types.
+package message
 
-#+name: backend-interfaces
-#+begin_src go :tangle live/backend/backend.go
-// Package backend defines the execution seam: how one page's work is
-// serialized. The runtime enqueues everything a page does onto that page's
-// Executor, and the Executor runs those closures one at a time, in order.
-// Implementations decide the mechanics, and that choice stays invisible to
-// the runtime.
-package backend
+// Msg is a message to a live page's process. The set below is the whole
+// protocol between the socket and the interpreter.
+type Msg interface{ isMsg() }
 
-// Executor serializes one page's work.
-//
-// Do enqueues f. Enqueued closures run one at a time, in submission order,
-// never concurrently, though the enqueueing itself may block briefly. Do does
-// not wait for f. After Close, Do does nothing.
-//
-// Close stops the executor. An enqueued closure may or may not run first.
-// Close is idempotent.
-type Executor interface {
-	Do(f func())
-	Close()
+// Join asks the interpreter to run its connected mount and reply with the
+// rendered tree. PageID names the page in the node-local registry; it came
+// out of the verified session token, so the server trusts it. URL is the
+// dead render's URL, for the mount Ctx.
+type Join struct {
+	Topic   string
+	JoinRef string
+	Ref     string
+	PageID  string
+	URL     string
 }
 
-// Backend creates one Executor per page and owns whatever those executors
-// share: nothing for goroutines, a node for ergo.
-type Backend interface {
-	// NewExecutor returns a fresh executor for one page.
-	NewExecutor() Executor
-	// Close releases the shared machinery. Every executor is closed or
-	// unusable afterwards. Idempotent.
-	Close() error
-	// Name identifies the backend in logs.
-	Name() string
+// ClientEvent represents a browser event frame's payload, undecoded: decoding
+// happens in the interpreter.
+type ClientEvent struct {
+	Topic   string
+	JoinRef string
+	Ref     string
+	Payload []byte
+}
+
+func (Join) isMsg()        {}
+func (ClientEvent) isMsg() {}
+#+end_src
+
+** The interpreter
+
+An interpreter is the behavior of the process handling the state of a single
+browser tab with a loaded live page. It evaluates incoming message against the
+page it was built over and returns the frames to write. It doesn't have a direct
+access to WebSocket connections, and that lets the concurrent interpreter
+processes run both locally and across a cluster of machines.
+
+A backend takes care of implementing concurrent processes (actors). It owns the
+mailbox, guarantees the serialization, and writes each frame back to the socket
+connection.
+
+#+name: interp-page
+#+begin_src go :tangle live/interpreter/interpreter.go
+// Package interpreter encapsulates the generic behaviour of a processes behind
+// a live page connection.
+package interpreter
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"runtime/debug"
+
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live/message"
+)
+
+// Page represents a live page definition. Mount runs the connected mount
+// and pairs the fresh state with its component; url is the dead render's
+// URL, for the mount context.
+type Page interface {
+	Mount(ctx context.Context, url string) (component.Component, error)
+}
+
+const liveviewVersion = "1.2.8"
+#+end_src
+
+The interpreter stores the page it interprets, the =join_ref= its crash frames
+must contain, and whether it is dead or not. A backend handles incoming messages
+serially, so no locks are necessary.
+
+#+name: interp-type
+#+begin_src go :tangle live/interpreter/interpreter.go
+// Interpreter evaluates one page process's messages. Handle runs serially,
+// one message at a time; a dead interpreter ignores everything.
+type Interpreter struct {
+	page    Page
+	joinRef string
+	dead    bool
+}
+
+// New builds the interpreter over one page definition.
+func New(p Page) *Interpreter { return &Interpreter{page: p} }
+
+// Handle consumes one message and returns the frames to write, plus
+// whether the interpreter is now dead.
+func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
+	if s.dead {
+		return nil, true
+	}
+	switch m := m.(type) {
+	case message.Join:
+		return s.join(m), s.dead
+	case message.ClientEvent:
+		return s.event(m), s.dead
+	default:
+		log.Printf("interpreter: unknown message %T", m)
+		return nil, false
+	}
 }
 #+end_src
 
-The plainest thing that satisfies the seam is a goroutine reading a channel. One
-page, one goroutine, one queue.
+The join runs the page's connected mount and replies with the rendered tree. An
+error or a panic anywhere in it crashes the process, the client's rejoin loop
+takes over from there.
 
-#+name: native-types
-#+begin_src go :tangle live/backend/native/native.go
-// Package native runs each page on its own goroutine, fed by a channel: the
-// plainest implementation of the backend seam.
+#+name: interp-join
+#+begin_src go :tangle live/interpreter/interpreter.go
+// join runs the connected mount and replies {rendered, liveview_version}.
+func (s *Interpreter) join(j message.Join) []channel.Frame {
+	s.joinRef = j.JoinRef
+	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
+	var out []channel.Frame
+	err := guard(func() error {
+		comp, err := s.page.Mount(context.Background(), j.URL)
+		if err != nil {
+			return err
+		}
+		t, err := comp.Tree(context.Background())
+		if err != nil {
+			return err
+		}
+		wire, err := t.MarshalJSON()
+		if err != nil {
+			return err
+		}
+		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, wire, liveviewVersion)))
+		return nil
+	})
+	if err != nil {
+		return s.crash(j.Topic, "join", err)
+	}
+	return out
+}
+#+end_src
+
+{{{missing(An event reaches no application code yet. Dispatch\, re-render and
+the diff belong to the stages ahead\, so every event gets the empty ok reply\,
+which is also what Phoenix answers when an event reaches no handler.)}}}
+
+#+name: interp-event
+#+begin_src go :tangle live/interpreter/interpreter.go
+// event answers one browser event with the empty ok reply.
+func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
+	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+	return []channel.Frame{channel.Reply(f, []byte(`{}`))}
+}
+#+end_src
+
+Errors and panics converge on one crash path. The guard turns a panic into an
+error with its stack, and handles it: logs the reason, pushes =phx_error= on the
+topic with the =join_ref= set and a null =ref=, and goes dead. The client rejoins
+with backoff, a fresh mount, and a full reload if crashes persist.
+
+#+name: interp-crash
+#+begin_src go :tangle live/interpreter/interpreter.go
+// crash logs the reason, goes dead, and pushes phx_error on the topic.
+func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
+	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
+	s.dead = true
+	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+}
+
+// guard runs f and converts a panic into an error with its stack.
+func guard(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return f()
+}
+#+end_src
+
+** Native backend
+
+The =native= package implements a backend using goroutines and channels.
+
+#+name: native-backend
+#+begin_src go :tangle live/backend/native/native.go :exports none
+// Package native runs each page's interpreter in its own goroutine, fed by a
+// buffered mailbox.
 package native
 
 import (
 	"log"
-	"runtime/debug"
 	"sync"
-	"sync/atomic"
 
-	"github.com/bilus/live-templ/live/backend"
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/live/interpreter"
+	"github.com/bilus/live-templ/live/message"
 )
 
-// queueSize bounds one page's buffered work.
-const queueSize = 64
-
-// New returns the goroutines-and-channels backend.
-func New() backend.Backend {
-	return &nativeBackend{}
-}
-
-type nativeBackend struct {
-	closed atomic.Bool
-}
-
-func (b *nativeBackend) NewExecutor() backend.Executor {
-	e := &nativeExecutor{
-		queue: make(chan func(), queueSize),
-		done:  make(chan struct{}),
-	}
-	if b.closed.Load() {
-		// A closed backend hands back an executor born closed, so no
-		// drain goroutine leaks.
-		e.Close()
-		return e
-	}
-	go e.drain()
-	return e
-}
-
-func (b *nativeBackend) Close() error {
-	b.closed.Store(true)
-	return nil
-}
-
-func (b *nativeBackend) Name() string { return "native" }
-
-type nativeExecutor struct {
-	queue     chan func() // never closed; Close signals through done
-	done      chan struct{}
-	closeOnce sync.Once
+// socket is what native needs from the connection's owner: a single
+// serialized writer for frames. It stays on the connection's node; only
+// messages and frames cross nodes.
+type socket interface {
+	WriteFrame(channel.Frame) error
 }
 #+end_src
 
-A panicking handler would unwind the drain goroutine and take the process with
-it. An ergo actor dies alone, and so does a Phoenix process, so the goroutine
-has to do the same by hand. =contain= recovers and logs, and the executor keeps
-serving its queue.
 
-#+name: native-drain
+A =Backend= hands out connections over the boot function it was created with, and a
+=Conn= holds one =topicWorker= per joined topic.
+
+#+name: native-types
 #+begin_src go :tangle live/backend/native/native.go
-// drain runs closures one at a time until Close closes done.
-func (e *nativeExecutor) drain() {
-	for {
-		select {
-		case <-e.done:
-			return
-		case f := <-e.queue:
-			contain(f)
-		}
+// mailboxSize bounds one process's buffered messages.
+const mailboxSize = 64
+
+// New returns the goroutines-and-channels backend. boot resolves a page id
+// against this node's registry; every node runs the same wiring, and that
+// is what makes a process spawnable anywhere.
+func New(boot func(pageID string) (*interpreter.Interpreter, bool)) *Backend {
+	if boot == nil {
+		panic("native: boot must not be nil")
 	}
+	return &Backend{boot: boot}
 }
 
-// contain keeps one closure's panic off the executor goroutine.
-func contain(f func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("native: contained a closure panic: %v\n%s", r, debug.Stack())
+// Backend owns what every process on this node shares, which is nothing
+// but the boot function.
+type Backend struct {
+	boot func(pageID string) (*interpreter.Interpreter, bool)
+}
+
+func (b *Backend) Name() string { return "native" }
+
+// Close releases the backend. Idempotent.
+func (b *Backend) Close() error { return nil }
+
+// NewConn binds one client connection to this backend.
+func (b *Backend) NewConn(s socket) *Conn {
+	if s == nil {
+		panic("native: socket must not be nil")
+	}
+	return &Conn{boot: b.boot, sock: s, topics: map[string]*topicWorker{}}
+}
+
+// Conn is the backend's view of one client connection. Frames from this
+// connection's processes go through the writer given to NewConn, in
+// emission order per process.
+type Conn struct {
+	boot func(pageID string) (*interpreter.Interpreter, bool)
+	sock socket
+
+	mu       sync.Mutex
+	topics map[string]*topicWorker
+}
+
+// topicWorker is one topic's process with a mailbox and the goroutine that
+// drains it, delivery order in, frames out, one message at a time.
+type topicWorker struct {
+	mbox chan message.Msg
+	done chan struct{}
+}
+#+end_src
+
+Spawn resolves the page against the node's registry, starts its process,
+replaces any process already at the topic, and delivers the join.
+
+#+name: native-spawn
+#+begin_src go :tangle live/backend/native/native.go
+// startTopic starts one topic's process: the mailbox, and the goroutine
+// that drains it through the interpreter and writes the frames out.
+func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
+	w := &topicWorker{mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
+	go func() {
+		defer close(w.done)
+		for m := range w.mbox {
+			for _, f := range handle(sess, m, topic) {
+				if err := c.sock.WriteFrame(f); err != nil {
+					return // connection gone
+				}
+			}
 		}
 	}()
-	f()
+	return w
 }
-#+end_src
 
-=Do= and =Close= race by nature: a socket goroutine can enqueue while the
-connection closes underneath it. The queue channel is never closed, so a send
-can never meet a closed channel; =Close= signals through =done= instead, and
-every send watches both.
-
-#+name: native-do-close
-#+begin_src go :tangle live/backend/native/native.go
-// Do enqueues f, or drops it once the executor is closed.
-func (e *nativeExecutor) Do(f func()) {
-	// Check closed first: after Close returns, Do must do nothing even
-	// when the buffer is full, so the send below must stay out of reach.
-	select {
-	case <-e.done:
+// Spawn starts the topic's process and delivers the join to it.
+func (c *Conn) Spawn(j message.Join) {
+	sess, ok := c.boot(j.PageID)
+	if !ok {
+		log.Printf("native: no page %q", j.PageID)
 		return
-	default:
 	}
-	select {
-	case e.queue <- f:
-	case <-e.done:
-		// Closed while waiting for room; drop f.
-	}
-}
-
-// Close stops the executor. Safe from inside a running closure.
-func (e *nativeExecutor) Close() {
-	e.closeOnce.Do(func() { close(e.done) })
+	w := c.startTopic(j.Topic, sess)
+	c.mu.Lock()
+	// rejoin replaces the crashed or stale process
+	c.deleteTopic(j.Topic)
+	c.topics[j.Topic] = w
+	c.mu.Unlock()
+	w.mbox <- j
 }
 #+end_src
 
+Deliver enqueues messages. A full mailbox drops the message and logs the drop,
+because blocking would let one busy topic stall the whole connection.
+
+#+name: native-deliver
+#+begin_src go :tangle live/backend/native/native.go
+// Deliver enqueues m for topic's process, or drops it: unknown topic, a
+// closed process, or a full mailbox.
+func (c *Conn) Deliver(topic string, m message.Msg) {
+	c.mu.Lock()
+	w, ok := c.topics[topic]
+	c.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case w.mbox <- m:
+	default:
+		log.Printf("native: mailbox full on %s, dropping %T", topic, m)
+	}
+}
+#+end_src
+
+Closing discards processes. The socket calls CloseSession when the client
+leaves a topic and Close at connection teardown, and either call may race a
+Deliver from the read loop, so both take the lock that guards the topic
+map.
+
+#+name: native-close
+#+begin_src go :tangle live/backend/native/native.go
+// deleteTopic closes the topic's process and forgets it. Callers hold c.mu.
+func (c *Conn) deleteTopic(topic string) {
+	if w, ok := c.topics[topic]; ok {
+		close(w.mbox)
+		delete(c.topics, topic)
+	}
+}
+
+// CloseSession discards topic's process, if any.
+func (c *Conn) CloseSession(topic string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deleteTopic(topic)
+}
+
+// Close discards every process of this connection.
+func (c *Conn) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for t := range c.topics {
+		c.deleteTopic(t)
+	}
+}
+#+end_src
+
+The interpreter recovers from its own panics, but the topic's worker still does its own
+recovery. It recovers from the panic and answers with a crash frame: a =phx_error=
+on the topic, which tells the client to rejoin.
+
+#+name: native-handle
+#+begin_src go :tangle live/backend/native/native.go
+// handle runs one message through the interpreter and contains a panic
+// as a phx_error frame on the topic.
+func handle(s *interpreter.Interpreter, m message.Msg, topic string) (out []channel.Frame) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("native: process %s panicked: %v", topic, r)
+			out = []channel.Frame{{Topic: topic, Event: "phx_error"}}
+		}
+	}()
+	out, _ = s.Handle(m)
+	return out
+}
+#+end_src
+
+** Tests
 
 #+begin_src go :tangle live/backend/native/native_test.go :exports none
 package native_test
 
 import (
+	"context"
 	"io"
-	"log"
-	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live/backend/native"
+	"github.com/bilus/live-templ/live/interpreter"
+	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
-TestClosuresRunInOrderAndAlone is the promise the whole seam exists for: a
-page's state has no locking, so two closures overlapping would corrupt it
-silently.
+#+begin_src go :tangle live/backend/native/native_test.go
+// page is a scripted interpreter.Page: it records its joins, and it can
+// block, panic, fail, or return a chosen tree.
+type page struct {
+	mu     sync.Mutex
+	urls   []string
+	inUse  atomic.Int32
+	gate   chan struct{} // non-nil: Mount waits until closed
+	panics bool
+	err    error
+	tree   *tree.Tree
+}
 
-#+name: TestClosuresRunInOrderAndAlone
+func (p *page) Mount(_ context.Context, url string) (component.Component, error) {
+	p.inUse.Add(1)
+	defer p.inUse.Add(-1)
+	if p.gate != nil {
+		<-p.gate
+	}
+	if p.panics {
+		panic("scripted page panic")
+	}
+	p.mu.Lock()
+	p.urls = append(p.urls, url)
+	p.mu.Unlock()
+	if p.err != nil {
+		return component.Component{}, p.err
+	}
+	t := p.tree
+	if t == nil {
+		t = tree.New([]string{"<p>x</p>"})
+	}
+	return component.New(
+		func(context.Context, io.Writer) error { return nil },
+		func(context.Context) (*tree.Tree, error) { return t, nil },
+	)
+}
+
+func (p *page) joins() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.urls)
+}
+
+// registry builds a boot function over a map, handing out one interpreter
+// per Boot call so a rejoin gets a fresh one.
+func registry(id string, ps ...*page) func(string) (*interpreter.Interpreter, bool) {
+	var mu sync.Mutex
+	q := ps
+	return func(got string) (*interpreter.Interpreter, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if got != id || len(q) == 0 {
+			return nil, false
+		}
+		p := q[0]
+		if len(q) > 1 {
+			q = q[1:]
+		}
+		return interpreter.New(p), true
+	}
+}
+
+// sink captures written frames; err makes every write fail.
+type sink struct {
+	mu     sync.Mutex
+	frames []channel.Frame
+	err    error
+}
+
+func (w *sink) WriteFrame(f channel.Frame) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.err != nil {
+		return w.err
+	}
+	w.frames = append(w.frames, f)
+	return nil
+}
+
+func (w *sink) written() []channel.Frame {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]channel.Frame(nil), w.frames...)
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+#+end_src
+
+TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
+has no locks.
+
+#+name: TestOneProcessRepliesInDeliveryOrder
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
-func TestClosuresRunInOrderAndAlone(t *testing.T) {
-	b := native.New()
+func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
+	w := &sink{}
+	b := native.New(registry("p", &page{}))
 	defer b.Close()
-	e := b.NewExecutor()
-	defer e.Close()
+	c := b.NewConn(w)
+	defer c.Close()
 
-	const n = 200
-	var inFlight atomic.Int32
-	var overlapped atomic.Bool
-	order := make([]int, 0, n)
-	done := make(chan struct{})
-
+	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
+	const n = 50
 	for i := range n {
-		e.Do(func() {
-			if inFlight.Add(1) != 1 {
-				overlapped.Store(true)
-			}
-			order = append(order, i)
-			inFlight.Add(-1)
-			if len(order) == n {
-				close(done)
-			}
-		})
+		c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i)})
 	}
 
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the executor never drained its queue")
+	waitFor(t, "all replies", func() bool { return len(w.written()) == n+1 })
+	got := w.written()
+	if got[0].Ref != "1" || !strings.Contains(string(got[0].Payload), `"rendered"`) {
+		t.Fatalf("first frame is not the join reply: %+v", got[0])
 	}
-	if overlapped.Load() {
-		t.Error("two closures ran at the same time")
-	}
-	for i, got := range order {
-		if got != i {
-			t.Fatalf("closure %d ran at position %d", got, i)
+	for i, f := range got[1:] {
+		if f.Event != "phx_reply" || f.Ref != strconv.Itoa(100+i) {
+			t.Fatalf("reply %d out of order: %+v", i, f)
 		}
 	}
 }
 #+end_src
 
-TestDoDoesNotWaitForTheClosure guards the socket's read loop: an event handler
-that takes a second must not stall the goroutine reading the next frame.
+TestDeliverDoesNotWaitForHandle checks a slow mount cannot stall the
+connection.
 
-#+name: TestDoDoesNotWaitForTheClosure
+#+name: TestDeliverDoesNotWaitForHandle
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
-func TestDoDoesNotWaitForTheClosure(t *testing.T) {
-	b := native.New()
+func TestDeliverDoesNotWaitForHandle(t *testing.T) {
+	p := &page{gate: make(chan struct{})}
+	b := native.New(registry("p", p))
 	defer b.Close()
-	e := b.NewExecutor()
-	defer e.Close()
+	c := b.NewConn(&sink{})
+	defer c.Close()
 
-	release := make(chan struct{})
-	running := make(chan struct{})
-	e.Do(func() {
-		close(running)
-		<-release
-	})
-	<-running
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
 	go func() {
-		e.Do(func() {})
+		c.Deliver("t", message.ClientEvent{Topic: "t"})
 		close(returned)
 	}()
 	select {
 	case <-returned:
 	case <-time.After(time.Second):
-		t.Fatal("Do blocked while an earlier closure was still running")
+		t.Fatal("Deliver blocked while Handle was running")
 	}
-	close(release)
+	close(p.gate)
 }
 #+end_src
 
-TestDoAfterCloseDoesNothing is what lets a disconnect be abrupt: the socket
-closes the executor and stops caring, and a frame already in flight cannot
-resurrect the page.
+TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
 
-#+name: TestDoAfterCloseDoesNothing
+#+name: TestDeliverAfterCloseSessionDrops
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
-func TestDoAfterCloseDoesNothing(t *testing.T) {
-	b := native.New()
+func TestDeliverAfterCloseSessionDrops(t *testing.T) {
+	w := &sink{}
+	b := native.New(registry("p", &page{}))
 	defer b.Close()
-	e := b.NewExecutor()
+	c := b.NewConn(w)
+	defer c.Close()
 
-	e.Close()
-	e.Do(func() { t.Error("a closure ran after Close") })
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
+
+	c.CloseSession("t")
+	c.Deliver("t", message.ClientEvent{Topic: "t"})
 	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 1 {
+		t.Fatalf("%d frames, want the join reply alone", got)
+	}
 }
 #+end_src
 
-TestCloseIsIdempotent covers the ordinary shape of a teardown path, where a
-deferred Close meets an explicit one.
+TestCloseIsIdempotent checks calling Close multiple time is acceptable.
 
 #+name: TestCloseIsIdempotent
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
 func TestCloseIsIdempotent(t *testing.T) {
-	b := native.New()
-	e := b.NewExecutor()
-	e.Close()
-	e.Close()
+	b := native.New(registry("p"))
+	c := b.NewConn(&sink{})
+
+	c.Close()
+	c.Close()
 	if err := b.Close(); err != nil {
 		t.Fatalf("first backend Close: %v", err)
 	}
@@ -313,79 +626,200 @@ func TestCloseIsIdempotent(t *testing.T) {
 }
 #+end_src
 
-TestCloseFromInsideRunningClosure covers the case the contract does not
-mention and this implementation can still deadlock on: a handler that ends the
-page closes the executor from the drain goroutine itself, while other
-goroutines are enqueueing against a full queue.
+TestCrashedMountEmitsPhxErrorAndGoesDead checks a crash tells the client to
+rejoin.
 
-#+name: TestCloseFromInsideRunningClosure
+#+name: TestCrashedMountEmitsPhxErrorAndGoesDead
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
-func TestCloseFromInsideRunningClosure(t *testing.T) {
-	b := native.New()
+func TestCrashedMountEmitsPhxErrorAndGoesDead(t *testing.T) {
+	w := &sink{}
+	b := native.New(registry("p", &page{panics: true}))
 	defer b.Close()
-	e := b.NewExecutor()
+	c := b.NewConn(w)
+	defer c.Close()
 
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					e.Do(func() {})
-				}
-			}
-		}()
+	c.Spawn(message.Join{Topic: "t", JoinRef: "7", Ref: "7", PageID: "p"})
+	waitFor(t, "the phx_error frame", func() bool { return len(w.written()) == 1 })
+	f := w.written()[0]
+	if f.Event != "phx_error" || f.Topic != "t" || f.JoinRef != "7" || f.Ref != "" {
+		t.Fatalf("wrote %+v, want phx_error with join_ref 7 and a null ref", f)
 	}
 
-	closed := make(chan struct{})
-	e.Do(func() {
-		e.Close()
-		close(closed)
-	})
-	select {
-	case <-closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Close from inside a running closure deadlocked")
-	}
-
-	close(stop)
-	wg.Wait()
-
-	e.Do(func() { t.Error("a closure ran after Close") })
-	e.Close()
+	c.Deliver("t", message.ClientEvent{Topic: "t"})
 	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 1 {
+		t.Fatalf("a dead process answered: %d frames", got)
+	}
 }
 #+end_src
 
+TestJoinRepliesWithRenderedTree checks the join reply is compatible with the
+Phoenix protocol.
 
-TestAPanickingClosureDoesNotStopTheExecutor is what =contain= is for: without
-the recover, one bad handler would unwind the drain goroutine and take the
-process with it, and every later closure on that page would be lost.
-
-#+name: TestAPanickingClosureDoesNotStopTheExecutor
+#+name: TestJoinRepliesWithRenderedTree
 #+begin_src go :tangle live/backend/native/native_test.go :comments org
-func TestAPanickingClosureDoesNotStopTheExecutor(t *testing.T) {
-	log.SetOutput(io.Discard)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-
-	b := native.New()
+func TestJoinRepliesWithRenderedTree(t *testing.T) {
+	w := &sink{}
+	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
+	b := native.New(registry("p", p))
 	defer b.Close()
-	e := b.NewExecutor()
-	defer e.Close()
+	c := b.NewConn(w)
+	defer c.Close()
 
-	e.Do(func() { panic("boom") })
-
-	ran := make(chan struct{})
-	e.Do(func() { close(ran) })
-	select {
-	case <-ran:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the executor stopped after a closure panicked")
+	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello"})
+	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
+	f := w.written()[0]
+	body := string(f.Payload)
+	if f.Event != "phx_reply" || f.JoinRef != "4" || f.Ref != "4" {
+		t.Fatalf("reply envelope wrong: %+v", f)
 	}
+	for _, want := range []string{`"rendered"`, `<h1>hi</h1>`, `"liveview_version":"1.2.8"`, `"status":"ok"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("payload %s misses %s", body, want)
+		}
+	}
+	if p.joins() != 1 || p.urls[0] != "http://x/hello" {
+		t.Fatalf("page joined %d times with %v", p.joins(), p.urls)
+	}
+}
+#+end_src
+
+TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.
+
+#+name: TestSpawnReplacesTheProcessOnRejoin
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
+	p1, p2 := &page{}, &page{}
+	w := &sink{}
+	b := native.New(registry("p", p1, p2))
+	defer b.Close()
+	c := b.NewConn(w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
+
+	if p1.joins() != 1 {
+		t.Fatalf("the replaced process's page joined %d times", p1.joins())
+	}
+	waitFor(t, "both replies", func() bool { return len(w.written()) == 2 })
+}
+#+end_src
+
+TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
+
+#+name: TestDeliverToUnknownTopicDrops
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestDeliverToUnknownTopicDrops(t *testing.T) {
+	b := native.New(registry("p"))
+	defer b.Close()
+	c := b.NewConn(&sink{})
+	defer c.Close()
+
+	c.Deliver("nowhere", message.ClientEvent{Topic: "nowhere"})
+}
+#+end_src
+
+TestSpawnUnknownPageCreatesNothing checks an unknown page id doesn't spawn anything.
+
+#+name: TestSpawnUnknownPageCreatesNothing
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
+	w := &sink{}
+	b := native.New(registry("p", &page{}))
+	defer b.Close()
+	c := b.NewConn(w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", PageID: "missing"})
+	c.Deliver("t", message.ClientEvent{Topic: "t"})
+	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 0 {
+		t.Fatalf("%d frames for an unknown page", got)
+	}
+}
+#+end_src
+
+TestWriteErrorStopsTheWorker checks work stops when the connection dies.
+
+#+name: TestWriteErrorStopsTheWorker
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestWriteErrorStopsTheWorker(t *testing.T) {
+	p := &page{}
+	w := &sink{err: errWriteFailed}
+	b := native.New(registry("p", p))
+	defer b.Close()
+	c := b.NewConn(w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the join handled", func() bool { return p.joins() == 1 })
+
+	c.Deliver("t", message.ClientEvent{Topic: "t"})
+	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 0 {
+		t.Fatalf("%d frames written through a failing writer", got)
+	}
+}
+#+end_src
+
+#+begin_src go :tangle live/backend/native/native_test.go
+var errWriteFailed = errFixed("write failed")
+
+type errFixed string
+
+func (e errFixed) Error() string { return string(e) }
+#+end_src
+
+TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
+connection.
+
+#+name: TestFullMailboxDropsRatherThanBlocks
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
+	p := &page{gate: make(chan struct{})}
+	w := &sink{}
+	b := native.New(registry("p", p))
+	defer b.Close()
+	c := b.NewConn(w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
+
+	done := make(chan struct{})
+	go func() {
+		for i := range 80 {
+			c.Deliver("t", message.ClientEvent{Topic: "t", Ref: strconv.Itoa(i)})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Deliver blocked on a full mailbox")
+	}
+	close(p.gate)
+	waitFor(t, "the buffered replies", func() bool { return len(w.written()) == 65 })
+	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 65 {
+		t.Fatalf("%d frames, want the join reply plus a full mailbox of 64", got)
+	}
+}
+#+end_src
+
+TestNewRefusesANilBoot checks a wiring mistake fails at construction.
+
+#+name: TestNewRefusesANilBoot
+#+begin_src go :tangle live/backend/native/native_test.go :comments org
+func TestNewRefusesANilBoot(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New accepted a nil boot function")
+		}
+	}()
+	native.New(nil)
 }
 #+end_src
