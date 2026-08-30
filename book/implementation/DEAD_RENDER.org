@@ -125,7 +125,10 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 }
 #+end_src
 
-XXX: Add an explanation here, mark with {{{revise(...)}}}
+{{{revise(The generic form lets the compiler check that =page= and =mount= agree
+on the same =T=. The reflective form has to do that itself\, so it does it once\,
+when the caller registers the route. A mispaired call then panics as the server
+starts rather than on the first request that reaches the page.)}}}
 
 #+name: handler-runtime-checks
 #+begin_src go
@@ -299,7 +302,7 @@ import (
 type hello struct{}
 
 func helloComponent(*hello) component.Component {
-	return component.New(helloPage().Render, helloPageTree)
+	return component.Must(component.New(helloPage().Render, helloPageTree))
 }
 
 func helloPageTree(context.Context) (*tree.Tree, error) {
@@ -354,8 +357,8 @@ to the WebSocket.
 #+end_src
 
 
-#+name: container-wrapped-component :exports none
-#+begin_src html
+#+name: container-wrapped-component
+#+begin_src html :exports none
 %s
 #+end_src
 
@@ -390,7 +393,7 @@ Let's walk through how dead render is implemented in the live page handler.
 
 The caller registers each live page route with a call to =App.Handler=.
 Registration comes first, ahead of the server's own start and ahead of the first
-request. See Route registration for more details. XXX: Link
+request. [[*Route registration][Route registration]] covers what the table holds.
 
 True to its name, the method itself returns the handler.
 
@@ -421,7 +424,24 @@ if err != nil {
 <<dead-render-response>>
 #+end_src
 
-#+name: live-render
+#+name: mount-page-helper
+#+caption: Mounting live page to obtain its initial state.
+#+begin_src go :tangle live/handler.go
+// mountPage mounts the page and returns the component for this run. Mount runs
+// on the GET, on the join, and on every reconnect, so it must be safe to call
+// twice. Use ctx.Connected, which returns true if the WebSocket connection is
+// open, to tell a dead render from join.
+func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
+	state, err := p.mount(ctx)
+	if err != nil {
+		return component.Component{}, fmt.Errorf("mount: %w", err)
+	}
+	return p.pageFn(state), nil
+}
+#+end_src
+
+#+name: render-helper
+#+caption: Rendering live page's HTML markup.
 #+begin_src go :tangle live/handler.go
 // render mounts the page and renders its markup.
 func render(p *livePage, ctx Ctx) (string, error) {
@@ -434,17 +454,6 @@ func render(p *livePage, ctx Ctx) (string, error) {
 		return "", fmt.Errorf("render: %w", err)
 	}
 	return b.String(), nil
-}
-
-// mountPage mounts the page and returns the component for this run. Mount
-// runs on the GET, on the join, and on every reconnect, so it must be safe
-// to repeat.
-func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
-	state, err := p.mount(ctx)
-	if err != nil {
-		return component.Component{}, fmt.Errorf("mount: %w", err)
-	}
-	return p.pageFn(state), nil
 }
 #+end_src
 

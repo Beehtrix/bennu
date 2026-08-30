@@ -21,18 +21,27 @@ type Component struct {
 func New(
 	render func(ctx context.Context, w io.Writer) error,
 	tree func(ctx context.Context) (*tree.Tree, error),
-) Component {
-	if tree == nil {
-		panic("component: tree must not be nil")
+) (Component, error) {
+	if render == nil {
+		return Component{}, errors.New("component: render must not be nil")
 	}
-	return Component{render: render, tree: tree}
+	if tree == nil {
+		return Component{}, errors.New("component: tree must not be nil")
+	}
+	return Component{render: render, tree: tree}, nil
+}
+
+// Must returns the component, or panics when New refused it. Pairing
+// functions use it because their signature has no room for an error.
+func Must(c Component, err error) Component {
+	if err != nil {
+		panic(err)
+	}
+	return c
 }
 
 // Render streams the component's markup.
 func (c Component) Render(ctx context.Context, w io.Writer) error {
-	if c.render == nil {
-		return nil
-	}
 	return c.render(ctx, w)
 }
 

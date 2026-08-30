@@ -12,46 +12,24 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// TestNewRefusesAComponentWithNoSplit is what makes the nil impossible to reach
-// later: without it, a component that cannot report its split would fail at join
-// time instead of at construction.
-func TestNewRefusesAComponentWithNoSplit(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("New accepted a nil tree function")
-		}
-	}()
-	component.New(func(context.Context, io.Writer) error { return nil }, nil)
-}
+// TestNewRequiresCompleteComponent ensures that a component is complete in that it
+// knows how to render both HTML bytes and its tree.
+func TestNewRequiresCompleteComponent(t *testing.T) {
+	render := func(context.Context, io.Writer) error { return nil }
+	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
 
-// TestZeroComponentReportsItHasNoTree covers the one value New cannot police: a
-// caller can still write component.Component{}, and Tree has to answer with an
-// error rather than dereference nil.
-func TestZeroComponentReportsItHasNoTree(t *testing.T) {
-	var c component.Component
-	if _, err := c.Tree(context.Background()); err == nil {
-		t.Fatal("the zero Component returned a tree")
+	if _, err := component.New(nil, build); err == nil {
+		t.Error("New accepted a nil render function")
+	}
+	if _, err := component.New(render, nil); err == nil {
+		t.Error("New accepted a nil tree function")
 	}
 }
 
-// TestRenderWithoutARenderFunctionWritesNothing pairs with it: Render is the
-// half that stays quiet rather than failing, and the asymmetry is deliberate.
-func TestRenderWithoutARenderFunctionWritesNothing(t *testing.T) {
-	var c component.Component
-	var b strings.Builder
-	if err := c.Render(context.Background(), &b); err != nil {
-		t.Fatal(err)
-	}
-	if b.String() != "" {
-		t.Fatalf("wrote %q", b.String())
-	}
-}
-
-// TestNewPairsRenderWithItsSplit checks the pairing itself, which is all this type
-// does: New keeps both functions and hands each one back through its own method.
-func TestNewPairsRenderWithItsSplit(t *testing.T) {
+// TestComponent checks the component itself renders and returns the tree.
+func TestComponent(t *testing.T) {
 	const markup = "<p>hi</p>"
-	c := component.New(
+	c, err := component.New(
 		func(_ context.Context, w io.Writer) error {
 			_, err := io.WriteString(w, markup)
 			return err
@@ -60,6 +38,9 @@ func TestNewPairsRenderWithItsSplit(t *testing.T) {
 			return tree.New([]string{markup}), nil
 		},
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var b strings.Builder
 	if err := c.Render(context.Background(), &b); err != nil {

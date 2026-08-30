@@ -10,8 +10,6 @@ import (
 )
 
 // TestFrameRoundTrip requires decoding and encoding to return the original bytes.
-// The client and the server exchange frames in both directions, so a codec that
-// loses a slot, or fills an empty one, is incorrect.
 func TestFrameRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string

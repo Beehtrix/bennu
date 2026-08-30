@@ -38,9 +38,10 @@ func newPageHandler(
 	})
 }
 
-// mountPage mounts the page and returns the component for this run. Mount
-// runs on the GET, on the join, and on every reconnect, so it must be safe
-// to repeat.
+// mountPage mounts the page and returns the component for this run. Mount runs
+// on the GET, on the join, and on every reconnect, so it must be safe to call
+// twice. Use ctx.Connected, which returns true if the WebSocket connection is
+// open, to tell a dead render from join.
 func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
 	state, err := p.mount(ctx)
 	if err != nil {

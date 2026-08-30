@@ -14,45 +14,7 @@ import (
 	"github.com/bilus/live-templ/channel"
 )
 
-// join answers a phx_join: verify the token, find the page by its path,
-// render it again, and encode the tree the client boots from.
-func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
-	var payload struct {
-		Session string `json:"session"`
-	}
-	if err := json.Unmarshal(f.Payload, &payload); err != nil {
-		return nil, fmt.Errorf("join payload: %w", err)
-	}
-	claims, err := verifySession(app.secret, payload.Session)
-	if err != nil {
-		return nil, err
-	}
-	page, ok := app.routes.get(claims.Path)
-	if !ok {
-		return nil, fmt.Errorf("unknown page %q", claims.Path)
-	}
-	// Mount sees the URL from the token. The payload has a url of its own,
-	// but the client controls that one, so it is ignored.
-	req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
-	}
-	c, err := mountPage(page, newCtx(ctx, req, true))
-	if err != nil {
-		return nil, err
-	}
-	rendered, err := c.Tree(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("build tree: %w", err)
-	}
-	wire, err := rendered.MarshalJSON()
-	if err != nil {
-		return nil, fmt.Errorf("encode tree: %w", err)
-	}
-	return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
-}
-
-// The handler with the above logic is provided by the =Socket= method of an =App=.
+// The handler for the path is provided by the =Socket= method of an =App=.
 var upgrader websocket.Upgrader
 
 // Socket returns the WebSocket handler and the pattern to mount it under:
@@ -99,4 +61,41 @@ func (app App) Socket() (string, http.Handler) {
 			}
 		}
 	})
+}
+
+// join answers a phx_join: verify the token, find the page by its path,
+// render it again, and encode the tree the client boots from.
+func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
+	var payload struct {
+	    Session string `json:"session"`
+	}
+	if err := json.Unmarshal(f.Payload, &payload); err != nil {
+	    return nil, fmt.Errorf("join payload: %w", err)
+	}
+	claims, err := verifySession(app.secret, payload.Session)
+	if err != nil {
+	    return nil, err
+	}
+	page, ok := app.routes.get(claims.Path)
+	if !ok {
+	    return nil, fmt.Errorf("unknown page %q", claims.Path)
+	}
+	req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
+	if err != nil {
+	        return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
+	}
+	lv := newCtx(ctx, req, true)
+	c, err := mountPage(page, lv)
+	if err != nil {
+	    return nil, err
+	}
+	rendered, err := c.Tree(ctx)
+	if err != nil {
+	    return nil, fmt.Errorf("build tree: %w", err)
+	}
+	wire, err := rendered.MarshalJSON()
+	if err != nil {
+	    return nil, fmt.Errorf("encode tree: %w", err)
+	}
+	return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
 }

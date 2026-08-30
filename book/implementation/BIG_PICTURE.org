@@ -21,25 +21,26 @@ own mux.
 =App= is the type at the centre of the library.
 
 #+name: app-type
-#+begin_src go
+#+begin_src go :noweb yes
 // App is shared by a group of live pages.
 type App struct {
-	TODO: Everything inside the struct is <<app-fields>>. The fields are best shown right before NewApp.
-	// secret signs session tokens.
-	//
-	// TODO(bilus): persist it. A secret generated per App dies with the
-	// process, so a restart invalidates every token in every open tab, and
-	// two machines behind a load balancer reject each other's tokens.
-	secret []byte
-	routes *routes
-
+	<<app-fields>>
 }
 #+end_src
 
 An =App= stores the routes for its live pages, and the secret that protects the
 data the server exchanges with the client.
 
-<<app-fields>>
+#+name: app-fields
+#+begin_src go
+// secret signs session tokens.
+//
+// TODO(bilus): persist it. A secret generated per App dies with the
+// process, so a restart invalidates every token in every open tab, and
+// two machines behind a load balancer reject each other's tokens.
+secret []byte
+routes *routes
+#+end_src
 
 The route table starts empty. Each call to the =Handler= method adds a route to
 it, and =NewApp= generates the secret once per process.
@@ -162,8 +163,6 @@ type Component struct {
 =New= creates a new Component, and it requires both functions. You will see
 later that a generator writes both of them from a =.templ= template.
 
-XXX: I changed the interface of New to return an error. Get rid of the panics, and adapt call sites.
-
 #+name: component-new
 #+begin_src go :tangle component/component.go
 // New pairs a render function with the split behind the same markup. The
@@ -173,12 +172,31 @@ func New(
 	tree func(ctx context.Context) (*tree.Tree, error),
 ) (Component, error) {
 	if render == nil {
-		panic("component: render must not be nil")
+		return Component{}, errors.New("component: render must not be nil")
 	}
 	if tree == nil {
-		panic("component: tree must not be nil")
+		return Component{}, errors.New("component: tree must not be nil")
 	}
-	return Component{render: render, tree: tree}
+	return Component{render: render, tree: tree}, nil
+}
+#+end_src
+
+A pairing function has no room to return an error: =Handler= registers it as a
+=func(*T) component.Component=. =Must= is for that case, and it is the only
+place a nil face still panics.
+
+=New= has a companion helper, =Must=, because where it is usually
+called{{{missing(\(in generated code\))}}} {{{revise(it is supposed to panic)}}}.
+
+#+name: component-must
+#+begin_src go :tangle component/component.go
+// Must returns the component, or panics when New refused it. Pairing
+// functions use it because their signature has no room for an error.
+func Must(c Component, err error) Component {
+	if err != nil {
+		panic(err)
+	}
+	return c
 }
 #+end_src
 
@@ -227,20 +245,21 @@ import (
 )
 #+end_src
 
-XXX: None arg can be nil + it returns error instead of panicking. Fix that.
-
 TestNewRequiresCompleteComponent ensures that a component is complete in that it
 knows how to render both HTML bytes and its tree.
 
 #+name: TestNewRequiresCompleteComponent
 #+begin_src go :tangle component/component_test.go :comments org
 func TestNewRequiresCompleteComponent(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("New accepted a nil tree function")
-		}
-	}()
-	component.New(func(context.Context, io.Writer) error { return nil }, nil)
+	render := func(context.Context, io.Writer) error { return nil }
+	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
+
+	if _, err := component.New(nil, build); err == nil {
+		t.Error("New accepted a nil render function")
+	}
+	if _, err := component.New(render, nil); err == nil {
+		t.Error("New accepted a nil tree function")
+	}
 }
 #+end_src
 
@@ -250,7 +269,7 @@ TestComponent checks the component itself renders and returns the tree.
 #+begin_src go :tangle component/component_test.go :comments org
 func TestComponent(t *testing.T) {
 	const markup = "<p>hi</p>"
-	c := component.New(
+	c, err := component.New(
 		func(_ context.Context, w io.Writer) error {
 			_, err := io.WriteString(w, markup)
 			return err
@@ -259,6 +278,9 @@ func TestComponent(t *testing.T) {
 			return tree.New([]string{markup}), nil
 		},
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var b strings.Builder
 	if err := c.Render(context.Background(), &b); err != nil {

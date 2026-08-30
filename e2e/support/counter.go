@@ -28,12 +28,12 @@ func (c *counter) Dec() { c.Count-- }
 // TODO: hand-written until the generator port arrives. livegen will
 // emit both functions from counter.templ, with the same split.
 func counterComponent(c *counter) component.Component {
-	return component.New(
+	return component.Must(component.New(
 		counterPage(c).Render,
 		func(ctx context.Context) (*tree.Tree, error) {
 			return counterPageTree(ctx, c)
 		},
-	)
+	))
 }
 
 func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {

@@ -10,7 +10,7 @@ import (
 )
 
 // Frame is a single socket message. An empty ref is null on the wire: a heartbeat
-// has no join_ref, and a server push also no ref.
+// has no join_ref, and a server push also no =ref=.
 type Frame struct {
 	JoinRef string
 	Ref     string

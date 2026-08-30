@@ -13,7 +13,7 @@ import (
 type hello struct{}
 
 func helloComponent(*hello) component.Component {
-	return component.New(helloPage().Render, helloPageTree)
+	return component.Must(component.New(helloPage().Render, helloPageTree))
 }
 
 func helloPageTree(context.Context) (*tree.Tree, error) {
