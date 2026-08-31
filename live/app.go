@@ -10,7 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/bilus/live-templ/live/backend/native"
+	"github.com/bilus/live-templ/engine"
 )
 
 // App is shared by a group of live pages.
@@ -21,9 +21,8 @@ type App struct {
 	// process, so a restart invalidates every token in every open tab, and
 	// two machines behind a load balancer reject each other's tokens.
 	secret []byte
-	routes *routes
-	// backend runs a process per joined page.
-	backend *native.Backend
+	// engine registers this node's live pages and runs a process per join.
+	engine *engine.Engine
 }
 
 // NewApp creates an [App].
@@ -31,9 +30,7 @@ func NewApp() App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
 	_, _ = rand.Read(secret)
-	app := App{secret: secret, routes: newRoutes()}
-	app.backend = native.New(app.boot)
-	return app
+	return App{secret: secret, engine: engine.New()}
 }
 
 // Assets serves the embedded client bundles and the pattern to mount them

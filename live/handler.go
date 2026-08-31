@@ -22,7 +22,7 @@ func newPageHandler(
 	options []Option,
 ) (string, http.Handler) {
 	page := &livePage{path: path, mount: mount, pageFn: pageFn}
-	app.routes.add(path, page)
+	app.engine.Register(path, page)
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner, err := render(page, newCtx(r.Context(), r, false))
 		if err != nil {
@@ -57,7 +57,7 @@ func render(p *livePage, ctx Ctx) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	if err := c.Render(ctx, &b); err != nil {
+	if err := c.RenderHTML(ctx, &b); err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
 	return b.String(), nil

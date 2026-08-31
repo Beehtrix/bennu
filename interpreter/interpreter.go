@@ -12,7 +12,7 @@ import (
 
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/message"
 )
 
 // Page represents a live page definition. Mount runs the connected mount
@@ -62,7 +62,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 		if err != nil {
 			return err
 		}
-		t, err := comp.Tree(context.Background())
+		t, err := comp.RenderTree(context.Background())
 		if err != nil {
 			return err
 		}

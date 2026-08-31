@@ -48,8 +48,8 @@ encode data on every request.
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix runs each LiveView in its own BEAM
-process. livetempl runs each live page on an execution backend
-of goroutines and channels; an Ergo actors backend is planned. Either way, one browser tab maps to one isolated
+process. livetempl runs each live page on an execution engine
+of goroutines and channels; an Ergo actors engine is planned. Either way, one browser tab maps to one isolated
 live page process, and a crash in one page never affects another. See
 [[TODO][Error handling]].
 #+end_quote
@@ -98,7 +98,7 @@ parameter and is responsible for the content rendered on the page. templ
 templates are HTML plus Go: typed parameters, expressions in braces, and plain
 =phx-*= attributes. Running =templ generate= produces the render function, and
 running =livegen thermostat.templ= produces everything live beside it: the tree
-builder used for diffing, the =thermostatPageComponent= pairing function, and the
+builder used for diffing, the =thermostatPageComponent= page function, and the
 event table scanned from the =live.On= calls in =phx-*= attributes. You can learn
 more about the template syntax in the [[https://templ.guide][templ documentation]].
 

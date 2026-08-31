@@ -5,61 +5,48 @@
 package native
 
 import (
+	"errors"
 	"log"
 	"sync"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/live/interpreter"
-	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 
-// socket is what native needs from the connection's owner: a single
+// Socket is what native needs from the connection's owner: a single
 // serialized writer for frames. It stays on the connection's node; only
 // messages and frames cross nodes.
-type socket interface {
+type Socket interface {
 	WriteFrame(channel.Frame) error
 }
 
 // mailboxSize bounds one process's buffered messages.
 const mailboxSize = 64
 
-// New returns the goroutines-and-channels backend. boot resolves a page id
-// against this node's registry; every node runs the same wiring, and that
-// is what makes a process spawnable anywhere.
-func New(boot func(pageID string) (*interpreter.Interpreter, bool)) *Backend {
+// Boot turns a verified page id into a fresh interpreter for one
+// process. The engine supplies it and resolves ids against its registry.
+type Boot func(pageID string) (*interpreter.Interpreter, error)
+
+// NewConn binds one client connection to the processes started by boot.
+// A nil boot or socket is a wiring bug, reported as an error.
+func NewConn(boot Boot, s Socket) (*Conn, error) {
 	if boot == nil {
-		panic("native: boot must not be nil")
+		return nil, errors.New("native: boot must not be nil")
 	}
-	return &Backend{boot: boot}
-}
-
-// Backend owns what every process on this node shares, which is nothing
-// but the boot function.
-type Backend struct {
-	boot func(pageID string) (*interpreter.Interpreter, bool)
-}
-
-func (b *Backend) Name() string { return "native" }
-
-// Close releases the backend. Idempotent.
-func (b *Backend) Close() error { return nil }
-
-// NewConn binds one client connection to this backend.
-func (b *Backend) NewConn(s socket) *Conn {
 	if s == nil {
-		panic("native: socket must not be nil")
+		return nil, errors.New("native: socket must not be nil")
 	}
-	return &Conn{boot: b.boot, sock: s, topics: map[string]*topicWorker{}}
+	return &Conn{boot: boot, sock: s, topics: map[string]*topicWorker{}}, nil
 }
 
-// Conn is the backend's view of one client connection. Frames from this
-// connection's processes go through the writer given to NewConn, in
-// emission order per process.
+// Conn is one client connection's set of processes. Frames from them go
+// through the writer given to NewConn, in emission order per process.
 type Conn struct {
-	boot func(pageID string) (*interpreter.Interpreter, bool)
-	sock socket
+	boot Boot
+	sock Socket
 
-	mu       sync.Mutex
+	mu     sync.Mutex
 	topics map[string]*topicWorker
 }
 
@@ -89,9 +76,9 @@ func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWor
 
 // Spawn starts the topic's process and delivers the join to it.
 func (c *Conn) Spawn(j message.Join) {
-	sess, ok := c.boot(j.PageID)
-	if !ok {
-		log.Printf("native: no page %q", j.PageID)
+	sess, err := c.boot(j.PageID)
+	if err != nil {
+		log.Printf("native: spawn %s: %v", j.Topic, err)
 		return
 	}
 	w := c.startTopic(j.Topic, sess)

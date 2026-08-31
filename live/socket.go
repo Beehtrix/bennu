@@ -15,8 +15,7 @@ import (
 
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live/interpreter"
-	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/message"
 )
 
 // The handler for the path is provided by the =Socket= method of an =App=.
@@ -36,7 +35,10 @@ func (app App) Socket() (string, http.Handler) {
 		}
 		defer conn.Close()
 		sock := &wsWriter{conn: conn}
-		procs := app.backend.NewConn(sock)
+		procs, err := app.engine.NewConn(sock)
+		if err != nil {
+			log.Fatalf("internal error: cannot create conn: %v", err)
+		}
 		defer procs.Close()
 		empty := json.RawMessage(`{}`)
 		for {
@@ -46,7 +48,7 @@ func (app App) Socket() (string, http.Handler) {
 			}
 			var f channel.Frame
 			if err := json.Unmarshal(data, &f); err != nil {
-				log.Println("bad frame:", err)
+				log.Printf("bad frame: %v", err)
 				return
 			}
 			switch {
@@ -110,16 +112,6 @@ func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
 		return sessionClaims{}, fmt.Errorf("join payload: %w", err)
 	}
 	return verifySession(secret, body.Session)
-}
-
-// boot resolves a verified page id into a fresh interpreter over the
-// registered page.
-func (app App) boot(pageID string) (*interpreter.Interpreter, bool) {
-	page, ok := app.routes.get(pageID)
-	if !ok {
-		return nil, false
-	}
-	return interpreter.New(page), true
 }
 
 // Mount rebuilds the dead render's request from url and mounts the page

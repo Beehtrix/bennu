@@ -43,10 +43,10 @@ func TestComponent(t *testing.T) {
 	}
 
 	var b strings.Builder
-	if err := c.Render(context.Background(), &b); err != nil {
+	if err := c.RenderHTML(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := c.Tree(context.Background())
+	tr, err := c.RenderTree(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

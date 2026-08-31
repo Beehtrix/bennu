@@ -1,0 +1,56 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+// Package engine owns a node's live page registry and starts the process
+// behind every joined page.
+package engine
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/native"
+)
+
+// Engine holds this node's page registry.
+type Engine struct {
+	mu    sync.Mutex
+	pages map[string]interpreter.Page
+}
+
+// New returns an engine with an empty registry.
+func New() *Engine {
+	return &Engine{pages: map[string]interpreter.Page{}}
+}
+
+// Register adds a page under id. It panics on an empty or duplicate id:
+// both produce two pages that cannot be told apart, and registration is
+// the last moment at which that is visible.
+func (e *Engine) Register(id string, p interpreter.Page) {
+	if id == "" {
+		panic("engine: page id must not be empty")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, taken := e.pages[id]; taken {
+		panic(fmt.Sprintf("engine: page id %q registered twice", id))
+	}
+	e.pages[id] = p
+}
+
+// NewConn binds one client connection to this engine's processes.
+func (e *Engine) NewConn(s native.Socket) (*native.Conn, error) {
+	return native.NewConn(e.boot, s)
+}
+
+// boot resolves a verified page id into a fresh interpreter over the
+// registered page.
+func (e *Engine) boot(id string) (*interpreter.Interpreter, error) {
+	e.mu.Lock()
+	p, ok := e.pages[id]
+	e.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("unknown page %q", id)
+	}
+	return interpreter.New(p), nil
+}

@@ -12,26 +12,26 @@ import (
 
 // Component is a renderable piece of UI.
 type Component struct {
-	render func(ctx context.Context, w io.Writer) error
-	tree   func(ctx context.Context) (*tree.Tree, error)
+	renderHTML func(ctx context.Context, w io.Writer) error
+	renderTree func(ctx context.Context) (*tree.Tree, error)
 }
 
-// New pairs a render function with the split behind the same markup. The
-// split is required: without one, a component cannot serve a join.
+// New builds a Component from its two rendering functions. Both are
+// required: a component without a tree cannot serve a join.
 func New(
-	render func(ctx context.Context, w io.Writer) error,
-	tree func(ctx context.Context) (*tree.Tree, error),
+	renderHTML func(ctx context.Context, w io.Writer) error,
+	renderTree func(ctx context.Context) (*tree.Tree, error),
 ) (Component, error) {
-	if render == nil {
-		return Component{}, errors.New("component: render must not be nil")
+	if renderHTML == nil {
+		return Component{}, errors.New("component: renderHTML must not be nil")
 	}
-	if tree == nil {
-		return Component{}, errors.New("component: tree must not be nil")
+	if renderTree == nil {
+		return Component{}, errors.New("component: renderTree must not be nil")
 	}
-	return Component{render: render, tree: tree}, nil
+	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 
-// Must returns the component, or panics when New refused it. Pairing
+// Must returns the component, or panics when New refused it. Page
 // functions use it because their signature has no room for an error.
 func Must(c Component, err error) Component {
 	if err != nil {
@@ -40,16 +40,16 @@ func Must(c Component, err error) Component {
 	return c
 }
 
-// Render streams the component's markup.
-func (c Component) Render(ctx context.Context, w io.Writer) error {
-	return c.render(ctx, w)
+// RenderHTML streams the component's markup.
+func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
+	return c.renderHTML(ctx, w)
 }
 
-// Tree generates the render tree from the markup; the join payload sent over
-// a WebSocket is built from it.
-func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
-	if c.tree == nil {
+// RenderTree generates the render tree from the markup; the join payload
+// sent over a WebSocket is built from it.
+func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
+	if c.renderTree == nil {
 		return nil, errors.New("component: no tree")
 	}
-	return c.tree(ctx)
+	return c.renderTree(ctx)
 }

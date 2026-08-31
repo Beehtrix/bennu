@@ -28,9 +28,9 @@ type App struct {
 }
 #+end_src
 
-An =App= stores the routes for its live pages, and the secret that protects the
-data the server exchanges with the client, as well as the backend it uses to run
-the concurrent processes behind every live page.
+An =App= stores the secret that protects the data the server exchanges with
+the client, and the engine that registers its live pages and runs their
+processes.
 
 #+name: app-fields
 #+begin_src go
@@ -40,15 +40,13 @@ the concurrent processes behind every live page.
 // process, so a restart invalidates every token in every open tab, and
 // two machines behind a load balancer reject each other's tokens.
 secret []byte
-routes *routes
-// backend runs a process per joined page.
-backend *native.Backend
+// engine registers this node's live pages and runs a process per join.
+engine *engine.Engine
 #+end_src
 
-The route table starts empty. Each call to the =Handler= method adds a route to
-it, and =NewApp= generates the secret once per process. NewApp also builds
-the backend over the app's boot function, defined in the join chapter beside
-the socket.
+The registry starts empty. Each call to the =Handler= method registers a page
+in the engine, and =NewApp= generates the secret once per process. The Page
+state chapter defines the engine.
 
 #+name: app-new
 #+begin_src go
@@ -57,9 +55,7 @@ func NewApp() App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
 	_, _ = rand.Read(secret)
-	app := App{secret: secret, routes: newRoutes()}
-	app.backend = native.New(app.boot)
-	return app
+	return App{secret: secret, engine: engine.New()}
 }
 #+end_src
 
@@ -75,7 +71,7 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/bilus/live-templ/live/backend/native"
+	"github.com/bilus/live-templ/engine"
 )
 
 <<app-type>>
@@ -98,10 +94,9 @@ A mount function can, for example, load the state from a database, or just initi
 There are two more types:
 
 - =Ctx= contains information about the current request and WebSocket connection.
-- =Component= is a renderable piece of UI. It has the same =Render= method as
-  =templ.Component=, which writes HTML to an =io.Writer=. It also has a =Tree=
-  method, which returns the same HTML in a structured format called a "render
-  tree".
+- =Component= is a renderable piece of UI. Its =RenderHTML= method writes HTML
+  to an =io.Writer=, and its =RenderTree= method returns the same HTML in a
+  structured format called a "render tree".
 
 =Ctx= holds the request that produced the render. It also lets a mount tell the
 initial request (the dead render) from an active WebSocket connection. One visit
@@ -146,9 +141,9 @@ func newCtx(ctx context.Context, r *http.Request, connected bool) Ctx {
 }
 #+end_src
 
-=Component= does more than =templ.Component=. It renders static HTML, and it
-builds a render tree, the same HTML in a structured form. That tree is what
-makes the page behave like an SPA.
+=Component= renders the same markup two ways: as static HTML, and as a render
+tree, the same HTML in a structured form. That tree is what makes the page
+behave like an SPA.
 
 #+begin_src go :tangle component/component.go :exports none
 package component
@@ -166,33 +161,33 @@ import (
 #+begin_src go :tangle component/component.go
 // Component is a renderable piece of UI.
 type Component struct {
-	render func(ctx context.Context, w io.Writer) error
-	tree   func(ctx context.Context) (*tree.Tree, error)
+	renderHTML func(ctx context.Context, w io.Writer) error
+	renderTree func(ctx context.Context) (*tree.Tree, error)
 }
 #+end_src
 
-=New= creates a new Component, and it requires both functions. You will see
-later that a generator writes both of them from a =.templ= template.
+=New= creates a new Component, and it requires both rendering functions. You
+will see later that a generator writes both of them from a =.templ= template.
 
 #+name: component-new
 #+begin_src go :tangle component/component.go
-// New pairs a render function with the split behind the same markup. The
-// split is required: without one, a component cannot serve a join.
+// New builds a Component from its two rendering functions. Both are
+// required: a component without a tree cannot serve a join.
 func New(
-	render func(ctx context.Context, w io.Writer) error,
-	tree func(ctx context.Context) (*tree.Tree, error),
+	renderHTML func(ctx context.Context, w io.Writer) error,
+	renderTree func(ctx context.Context) (*tree.Tree, error),
 ) (Component, error) {
-	if render == nil {
-		return Component{}, errors.New("component: render must not be nil")
+	if renderHTML == nil {
+		return Component{}, errors.New("component: renderHTML must not be nil")
 	}
-	if tree == nil {
-		return Component{}, errors.New("component: tree must not be nil")
+	if renderTree == nil {
+		return Component{}, errors.New("component: renderTree must not be nil")
 	}
-	return Component{render: render, tree: tree}, nil
+	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 #+end_src
 
-A pairing function has no room to return an error: =Handler= registers it as a
+A page function has no room to return an error: =Handler= registers it as a
 =func(*T) component.Component=. =Must= is for that case, and it is the only
 place a nil face still panics.
 
@@ -201,7 +196,7 @@ called{{{missing(\(in generated code\))}}} {{{revise(it is supposed to panic)}}}
 
 #+name: component-must
 #+begin_src go :tangle component/component.go
-// Must returns the component, or panics when New refused it. Pairing
+// Must returns the component, or panics when New refused it. Page
 // functions use it because their signature has no room for an error.
 func Must(c Component, err error) Component {
 	if err != nil {
@@ -211,35 +206,34 @@ func Must(c Component, err error) Component {
 }
 #+end_src
 
-One of those methods is =Render=. The dead render uses it to write out the
-component's HTML. That same method lets you pass a =live.Component= to anything
-that accepts a =templ.Component=.
+One of those methods is =RenderHTML=. The dead render uses it to write out the
+component's HTML.
 
-#+name: component-render
+#+name: component-render-html
 #+begin_src go :tangle component/component.go
-// Render streams the component's markup.
-func (c Component) Render(ctx context.Context, w io.Writer) error {
-	return c.render(ctx, w)
+// RenderHTML streams the component's markup.
+func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
+	return c.renderHTML(ctx, w)
 }
 #+end_src
 
-=Tree=, on the other hand, generates a render tree.
+=RenderTree=, on the other hand, generates a render tree.
 
-#+name: component-tree
+#+name: component-render-tree
 #+begin_src go :tangle component/component.go
-// Tree generates the render tree from the markup; the join payload sent over
-// a WebSocket is built from it.
-func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
-	if c.tree == nil {
+// RenderTree generates the render tree from the markup; the join payload
+// sent over a WebSocket is built from it.
+func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
+	if c.renderTree == nil {
 		return nil, errors.New("component: no tree")
 	}
-	return c.tree(ctx)
+	return c.renderTree(ctx)
 }
 #+end_src
 
 =Component= has no real implementation of its own. It is a thin wrapper: a
-generator writes both =tree= and =render=, as I mentioned above. We will get to
-that.
+generator writes both =renderTree= and =renderHTML=, as I mentioned above. We
+will get to that.
 
 #+begin_src go :tangle component/component_test.go :exports none
 package component_test
@@ -293,10 +287,10 @@ func TestComponent(t *testing.T) {
 	}
 
 	var b strings.Builder
-	if err := c.Render(context.Background(), &b); err != nil {
+	if err := c.RenderHTML(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := c.Tree(context.Background())
+	tr, err := c.RenderTree(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

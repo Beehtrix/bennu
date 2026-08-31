@@ -4,6 +4,7 @@ package native_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -14,9 +15,9 @@ import (
 
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live/backend/native"
-	"github.com/bilus/live-templ/live/interpreter"
-	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -64,21 +65,21 @@ func (p *page) joins() int {
 }
 
 // registry builds a boot function over a map, handing out one interpreter
-// per Boot call so a rejoin gets a fresh one.
-func registry(id string, ps ...*page) func(string) (*interpreter.Interpreter, bool) {
+// per boot call so a rejoin gets a fresh one.
+func registry(id string, ps ...*page) native.Boot {
 	var mu sync.Mutex
 	q := ps
-	return func(got string) (*interpreter.Interpreter, bool) {
+	return func(got string) (*interpreter.Interpreter, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if got != id || len(q) == 0 {
-			return nil, false
+			return nil, errors.New("unknown page")
 		}
 		p := q[0]
 		if len(q) > 1 {
 			q = q[1:]
 		}
-		return interpreter.New(p), true
+		return interpreter.New(p), nil
 	}
 }
 
@@ -105,6 +106,15 @@ func (w *sink) written() []channel.Frame {
 	return append([]channel.Frame(nil), w.frames...)
 }
 
+func newConn(t *testing.T, boot native.Boot, s native.Socket) *native.Conn {
+	t.Helper()
+	c, err := native.NewConn(boot, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -121,9 +131,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // has no locks.
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	w := &sink{}
-	b := native.New(registry("p", &page{}))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", &page{}), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
@@ -148,9 +156,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 // connection.
 func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
-	b := native.New(registry("p", p))
-	defer b.Close()
-	c := b.NewConn(&sink{})
+	c := newConn(t, registry("p", p), &sink{})
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "p"})
@@ -172,9 +178,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 // TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	w := &sink{}
-	b := native.New(registry("p", &page{}))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", &page{}), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "p"})
@@ -190,26 +194,17 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 
 // TestCloseIsIdempotent checks calling Close multiple time is acceptable.
 func TestCloseIsIdempotent(t *testing.T) {
-	b := native.New(registry("p"))
-	c := b.NewConn(&sink{})
+	c := newConn(t, registry("p"), &sink{})
 
 	c.Close()
 	c.Close()
-	if err := b.Close(); err != nil {
-		t.Fatalf("first backend Close: %v", err)
-	}
-	if err := b.Close(); err != nil {
-		t.Fatalf("second backend Close: %v", err)
-	}
 }
 
 // TestCrashedMountEmitsPhxErrorAndGoesDead checks a crash tells the client to
 // rejoin.
 func TestCrashedMountEmitsPhxErrorAndGoesDead(t *testing.T) {
 	w := &sink{}
-	b := native.New(registry("p", &page{panics: true}))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", &page{panics: true}), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", JoinRef: "7", Ref: "7", PageID: "p"})
@@ -231,9 +226,7 @@ func TestCrashedMountEmitsPhxErrorAndGoesDead(t *testing.T) {
 func TestJoinRepliesWithRenderedTree(t *testing.T) {
 	w := &sink{}
 	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
-	b := native.New(registry("p", p))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", p), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello"})
@@ -257,9 +250,7 @@ func TestJoinRepliesWithRenderedTree(t *testing.T) {
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	p1, p2 := &page{}, &page{}
 	w := &sink{}
-	b := native.New(registry("p", p1, p2))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", p1, p2), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "p"})
@@ -275,9 +266,7 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 
 // TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
-	b := native.New(registry("p"))
-	defer b.Close()
-	c := b.NewConn(&sink{})
+	c := newConn(t, registry("p"), &sink{})
 	defer c.Close()
 
 	c.Deliver("nowhere", message.ClientEvent{Topic: "nowhere"})
@@ -286,9 +275,7 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 // TestSpawnUnknownPageCreatesNothing checks an unknown page id doesn't spawn anything.
 func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
 	w := &sink{}
-	b := native.New(registry("p", &page{}))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", &page{}), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "missing"})
@@ -303,9 +290,7 @@ func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
 func TestWriteErrorStopsTheWorker(t *testing.T) {
 	p := &page{}
 	w := &sink{err: errWriteFailed}
-	b := native.New(registry("p", p))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", p), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "p"})
@@ -329,9 +314,7 @@ func (e errFixed) Error() string { return string(e) }
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	w := &sink{}
-	b := native.New(registry("p", p))
-	defer b.Close()
-	c := b.NewConn(w)
+	c := newConn(t, registry("p", p), w)
 	defer c.Close()
 
 	c.Spawn(message.Join{Topic: "t", PageID: "p"})
@@ -357,12 +340,9 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	}
 }
 
-// TestNewRefusesANilBoot checks a wiring mistake fails at construction.
-func TestNewRefusesANilBoot(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("New accepted a nil boot function")
-		}
-	}()
-	native.New(nil)
+// TestNewConnRefusesANilBoot checks a wiring mistake fails at construction.
+func TestNewConnRefusesANilBoot(t *testing.T) {
+	if _, err := native.NewConn(nil, &sink{}); err == nil {
+		t.Fatal("NewConn accepted a nil boot function")
+	}
 }

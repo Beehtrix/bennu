@@ -158,8 +158,7 @@ import (
 
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live/interpreter"
-	"github.com/bilus/live-templ/live/message"
+	"github.com/bilus/live-templ/message"
 )
 #+end_src
 
@@ -199,7 +198,7 @@ token verified first: on failure the loop logs and answers with the empty
 reply, and otherwise it hands the join to =Spawn=, which starts the topic's
 process, and the process answers the join. A =phx_leave= closes that process
 and gets the empty reply. Every other frame travels to its topic's process as
-a client event. The Page state chapter defines the processes, the backend
+a client event. The Page state chapter defines the processes, the engine
 behind =Spawn=, and the interpreter behind every reply.
 
 #+name: app-socket
@@ -214,7 +213,10 @@ if err != nil {
 }
 defer conn.Close()
 sock := &wsWriter{conn: conn}
-procs := app.backend.NewConn(sock)
+procs, err := app.engine.NewConn(sock)
+if err != nil {
+	log.Fatalf("internal error: cannot create conn: %v", err)
+}
 defer procs.Close()
 empty := json.RawMessage(`{}`)
 for {
@@ -224,7 +226,7 @@ for {
 	}
 	var f channel.Frame
 	if err := json.Unmarshal(data, &f); err != nil {
-		log.Println("bad frame:", err)
+		log.Printf("bad frame: %v", err)
 		return
 	}
 	switch {
@@ -340,24 +342,11 @@ func verifySession(secret []byte, token string) (sessionClaims, error) {
 #+end_src
 #+end_quote
 
-=Spawn= hands the page id to =boot=, the function =NewApp= gave the
-backend. =boot= looks the id up in the route table and wraps the page in a
-fresh interpreter, the engine from the Page state chapter. This is the
-hand-off from the dead render: the token names the page, and the routes still
-hold its mount and its pairing function.
-
-#+name: app-boot
-#+begin_src go :tangle live/socket.go
-// boot resolves a verified page id into a fresh interpreter over the
-// registered page.
-func (app App) boot(pageID string) (*interpreter.Interpreter, bool) {
-	page, ok := app.routes.get(pageID)
-	if !ok {
-		return nil, false
-	}
-	return interpreter.New(page), true
-}
-#+end_src
+=Spawn= hands the page id to the engine, which looks it up in its registry
+and wraps the page in a fresh interpreter. This is the hand-off from the dead
+render: the token names the page, and the engine still holds its mount and
+its page function. The Page state chapter defines the engine and the
+interpreter.
 
 The interpreter calls =Mount=, and =livePage= implements it directly; an
 adapter type would add only a name. =Mount= rebuilds the request
