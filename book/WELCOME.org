@@ -386,5 +386,79 @@ $ templ generate
 $ livegen thermostat.templ
 #+end_src
 
+Until =livegen= exists, that second half is written by hand. The thermostat
+needs one function: it pairs templ's render with a tree over the same markup,
+and only the temperature sits in a slot, because the event name is the same
+string on every render. A test checks that the two agree.
+
+#+name: thermostat-livegen
+#+begin_src go :tangle examples/thermostat/livegen.go
+package main
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/tree"
+)
+
+// TODO: hand-written until livegen arrives. livegen will emit this file
+// from thermostat.templ, with the same statics.
+func thermostatPageComponent(t *Thermostat) component.Component {
+	return component.Must(component.New(
+		thermostatPage(t).Render,
+		func(ctx context.Context) (*tree.Tree, error) {
+			return thermostatPageTree(ctx, t)
+		},
+	))
+}
+
+func thermostatPageTree(ctx context.Context, t *Thermostat) (*tree.Tree, error) {
+	tr := tree.New([]string{
+		`Current temperature: `,
+		`°F <button phx-click="IncTemperature">+</button>`,
+	})
+	tr.Set(0, strconv.Itoa(t.Temperature))
+	return tr, nil
+}
+#+end_src
+
+The hand-written statics have to reproduce templ's own output byte for
+byte, or the client would patch the page into markup that differs from the
+dead render's. The test renders both ways and compares.
+
+#+begin_src go :tangle examples/thermostat/livegen_test.go :exports none
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+#+end_src
+
+TestThermostatTreeMatchesRender checks the hand-written tree against templ's
+render: stitching the tree must reproduce the render's bytes.
+
+#+name: TestThermostatTreeMatchesRender
+#+begin_src go :tangle examples/thermostat/livegen_test.go :comments org
+func TestThermostatTreeMatchesRender(t *testing.T) {
+	ctx := context.Background()
+	th := &Thermostat{Temperature: 70}
+	var b strings.Builder
+	if err := thermostatPage(th).Render(ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := thermostatPageTree(ctx, th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+}
+#+end_src
+
 For a structured example, read =examples/counter= and =examples/todomvc= in the
 repository.
