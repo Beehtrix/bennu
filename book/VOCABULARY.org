@@ -13,7 +13,7 @@ definition links to its own entry.
   more for every reconnect. Repeating it has to be safe.
 - <<term-render-tree>> render tree :: one render, split into the parts that
   never change and the values between them.
-- <<term-statics>> statics :: the constant strings of that split, sent once
+- <<term-statics>> statics :: the constant strings of that render tree, sent once
   at [[term-join][join]] and cached by the client.
 - <<term-dynamics>> dynamics :: the changing values between the
   [[term-statics][statics]], re-sent after every change.

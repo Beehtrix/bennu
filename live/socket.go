@@ -151,9 +151,9 @@ func setPathValues(req *http.Request, pattern string) {
 	}
 }
 
-// Render pairs the state with the page's markup.
-func (p *livePage) Render(state any) component.Component {
-	return p.pageFn(state)
+// View pairs the state with the page's markup.
+func (p *livePage) View(state any) component.Component {
+	return p.view(state)
 }
 
 // HandleEvent runs the named handler over the state and returns the

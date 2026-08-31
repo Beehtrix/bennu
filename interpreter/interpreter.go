@@ -19,11 +19,11 @@ import (
 
 // Page is a live page definition, stateless and shared by every process
 // on its route. Mount builds a fresh state over url, the dead render's
-// URL; Render pairs a state with its component; HandleEvent returns the
+// URL; View pairs a state with its component; HandleEvent returns the
 // state for the next render.
 type Page interface {
 	Mount(ctx context.Context, url string) (any, error)
-	Render(state any) component.Component
+	View(state any) component.Component
 	HandleEvent(state any, name string) (any, error)
 }
 
@@ -70,7 +70,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 			return err
 		}
 		s.state = state
-		t, err := s.page.Render(state).RenderTree(context.Background())
+		t, err := s.page.View(state).RenderTree(context.Background())
 		if err != nil {
 			return err
 		}
@@ -105,8 +105,7 @@ func guard(f func() error) (err error) {
 	return f()
 }
 
-// event decodes the handler's name, runs it over the state, and answers
-// with the empty ok reply.
+// event runs the named handler and answers with the slots whose values changed.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
 	var out []channel.Frame
@@ -122,7 +121,20 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 			return err
 		}
 		s.state = state
-		out = append(out, channel.Reply(f, []byte(`{}`)))
+		next, err := s.page.View(state).RenderTree(context.Background())
+		if err != nil {
+			return err
+		}
+		d, err := tree.Compare(s.tree, next)
+		if err != nil {
+			return err
+		}
+		s.tree = next
+		wire, err := d.MarshalJSON()
+		if err != nil {
+			return err
+		}
+		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, wire)))
 		return nil
 	})
 	if err != nil {

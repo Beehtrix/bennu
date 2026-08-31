@@ -5,7 +5,7 @@ const { syncLV } = require('../utils');
 
 // syncLV after the click waits for the ack, and the observer catches
 // the phx-error class a crash recovery would set in between.
-test('counter: a click acks and changes nothing', async ({ page }) => {
+test('counter: a click increments the count', async ({ page }) => {
   await page.addInitScript(() => {
     window.__phxError = false;
     document.addEventListener('DOMContentLoaded', () => {
@@ -22,7 +22,13 @@ test('counter: a click acks and changes nothing', async ({ page }) => {
 
   await page.click('#counter button[phx-click="Inc"]');
   await syncLV(page);
+  await expect(page.locator('#counter .count')).toHaveText('1');
 
+  // Back to zero: the second diff exists only if the first render
+  // became the baseline, so a stale baseline leaves the DOM at 1.
+  await page.click('#counter button[phx-click="Dec"]');
+  await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('0');
+
   expect(await page.evaluate(() => window.__phxError)).toBe(false);
 });

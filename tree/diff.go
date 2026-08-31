@@ -19,10 +19,10 @@ type Diff struct {
 var zeroDiff Diff
 
 // Compare returns the slots whose values changed from old to new. Both
-// trees must come from one split; strings are the only dynamics.
+// trees must have the same statics; strings are the only dynamics.
 func Compare(old, new *Tree) (Diff, error) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return zeroDiff, errors.New("tree: split changed between renders")
+		return zeroDiff, errors.New("tree: statics changed between renders")
 	}
 	d := Diff{slots: map[int]Dyn{}}
 	for i, dyn := range new.Dyns {

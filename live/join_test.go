@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,21 +245,30 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 }
 
-type clicker struct{ clicked chan string }
+type clicker struct {
+	clicked chan string
+	Pings   int
+}
 
-func (c *clicker) Ping() { c.clicked <- "Ping" }
+func (c *clicker) Ping() {
+	c.Pings++
+	c.clicked <- "Ping"
+}
 
-func clickerPage(*clicker) component.Component {
+func clickerPage(c *clicker) component.Component {
+	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
 	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<button>go</button>")
+		_, err := io.WriteString(w, markup)
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<button>go</button>"}), nil
+		t := tree.New([]string{"<button>", "</button>"})
+		t.Set(0, strconv.Itoa(c.Pings))
+		return t, nil
 	}))
 }
 
 // TestEventRunsTheHandler checks a click frame runs the named handler and gets
-// the empty ok reply.
+// the diff produced by that change.
 func TestEventRunsTheHandler(t *testing.T) {
 	clicked := make(chan string, 1)
 	app := live.NewApp()
@@ -305,9 +315,9 @@ func TestEventRunsTheHandler(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("event replied %s %s, want ok with an empty response",
-			reply.Status, reply.Response)
+	if want := `{"diff":{"0":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+		t.Fatalf("event replied %s %s, want ok with %s",
+			reply.Status, reply.Response, want)
 	}
 	select {
 	case <-clicked:

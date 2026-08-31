@@ -11,7 +11,7 @@ import (
 type livePage struct {
 	// path is the registered pattern; the join re-derives path values
 	// against it.
-	path   string
-	mount  func(Ctx) (any, error)
-	pageFn func(state any) component.Component
+	path  string
+	mount func(Ctx) (any, error)
+	view  func(state any) component.Component
 }

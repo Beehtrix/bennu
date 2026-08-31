@@ -54,15 +54,15 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	}
 }
 
-// TestCompareRefusesAChangedSplit checks a diff of render trees with different
+// TestCompareRefusesChangedStatics checks a diff of render trees with different
 // statics is an error.
-func TestCompareRefusesAChangedSplit(t *testing.T) {
+func TestCompareRefusesChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, "1")
 	next := tree.New([]string{"<other>", "</other>"})
 	next.Set(0, "1")
 
 	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted a changed split")
+		t.Fatal("Compare accepted changed statics")
 	}
 }

@@ -39,13 +39,12 @@ comes back under the same =ref=.
 #+caption: A click frame and its reply.
 #+begin_src json :tangle no
 ["4","12","lv:phx-abc","event",{"type":"click","event":"Inc","value":{}}]
-["4","12","lv:phx-abc","phx_reply",{"status":"ok","response":{}}]
+["4","12","lv:phx-abc","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]
 #+end_src
 
-{{{missing(The reply is empty on purpose: nothing in it names the handler or shows the
-new count. The count on the page changes only when a diff arrives\, and the
-diff has its own stage in the plan. Until then a click leaves the DOM alone\,
-and the spec at the end of this chapter checks exactly that.)}}}
+The reply responds to the click with a =diff= containing the slots whose values
+changed. The client merges those slots into the tree it cached at join, stitches
+the HTML again, and patches the DOM.
 
 ** From the socket to the process
 
@@ -71,15 +70,18 @@ Notice that the message sends payload as raw bytes for the interpreter to decode
 ** The interpreter runs the handler
 
 An event names its handler in the payload. The interpreter decodes the field,
-hands the state and the name to the page, and stores the state that comes back;
-{{{missing(the reply is the empty ok.)}}} A decode failure, an unknown name, or
+hands the state and the name to the page, and stores the state that comes back.
+Then it renders that state, compares the fresh tree against the one last
+sent to the client, and answers with the diff. The new tree becomes the
+baseline for the next event. A decode failure, an unknown name, or
 a handler error crashes the page process (not the entire server, mind you:),
 which is also what Phoenix does when an event doesn't reach a handler.
+Changed statics crash it too: the client stitches against the statics it
+cached at join, so a diff built on different ones would corrupt the page.
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go
-// event decodes the handler's name, runs it over the state, and answers
-// with the empty ok reply.
+// event runs the named handler and answers with the slots whose values changed.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
 	var out []channel.Frame
@@ -95,7 +97,20 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 			return err
 		}
 		s.state = state
-		out = append(out, channel.Reply(f, []byte(`{}`)))
+		next, err := s.page.View(state).RenderTree(context.Background())
+		if err != nil {
+			return err
+		}
+		d, err := tree.Compare(s.tree, next)
+		if err != nil {
+			return err
+		}
+		s.tree = next
+		wire, err := d.MarshalJSON()
+		if err != nil {
+			return err
+		}
+		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, wire)))
 		return nil
 	})
 	if err != nil {
@@ -149,6 +164,67 @@ As a reminder, here's the =On= function.
 <<live-on>>
 #+end_src
 
+A page whose statics change between renders is a bug in the template, and
+the interpreter treats it as one. The test drives the interpreter directly,
+because the crash happens before any frame reaches a connection.
+
+#+begin_src go :tangle interpreter/interpreter_test.go :exports none
+package interpreter_test
+
+import (
+	"context"
+	"io"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
+)
+
+// brokenPage renders one set of statics for the join and another after.
+type brokenPage struct{ renders int }
+
+func (p *brokenPage) Mount(context.Context, string) (any, error) { return p, nil }
+
+func (p *brokenPage) HandleEvent(state any, _ string) (any, error) { return state, nil }
+
+func (p *brokenPage) View(any) component.Component {
+	p.renders++
+	statics := []string{"<p>", "</p>"}
+	if p.renders > 1 {
+		statics = []string{"<q>", "</q>"}
+	}
+	t := tree.New(statics)
+	t.Set(0, "x")
+	return component.Must(component.New(
+		func(context.Context, io.Writer) error { return nil },
+		func(context.Context) (*tree.Tree, error) { return t, nil },
+	))
+}
+#+end_src
+
+TestEventCrashesOnChangedStatics checks a render that changes the statics kills
+the process instead of sending a diff the client cannot stitch into the page.
+
+#+name: TestEventCrashesOnChangedStatics
+#+begin_src go :tangle interpreter/interpreter_test.go :comments org
+func TestEventCrashesOnChangedStatics(t *testing.T) {
+	s := interpreter.New(&brokenPage{})
+	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
+		t.Fatal("the join went dead")
+	}
+
+	out, dead := s.Handle(message.ClientEvent{Topic: "t", Payload: []byte(`{"event":"E"}`)})
+	if !dead {
+		t.Fatal("changed statics left the process alive")
+	}
+	if len(out) != 1 || out[0].Event != "phx_error" {
+		t.Fatalf("wrote %+v, want one phx_error", out)
+	}
+}
+#+end_src
+
 ** The differ
 
 A click changes the count on the server; the page shows it only after a
@@ -181,10 +257,10 @@ type Diff struct {
 var zeroDiff Diff
 
 // Compare returns the slots whose values changed from old to new. Both
-// trees must come from one split; strings are the only dynamics.
+// trees must have the same statics; strings are the only dynamics.
 func Compare(old, new *Tree) (Diff, error) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return zeroDiff, errors.New("tree: split changed between renders")
+		return zeroDiff, errors.New("tree: statics changed between renders")
 	}
 	d := Diff{slots: map[int]Dyn{}}
 	for i, dyn := range new.Dyns {
@@ -287,19 +363,19 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 }
 #+end_src
 
-TestCompareRefusesAChangedSplit checks a diff of render trees with different
+TestCompareRefusesChangedStatics checks a diff of render trees with different
 statics is an error.
 
-#+name: TestCompareRefusesAChangedSplit
+#+name: TestCompareRefusesChangedStatics
 #+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareRefusesAChangedSplit(t *testing.T) {
+func TestCompareRefusesChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, "1")
 	next := tree.New([]string{"<other>", "</other>"})
 	next.Set(0, "1")
 
 	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted a changed split")
+		t.Fatal("Compare accepted changed statics")
 	}
 }
 #+end_src
@@ -310,22 +386,31 @@ The first test gives the handler a side effect: Ping sends on a channel, and the
 test asserts the send arrived before the reply.
 
 #+begin_src go :tangle live/join_test.go
-type clicker struct{ clicked chan string }
+type clicker struct {
+	clicked chan string
+	Pings   int
+}
 
-func (c *clicker) Ping() { c.clicked <- "Ping" }
+func (c *clicker) Ping() {
+	c.Pings++
+	c.clicked <- "Ping"
+}
 
-func clickerPage(*clicker) component.Component {
+func clickerPage(c *clicker) component.Component {
+	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
 	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<button>go</button>")
+		_, err := io.WriteString(w, markup)
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<button>go</button>"}), nil
+		t := tree.New([]string{"<button>", "</button>"})
+		t.Set(0, strconv.Itoa(c.Pings))
+		return t, nil
 	}))
 }
 #+end_src
 
 TestEventRunsTheHandler checks a click frame runs the named handler and gets
-the empty ok reply.
+the diff produced by that change.
 
 #+name: TestEventRunsTheHandler
 #+begin_src go :tangle live/join_test.go :comments org
@@ -375,9 +460,9 @@ func TestEventRunsTheHandler(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("event replied %s %s, want ok with an empty response",
-			reply.Status, reply.Response)
+	if want := `{"diff":{"0":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+		t.Fatalf("event replied %s %s, want ok with %s",
+			reply.Status, reply.Response, want)
 	}
 	select {
 	case <-clicked:
@@ -438,14 +523,16 @@ func TestUnknownEventCrashesTheProcess(t *testing.T) {
 }
 #+end_src
 
-The spec[fn:event-click] drives the same round trip through a real browser. It
-clicks the + button and waits for the reply; =syncLV= returns once the client
-clears its loading state, which happens on the ack. The count must still read
-zero, because the empty reply doesn't change anything {{{missing(yet)}}}. Zero
-alone proves too little: a crashed process also ends at zero, because the client
-rejoins and a fresh mount starts over. The spec therefore watches the container
-for the =phx-error= class, which the client sets for exactly that recovery, and
-requires it never appeared.
+The spec[fn:event-click] drives the whole round trip through a real browser,
+and it is the first one where the page changes. It clicks the + button and
+waits for the reply; =syncLV= returns once the client clears its loading
+state, which happens on the ack. The count then reads 1, stitched by the
+client from one cached set of statics and one changed slot. Clicking - afterwards
+returns the count to 0, which only arrives if the fresh render replaced the
+baseline: against a stale one the second comparison finds nothing to send.
+The spec watches the container for the =phx-error= class, because after a
+crash the client rejoins to a fresh mount at zero, and a count that never
+moved would otherwise look the same as a click that arrived late.
 
 #+name: event-click-spec
 #+begin_src js :tangle e2e/tests/events.spec.js
@@ -454,7 +541,7 @@ const { syncLV } = require('../utils');
 
 // syncLV after the click waits for the ack, and the observer catches
 // the phx-error class a crash recovery would set in between.
-test('counter: a click acks and changes nothing', async ({ page }) => {
+test('counter: a click increments the count', async ({ page }) => {
   await page.addInitScript(() => {
     window.__phxError = false;
     document.addEventListener('DOMContentLoaded', () => {
@@ -471,8 +558,14 @@ test('counter: a click acks and changes nothing', async ({ page }) => {
 
   await page.click('#counter button[phx-click="Inc"]');
   await syncLV(page);
+  await expect(page.locator('#counter .count')).toHaveText('1');
 
+  // Back to zero: the second diff exists only if the first render
+  // became the baseline, so a stale baseline leaves the DOM at 1.
+  await page.click('#counter button[phx-click="Dec"]');
+  await syncLV(page);
   await expect(page.locator('#counter .count')).toHaveText('0');
+
   expect(await page.evaluate(() => window.__phxError)).toBe(false);
 });
 #+end_src

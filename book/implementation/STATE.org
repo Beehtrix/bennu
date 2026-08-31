@@ -94,11 +94,11 @@ import (
 
 // Page is a live page definition, stateless and shared by every process
 // on its route. Mount builds a fresh state over url, the dead render's
-// URL; Render pairs a state with its component; HandleEvent returns the
+// URL; View pairs a state with its component; HandleEvent returns the
 // state for the next render.
 type Page interface {
 	Mount(ctx context.Context, url string) (any, error)
-	Render(state any) component.Component
+	View(state any) component.Component
 	HandleEvent(state any, name string) (any, error)
 }
 
@@ -162,7 +162,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 			return err
 		}
 		s.state = state
-		t, err := s.page.Render(state).RenderTree(context.Background())
+		t, err := s.page.View(state).RenderTree(context.Background())
 		if err != nil {
 			return err
 		}
@@ -522,7 +522,7 @@ func (p *page) Mount(_ context.Context, url string) (any, error) {
 	return p, nil
 }
 
-func (p *page) Render(any) component.Component {
+func (p *page) View(any) component.Component {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})

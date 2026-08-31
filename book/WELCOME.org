@@ -98,7 +98,7 @@ parameter and is responsible for the content rendered on the page. templ
 templates are HTML plus Go: typed parameters, expressions in braces, and plain
 =phx-*= attributes. Running =templ generate= produces the render function, and
 running =livegen thermostat.templ= produces everything live beside it: the tree
-builder used for diffing, the =thermostatPageComponent= page function, and the
+builder used for diffing, the =thermostatPageComponent= view function, and the
 event table scanned from the =live.On= calls in =phx-*= attributes. You can learn
 more about the template syntax in the [[https://templ.guide][templ documentation]].
 

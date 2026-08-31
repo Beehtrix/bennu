@@ -42,7 +42,7 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 	    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
 	        stateType, mount))
 	}
-	pageFn := func(state any) component.Component {
+	view := func(state any) component.Component {
 		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(component.Component)
 	}
 	mountFn := func(ctx Ctx) (any, error) {
@@ -53,5 +53,5 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, path, pageFn, mountFn, options)
+	return newPageHandler(app, path, view, mountFn, options)
 }

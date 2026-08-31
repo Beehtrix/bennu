@@ -17,11 +17,11 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	pageFn func(any) component.Component,
+	view func(any) component.Component,
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
-	page := &livePage{path: path, mount: mount, pageFn: pageFn}
+	page := &livePage{path: path, mount: mount, view: view}
 	app.engine.Register(path, page)
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner, err := render(page, newCtx(r.Context(), r, false))
@@ -47,7 +47,7 @@ func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
 	if err != nil {
 		return component.Component{}, fmt.Errorf("mount: %w", err)
 	}
-	return p.pageFn(state), nil
+	return p.view(state), nil
 }
 
 // render mounts the page and renders its markup.

@@ -358,10 +358,10 @@ func verifySession(secret []byte, token string) (sessionClaims, error) {
 #+end_src
 #+end_aside
 
-=Spawn= hands the page id to the engine, which looks it up in its registry
+=Spawn= passes the page id to the engine, which looks it up in its registry
 and wraps the page in a fresh interpreter. This is the hand-off from the dead
-render: the token names the page, and the engine still holds its mount and
-its page function. The Page state chapter defines the engine and the
+render: the token names the page, and the engine holds its mount and
+its view function. The Page state chapter defines the engine and the
 interpreter.
 
 The interpreter calls =Mount=, implemented by =livePage=. =Mount= rebuilds the request
@@ -418,11 +418,11 @@ func setPathValues(req *http.Request, pattern string) {
 back to =Render= for the tree. The third of the page's methods,
 =HandleEvent=, answers clicks, and the event handling chapter walks it.
 
-#+name: live-page-render
+#+name: live-page-view
 #+begin_src go :tangle live/socket.go
-// Render pairs the state with the page's markup.
-func (p *livePage) Render(state any) component.Component {
-	return p.pageFn(state)
+// View pairs the state with the page's markup.
+func (p *livePage) View(state any) component.Component {
+	return p.view(state)
 }
 #+end_src
 
@@ -446,6 +446,7 @@ tree encoder keeps markup raw, and then the frame encoder escapes the angle
 brackets again on its way out, so =<h1>= travels as =\u003ch1\u003e=. JSON
 decoding reverses that, and the client sees the original markup either way.
 
+#+name: join-test-imports
 #+begin_src go :tangle live/join_test.go :exports none
 package live_test
 
@@ -458,6 +459,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 

@@ -187,7 +187,7 @@ func New(
 }
 #+end_src
 
-A page function has no room to return an error: =Handler= registers it as a
+A view function cannot return an error: =Handler= registers it as a
 =func(*T) component.Component=. =Must= is for that case, and it is the only
 place a nil face still panics.
 

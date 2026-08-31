@@ -26,7 +26,7 @@ func (c *counter) Inc() { c.Count++ }
 func (c *counter) Dec() { c.Count-- }
 
 // TODO: hand-written until the generator port arrives. livegen will
-// emit both functions from counter.templ, with the same split.
+// emit both functions from counter.templ, with the same statics.
 func counterComponent(c *counter) component.Component {
 	return component.Must(component.New(
 		counterPage(c).Render,

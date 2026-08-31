@@ -51,7 +51,7 @@ func (p *page) Mount(_ context.Context, url string) (any, error) {
 	return p, nil
 }
 
-func (p *page) Render(any) component.Component {
+func (p *page) View(any) component.Component {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
