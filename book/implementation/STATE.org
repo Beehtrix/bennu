@@ -70,6 +70,9 @@ The engine runs concurrent processes (actors). It owns the mailbox,
 serializes the message handling, and writes each frame back to the socket
 connection.
 
+The page itself is stateless: one value serves every process on its
+route, and each process's state lives with its interpreter.
+
 #+name: interp-page
 #+begin_src go :tangle interpreter/interpreter.go
 // Package interpreter encapsulates the generic behaviour of a processes behind
@@ -87,18 +90,21 @@ import (
 	"github.com/bilus/live-templ/message"
 )
 
-// Page represents a live page definition. Mount runs the connected mount
-// and pairs the fresh state with its component; url is the dead render's
-// URL, for the mount context.
+// Page is a live page definition, stateless and shared by every process
+// on its route. Mount builds a fresh state over url, the dead render's
+// URL; Render pairs a state with its component; HandleEvent returns the
+// state for the next render.
 type Page interface {
-	Mount(ctx context.Context, url string) (component.Component, error)
+	Mount(ctx context.Context, url string) (any, error)
+	Render(state any) component.Component
+	HandleEvent(state any, name string) (any, error)
 }
 
 const liveviewVersion = "1.2.8"
 #+end_src
 
-The interpreter stores the page it interprets, the =join_ref= its crash frames
-must contain, and whether it is dead or not. The engine handles incoming messages
+The interpreter stores its page, the state from the mount, the =join_ref=
+for its crash frames, and whether it is dead. The engine handles incoming messages
 serially, so the interpreter does not need locks.
 
 #+name: interp-type
@@ -107,6 +113,7 @@ serially, so the interpreter does not need locks.
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
 	page    Page
+	state   any
 	joinRef string
 	dead    bool
 }
@@ -134,7 +141,8 @@ func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
 
 The join runs the page's connected mount and replies with the rendered tree. An
 error or a panic anywhere in it crashes the process, the client's rejoin loop
-takes over from there.
+takes over from there. The interpreter continues to manage the page state
+after the join.
 
 #+name: interp-join
 #+begin_src go :tangle interpreter/interpreter.go
@@ -144,11 +152,12 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
 	var out []channel.Frame
 	err := guard(func() error {
-		comp, err := s.page.Mount(context.Background(), j.URL)
+		state, err := s.page.Mount(context.Background(), j.URL)
 		if err != nil {
 			return err
 		}
-		t, err := comp.RenderTree(context.Background())
+		s.state = state
+		t, err := s.page.Render(state).RenderTree(context.Background())
 		if err != nil {
 			return err
 		}
@@ -304,7 +313,6 @@ type Socket interface {
 	WriteFrame(channel.Frame) error
 }
 #+end_src
-
 
 =NewConn= binds a connection to the engine's =boot=, and a =Conn= holds one
 =topicWorker= per joined topic.
@@ -486,6 +494,7 @@ import (
 )
 #+end_src
 
+#+name: native-test-page
 #+begin_src go :tangle native/native_test.go
 // page is a scripted interpreter.Page: it records its joins, and it can
 // block, panic, fail, or return a chosen tree.
@@ -499,7 +508,7 @@ type page struct {
 	tree   *tree.Tree
 }
 
-func (p *page) Mount(_ context.Context, url string) (component.Component, error) {
+func (p *page) Mount(_ context.Context, url string) (any, error) {
 	p.inUse.Add(1)
 	defer p.inUse.Add(-1)
 	if p.gate != nil {
@@ -512,16 +521,24 @@ func (p *page) Mount(_ context.Context, url string) (component.Component, error)
 	p.urls = append(p.urls, url)
 	p.mu.Unlock()
 	if p.err != nil {
-		return component.Component{}, p.err
+		return nil, p.err
 	}
+	return p, nil
+}
+
+func (p *page) Render(any) component.Component {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
 	}
-	return component.New(
+	return component.Must(component.New(
 		func(context.Context, io.Writer) error { return nil },
 		func(context.Context) (*tree.Tree, error) { return t, nil },
-	)
+	))
+}
+
+func (p *page) HandleEvent(state any, _ string) (any, error) {
+	return state, nil
 }
 
 func (p *page) joins() int {
@@ -529,7 +546,9 @@ func (p *page) joins() int {
 	defer p.mu.Unlock()
 	return len(p.urls)
 }
+#+end_src
 
+#+begin_src go :tangle native/native_test.go
 // registry builds a boot function over a map, handing out one interpreter
 // per boot call so a rejoin gets a fresh one.
 func registry(id string, ps ...*page) native.Boot {

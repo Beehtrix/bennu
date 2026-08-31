@@ -15,11 +15,14 @@ import (
 	"github.com/bilus/live-templ/message"
 )
 
-// Page represents a live page definition. Mount runs the connected mount
-// and pairs the fresh state with its component; url is the dead render's
-// URL, for the mount context.
+// Page is a live page definition, stateless and shared by every process
+// on its route. Mount builds a fresh state over url, the dead render's
+// URL; Render pairs a state with its component; HandleEvent returns the
+// state for the next render.
 type Page interface {
-	Mount(ctx context.Context, url string) (component.Component, error)
+	Mount(ctx context.Context, url string) (any, error)
+	Render(state any) component.Component
+	HandleEvent(state any, name string) (any, error)
 }
 
 const liveviewVersion = "1.2.8"
@@ -28,6 +31,7 @@ const liveviewVersion = "1.2.8"
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
 	page    Page
+	state   any
 	joinRef string
 	dead    bool
 }
@@ -58,11 +62,12 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
 	var out []channel.Frame
 	err := guard(func() error {
-		comp, err := s.page.Mount(context.Background(), j.URL)
+		state, err := s.page.Mount(context.Background(), j.URL)
 		if err != nil {
 			return err
 		}
-		t, err := comp.RenderTree(context.Background())
+		s.state = state
+		t, err := s.page.Render(state).RenderTree(context.Background())
 		if err != nil {
 			return err
 		}

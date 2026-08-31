@@ -114,15 +114,19 @@ func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
 	return verifySession(secret, body.Session)
 }
 
-// Mount rebuilds the dead render's request from url and mounts the page
-// over a connected Ctx.
-func (p *livePage) Mount(ctx context.Context, url string) (component.Component, error) {
+// Mount rebuilds the dead render's request from url and builds the page
+// state over a connected Ctx.
+func (p *livePage) Mount(ctx context.Context, url string) (any, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return component.Component{}, fmt.Errorf("token url %q: %w", url, err)
+		return nil, fmt.Errorf("token url %q: %w", url, err)
 	}
 	setPathValues(req, p.path)
-	return mountPage(p, newCtx(ctx, req, true))
+	state, err := p.mount(newCtx(ctx, req, true))
+	if err != nil {
+		return nil, fmt.Errorf("mount: %w", err)
+	}
+	return state, nil
 }
 
 // setPathValues matches req's path against the route pattern and fills
@@ -144,4 +148,15 @@ func setPathValues(req *http.Request, pattern string) {
 			req.SetPathValue(name, segs[i])
 		}
 	}
+}
+
+// Render pairs the state with the page's markup.
+func (p *livePage) Render(state any) component.Component {
+	return p.pageFn(state)
+}
+
+// HandleEvent runs the named handler over the state and returns the
+// state for the next render.
+func (p *livePage) HandleEvent(state any, name string) (any, error) {
+	panic("HOLE(12): dispatch name to a handler method on state")
 }

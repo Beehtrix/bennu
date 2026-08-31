@@ -33,7 +33,7 @@ type page struct {
 	tree   *tree.Tree
 }
 
-func (p *page) Mount(_ context.Context, url string) (component.Component, error) {
+func (p *page) Mount(_ context.Context, url string) (any, error) {
 	p.inUse.Add(1)
 	defer p.inUse.Add(-1)
 	if p.gate != nil {
@@ -46,16 +46,24 @@ func (p *page) Mount(_ context.Context, url string) (component.Component, error)
 	p.urls = append(p.urls, url)
 	p.mu.Unlock()
 	if p.err != nil {
-		return component.Component{}, p.err
+		return nil, p.err
 	}
+	return p, nil
+}
+
+func (p *page) Render(any) component.Component {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
 	}
-	return component.New(
+	return component.Must(component.New(
 		func(context.Context, io.Writer) error { return nil },
 		func(context.Context) (*tree.Tree, error) { return t, nil },
-	)
+	))
+}
+
+func (p *page) HandleEvent(state any, _ string) (any, error) {
+	return state, nil
 }
 
 func (p *page) joins() int {

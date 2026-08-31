@@ -348,25 +348,25 @@ render: the token names the page, and the engine still holds its mount and
 its page function. The Page state chapter defines the engine and the
 interpreter.
 
-The interpreter calls =Mount=, and =livePage= implements it directly; an
-adapter type would add only a name. =Mount= rebuilds the request
-from the URL inside the token, never from the payload's own url, which is
-under the client's control. The mux never sees that request, so Mount fills
-the path values itself: registration supplied the pattern, and the verified
-token supplied the URL. The mount
-closure then runs over a connected =Ctx=, so =Connected= reports true.
+The interpreter calls =Mount=, implemented by =livePage=. =Mount= rebuilds the request
+from the dead render request URL inside the token. The mount closure then runs
+over a connected =Ctx=, so =Connected= reports true.
 
 #+name: live-page-mount
 #+begin_src go :tangle live/socket.go
-// Mount rebuilds the dead render's request from url and mounts the page
-// over a connected Ctx.
-func (p *livePage) Mount(ctx context.Context, url string) (component.Component, error) {
+// Mount rebuilds the dead render's request from url and builds the page
+// state over a connected Ctx.
+func (p *livePage) Mount(ctx context.Context, url string) (any, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return component.Component{}, fmt.Errorf("token url %q: %w", url, err)
+		return nil, fmt.Errorf("token url %q: %w", url, err)
 	}
 	setPathValues(req, p.path)
-	return mountPage(p, newCtx(ctx, req, true))
+	state, err := p.mount(newCtx(ctx, req, true))
+	if err != nil {
+		return nil, fmt.Errorf("mount: %w", err)
+	}
+	return state, nil
 }
 #+end_src
 
@@ -398,16 +398,32 @@ func setPathValues(req *http.Request, pattern string) {
 }
 #+end_src
 
-From the component on, the interpreter finishes the join: it builds the
-render tree, wraps it in the reply, and writes the frame through the shared
-writer. The Page state chapter holds that code.
+=Mount= returns the fresh state; the interpreter keeps it and hands it
+back to =Render= for the tree. =HandleEvent= completes the page's behaviour:
+it runs the named handler over a state and returns the state for the next
+render.
 
-We've already shown the =mountPage= function because it is exactly what is used during a dead render but here it is as a reminder. Notice how it calls the mount function.
-
-#+caption: Creating the initial state.
-#+begin_src go :tangle no :noweb yes inline
-<<mount-page-helper>>
+#+name: live-page-render
+#+begin_src go :tangle live/socket.go
+// Render pairs the state with the page's markup.
+func (p *livePage) Render(state any) component.Component {
+	return p.pageFn(state)
+}
 #+end_src
+
+#+name: live-page-handle-event
+#+begin_src go :tangle live/socket.go
+// HandleEvent runs the named handler over the state and returns the
+// state for the next render.
+func (p *livePage) HandleEvent(state any, name string) (any, error) {
+	panic("HOLE(12): dispatch name to a handler method on state")
+}
+#+end_src
+
+The interpreter finishes the
+join flow; it renders the component, builds the render tree, wraps it in the
+reply, and writes the frame through the shared writer. The Page state chapter
+holds that code.
 
 A Go test drives that exchange without a browser. It serves one page, reads
 the container id and the session token out of the dead render, then joins on
