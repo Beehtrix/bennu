@@ -21,7 +21,7 @@ func newPageHandler(
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
-	page := &livePage{mount: mount, pageFn: pageFn}
+	page := &livePage{path: path, mount: mount, pageFn: pageFn}
 	app.routes.add(path, page)
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner, err := render(page, newCtx(r.Context(), r, false))

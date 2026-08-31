@@ -16,7 +16,7 @@ before_tangle::
 after_tangle::
 	@if [ -d . ]; then \
 		set -e; \
-		for d in $$(find . -name go.mod -exec dirname {} \; | sort); do \
+		for d in $$(find . \( -name .claude -o -name node_modules \) -prune -o -name go.mod -exec dirname {} \; | sort); do \
 			if [ -n "$$(find "$$d" -name '*.templ' -print -quit)" ]; then \
 				echo "templ generate: $$d"; \
 				( cd "$$d" && templ generate ); \

@@ -356,12 +356,10 @@ to the WebSocket.
 </script>
 #+end_src
 
-
 #+name: container-wrapped-component
 #+begin_src html :exports none
 %s
 #+end_src
-
 
 To test if dead render works correctly, the spec fetches the page over plain
 HTTP, and first checks the presence of the container wrapping the component,
@@ -399,7 +397,7 @@ True to its name, the method itself returns the handler.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
-page := &livePage{mount: mount, pageFn: pageFn}
+page := &livePage{path: path, mount: mount, pageFn: pageFn}
 app.routes.add(path, page)
 return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	<<dead-render-body>>
@@ -484,7 +482,8 @@ cannot fake one.
 
 ** Route registration
 
-=App.Handler= stores both functions that render the page HTML and return its tree.
+=App.Handler= stores the route pattern and both the function that renders the page
+HTML and the one that returns its tree. 
 
 #+name: routes-imports
 #+begin_src go :tangle live/routes.go :exports none
@@ -500,9 +499,12 @@ import (
 
 #+name: live-page
 #+begin_src go :tangle live/routes.go
-// livePage is what a route renders with: how to build the page state, and
-// how to turn that state into markup.
+// livePage is what a route renders with: its route pattern, how to build
+// the page state, and how to turn that state into markup.
 type livePage struct {
+	// path is the registered pattern; the join re-derives path values
+	// against it.
+	path   string
 	mount  func(Ctx) (any, error)
 	pageFn func(state any) component.Component
 }
@@ -547,7 +549,6 @@ func (t *routes) get(path string) (*livePage, bool) {
 	return p, ok
 }
 #+end_src
-
 
 ** The session token
 

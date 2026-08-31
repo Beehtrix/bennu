@@ -7,12 +7,10 @@ import (
     "net/http"
 
     "github.com/bilus/live-templ/live"
-    "github.com/bilus/live-templ/live/backend/chanbackend"
 )
 
 func main() {
-    app := live.NewApp(live.WithBackend(chanbackend.New()))
-    defer app.Close()
+    app := live.NewApp()
 
     mux := http.NewServeMux()
     mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))

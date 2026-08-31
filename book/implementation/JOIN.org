@@ -5,8 +5,9 @@ socket, joins the component's topic, and receives the rendered tree as JSON.
 The server sends the full tree first, and only diffs after that.
 
 @@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
-connection and reads the frame. =App.join= takes over at the payload and returns
-the tree, and the handler encodes the reply around it.
+connection and reads the frame. The loop verifies the
+token, hands the join to the page's own process, and the process answers with
+the render tree.
 
 #+name: fig:join
 #+caption: The join
@@ -20,22 +21,24 @@ the tree, and the handler encodes the reply around it.
 [Decode frame]
 > join frame
 [Decode payload]
-> session
+> session token
 [Read session secret]
     < secret
     |App configuration|
-> secret, session
+> secret, token
 [Verify session signature]
-> page path, request URL
-[Find live page]
-    > page path
+> page id, request URL
+[Start page process]
+> join message
+[Boot the interpreter]
+    > page id
     < live page
     |Registry|
-> mountFn
+> interpreter
 [Mount]
 > state
 [Create component]
-> component, tree
+> component
 [Build render tree]
 > render tree
 [Build reply frame]
@@ -44,7 +47,6 @@ the tree, and the handler encodes the reply around it.
 > reply
 [Write on the socket]
 #+end_src
-
 
 The spec tests the exchange with the same hello page as in the last chapter. It
 loads the page, waits for the client to report itself connected, and then checks
@@ -134,7 +136,6 @@ live container, and the server sends it once, with the dead render.
 <<head-phoenix-script-tags>>
 #+end_src
 
-
 The client appends =/websocket= to its configured path, so =/live= here means
 the endpoint answers at =/live/websocket=.
 
@@ -150,10 +151,15 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
+	"sync"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live/interpreter"
+	"github.com/bilus/live-templ/live/message"
 )
 #+end_src
 
@@ -181,12 +187,20 @@ A join exchange comprises a join message from the client, and a reply from the s
   {"rendered":{"s":["<h1>Hello, world!</h1>"]},"liveview_version":"1.2.8"}}]
 #+end_src
 
-
 To initiate the exchange, the client connects to the socket mount path plus
 /websocket, and the query names the serializer version:
 /live/websocket?vsn=2.0.0. The server requires exactly that version and refuses
 anything else. The client sends a =phx-join= message and the server replies with a
 render tree.
+
+The read loop routes frames and doesn't interpret them. A heartbeat on
+topic =phoenix= gets the empty ok reply inline. A =phx_join= frame has its
+token verified first: on failure the loop logs and answers with the empty
+reply, and otherwise it hands the join to =Spawn=, which starts the topic's
+process, and the process answers the join. A =phx_leave= closes that process
+and gets the empty reply. Every other frame travels to its topic's process as
+a client event. The Page state chapter defines the processes, the backend
+behind =Spawn=, and the interpreter behind every reply.
 
 #+name: app-socket
 #+begin_src go
@@ -199,6 +213,10 @@ if err != nil {
 	return
 }
 defer conn.Close()
+sock := &wsWriter{conn: conn}
+procs := app.backend.NewConn(sock)
+defer procs.Close()
+empty := json.RawMessage(`{}`)
 for {
 	_, data, err := conn.ReadMessage()
 	if err != nil {
@@ -209,56 +227,80 @@ for {
 		log.Println("bad frame:", err)
 		return
 	}
-	response := json.RawMessage(`{}`)
-	if f.Event == "phx_join" {
-		rendered, err := app.join(r.Context(), f)
+	switch {
+	case f.Topic == "phoenix":
+		if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+			return
+		}
+	case f.Event == "phx_join":
+		claims, err := joinClaims(app.secret, f.Payload)
 		if err != nil {
 			// an unanswerable join is the client's problem; the socket
 			// stays up and the reply says nothing
 			log.Println("join:", err)
-		} else {
-			response = rendered
+			if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+				return
+			}
+			continue
 		}
-	}
-	out, err := json.Marshal(channel.Reply(f, response))
-	if err != nil {
-		log.Println("encode reply:", err)
-		return
-	}
-	if err := conn.WriteMessage(websocket.TextMessage, out); err != nil {
-		return
+		procs.Spawn(message.Join{
+			Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
+			PageID: claims.Path, URL: claims.URL,
+		})
+	case f.Event == "phx_leave":
+		procs.CloseSession(f.Topic)
+		if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+			return
+		}
+	default:
+		procs.Deliver(f.Topic, message.ClientEvent{
+			Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
+		})
 	}
 }
 #+end_src
 
-As you can see above, apart from handling the socket communications, most of the logic is handled by the =join= method. Let's break it down into steps.
+Gorilla allows one concurrent writer per connection, and its documentation
+makes the application responsible for enforcing that. This connection has
+several writers: each topic's process emits frames, and the read loop answers
+heartbeats. =wsWriter= wraps the connection with a mutex, so every frame goes
+out whole, one at a time.
 
-#+name: app-join
-#+begin_src go :tangle live/socket.go :noweb yes
-// join answers a phx_join: verify the token, find the page by its path,
-// render it again, and encode the tree the client boots from.
-func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
-	<<read-token-claims>>
-	<<lookup-live-page>>
-	<<create-live-context>>
-	<<generate-message>>
+#+name: ws-writer
+#+begin_src go :tangle live/socket.go
+// wsWriter serializes frame writes onto one connection: gorilla allows a
+// single concurrent writer, and every page process writes through it.
+type wsWriter struct {
+	mu   sync.Mutex
+	conn *websocket.Conn
+}
+
+// WriteFrame encodes f and writes it as one text message.
+func (w *wsWriter) WriteFrame(f channel.Frame) error {
+	out, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.conn.WriteMessage(websocket.TextMessage, out)
 }
 #+end_src
 
 The client sends the session claims in the join payload. The server verifies the
 signature, and extracts the claims.
 
-#+name: read-token-claims
-#+begin_src go
-var payload struct {
-    Session string `json:"session"`
-}
-if err := json.Unmarshal(f.Payload, &payload); err != nil {
-    return nil, fmt.Errorf("join payload: %w", err)
-}
-claims, err := verifySession(app.secret, payload.Session)
-if err != nil {
-    return nil, err
+#+name: join-claims
+#+begin_src go :tangle live/socket.go
+// joinClaims decodes a join payload and verifies the token inside it.
+func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
+	var body struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return sessionClaims{}, fmt.Errorf("join payload: %w", err)
+	}
+	return verifySession(secret, body.Session)
 }
 #+end_src
 
@@ -298,52 +340,78 @@ func verifySession(secret []byte, token string) (sessionClaims, error) {
 #+end_src
 #+end_quote
 
-After obtaining and verifying session claims, server reads the path out of the
-token, and looks the corresponding live page. Remember, this is a hand-off from
-dead-render. It gives the server the mount function and the render function it
-will soon use.
+=Spawn= hands the page id to =boot=, the function =NewApp= gave the
+backend. =boot= looks the id up in the route table and wraps the page in a
+fresh interpreter, the engine from the Page state chapter. This is the
+hand-off from the dead render: the token names the page, and the routes still
+hold its mount and its pairing function.
 
-#+name: lookup-live-page
-#+begin_src go
-page, ok := app.routes.get(claims.Path)
-if !ok {
-    return nil, fmt.Errorf("unknown page %q", claims.Path)
+#+name: app-boot
+#+begin_src go :tangle live/socket.go
+// boot resolves a verified page id into a fresh interpreter over the
+// registered page.
+func (app App) boot(pageID string) (*interpreter.Interpreter, bool) {
+	page, ok := app.routes.get(pageID)
+	if !ok {
+		return nil, false
+	}
+	return interpreter.New(page), true
 }
 #+end_src
 
-To call the mount function, the server needs a live context. Notice it recreates =http.Request= from the claims, to match what
-/The payload has a url of its own,
-// but the client controls that one, so it is ignored.
+The interpreter calls =Mount=, and =livePage= implements it directly; an
+adapter type would add only a name. =Mount= rebuilds the request
+from the URL inside the token, never from the payload's own url, which is
+under the client's control. The mux never sees that request, so Mount fills
+the path values itself: registration supplied the pattern, and the verified
+token supplied the URL. The mount
+closure then runs over a connected =Ctx=, so =Connected= reports true.
 
-#+name: create-live-context
-#+begin_src go
-req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
-if err != nil {
-        return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
+#+name: live-page-mount
+#+begin_src go :tangle live/socket.go
+// Mount rebuilds the dead render's request from url and mounts the page
+// over a connected Ctx.
+func (p *livePage) Mount(ctx context.Context, url string) (component.Component, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return component.Component{}, fmt.Errorf("token url %q: %w", url, err)
+	}
+	setPathValues(req, p.path)
+	return mountPage(p, newCtx(ctx, req, true))
 }
-lv := newCtx(ctx, req, true)
 #+end_src
 
-It generates the initial page state. Finally, it generates a render tree for the
-entire page, effectively rendering it the second time, and returns its in
-Phoenix-specific format.
+Names come from the pattern, values from the URL: each ={name}= segment
+takes the segment at its position, and a ={name...}= tail takes the joined
+rest.
 
-#+name: generate-message
-#+begin_src go
-c, err := mountPage(page, lv)
-if err != nil {
-    return nil, err
+#+name: set-path-values
+#+begin_src go :tangle live/socket.go
+// setPathValues matches req's path against the route pattern and fills
+// the request's path values: names from the pattern, values from the URL.
+func setPathValues(req *http.Request, pattern string) {
+	segs := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
+		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
+			continue
+		}
+		name := part[1 : len(part)-1]
+		if wild, ok := strings.CutSuffix(name, "..."); ok {
+			if i < len(segs) {
+				req.SetPathValue(wild, strings.Join(segs[i:], "/"))
+			}
+			return
+		}
+		if name != "$" && i < len(segs) {
+			req.SetPathValue(name, segs[i])
+		}
+	}
 }
-rendered, err := c.Tree(ctx)
-if err != nil {
-    return nil, fmt.Errorf("build tree: %w", err)
-}
-wire, err := rendered.MarshalJSON()
-if err != nil {
-    return nil, fmt.Errorf("encode tree: %w", err)
-}
-return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
 #+end_src
+
+From the component on, the interpreter finishes the join: it builds the
+render tree, wraps it in the reply, and writes the frame through the shared
+writer. The Page state chapter holds that code.
 
 We've already shown the =mountPage= function because it is exactly what is used during a dead render but here it is as a reminder. Notice how it calls the mount function.
 
@@ -351,7 +419,6 @@ We've already shown the =mountPage= function because it is exactly what is used 
 #+begin_src go :tangle no :noweb yes inline
 <<mount-page-helper>>
 #+end_src
-
 
 A Go test drives that exchange without a browser. It serves one page, reads
 the container id and the session token out of the dead render, then joins on
@@ -492,6 +559,158 @@ func match(t *testing.T, pattern string, body []byte) string {
 		t.Fatalf("no %s in the dead render", pattern)
 	}
 	return string(m[1])
+}
+#+end_src
+
+Verification is the only check before =Spawn=, so the test forges a token: a
+second server signs one for the same path, and the first server must answer
+that join with the empty reply, exactly as it answers a malformed one.
+
+TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
+only the empty reply.
+
+#+name: TestForgedTokenJoinRepliesEmpty
+#+begin_src go :tangle live/join_test.go :comments org
+func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	forger := live.NewApp()
+	fmux := http.NewServeMux()
+	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
+	fsrv := httptest.NewServer(fmux)
+	defer fsrv.Close()
+
+	id, _ := deadRender(t, srv.URL+"/hello")
+	_, stolen := deadRender(t, fsrv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, stolen, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+The second test reads =Connected= in the mount closure across one visit:
+false on the dead render, true on the join. That flag is the caller's only
+way to keep side effects off the dead render.
+
+TestMountConnectedOnJoin checks Connected is false for the dead render's
+mount and true for the join's.
+
+#+name: TestMountConnectedOnJoin
+#+begin_src go :tangle live/join_test.go :comments org
+func TestMountConnectedOnJoin(t *testing.T) {
+	saw := make(chan bool, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, func(ctx live.Ctx) (*greeting, error) {
+		saw <- ctx.Connected()
+		return &greeting{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	if <-saw {
+		t.Fatal("the dead render mounted connected")
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if !<-saw {
+		t.Fatal("the join mounted disconnected")
+	}
+}
+#+end_src
+
+The same closure reads the value twice: the mux fills it on the dead
+render, Mount fills it on the join, and the reads must agree.
+
+TestMountPathValuesOnJoin checks the mount reads the same path value on the
+dead render and on the join.
+
+#+name: TestMountPathValuesOnJoin
+#+begin_src go :tangle live/join_test.go :comments org
+func TestMountPathValuesOnJoin(t *testing.T) {
+	saw := make(chan string, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(ctx live.Ctx) (*greeting, error) {
+		saw <- ctx.Request.PathValue("house")
+		return &greeting{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/houses/mine/thermostat")
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the dead render mounted with house %q, want mine", got)
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/houses/mine/thermostat")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the join mounted with house %q, want mine", got)
+	}
 }
 #+end_src
 

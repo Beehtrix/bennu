@@ -29,7 +29,8 @@ type App struct {
 #+end_src
 
 An =App= stores the routes for its live pages, and the secret that protects the
-data the server exchanges with the client.
+data the server exchanges with the client, as well as the backend it uses to run
+the concurrent processes behind every live page.
 
 #+name: app-fields
 #+begin_src go
@@ -40,10 +41,14 @@ data the server exchanges with the client.
 // two machines behind a load balancer reject each other's tokens.
 secret []byte
 routes *routes
+// backend runs a process per joined page.
+backend *native.Backend
 #+end_src
 
 The route table starts empty. Each call to the =Handler= method adds a route to
-it, and =NewApp= generates the secret once per process.
+it, and =NewApp= generates the secret once per process. NewApp also builds
+the backend over the app's boot function, defined in the join chapter beside
+the socket.
 
 #+name: app-new
 #+begin_src go
@@ -52,10 +57,13 @@ func NewApp() App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
 	_, _ = rand.Read(secret)
-	return App{secret: secret, routes: newRoutes()}
+	app := App{secret: secret, routes: newRoutes()}
+	app.backend = native.New(app.boot)
+	return app
 }
 #+end_src
 
+#+name: app-file
 #+begin_src go :tangle live/app.go :noweb yes :exports none
 // Package live serves live pages. A group of pages shares one App, and its
 // methods return the http.Handlers for a server's mux.
@@ -66,6 +74,8 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+
+	"github.com/bilus/live-templ/live/backend/native"
 )
 
 <<app-type>>
@@ -114,12 +124,13 @@ import (
 	"net/http"
 )
 
-// Ctx is what a mount receives.
+// Ctx is an enriched context.Context.
 type Ctx struct {
 	context.Context
 
-	// Request dead-rendered the page. On a join it is rebuilt from the URL
-	// in the session token, so it has that request's URL and nothing else.
+	// Request dead-rendered the page. On a join it is rebuilt from the
+	// URL in the session token: that URL, path values re-derived from
+	// the route pattern, and nothing else.
 	Request *http.Request
 
 	connected bool
@@ -225,7 +236,6 @@ func (c Component) Tree(ctx context.Context) (*tree.Tree, error) {
 	return c.tree(ctx)
 }
 #+end_src
-
 
 =Component= has no real implementation of its own. It is a thin wrapper: a
 generator writes both =tree= and =render=, as I mentioned above. We will get to

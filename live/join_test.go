@@ -114,3 +114,132 @@ func match(t *testing.T, pattern string, body []byte) string {
 	}
 	return string(m[1])
 }
+
+// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
+// only the empty reply.
+func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	forger := live.NewApp()
+	fmux := http.NewServeMux()
+	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
+	fsrv := httptest.NewServer(fmux)
+	defer fsrv.Close()
+
+	id, _ := deadRender(t, srv.URL+"/hello")
+	_, stolen := deadRender(t, fsrv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, stolen, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// TestMountConnectedOnJoin checks Connected is false for the dead render's
+// mount and true for the join's.
+func TestMountConnectedOnJoin(t *testing.T) {
+	saw := make(chan bool, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, func(ctx live.Ctx) (*greeting, error) {
+		saw <- ctx.Connected()
+		return &greeting{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	if <-saw {
+		t.Fatal("the dead render mounted connected")
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if !<-saw {
+		t.Fatal("the join mounted disconnected")
+	}
+}
+
+// TestMountPathValuesOnJoin checks the mount reads the same path value on the
+// dead render and on the join.
+func TestMountPathValuesOnJoin(t *testing.T) {
+	saw := make(chan string, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(ctx live.Ctx) (*greeting, error) {
+		saw <- ctx.Request.PathValue("house")
+		return &greeting{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/houses/mine/thermostat")
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the dead render mounted with house %q, want mine", got)
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/houses/mine/thermostat")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the join mounted with house %q, want mine", got)
+	}
+}

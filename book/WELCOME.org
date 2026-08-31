@@ -48,10 +48,9 @@ encode data on every request.
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix runs each LiveView in its own BEAM
-process. livetempl runs each live page on a pluggable execution backend
-(goroutines and channels, or ergo actors; pick one with
-=live.WithBackend=). Either way, one browser tab maps to one isolated
-live page, and a crash in one page never affects another. See
+process. livetempl runs each live page on an execution backend
+of goroutines and channels; an Ergo actors backend is planned. Either way, one browser tab maps to one isolated
+live page process, and a crash in one page never affects another. See
 [[TODO][Error handling]].
 #+end_quote
 
@@ -145,6 +144,7 @@ struct IS the state, and the method having run is the "noreply".
 Now we are ready to render our live page. You can serve it directly from a
 standard =http.ServeMux=:
 
+#+name: thermostat-main
 #+begin_src go :tangle examples/thermostat/main.go :noweb yes
 package main
 
@@ -153,12 +153,10 @@ import (
     "net/http"
 
     "github.com/bilus/live-templ/live"
-    "github.com/bilus/live-templ/live/backend/chanbackend"
 )
 
 func main() {
-    app := live.NewApp(live.WithBackend(chanbackend.New()))
-    defer app.Close()
+    app := live.NewApp()
 
     mux := http.NewServeMux()
     mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
@@ -198,9 +196,9 @@ window.liveSocket.connect();
 #+end_src
 
 Because of this, the JavaScript client will connect over WebSockets to
-=app.Socket()= and the mount closure will be invoked again inside a fresh live page
-on the chosen backend. Mount runs on the HTTP GET, again on the WebSocket join,
-and again on every reconnect; tab state lives only as long as the socket.
+=app.Socket()= and the mount closure will be invoked again inside a fresh live
+page process. Mount runs on the HTTP GET, again on the WebSocket join, and again
+on every reconnect; tab state lives only as long as the socket.
 
 #+begin_quote
 *Phoenix vs livetempl:* in Phoenix, =mix phx.new= generates an =assets/js/app.js= that
@@ -387,7 +385,6 @@ livetempl uses two generation steps. =templ generate= compiles each =.templ= fil
 $ templ generate
 $ livegen thermostat.templ
 #+end_src
-
 
 For a structured example, read =examples/counter= and =examples/todomvc= in the
 repository.

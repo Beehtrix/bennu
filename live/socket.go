@@ -8,10 +8,15 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
+	"sync"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live/interpreter"
+	"github.com/bilus/live-templ/live/message"
 )
 
 // The handler for the path is provided by the =Socket= method of an =App=.
@@ -30,6 +35,10 @@ func (app App) Socket() (string, http.Handler) {
 			return
 		}
 		defer conn.Close()
+		sock := &wsWriter{conn: conn}
+		procs := app.backend.NewConn(sock)
+		defer procs.Close()
+		empty := json.RawMessage(`{}`)
 		for {
 			_, data, err := conn.ReadMessage()
 			if err != nil {
@@ -40,62 +49,107 @@ func (app App) Socket() (string, http.Handler) {
 				log.Println("bad frame:", err)
 				return
 			}
-			response := json.RawMessage(`{}`)
-			if f.Event == "phx_join" {
-				rendered, err := app.join(r.Context(), f)
+			switch {
+			case f.Topic == "phoenix":
+				if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+					return
+				}
+			case f.Event == "phx_join":
+				claims, err := joinClaims(app.secret, f.Payload)
 				if err != nil {
 					// an unanswerable join is the client's problem; the socket
 					// stays up and the reply says nothing
 					log.Println("join:", err)
-				} else {
-					response = rendered
+					if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+						return
+					}
+					continue
 				}
-			}
-			out, err := json.Marshal(channel.Reply(f, response))
-			if err != nil {
-				log.Println("encode reply:", err)
-				return
-			}
-			if err := conn.WriteMessage(websocket.TextMessage, out); err != nil {
-				return
+				procs.Spawn(message.Join{
+					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
+					PageID: claims.Path, URL: claims.URL,
+				})
+			case f.Event == "phx_leave":
+				procs.CloseSession(f.Topic)
+				if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+					return
+				}
+			default:
+				procs.Deliver(f.Topic, message.ClientEvent{
+					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
+				})
 			}
 		}
 	})
 }
 
-// join answers a phx_join: verify the token, find the page by its path,
-// render it again, and encode the tree the client boots from.
-func (app App) join(ctx context.Context, f channel.Frame) (json.RawMessage, error) {
-	var payload struct {
-	    Session string `json:"session"`
-	}
-	if err := json.Unmarshal(f.Payload, &payload); err != nil {
-	    return nil, fmt.Errorf("join payload: %w", err)
-	}
-	claims, err := verifySession(app.secret, payload.Session)
+// wsWriter serializes frame writes onto one connection: gorilla allows a
+// single concurrent writer, and every page process writes through it.
+type wsWriter struct {
+	mu   sync.Mutex
+	conn *websocket.Conn
+}
+
+// WriteFrame encodes f and writes it as one text message.
+func (w *wsWriter) WriteFrame(f channel.Frame) error {
+	out, err := json.Marshal(f)
 	if err != nil {
-	    return nil, err
+		return err
 	}
-	page, ok := app.routes.get(claims.Path)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.conn.WriteMessage(websocket.TextMessage, out)
+}
+
+// joinClaims decodes a join payload and verifies the token inside it.
+func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
+	var body struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return sessionClaims{}, fmt.Errorf("join payload: %w", err)
+	}
+	return verifySession(secret, body.Session)
+}
+
+// boot resolves a verified page id into a fresh interpreter over the
+// registered page.
+func (app App) boot(pageID string) (*interpreter.Interpreter, bool) {
+	page, ok := app.routes.get(pageID)
 	if !ok {
-	    return nil, fmt.Errorf("unknown page %q", claims.Path)
+		return nil, false
 	}
-	req, err := http.NewRequest(http.MethodGet, claims.URL, nil)
+	return interpreter.New(page), true
+}
+
+// Mount rebuilds the dead render's request from url and mounts the page
+// over a connected Ctx.
+func (p *livePage) Mount(ctx context.Context, url string) (component.Component, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-	        return nil, fmt.Errorf("token url %q: %w", claims.URL, err)
+		return component.Component{}, fmt.Errorf("token url %q: %w", url, err)
 	}
-	lv := newCtx(ctx, req, true)
-	c, err := mountPage(page, lv)
-	if err != nil {
-	    return nil, err
+	setPathValues(req, p.path)
+	return mountPage(p, newCtx(ctx, req, true))
+}
+
+// setPathValues matches req's path against the route pattern and fills
+// the request's path values: names from the pattern, values from the URL.
+func setPathValues(req *http.Request, pattern string) {
+	segs := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
+		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
+			continue
+		}
+		name := part[1 : len(part)-1]
+		if wild, ok := strings.CutSuffix(name, "..."); ok {
+			if i < len(segs) {
+				req.SetPathValue(wild, strings.Join(segs[i:], "/"))
+			}
+			return
+		}
+		if name != "$" && i < len(segs) {
+			req.SetPathValue(name, segs[i])
+		}
 	}
-	rendered, err := c.Tree(ctx)
-	if err != nil {
-	    return nil, fmt.Errorf("build tree: %w", err)
-	}
-	wire, err := rendered.MarshalJSON()
-	if err != nil {
-	    return nil, fmt.Errorf("encode tree: %w", err)
-	}
-	return fmt.Appendf(nil, `{"rendered":%s,"liveview_version":"1.2.8"}`, wire), nil
 }

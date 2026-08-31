@@ -7,12 +7,13 @@ import (
 	"net/http"
 )
 
-// Ctx is what a mount receives.
+// Ctx is an enriched context.Context.
 type Ctx struct {
 	context.Context
 
-	// Request dead-rendered the page. On a join it is rebuilt from the URL
-	// in the session token, so it has that request's URL and nothing else.
+	// Request dead-rendered the page. On a join it is rebuilt from the
+	// URL in the session token: that URL, path values re-derived from
+	// the route pattern, and nothing else.
 	Request *http.Request
 
 	connected bool
