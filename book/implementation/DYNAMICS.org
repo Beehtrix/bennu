@@ -38,6 +38,33 @@ func On(f any) string {
 }
 #+end_src
 
+*************** PLANNED [C] stage 12 adds On's counterpart :stage12:
+An addition, so no diff: dispatch turns the wire name back into the
+method call, with the same reflection as On.
+*************** END
+{++The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name at
+render; =dispatch= turns the wire name back into a method call on the state.
+Both use the same reflection, so the two ends agree on the string. A name
+with no method, or a handler with parameters, is an error, and the
+interpreter turns that error into a crash.++}
+
+#+name: live-dispatch
+#+begin_src go :tangle live/event.go
+// dispatch resolves name to an exported niladic method on state and
+// calls it.
+func dispatch(state any, name string) error {
+	m := reflect.ValueOf(state).MethodByName(name)
+	if !m.IsValid() {
+		return fmt.Errorf("live: no handler %q on %T", name, state)
+	}
+	if m.Type().NumIn() != 0 {
+		return fmt.Errorf("live: handler %s must take no arguments", name)
+	}
+	m.Call(nil)
+	return nil
+}
+#+end_src
+
 {{{missing(Nothing tells two instances of one component type apart. Every
 receiver shares one wrapper and the receiver never reaches On.)}}}
 
@@ -114,8 +141,13 @@ func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
 }
 #+end_src
 
+*************** PLANNED [D] stage 12 resolves the handler marker :stage12:
+Events reach handlers through dispatch, so the missing marker goes and
+the paragraph states the path.
+*************** END
 The engine always executes =Inc= and =Dec= serially, so the counter doesn't need a
-mutex. {{{missing(Nothing calls a handler yet.)}}}
+mutex. {++A click on either button travels as an event frame, and dispatch
+calls the named method on the page's process.++}
 
 At count zero the join reply contains:
 

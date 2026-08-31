@@ -6,6 +6,7 @@ package interpreter
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -84,10 +85,30 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	return out
 }
 
-// event answers one browser event with the empty ok reply.
+// event decodes the handler's name, runs it over the state, and answers
+// with the empty ok reply.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	return []channel.Frame{channel.Reply(f, []byte(`{}`))}
+	var out []channel.Frame
+	err := guard(func() error {
+		var body struct {
+			Event string `json:"event"`
+		}
+		if err := json.Unmarshal(m.Payload, &body); err != nil {
+			return fmt.Errorf("event payload: %w", err)
+		}
+		state, err := s.page.HandleEvent(s.state, body.Event)
+		if err != nil {
+			return err
+		}
+		s.state = state
+		out = append(out, channel.Reply(f, []byte(`{}`)))
+		return nil
+	})
+	if err != nil {
+		return s.crash(m.Topic, "event", err)
+	}
+	return out
 }
 
 // crash logs the reason, goes dead, and pushes phx_error on the topic.

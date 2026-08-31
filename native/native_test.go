@@ -135,8 +135,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
-// has no locks.
+// END
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	w := &sink{}
 	c := newConn(t, registry("p", &page{}), w)
@@ -145,7 +144,10 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
 	const n = 50
 	for i := range n {
-		c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i)})
+		c.Deliver("t", message.ClientEvent{
+			Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i),
+			Payload: []byte(`{"event":"e"}`),
+		})
 	}
 
 	waitFor(t, "all replies", func() bool { return len(w.written()) == n+1 })
@@ -317,8 +319,7 @@ type errFixed string
 
 func (e errFixed) Error() string { return string(e) }
 
-// TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
-// connection.
+// END
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	w := &sink{}
@@ -331,7 +332,10 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver("t", message.ClientEvent{Topic: "t", Ref: strconv.Itoa(i)})
+			c.Deliver("t", message.ClientEvent{
+				Topic: "t", Ref: strconv.Itoa(i),
+				Payload: []byte(`{"event":"e"}`),
+			})
 		}
 		close(done)
 	}()

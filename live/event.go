@@ -20,3 +20,17 @@ func On(f any) string {
 	full := runtime.FuncForPC(v.Pointer()).Name()
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
 }
+
+// dispatch resolves name to an exported niladic method on state and
+// calls it.
+func dispatch(state any, name string) error {
+	m := reflect.ValueOf(state).MethodByName(name)
+	if !m.IsValid() {
+		return fmt.Errorf("live: no handler %q on %T", name, state)
+	}
+	if m.Type().NumIn() != 0 {
+		return fmt.Errorf("live: handler %s must take no arguments", name)
+	}
+	m.Call(nil)
+	return nil
+}

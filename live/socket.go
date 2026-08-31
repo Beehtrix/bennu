@@ -158,5 +158,5 @@ func (p *livePage) Render(state any) component.Component {
 // HandleEvent runs the named handler over the state and returns the
 // state for the next render.
 func (p *livePage) HandleEvent(state any, name string) (any, error) {
-	panic("HOLE(12): dispatch name to a handler method on state")
+	return state, dispatch(state, name)
 }

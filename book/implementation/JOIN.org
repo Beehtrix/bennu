@@ -411,14 +411,39 @@ func (p *livePage) Render(state any) component.Component {
 }
 #+end_src
 
+*************** PLANNED [A] stage 12 fills the dispatch hole :stage12:
+HandleEvent hands the name to dispatch, live.On's counterpart, defined
+beside On in the dynamics chapter; the hole and its panic go.
+*************** END
 #+name: live-page-handle-event
 #+begin_src go :tangle live/socket.go
+// HandleEvent runs the named handler over the state and returns the
+// state for the next render.
+func (p *livePage) HandleEvent(state any, name string) (any, error) {
+	return state, dispatch(state, name)
+}
+#+end_src
+
+#+name: live-page-handle-event--was
+#+begin_src go :tangle no :exports none
 // HandleEvent runs the named handler over the state and returns the
 // state for the next render.
 func (p *livePage) HandleEvent(state any, name string) (any, error) {
 	panic("HOLE(12): dispatch name to a handler method on state")
 }
 #+end_src
+
+#+begin: src-block-diff :old live-page-handle-event--was :new live-page-handle-event
+#+begin_src diff
+@@ -1,5 +1,5 @@
+ // HandleEvent runs the named handler over the state and returns the
+ // state for the next render.
+ func (p *livePage) HandleEvent(state any, name string) (any, error) {
+-	panic("HOLE(12): dispatch name to a handler method on state")
++	return state, dispatch(state, name)
+ }
+#+end_src
+#+end:
 
 The interpreter finishes the
 join flow; it renders the component, builds the render tree, wraps it in the
@@ -715,6 +740,143 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 	if got := <-saw; got != "mine" {
 		t.Fatalf("the join mounted with house %q, want mine", got)
+	}
+}
+#+end_src
+
+*************** PLANNED [B] stage 12 adds two event tests :stage12:
+Additions, so no diffs: a click frame must run the named handler and
+keep the empty reply, and an event with no handler must push phx_error.
+*************** END
+{++The reply says nothing about the handler, so the test gives the handler a
+side effect: Ping sends on a channel, and the test asserts the send arrived
+before the reply.++}
+
+#+begin_src go :tangle live/join_test.go
+type clicker struct{ clicked chan string }
+
+func (c *clicker) Ping() { c.clicked <- "Ping" }
+
+func clickerPage(*clicker) component.Component {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<button>go</button>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<button>go</button>"}), nil
+	}))
+}
+#+end_src
+
+TestEventRunsTheHandler checks a click frame runs the named handler and gets
+the empty ok reply.
+
+#+name: TestEventRunsTheHandler
+#+begin_src go :tangle live/join_test.go :comments org
+func TestEventRunsTheHandler(t *testing.T) {
+	clicked := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/click", clickerPage, func(live.Ctx) (*clicker, error) {
+		return &clicker{clicked: clicked}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/click")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/click")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("event replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+	select {
+	case <-clicked:
+	default:
+		t.Fatal("the reply arrived but the handler did not run")
+	}
+}
+#+end_src
+
+{++An event that doesn't match any handler is a bug on one side or the other.
+Phoenix crashes the view, the process here goes dead the same way, and the
+client's rejoin recovers a clean state.++}
+
+TestUnknownEventCrashesTheProcess checks an event with no handler pushes
+phx_error, so the client rejoins.
+
+#+name: TestUnknownEventCrashesTheProcess
+#+begin_src go :tangle live/join_test.go :comments org
+func TestUnknownEventCrashesTheProcess(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Nope","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("unknown event answered %s, want phx_error", frame[3])
 	}
 }
 #+end_src

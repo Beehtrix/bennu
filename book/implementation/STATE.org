@@ -73,8 +73,43 @@ connection.
 The page itself is stateless: one value serves every process on its
 route, and each process's state lives with its interpreter.
 
+*************** PLANNED [E] stage 12 lets the interpreter decode payloads :stage12:
+The event's handler name arrives as JSON, so the imports gain
+encoding/json; the diff shows the one line.
+*************** END
 #+name: interp-page
 #+begin_src go :tangle interpreter/interpreter.go
+// Package interpreter encapsulates the generic behaviour of a processes behind
+// a live page connection.
+package interpreter
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"runtime/debug"
+
+	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/message"
+)
+
+// Page is a live page definition, stateless and shared by every process
+// on its route. Mount builds a fresh state over url, the dead render's
+// URL; Render pairs a state with its component; HandleEvent returns the
+// state for the next render.
+type Page interface {
+	Mount(ctx context.Context, url string) (any, error)
+	Render(state any) component.Component
+	HandleEvent(state any, name string) (any, error)
+}
+
+const liveviewVersion = "1.2.8"
+#+end_src
+
+#+name: interp-page--was
+#+begin_src go :tangle no :exports none
 // Package interpreter encapsulates the generic behaviour of a processes behind
 // a live page connection.
 package interpreter
@@ -102,6 +137,19 @@ type Page interface {
 
 const liveviewVersion = "1.2.8"
 #+end_src
+
+#+begin: src-block-diff :old interp-page--was :new interp-page
+#+begin_src diff
+@@ -4,6 +4,7 @@
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"fmt"
+ 	"log"
+ 	"runtime/debug"
+#+end_src
+#+end:
 
 The interpreter stores its page, the state from the mount, the =join_ref=
 for its crash frames, and whether it is dead. The engine handles incoming messages
@@ -175,18 +223,86 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 }
 #+end_src
 
-{{{missing(An event reaches no application code yet. Dispatch\, re-render and
-the diff belong to the stages ahead\, so every event gets the empty ok reply\,
-which is also what Phoenix answers when an event reaches no handler.)}}}
+*************** PLANNED [F] stage 12 runs the handler behind every event :stage12:
+The empty reply stays, and the handler runs before it; the missing
+marker above the block is resolved by the paragraph in its place.
+*************** END
+{++An event names its handler in the payload. The interpreter decodes
+that one field, hands the state and the name to the page, and keeps the state
+that comes back; the reply is the empty ok. A decode failure, an unknown
+name, or a handler error crashes the process, which is also what Phoenix does
+when an event doesn't reach a handler.++}
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go
+// event decodes the handler's name, runs it over the state, and answers
+// with the empty ok reply.
+func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
+	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+	var out []channel.Frame
+	err := guard(func() error {
+		var body struct {
+			Event string `json:"event"`
+		}
+		if err := json.Unmarshal(m.Payload, &body); err != nil {
+			return fmt.Errorf("event payload: %w", err)
+		}
+		state, err := s.page.HandleEvent(s.state, body.Event)
+		if err != nil {
+			return err
+		}
+		s.state = state
+		out = append(out, channel.Reply(f, []byte(`{}`)))
+		return nil
+	})
+	if err != nil {
+		return s.crash(m.Topic, "event", err)
+	}
+	return out
+}
+#+end_src
+
+#+name: interp-event--was
+#+begin_src go :tangle no :exports none
 // event answers one browser event with the empty ok reply.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
 	return []channel.Frame{channel.Reply(f, []byte(`{}`))}
 }
 #+end_src
+
+#+begin: src-block-diff :old interp-event--was :new interp-event
+#+begin_src diff
+@@ -1,5 +1,25 @@
+-// event answers one browser event with the empty ok reply.
++// event decodes the handler's name, runs it over the state, and answers
++// with the empty ok reply.
+ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
+ 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+-	return []channel.Frame{channel.Reply(f, []byte(`{}`))}
++	var out []channel.Frame
++	err := guard(func() error {
++		var body struct {
++			Event string `json:"event"`
++		}
++		if err := json.Unmarshal(m.Payload, &body); err != nil {
++			return fmt.Errorf("event payload: %w", err)
++		}
++		state, err := s.page.HandleEvent(s.state, body.Event)
++		if err != nil {
++			return err
++		}
++		s.state = state
++		out = append(out, channel.Reply(f, []byte(`{}`)))
++		return nil
++	})
++	if err != nil {
++		return s.crash(m.Topic, "event", err)
++	}
++	return out
+ }
+#+end_src
+#+end:
 
 Errors and panics converge on one crash path. The guard turns a panic into an
 error with its stack, and handles it: logs the reason, pushes =phx_error= on the
@@ -616,8 +732,41 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
 has no locks.
 
+*************** PLANNED [G] stage 12 gives the ordered events real payloads :stage12:
+The interpreter decodes every event, so a payload-less fixture event
+would crash the process; the diff shows the payload.
+*************** END
 #+name: TestOneProcessRepliesInDeliveryOrder
 #+begin_src go :tangle native/native_test.go :comments org
+func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
+	w := &sink{}
+	c := newConn(t, registry("p", &page{}), w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
+	const n = 50
+	for i := range n {
+		c.Deliver("t", message.ClientEvent{
+			Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i),
+			Payload: []byte(`{"event":"e"}`),
+		})
+	}
+
+	waitFor(t, "all replies", func() bool { return len(w.written()) == n+1 })
+	got := w.written()
+	if got[0].Ref != "1" || !strings.Contains(string(got[0].Payload), `"rendered"`) {
+		t.Fatalf("first frame is not the join reply: %+v", got[0])
+	}
+	for i, f := range got[1:] {
+		if f.Event != "phx_reply" || f.Ref != strconv.Itoa(100+i) {
+			t.Fatalf("reply %d out of order: %+v", i, f)
+		}
+	}
+}
+#+end_src
+
+#+name: TestOneProcessRepliesInDeliveryOrder--was
+#+begin_src go :tangle no :exports none
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	w := &sink{}
 	c := newConn(t, registry("p", &page{}), w)
@@ -641,6 +790,23 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	}
 }
 #+end_src
+
+#+begin: src-block-diff :old TestOneProcessRepliesInDeliveryOrder--was :new TestOneProcessRepliesInDeliveryOrder
+#+begin_src diff
+@@ -6,7 +6,10 @@
+ 	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
+ 	const n = 50
+ 	for i := range n {
+-		c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i)})
++		c.Deliver("t", message.ClientEvent{
++			Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i),
++			Payload: []byte(`{"event":"e"}`),
++		})
+ 	}
+ 
+ 	waitFor(t, "all replies", func() bool { return len(w.written()) == n+1 })
+#+end_src
+#+end:
 
 TestDeliverDoesNotWaitForHandle checks a slow mount cannot stall the
 connection.
@@ -840,8 +1006,47 @@ func (e errFixed) Error() string { return string(e) }
 TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
 connection.
 
+*************** PLANNED [H] stage 12 gives the flood events real payloads :stage12:
+Same reason as the ordered test: the interpreter decodes every event,
+and the flood must fill the mailbox with events that reply.
+*************** END
 #+name: TestFullMailboxDropsRatherThanBlocks
 #+begin_src go :tangle native/native_test.go :comments org
+func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
+	p := &page{gate: make(chan struct{})}
+	w := &sink{}
+	c := newConn(t, registry("p", p), w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
+
+	done := make(chan struct{})
+	go func() {
+		for i := range 80 {
+			c.Deliver("t", message.ClientEvent{
+				Topic: "t", Ref: strconv.Itoa(i),
+				Payload: []byte(`{"event":"e"}`),
+			})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Deliver blocked on a full mailbox")
+	}
+	close(p.gate)
+	waitFor(t, "the buffered replies", func() bool { return len(w.written()) == 65 })
+	time.Sleep(50 * time.Millisecond)
+	if got := len(w.written()); got != 65 {
+		t.Fatalf("%d frames, want the join reply plus a full mailbox of 64", got)
+	}
+}
+#+end_src
+
+#+name: TestFullMailboxDropsRatherThanBlocks--was
+#+begin_src go :tangle no :exports none
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	w := &sink{}
@@ -871,6 +1076,23 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	}
 }
 #+end_src
+
+#+begin: src-block-diff :old TestFullMailboxDropsRatherThanBlocks--was :new TestFullMailboxDropsRatherThanBlocks
+#+begin_src diff
+@@ -10,7 +10,10 @@
+ 	done := make(chan struct{})
+ 	go func() {
+ 		for i := range 80 {
+-			c.Deliver("t", message.ClientEvent{Topic: "t", Ref: strconv.Itoa(i)})
++			c.Deliver("t", message.ClientEvent{
++				Topic: "t", Ref: strconv.Itoa(i),
++				Payload: []byte(`{"event":"e"}`),
++			})
+ 		}
+ 		close(done)
+ 	}()
+#+end_src
+#+end:
 
 TestNewConnRefusesANilBoot checks a wiring mistake fails at construction.
 
