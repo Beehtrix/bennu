@@ -135,7 +135,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// END
+// TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
+// has no locks.
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	w := &sink{}
 	c := newConn(t, registry("p", &page{}), w)
@@ -319,7 +320,8 @@ type errFixed string
 
 func (e errFixed) Error() string { return string(e) }
 
-// END
+// TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
+// connection.
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	w := &sink{}

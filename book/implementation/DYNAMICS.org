@@ -14,8 +14,7 @@ string.
 The method's own name is the string. =live.On= takes the handler and returns its
 name, so a typo becomes a compile-time error.
 
-#+name: live-on
-#+begin_src go :tangle live/event.go
+#+begin_src go :tangle live/event.go :exports none
 package live
 
 import (
@@ -24,7 +23,10 @@ import (
 	"runtime"
 	"strings"
 )
+#+end_src
 
+#+name: live-on
+#+begin_src go :tangle live/event.go
 // On returns the wire name of a handler method, for a phx-* attribute:
 // phx-click={ live.On(c.Inc) }. The name is the method's own, so renaming
 // the method renames the event.
@@ -35,33 +37,6 @@ func On(f any) string {
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
-}
-#+end_src
-
-*************** PLANNED [C] stage 12 adds On's counterpart :stage12:
-An addition, so no diff: dispatch turns the wire name back into the
-method call, with the same reflection as On.
-*************** END
-{++The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name at
-render; =dispatch= turns the wire name back into a method call on the state.
-Both use the same reflection, so the two ends agree on the string. A name
-with no method, or a handler with parameters, is an error, and the
-interpreter turns that error into a crash.++}
-
-#+name: live-dispatch
-#+begin_src go :tangle live/event.go
-// dispatch resolves name to an exported niladic method on state and
-// calls it.
-func dispatch(state any, name string) error {
-	m := reflect.ValueOf(state).MethodByName(name)
-	if !m.IsValid() {
-		return fmt.Errorf("live: no handler %q on %T", name, state)
-	}
-	if m.Type().NumIn() != 0 {
-		return fmt.Errorf("live: handler %s must take no arguments", name)
-	}
-	m.Call(nil)
-	return nil
 }
 #+end_src
 
@@ -141,13 +116,9 @@ func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
 }
 #+end_src
 
-*************** PLANNED [D] stage 12 resolves the handler marker :stage12:
-Events reach handlers through dispatch, so the missing marker goes and
-the paragraph states the path.
-*************** END
 The engine always executes =Inc= and =Dec= serially, so the counter doesn't need a
-mutex. {++A click on either button travels as an event frame, and dispatch
-calls the named method on the page's process.++}
+mutex. A click on either button travels as an event frame, and the event
+handling chapter walks its whole path to the method and back.
 
 At count zero the join reply contains:
 
@@ -172,7 +143,6 @@ import (
 
 TestCounterTreeMatchesRender checks the hand-written split against templ's
 render: stitching the tree must reproduce the render's bytes for the same count.
-
 
 #+name: TestCounterTreeMatchesRender
 #+begin_src go :tangle e2e/support/counter_test.go :comments org
@@ -202,7 +172,6 @@ client receives two statics and one dynamic value, stitches them, and must
 arrive at exactly the DOM the dead render produced. The observer is the same
 instrumentation the hello spec plants, and zero recorded mutations is the
 pass.
-
 
 #+name: counter-join-spec
 #+begin_src js :tangle e2e/tests/counter.spec.js

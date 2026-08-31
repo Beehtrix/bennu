@@ -52,12 +52,8 @@ func (app App) Socket() (string, http.Handler) {
 				return
 			}
 			switch {
-			case f.Topic == "phoenix":
-				if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
-					return
-				}
 			case f.Event == "phx_join":
-				claims, err := joinClaims(app.secret, f.Payload)
+				claims, err :=  joinClaims(app.secret, f.Payload)
 				if err != nil {
 					// an unanswerable join is the client's problem; the socket
 					// stays up and the reply says nothing
@@ -71,15 +67,20 @@ func (app App) Socket() (string, http.Handler) {
 					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
 					PageID: claims.Path, URL: claims.URL,
 				})
+			case f.Topic == "phoenix":
+			if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+			        return
+			}
+		
 			case f.Event == "phx_leave":
 				procs.CloseSession(f.Topic)
 				if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
 					return
 				}
-			default:
-				procs.Deliver(f.Topic, message.ClientEvent{
-					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
-				})
+		    default:
+		        procs.Deliver(f.Topic, message.ClientEvent{
+		            Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
+		        })
 			}
 		}
 	})

@@ -1,6 +1,6 @@
 export DFD_ARGS := --theme plex --background ffffff
 
-CHECK_EXTRA = -x .ci -x .github -x .dockerignore -x Dockerfile -x ARD.org -x todo.org -x ROADMAP.org -x NEW_PROCESS.md -x REVIEW.md -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go'
+CHECK_EXTRA = -x .lit -x .ci -x .github -x .dockerignore -x Dockerfile -x ARD.org -x todo.org -x ROADMAP.org -x NEW_PROCESS.md -x REVIEW.md -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go'
 # A checkout has no lit/: the toolchain is vendored, not committed. Make
 # remakes a missing include and restarts, so any target bootstraps it.
 lit/lit.mk:

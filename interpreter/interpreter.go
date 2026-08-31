@@ -85,6 +85,23 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	return out
 }
 
+// crash logs the reason, goes dead, and pushes phx_error on the topic.
+func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
+	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
+	s.dead = true
+	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+}
+
+// guard runs f and converts a panic into an error with its stack.
+func guard(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return f()
+}
+
 // event decodes the handler's name, runs it over the state, and answers
 // with the empty ok reply.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
@@ -109,21 +126,4 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 		return s.crash(m.Topic, "event", err)
 	}
 	return out
-}
-
-// crash logs the reason, goes dead, and pushes phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
-	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
-	s.dead = true
-	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
-}
-
-// guard runs f and converts a panic into an error with its stack.
-func guard(f func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
-		}
-	}()
-	return f()
 }
