@@ -50,10 +50,7 @@ func TestComponent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := tr.MarshalHTML()
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := tr.MarshalHTML()
 	if b.String() != string(got) {
 		t.Fatalf("render wrote %q, tree stitches to %q", b.String(), got)
 	}

@@ -62,7 +62,6 @@ client event.
 …
 #+end_src
 
-
 The interpreter processes messages in the order they arrive, one at a time, in
 the page's own concurrent process. Two clicks on the same counter therefore run
 their handlers one after the other, and the state doesn't need a mutex.
@@ -148,6 +147,161 @@ As a reminder, here's the =On= function.
 #+caption: On function.
 #+begin_src :tangle no :noweb yes inline
 <<live-on>>
+#+end_src
+
+** The differ
+
+A click changes the count on the server; the page shows it only after a
+diff arrives. The differ builds that diff: it compares the client's tree
+against a fresh render and keeps only the slots that changed. For
+the counter after one +, that is one slot: ={"0": "1"}=.
+
+#+begin_src go :tangle tree/diff.go :exports none
+package tree
+
+import (
+	"bytes"
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+)
+#+end_src
+
+Compare walks the dynamics by index and collects the changed values into a =Diff=.
+
+#+name: tree-compare
+#+begin_src go :tangle tree/diff.go
+// Diff holds the dynamic slots that changed between two renders of one
+// page, by slot index.
+type Diff struct {
+	slots map[int]Dyn
+}
+
+var zeroDiff Diff
+
+// Compare returns the slots whose values changed from old to new. Both
+// trees must come from one split; strings are the only dynamics.
+func Compare(old, new *Tree) (Diff, error) {
+	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
+		return zeroDiff, errors.New("tree: split changed between renders")
+	}
+	d := Diff{slots: map[int]Dyn{}}
+	for i, dyn := range new.Dyns {
+		if dyn != old.Dyns[i] {
+			d.slots[i] = dyn
+		}
+	}
+	return d, nil
+}
+#+end_src
+
+The encoding mirrors the join payload's dynamics: keys are slot indexes, values
+keep their markup raw, and the keys come out sorted, so the same diff always
+encodes to the same bytes (map's key order is non-deterministic).
+
+#+name: tree-diff-marshal
+#+begin_src go :tangle tree/diff.go
+// MarshalJSON writes the changed slots with their markup raw, the way
+// the join payload writes dynamics.
+func (d Diff) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for n, i := range slices.Sorted(maps.Keys(d.slots)) {
+		if n > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('"')
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString(`":`)
+		if err := encRaw(&b, d.slots[i]); err != nil {
+			return nil, err
+		}
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+#+end_src
+
+#+begin_src go :tangle tree/diff_test.go :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+TestCompareEncodesOnlyChangedSlots checks a diff holds the changed slots
+alone, raw and in index order.
+
+#+name: TestCompareEncodesOnlyChangedSlots
+#+begin_src go :tangle tree/diff_test.go :comments org
+func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	old.Set(0, "1")
+	old.Set(1, "same")
+	old.Set(2, "z")
+	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	next.Set(0, "<b>2</b>")
+	next.Set(1, "same")
+	next.Set(2, "zz")
+
+	d, err := tree.Compare(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":"<b>2</b>","2":"zz"}`; string(got) != want {
+		t.Fatalf("diff encoded %s, want %s", got, want)
+	}
+}
+#+end_src
+
+TestCompareEqualTreesEncodeEmpty checks the diff of identical render trees
+encodes as the empty object.
+
+#+name: TestCompareEqualTreesEncodeEmpty
+#+begin_src go :tangle tree/diff_test.go :comments org
+func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, "1")
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, "1")
+
+	d, err := tree.Compare(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "{}" {
+		t.Fatalf("equal trees encoded %s, want {}", got)
+	}
+}
+#+end_src
+
+TestCompareRefusesAChangedSplit checks a diff of render trees with different
+statics is an error.
+
+#+name: TestCompareRefusesAChangedSplit
+#+begin_src go :tangle tree/diff_test.go :comments org
+func TestCompareRefusesAChangedSplit(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, "1")
+	next := tree.New([]string{"<other>", "</other>"})
+	next.Set(0, "1")
+
+	if _, err := tree.Compare(old, next); err == nil {
+		t.Fatal("Compare accepted a changed split")
+	}
+}
 #+end_src
 
 ** Tests

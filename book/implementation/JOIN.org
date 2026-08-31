@@ -230,7 +230,6 @@ if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
 }
 #+end_src
 
-
 #+name: handle-user-event
 #+begin_src go :lit-hide yes
 default:
@@ -323,7 +322,7 @@ func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
 }
 #+end_src
 
-#+begin_quote
+#+begin_aside
 To verify the token, the server recomputes the HMAC over the payload and
 compares the two in constant time. A token that fails any step came from another
 server, or someone forged it, and either way the claims inside it are worthless.
@@ -357,7 +356,7 @@ func verifySession(secret []byte, token string) (sessionClaims, error) {
 	return c, nil
 }
 #+end_src
-#+end_quote
+#+end_aside
 
 =Spawn= hands the page id to the engine, which looks it up in its registry
 and wraps the page in a fresh interpreter. This is the hand-off from the dead
@@ -1000,29 +999,32 @@ package tree
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 )
 #+end_src
 
 Tree holds the results of rendering a template: the statics and the dynamic
-values in the slots between them.
+values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
+string: the value templ already escaped, ready to concatenate.
 
 #+name: tree-struct
 #+begin_src go :tangle tree/tree.go :comments org
+// Dyn is one dynamic value, pre-escaped and ready to write.
+type Dyn = string
+
 type Tree struct {
 	Statics []string
-	Dyns    []any
+	Dyns    []Dyn
 }
 
 // New creates a new [Tree] with len(statics)-1 empty dynamic slots.
 func New(statics []string) *Tree {
-	return &Tree{Statics: statics, Dyns: make([]any, len(statics)-1)}
+	return &Tree{Statics: statics, Dyns: make([]Dyn, len(statics)-1)}
 }
 
 // Set assigns dynamic slot i.
-func (t *Tree) Set(i int, v any) { t.Dyns[i] = v }
+func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
 #+end_src
 
 The tree stores dynamic values pre-escaped, in Go's html.EscapeString style,
@@ -1036,20 +1038,15 @@ and state (the dead render).
 
 #+name: tree-marshalhtml
 #+begin_src go :tangle tree/tree.go :comments org
-func (t *Tree) MarshalHTML() ([]byte, error) {
+func (t *Tree) MarshalHTML() []byte {
 	var b strings.Builder
 	for i, s := range t.Statics {
 		b.WriteString(s)
-		if i >= len(t.Dyns) {
-			continue
+		if i < len(t.Dyns) {
+			b.WriteString(t.Dyns[i])
 		}
-		d, ok := t.Dyns[i].(string)
-		if !ok {
-			return nil, fmt.Errorf("tree: unknown dynamic %T", t.Dyns[i])
-		}
-		b.WriteString(d)
 	}
-	return []byte(b.String()), nil
+	return []byte(b.String())
 }
 #+end_src
 
@@ -1073,14 +1070,10 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		return err
 	}
 	for i, d := range t.Dyns {
-		s, ok := d.(string)
-		if !ok {
-			return fmt.Errorf("tree: unknown dynamic %T", d)
-		}
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, s); err != nil {
+		if err := encRaw(b, d); err != nil {
 			return err
 		}
 	}
@@ -1132,20 +1125,6 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 }
 #+end_src
 
-TestMarshalHTMLRejectsUnknownDynamic checks every dynamic is a pre-escaped
-string.
-
-#+name: TestMarshalHTMLRejectsUnknownDynamic
-#+begin_src go :tangle tree/tree_test.go :comments org
-func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
-	tr := tree.New([]string{"<p>", "</p>"})
-	tr.Set(0, 42)
-	if _, err := tr.MarshalHTML(); err == nil {
-		t.Error("expected an error for an unknown dynamic type, got none")
-	}
-}
-#+end_src
-
 The tree does not fill the payload slot by itself. In a join reply the payload
 is the status envelope, its response field is {"rendered": <tree>,
 "liveview_version": ...}, and the tree is the value under rendered. The captured
@@ -1181,10 +1160,7 @@ func TestMarshalAgreeWithHTML(t *testing.T) {
 			for i, d := range tc.dyns {
 				tr.Set(i, d)
 			}
-			html, err := tr.MarshalHTML()
-			if err != nil {
-				t.Fatal(err)
-			}
+			html := tr.MarshalHTML()
 			if string(html) != tc.html {
 				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
 			}

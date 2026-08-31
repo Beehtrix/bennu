@@ -89,6 +89,7 @@ import (
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -104,8 +105,9 @@ type Page interface {
 const liveviewVersion = "1.2.8"
 #+end_src
 
-The interpreter stores its page, the state from the mount, the =join_ref=
-for its crash frames, and whether it is dead. The engine handles incoming messages
+The interpreter stores its page, the state from the mount, the tree last
+sent to the client, the =join_ref= for its crash frames, and whether it is
+dead. The engine handles incoming messages
 serially, so the interpreter does not need locks.
 
 #+name: interp-type
@@ -115,6 +117,7 @@ serially, so the interpreter does not need locks.
 type Interpreter struct {
 	page    Page
 	state   any
+	tree    *tree.Tree
 	joinRef string
 	dead    bool
 }
@@ -143,7 +146,8 @@ func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
 The join runs the page's connected mount and replies with the rendered tree. An
 error or a panic anywhere in it crashes the process, the client's rejoin loop
 takes over from there. The interpreter continues to manage the page state
-after the join.
+after the join. The join's tree stays too: a diff starts from the
+client's last tree, and that tree lives here.
 
 #+name: interp-join
 #+begin_src go :tangle interpreter/interpreter.go
@@ -162,6 +166,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 		if err != nil {
 			return err
 		}
+		s.tree = t
 		wire, err := t.MarshalJSON()
 		if err != nil {
 			return err

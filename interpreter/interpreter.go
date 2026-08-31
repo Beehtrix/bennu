@@ -14,6 +14,7 @@ import (
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -33,6 +34,7 @@ const liveviewVersion = "1.2.8"
 type Interpreter struct {
 	page    Page
 	state   any
+	tree    *tree.Tree
 	joinRef string
 	dead    bool
 }
@@ -72,6 +74,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 		if err != nil {
 			return err
 		}
+		s.tree = t
 		wire, err := t.MarshalJSON()
 		if err != nil {
 			return err

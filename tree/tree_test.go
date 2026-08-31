@@ -21,16 +21,6 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 	}
 }
 
-// TestMarshalHTMLRejectsUnknownDynamic checks every dynamic is a pre-escaped
-// string.
-func TestMarshalHTMLRejectsUnknownDynamic(t *testing.T) {
-	tr := tree.New([]string{"<p>", "</p>"})
-	tr.Set(0, 42)
-	if _, err := tr.MarshalHTML(); err == nil {
-		t.Error("expected an error for an unknown dynamic type, got none")
-	}
-}
-
 // TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
 func TestMarshalAgreeWithHTML(t *testing.T) {
 	tests := []struct {
@@ -53,10 +43,7 @@ func TestMarshalAgreeWithHTML(t *testing.T) {
 			for i, d := range tc.dyns {
 				tr.Set(i, d)
 			}
-			html, err := tr.MarshalHTML()
-			if err != nil {
-				t.Fatal(err)
-			}
+			html := tr.MarshalHTML()
 			if string(html) != tc.html {
 				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
 			}

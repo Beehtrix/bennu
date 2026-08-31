@@ -7,43 +7,41 @@ package tree
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 )
 
 // Tree holds the results of rendering a template: the statics and the dynamic
-// values in the slots between them.
+// values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
+// string: the value templ already escaped, ready to concatenate.
+// Dyn is one dynamic value, pre-escaped and ready to write.
+type Dyn = string
+
 type Tree struct {
 	Statics []string
-	Dyns    []any
+	Dyns    []Dyn
 }
 
 // New creates a new [Tree] with len(statics)-1 empty dynamic slots.
 func New(statics []string) *Tree {
-	return &Tree{Statics: statics, Dyns: make([]any, len(statics)-1)}
+	return &Tree{Statics: statics, Dyns: make([]Dyn, len(statics)-1)}
 }
 
 // Set assigns dynamic slot i.
-func (t *Tree) Set(i int, v any) { t.Dyns[i] = v }
+func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
 
 // MarshalHTML interleaves the statics with the dynamic values into HTML. The
 // output is identical to what the template engine renders for the same component
 // and state (the dead render).
-func (t *Tree) MarshalHTML() ([]byte, error) {
+func (t *Tree) MarshalHTML() []byte {
 	var b strings.Builder
 	for i, s := range t.Statics {
 		b.WriteString(s)
-		if i >= len(t.Dyns) {
-			continue
+		if i < len(t.Dyns) {
+			b.WriteString(t.Dyns[i])
 		}
-		d, ok := t.Dyns[i].(string)
-		if !ok {
-			return nil, fmt.Errorf("tree: unknown dynamic %T", t.Dyns[i])
-		}
-		b.WriteString(d)
 	}
-	return []byte(b.String()), nil
+	return []byte(b.String())
 }
 
 // MarshalJSON returns the join payload sent over a WebSocket connection.
@@ -63,14 +61,10 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		return err
 	}
 	for i, d := range t.Dyns {
-		s, ok := d.(string)
-		if !ok {
-			return fmt.Errorf("tree: unknown dynamic %T", d)
-		}
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, s); err != nil {
+		if err := encRaw(b, d); err != nil {
 			return err
 		}
 	}
