@@ -59,8 +59,9 @@ live page process, and a crash in one page never affects another. See
 :CUSTOM_ID: example
 :END:
 livetempl is a Go library. To use it, add the =livetempl= module to your =go.mod=
-and install the two code generation tools it builds on: [[https://templ.guide][templ]] (=templ= on your
-PATH) and livetempl's own generator (=livetempl/cmd/livegen=), which does not exist yet.
+and install its code generator, =livetempl/cmd/livegen=. livegen calls
+[[https://templ.guide][templ]]'s generator as a library, so =templ= itself needs no place on your
+PATH.
 
 The behavior of a live page is defined by a state struct, its handler methods, a
 templ template, and a mount closure. Let's see an example. Write the two files
@@ -96,11 +97,12 @@ func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
 The first file is the template, which receives the state struct as its one
 parameter and is responsible for the content rendered on the page. templ
 templates are HTML plus Go: typed parameters, expressions in braces, and plain
-=phx-*= attributes. Running =templ generate= produces the render function, and
-running =livegen thermostat.templ= produces everything live beside it: the tree
-builder used for diffing, the =thermostatPageComponent= view function, and the
-event table scanned from the =live.On= calls in =phx-*= attributes. You can learn
-more about the template syntax in the [[https://templ.guide][templ documentation]].
+=phx-*= attributes. Running =livegen thermostat.templ= produces the render
+function through templ's generator, and everything live beside it: the tree
+rendering function used for diffing, the =thermostatPageComponent= view
+function, and the event table scanned from the =live.On= calls in =phx-*=
+attributes. You can learn more about the template syntax in the
+[[https://templ.guide][templ documentation]].
 
 The second file contains the definition of the state, its transformations, and
 event handlers. State is encapsulated in a regular Go type. A new instance is
@@ -377,12 +379,11 @@ guide.
 :PROPERTIES:
 :CUSTOM_ID: code-generation
 :END:
-livetempl uses two generation steps. =templ generate= compiles each =.templ= file to
- a Go render function, and =livegen= reads the same file and the package's state
- structs to emit the live half:
+livetempl has one generation step. =livegen= reads each =.templ= file and the
+package's state structs, and writes both Go files: the render function, through
+templ's generator, and the live half of its own.
 
 #+begin_src shell
-$ templ generate
 $ livegen thermostat.templ
 #+end_src
 

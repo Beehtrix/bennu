@@ -189,7 +189,7 @@ func New(
 
 A view function cannot return an error: =Handler= registers it as a
 =func(*T) component.Component=. =Must= is for that case, and it is the only
-place a nil face still panics.
+place a nil function still panics.
 
 =New= has a companion helper, =Must=, because where it is usually
 called{{{missing(\(in generated code\))}}} {{{revise(it is supposed to panic)}}}.
