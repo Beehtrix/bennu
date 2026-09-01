@@ -61,22 +61,36 @@ method.)}}}
 
 #+name: livegen-imports
 #+begin_src go :tangle cmd/livegen/main.go :exports none
-// Package main is livegen. It reads a .templ file and writes the render
-// tree rendering function for every template in it.
+// Command livegen reads a .templ file and writes the two Go files
+// implementing its templates.
 package main
+
+import (
+	"log"
+	"os"
+
+	"github.com/bilus/live-templ/generator"
+)
+#+end_src
+
+#+name: generator-imports
+#+begin_src go :tangle generator/generator.go :exports none
+// Package generator writes the Go files behind a .templ file: the HTML
+// rendering function, through templ's own generator, and the tree
+// rendering function of its own.
+package generator
 
 import (
 	"bytes"
 	"fmt"
 	"go/format"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/a-h/templ/generator"
+	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 )
 #+end_src
@@ -86,7 +100,7 @@ import (
 func main() {
 	log.SetFlags(0)
 	for _, path := range os.Args[1:] {
-		if err := generate(path); err != nil {
+		if err := generator.Generate(path); err != nil {
 			log.Fatalf("livegen: %s: %v", path, err)
 		}
 	}
@@ -99,9 +113,9 @@ walking it. For a file with no templates in it, livegen writes no =_live.go= at
 all.
 
 #+name: livegen-generate
-#+begin_src go :tangle cmd/livegen/main.go
-// generate writes <name>_templ.go and <name>_live.go beside path.
-func generate(path string) error {
+#+begin_src go :tangle generator/generator.go
+// Generate writes <name>_templ.go and <name>_live.go beside path.
+func Generate(path string) error {
 	tf, err := parser.Parse(path)
 	if err != nil {
 		return err
@@ -147,16 +161,16 @@ the file name it records. templ's generator leaves its Go unformatted, so
 livegen formats it here.
 
 #+name: livegen-run-templ
-#+begin_src go :tangle cmd/livegen/main.go
+#+begin_src go :tangle generator/generator.go
 // runTemplGenerator returns the Go source templ generates for the parsed
 // template, formatted, so the file matches templ generate's byte for byte.
 func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 	var b bytes.Buffer
-	opts := []generator.GenerateOpt{
-		generator.WithVersion(templ.Version()),
-		generator.WithFileName(path),
+	opts := []templgen.GenerateOpt{
+		templgen.WithVersion(templ.Version()),
+		templgen.WithFileName(path),
 	}
-	if _, err := generator.Generate(tf, &b, opts...); err != nil {
+	if _, err := templgen.Generate(tf, &b, opts...); err != nil {
 		return nil, fmt.Errorf("templ generator: %w", err)
 	}
 	src, err := format.Source(b.Bytes())
@@ -184,7 +198,7 @@ parameter list reach =emitTree= as the one string =counterPage(c *counter)=.
 #+end_src
 
 #+name: livegen-emit-tree
-#+begin_src go :tangle cmd/livegen/main.go
+#+begin_src go :tangle generator/generator.go
 // emitTree writes one template's rendering function around them.
 func emitTree(b *bytes.Buffer, t *parser.HTMLTemplate) error {
 	name, params, ok := strings.Cut(t.Expression.Value, "(")
@@ -230,7 +244,7 @@ is the one function that states the rule. livegen writes the name into the
 generated file, and a fixture beside the template calls it.
 
 #+name: livegen-tree-func-name
-#+begin_src go :tangle cmd/livegen/main.go
+#+begin_src go :tangle generator/generator.go
 // treeFuncName is the tree rendering function's name for a template:
 // helloPage gets helloPageTree.
 func treeFuncName(template string) string { return fmt.Sprintf("%sTree", template) }
@@ -252,7 +266,7 @@ too\, and a =live.On= call inside one resolves to an event name while livegen
 runs.)}}}
 
 #+name: livegen-walk
-#+begin_src go :tangle cmd/livegen/main.go
+#+begin_src go :tangle generator/generator.go
 // markup collects a template's statics and the Go expressions between
 // them. Writing to it appends to the static under construction; opening a
 // slot closes that static and starts the next.
@@ -321,8 +335,8 @@ func writeAttrs(m *markup, e *parser.Element) error {
 }
 #+end_src
 
-#+begin_src go :tangle cmd/livegen/main_test.go :exports none
-package main
+#+begin_src go :tangle generator/generator_test.go :exports none
+package generator
 
 import (
 	"bytes"
@@ -337,7 +351,7 @@ TestEmitTree checks the statics for an accepted template, and the error when it
 encounters an unsupported node.
 
 #+name: TestEmitTree
-#+begin_src go :tangle cmd/livegen/main_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :comments org
 func TestEmitTree(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package main
+package generator
 
 import (
 	"bytes"
