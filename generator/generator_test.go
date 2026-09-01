@@ -22,10 +22,15 @@ func TestEmitTree(t *testing.T) {
 		{"one element", "templ p() {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
 		{"nested elements", "templ p() {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
 		{"constant attribute", "templ p() {\n\t<div id=\"x\">hi</div>\n}", `"<div id=\"x\">hi</div>"`, ""},
-		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `t.Set(0, tree.Text(s))`, ""},
+		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `livegenTree.Set(0, tree.Text(s))`, ""},
+		{"a parameter named like the local", "templ p(t *T) {\n\t<h1>{ t.N }</h1>\n}", `livegenTree := tree.New`, ""},
 		{"slot splits the statics", "templ p() {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
 		{"parameters reach the signature", "templ p(n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(_ context.Context, n int)`, ""},
-		{"expression attribute", "templ p() {\n\t<b x={ y }>hi</b>\n}", "", "ExpressionAttribute"},
+		{"live.On folds into the statics", "templ p(c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
+		{"an expression that is not live.On", "templ p() {\n\t<b x={ y }>hi</b>\n}", "", "want a live.On call"},
+		{"live.On around something else", "templ p() {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
+		{"a call that is not On", "templ p(c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
+		{"On around something that is not a method", "templ p() {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

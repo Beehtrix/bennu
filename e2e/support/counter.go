@@ -24,8 +24,6 @@ func (c *counter) Inc() { c.Count++ }
 
 func (c *counter) Dec() { c.Count-- }
 
-// TODO: hand-written until the generator port arrives. livegen will
-// emit both functions from counter.templ, with the same statics.
 func counterComponent(c *counter) component.Component {
 	return component.Must(component.New(
 		counterPage(c).Render,
@@ -33,13 +31,4 @@ func counterComponent(c *counter) component.Component {
 			return counterPageTree(ctx, c)
 		},
 	))
-}
-
-func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
-	t := tree.New([]string{
-		`<div id="counter"><span class="count">`,
-		`</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>`,
-	})
-	t.Set(0, tree.Text(c.Count))
-	return t, nil
 }

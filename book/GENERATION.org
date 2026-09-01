@@ -89,6 +89,9 @@ import (
 	"strconv"
 	"strings"
 
+	goast "go/ast"
+	goparser "go/parser"
+
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
@@ -185,9 +188,11 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 
 A template's name and its parameters reach =emitTree= as one string,
 =helloPage()=, so =emitTree= splits the two apart and writes the tree rendering
-function around the statics from the walk. {{{missing(livegen writes the
-parameters into the tree rendering function's signature\, and the walk sets a
-slot from each one.)}}}
+function around the statics from the walk. The template's parameters go into
+that function's signature after the context, so an expression inside the
+template reaches them by their own names. The tree the function builds needs a
+name too, and that name shares a scope with those parameters, so it is one a
+template is unlikely to spell.
 
 =helloPage()= has no parameters. The counter's template does, and its name and
 parameter list reach =emitTree= as the one string =counterPage(c *counter)=.
@@ -207,16 +212,16 @@ func emitTree(b *bytes.Buffer, t *parser.HTMLTemplate) error {
 	}
 	params = strings.TrimSuffix(params, ")")
 	var m markup
-	if err := walk(&m, t.Children); err != nil {
+	if err := walk(&m, t.Children, nil); err != nil {
 		return fmt.Errorf("template %s: %w", name, err)
 	}
 	statics, slots := m.done()
 	fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(name), signature(params))
-	fmt.Fprintf(b, "\tt := tree.New([]string{%s})\n", quoteAll(statics))
+	fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", localTree, quoteAll(statics))
 	for i, expr := range slots {
-		fmt.Fprintf(b, "\tt.Set(%d, tree.Text(%s))\n", i, expr)
+		fmt.Fprintf(b, "\t%s.Set(%d, tree.Text(%s))\n", localTree, i, expr)
 	}
-	fmt.Fprintf(b, "\treturn t, nil\n}\n\n")
+	fmt.Fprintf(b, "\treturn %s, nil\n}\n\n", localTree)
 	return nil
 }
 
@@ -245,6 +250,11 @@ generated file, and a fixture beside the template calls it.
 
 #+name: livegen-tree-func-name
 #+begin_src go :tangle generator/generator.go
+// localTree is the name the emitted function gives its tree. It shares a
+// scope with the template's own parameters, so it takes a name a template
+// is unlikely to use.
+const localTree = "livegenTree"
+
 // treeFuncName is the tree rendering function's name for a template:
 // helloPage gets helloPageTree.
 func treeFuncName(template string) string { return fmt.Sprintf("%sTree", template) }
@@ -252,8 +262,13 @@ func treeFuncName(template string) string { return fmt.Sprintf("%sTree", templat
 
 =emitTree= walks the AST tree, and appends each node's markup in turn. An element
 wraps its children's markup in its own tags, and text goes through unchanged.
-Trailing space survives the walk, for consistency with templ. It stops with an
-error on an unrecognized node.
+Whitespace between two nodes survives as a single space, whatever the template
+spelled, because in HTML one space means the same as a newline and an indent.
+It survives only between two nodes that both render inline: a space beside a
+block element changes nothing on the page, so templ drops it, and a walk that
+kept it would produce statics templ's own render never wrote. That is why the
+walk looks at the node after the one it is writing. It stops with an error on
+an unrecognized node.
 
 An expression is the node that ends a static. The walk closes the static under
 construction, records the expression as a slot, and starts the next static
@@ -261,9 +276,14 @@ after it, so a template with one expression has two statics and the slot sits
 between them. That count is what =tree.New= expects.
 
 An attribute is markup like any other while its value is constant, so it joins
-the static. {{{missing(An attribute whose value is a Go expression opens a slot
-too\, and a =live.On= call inside one resolves to an event name while livegen
-runs.)}}}
+the static. An attribute whose value is a =live.On= call is markup too, once
+livegen reads the handler's name out of that call. The name reaches the client
+inside the statics, and the running server never resolves it.
+
+The whole attribute value has to be the call. A =live.On= buried inside a
+larger expression would leave a name for the server to work out at render
+time, which is the hole livegen closes, so anything else is an error against
+the template's own attribute.
 
 #+name: livegen-walk
 #+begin_src go :tangle generator/generator.go
@@ -292,8 +312,12 @@ func (m *markup) done() ([]string, []string) {
 
 // walk appends the markup of nodes to m, and refuses a node it does not
 // know how to write.
-func walk(m *markup, nodes []parser.Node) error {
-	for _, n := range nodes {
+func walk(m *markup, nodes []parser.Node, next parser.Node) error {
+	for i, n := range nodes {
+		after := next
+		if i+1 < len(nodes) {
+			after = nodes[i+1]
+		}
 		switch n := n.(type) {
 		case *parser.Element:
 			m.write("<" + n.Name)
@@ -301,7 +325,7 @@ func walk(m *markup, nodes []parser.Node) error {
 				return err
 			}
 			m.write(">")
-			if err := walk(m, n.Children); err != nil {
+			if err := walk(m, n.Children, nil); err != nil {
 				return err
 			}
 			m.write("</" + n.Name + ">")
@@ -314,24 +338,75 @@ func walk(m *markup, nodes []parser.Node) error {
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
 		}
-		if w, ok := n.(interface{ Trailing() parser.TrailingSpace }); ok && w.Trailing() == parser.SpaceHorizontal {
-			m.write(" ")
+		writeTrailingSpace(m, n, after)
+	}
+	return nil
+}
+
+// writeTrailingSpace writes the one space templ writes here, which it does
+// only between two nodes that both render inline.
+func writeTrailingSpace(m *markup, n, after parser.Node) {
+	if !inlineOrText(n) || !inlineOrText(after) {
+		return
+	}
+	if w, ok := n.(parser.WhitespaceTrailer); ok && w.Trailing() != parser.SpaceNone {
+		m.write(" ")
+	}
+}
+
+// inlineOrText reports whether a node renders without whitespace around it,
+// which is templ's test for whether the space between two nodes survives.
+func inlineOrText(n parser.Node) bool {
+	switch n := n.(type) {
+	case *parser.Element:
+		return !n.IsBlockElement()
+	case *parser.Text, *parser.StringExpression:
+		return true
+	}
+	return false
+}
+
+// writeAttrs writes an element's attributes. A constant one is markup, so
+// it joins the statics, and so does the event name behind a live.On call.
+func writeAttrs(m *markup, e *parser.Element) error {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			m.write(" " + a.Key.String() + `="` + a.Value + `"`)
+		case *parser.ExpressionAttribute:
+			name, err := eventName(a.Expression.Value)
+			if err != nil {
+				return fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
+			}
+			m.write(" " + a.Key.String() + `="` + name + `"`)
+		default:
+			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	return nil
 }
 
-// writeAttrs writes an element's attributes. A constant one is markup, so
-// it joins the statics.
-func writeAttrs(m *markup, e *parser.Element) error {
-	for _, a := range e.Attributes {
-		c, ok := a.(*parser.ConstantAttribute)
-		if !ok {
-			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
-		}
-		m.write(" " + c.Key.String() + `="` + c.Value + `"`)
+// eventName reads the handler's name out of a live.On call. The whole
+// attribute value has to be that call: anything else would leave a name
+// for the running server to resolve, and livegen exists to settle it here.
+func eventName(expr string) (string, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", expr, err)
 	}
-	return nil
+	call, ok := parsed.(*goast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return "", fmt.Errorf("%s: want a live.On call", expr)
+	}
+	fn, ok := call.Fun.(*goast.SelectorExpr)
+	if !ok || fn.Sel.Name != "On" {
+		return "", fmt.Errorf("%s: want a live.On call", expr)
+	}
+	handler, ok := call.Args[0].(*goast.SelectorExpr)
+	if !ok {
+		return "", fmt.Errorf("%s: want a method of the template's state", expr)
+	}
+	return handler.Sel.Name, nil
 }
 #+end_src
 
@@ -362,10 +437,15 @@ func TestEmitTree(t *testing.T) {
 		{"one element", "templ p() {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
 		{"nested elements", "templ p() {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
 		{"constant attribute", "templ p() {\n\t<div id=\"x\">hi</div>\n}", `"<div id=\"x\">hi</div>"`, ""},
-		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `t.Set(0, tree.Text(s))`, ""},
+		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `livegenTree.Set(0, tree.Text(s))`, ""},
+		{"a parameter named like the local", "templ p(t *T) {\n\t<h1>{ t.N }</h1>\n}", `livegenTree := tree.New`, ""},
 		{"slot splits the statics", "templ p() {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
 		{"parameters reach the signature", "templ p(n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(_ context.Context, n int)`, ""},
-		{"expression attribute", "templ p() {\n\t<b x={ y }>hi</b>\n}", "", "ExpressionAttribute"},
+		{"live.On folds into the statics", "templ p(c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
+		{"an expression that is not live.On", "templ p() {\n\t<b x={ y }>hi</b>\n}", "", "want a live.On call"},
+		{"live.On around something else", "templ p() {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
+		{"a call that is not On", "templ p(c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
+		{"On around something that is not a method", "templ p() {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

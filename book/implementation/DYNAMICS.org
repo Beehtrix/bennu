@@ -48,14 +48,12 @@ receiver shares one wrapper and the receiver never reaches On.)}}}
 package main
 
 import (
-	"strconv"
-
 	"github.com/bilus/live-templ/live"
 )
 
 templ counterPage(c *counter) {
 	<div id="counter">
-		<span class="count">{ strconv.Itoa(c.Count) }</span>
+		<span class="count">{ c.Count }</span>
 		<button phx-click={ live.On(c.Dec) }>-</button>
 		<button phx-click={ live.On(c.Inc) }>+</button>
 	</div>
@@ -94,8 +92,6 @@ func (c *counter) Inc() { c.Count++ }
 
 func (c *counter) Dec() { c.Count-- }
 
-// TODO: hand-written until the generator port arrives. livegen will
-// emit both functions from counter.templ, with the same statics.
 func counterComponent(c *counter) component.Component {
 	return component.Must(component.New(
 		counterPage(c).Render,
@@ -105,14 +101,6 @@ func counterComponent(c *counter) component.Component {
 	))
 }
 
-func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
-	t := tree.New([]string{
-		`<div id="counter"><span class="count">`,
-		`</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>`,
-	})
-	t.Set(0, tree.Text(c.Count))
-	return t, nil
-}
 #+end_src
 
 The engine always executes =Inc= and =Dec= serially, so the counter doesn't need a

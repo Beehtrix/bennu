@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 
+	goast "go/ast"
+	goparser "go/parser"
+
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
@@ -83,16 +86,16 @@ func emitTree(b *bytes.Buffer, t *parser.HTMLTemplate) error {
 	}
 	params = strings.TrimSuffix(params, ")")
 	var m markup
-	if err := walk(&m, t.Children); err != nil {
+	if err := walk(&m, t.Children, nil); err != nil {
 		return fmt.Errorf("template %s: %w", name, err)
 	}
 	statics, slots := m.done()
 	fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(name), signature(params))
-	fmt.Fprintf(b, "\tt := tree.New([]string{%s})\n", quoteAll(statics))
+	fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", localTree, quoteAll(statics))
 	for i, expr := range slots {
-		fmt.Fprintf(b, "\tt.Set(%d, tree.Text(%s))\n", i, expr)
+		fmt.Fprintf(b, "\t%s.Set(%d, tree.Text(%s))\n", localTree, i, expr)
 	}
-	fmt.Fprintf(b, "\treturn t, nil\n}\n\n")
+	fmt.Fprintf(b, "\treturn %s, nil\n}\n\n", localTree)
 	return nil
 }
 
@@ -113,6 +116,11 @@ func quoteAll(statics []string) string {
 	}
 	return strings.Join(quoted, ", ")
 }
+
+// localTree is the name the emitted function gives its tree. It shares a
+// scope with the template's own parameters, so it takes a name a template
+// is unlikely to use.
+const localTree = "livegenTree"
 
 // treeFuncName is the tree rendering function's name for a template:
 // helloPage gets helloPageTree.
@@ -143,8 +151,12 @@ func (m *markup) done() ([]string, []string) {
 
 // walk appends the markup of nodes to m, and refuses a node it does not
 // know how to write.
-func walk(m *markup, nodes []parser.Node) error {
-	for _, n := range nodes {
+func walk(m *markup, nodes []parser.Node, next parser.Node) error {
+	for i, n := range nodes {
+		after := next
+		if i+1 < len(nodes) {
+			after = nodes[i+1]
+		}
 		switch n := n.(type) {
 		case *parser.Element:
 			m.write("<" + n.Name)
@@ -152,7 +164,7 @@ func walk(m *markup, nodes []parser.Node) error {
 				return err
 			}
 			m.write(">")
-			if err := walk(m, n.Children); err != nil {
+			if err := walk(m, n.Children, nil); err != nil {
 				return err
 			}
 			m.write("</" + n.Name + ">")
@@ -165,22 +177,73 @@ func walk(m *markup, nodes []parser.Node) error {
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
 		}
-		if w, ok := n.(interface{ Trailing() parser.TrailingSpace }); ok && w.Trailing() == parser.SpaceHorizontal {
-			m.write(" ")
+		writeTrailingSpace(m, n, after)
+	}
+	return nil
+}
+
+// writeTrailingSpace writes the one space templ writes here, which it does
+// only between two nodes that both render inline.
+func writeTrailingSpace(m *markup, n, after parser.Node) {
+	if !inlineOrText(n) || !inlineOrText(after) {
+		return
+	}
+	if w, ok := n.(parser.WhitespaceTrailer); ok && w.Trailing() != parser.SpaceNone {
+		m.write(" ")
+	}
+}
+
+// inlineOrText reports whether a node renders without whitespace around it,
+// which is templ's test for whether the space between two nodes survives.
+func inlineOrText(n parser.Node) bool {
+	switch n := n.(type) {
+	case *parser.Element:
+		return !n.IsBlockElement()
+	case *parser.Text, *parser.StringExpression:
+		return true
+	}
+	return false
+}
+
+// writeAttrs writes an element's attributes. A constant one is markup, so
+// it joins the statics, and so does the event name behind a live.On call.
+func writeAttrs(m *markup, e *parser.Element) error {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			m.write(" " + a.Key.String() + `="` + a.Value + `"`)
+		case *parser.ExpressionAttribute:
+			name, err := eventName(a.Expression.Value)
+			if err != nil {
+				return fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
+			}
+			m.write(" " + a.Key.String() + `="` + name + `"`)
+		default:
+			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	return nil
 }
 
-// writeAttrs writes an element's attributes. A constant one is markup, so
-// it joins the statics.
-func writeAttrs(m *markup, e *parser.Element) error {
-	for _, a := range e.Attributes {
-		c, ok := a.(*parser.ConstantAttribute)
-		if !ok {
-			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
-		}
-		m.write(" " + c.Key.String() + `="` + c.Value + `"`)
+// eventName reads the handler's name out of a live.On call. The whole
+// attribute value has to be that call: anything else would leave a name
+// for the running server to resolve, and livegen exists to settle it here.
+func eventName(expr string) (string, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", expr, err)
 	}
-	return nil
+	call, ok := parsed.(*goast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return "", fmt.Errorf("%s: want a live.On call", expr)
+	}
+	fn, ok := call.Fun.(*goast.SelectorExpr)
+	if !ok || fn.Sel.Name != "On" {
+		return "", fmt.Errorf("%s: want a live.On call", expr)
+	}
+	handler, ok := call.Args[0].(*goast.SelectorExpr)
+	if !ok {
+		return "", fmt.Errorf("%s: want a method of the template's state", expr)
+	}
+	return handler.Sel.Name, nil
 }
