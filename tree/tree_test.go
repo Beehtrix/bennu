@@ -21,6 +21,21 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 	}
 }
 
+// TestUnsetSlotMarshalsEmpty checks a slot nothing filled contributes nothing.
+func TestUnsetSlotMarshalsEmpty(t *testing.T) {
+	tr := tree.New([]string{"<p>", "</p>"})
+	if got := string(tr.MarshalHTML()); got != "<p></p>" {
+		t.Errorf("MarshalHTML gave %q, want %q", got, "<p></p>")
+	}
+	wire, err := tr.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":""}`; string(wire) != want {
+		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
+	}
+}
+
 // TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
 func TestMarshalAgreeWithHTML(t *testing.T) {
 	tests := []struct {
@@ -41,7 +56,7 @@ func TestMarshalAgreeWithHTML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := tree.New(tc.statics)
 			for i, d := range tc.dyns {
-				tr.Set(i, d)
+				tr.Set(i, tree.Raw(d))
 			}
 			html := tr.MarshalHTML()
 			if string(html) != tc.html {

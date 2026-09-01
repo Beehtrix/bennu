@@ -21,9 +21,11 @@ func TestEmitTree(t *testing.T) {
 	}{
 		{"one element", "templ p() {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
 		{"nested elements", "templ p() {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
-		{"attributes", "templ p() {\n\t<div id=\"x\">hi</div>\n}", "", "attributes"},
-		{"parameters", "templ p(n int) {\n\t<h1>hi</h1>\n}", "", "parameters"},
-		{"expressions", "templ p() {\n\t<h1>{ s }</h1>\n}", "", "StringExpression"},
+		{"constant attribute", "templ p() {\n\t<div id=\"x\">hi</div>\n}", `"<div id=\"x\">hi</div>"`, ""},
+		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `t.Set(0, tree.Text(s))`, ""},
+		{"slot splits the statics", "templ p() {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
+		{"parameters reach the signature", "templ p(n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(_ context.Context, n int)`, ""},
+		{"expression attribute", "templ p() {\n\t<b x={ y }>hi</b>\n}", "", "ExpressionAttribute"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
@@ -41,6 +40,6 @@ func counterPageTree(ctx context.Context, c *counter) (*tree.Tree, error) {
 		`<div id="counter"><span class="count">`,
 		`</span> <button phx-click="Dec">-</button> <button phx-click="Inc">+</button></div>`,
 	})
-	t.Set(0, strconv.Itoa(c.Count))
+	t.Set(0, tree.Text(c.Count))
 	return t, nil
 }

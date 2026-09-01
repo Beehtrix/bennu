@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -262,7 +261,7 @@ func clickerPage(c *clicker) component.Component {
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
 		t := tree.New([]string{"<button>", "</button>"})
-		t.Set(0, strconv.Itoa(c.Pings))
+		t.Set(0, tree.Text(c.Pings))
 		return t, nil
 	}))
 }

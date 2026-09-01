@@ -7,6 +7,8 @@ package tree
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"html"
 	"strconv"
 	"strings"
 )
@@ -14,8 +16,24 @@ import (
 // Tree holds the results of rendering a template: the statics and the dynamic
 // values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
 // string: the value templ already escaped, ready to concatenate.
-// Dyn is one dynamic value, pre-escaped and ready to write.
-type Dyn = string
+// Dyn is one slot's value.
+type Dyn interface {
+	// HTML is the slot's contribution to the stitched markup, escaped
+	// already.
+	HTML() string
+}
+
+// text is a slot holding escaped markup.
+type text string
+
+func (t text) HTML() string { return string(t) }
+
+// Text is the slot for a template's expression, escaped the way templ
+// escapes one.
+func Text(v any) Dyn { return text(html.EscapeString(fmt.Sprint(v))) }
+
+// Raw is the slot for markup a caller escaped itself.
+func Raw(s string) Dyn { return text(s) }
 
 type Tree struct {
 	Statics []string
@@ -30,6 +48,14 @@ func New(statics []string) *Tree {
 // Set assigns dynamic slot i.
 func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
 
+// slot is slot i's markup, or "" for a slot nothing filled.
+func (t *Tree) slot(i int) string {
+	if t.Dyns[i] == nil {
+		return ""
+	}
+	return t.Dyns[i].HTML()
+}
+
 // MarshalHTML interleaves the statics with the dynamic values into HTML. The
 // output is identical to what the template engine renders for the same component
 // and state (the dead render).
@@ -38,7 +64,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(t.Dyns[i])
+			b.WriteString(t.slot(i))
 		}
 	}
 	return []byte(b.String())
@@ -60,11 +86,11 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 	if err := encRaw(b, t.Statics); err != nil {
 		return err
 	}
-	for i, d := range t.Dyns {
+	for i := range t.Dyns {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, d); err != nil {
+		if err := encRaw(b, t.slot(i)); err != nil {
 			return err
 		}
 	}

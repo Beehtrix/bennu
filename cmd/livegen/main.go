@@ -90,46 +90,106 @@ func emitTree(b *bytes.Buffer, t *parser.HTMLTemplate) error {
 	if !ok {
 		return fmt.Errorf("template %q: no parameter list", t.Expression.Value)
 	}
-	if strings.TrimSuffix(params, ")") != "" {
-		return fmt.Errorf("template %s: parameters are not supported yet", name)
-	}
-	var statics strings.Builder
-	if err := walk(&statics, t.Children); err != nil {
+	params = strings.TrimSuffix(params, ")")
+	var m markup
+	if err := walk(&m, t.Children); err != nil {
 		return fmt.Errorf("template %s: %w", name, err)
 	}
-	fmt.Fprintf(b, "func %s(context.Context) (*tree.Tree, error) {\n", treeFuncName(name))
-	fmt.Fprintf(b, "\treturn tree.New([]string{%s}), nil\n}\n\n", strconv.Quote(statics.String()))
+	statics, slots := m.done()
+	fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(name), signature(params))
+	fmt.Fprintf(b, "\tt := tree.New([]string{%s})\n", quoteAll(statics))
+	for i, expr := range slots {
+		fmt.Fprintf(b, "\tt.Set(%d, tree.Text(%s))\n", i, expr)
+	}
+	fmt.Fprintf(b, "\treturn t, nil\n}\n\n")
 	return nil
+}
+
+// signature is the builder's parameter list: the template's own, after the
+// context every builder takes.
+func signature(params string) string {
+	if params == "" {
+		return "context.Context"
+	}
+	return "_ context.Context, " + params
+}
+
+// quoteAll writes statics as a Go string literal list.
+func quoteAll(statics []string) string {
+	quoted := make([]string, len(statics))
+	for i, s := range statics {
+		quoted[i] = strconv.Quote(s)
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // treeFuncName is the tree rendering function's name for a template:
 // helloPage gets helloPageTree.
 func treeFuncName(template string) string { return fmt.Sprintf("%sTree", template) }
 
-// walk appends the markup of nodes to b, and refuses a node it does not
+// markup collects a template's statics and the Go expressions between
+// them. Writing to it appends to the static under construction; opening a
+// slot closes that static and starts the next.
+type markup struct {
+	statics []string
+	slots   []string
+	cur     strings.Builder
+}
+
+func (m *markup) write(s string) { m.cur.WriteString(s) }
+
+func (m *markup) slot(expr string) {
+	m.statics = append(m.statics, m.cur.String())
+	m.cur.Reset()
+	m.slots = append(m.slots, expr)
+}
+
+// done closes the last static. A template with n slots has n+1 statics,
+// which is what tree.New counts on.
+func (m *markup) done() ([]string, []string) {
+	return append(m.statics, m.cur.String()), m.slots
+}
+
+// walk appends the markup of nodes to m, and refuses a node it does not
 // know how to write.
-func walk(b *strings.Builder, nodes []parser.Node) error {
+func walk(m *markup, nodes []parser.Node) error {
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.Element:
-			if len(n.Attributes) > 0 {
-				return fmt.Errorf("<%s>: attributes are not supported yet", n.Name)
-			}
-			b.WriteString("<" + n.Name + ">")
-			if err := walk(b, n.Children); err != nil {
+			m.write("<" + n.Name)
+			if err := writeAttrs(m, n); err != nil {
 				return err
 			}
-			b.WriteString("</" + n.Name + ">")
+			m.write(">")
+			if err := walk(m, n.Children); err != nil {
+				return err
+			}
+			m.write("</" + n.Name + ">")
 		case *parser.Text:
-			b.WriteString(n.Value)
+			m.write(n.Value)
+		case *parser.StringExpression:
+			m.slot(n.Expression.Value)
 		case *parser.Whitespace:
 			continue
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
 		}
 		if w, ok := n.(interface{ Trailing() parser.TrailingSpace }); ok && w.Trailing() == parser.SpaceHorizontal {
-			b.WriteString(" ")
+			m.write(" ")
 		}
+	}
+	return nil
+}
+
+// writeAttrs writes an element's attributes. A constant one is markup, so
+// it joins the statics.
+func writeAttrs(m *markup, e *parser.Element) error {
+	for _, a := range e.Attributes {
+		c, ok := a.(*parser.ConstantAttribute)
+		if !ok {
+			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+		}
+		m.write(" " + c.Key.String() + `="` + c.Value + `"`)
 	}
 	return nil
 }

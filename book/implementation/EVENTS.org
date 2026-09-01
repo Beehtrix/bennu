@@ -196,7 +196,7 @@ func (p *brokenPage) View(any) component.Component {
 		statics = []string{"<q>", "</q>"}
 	}
 	t := tree.New(statics)
-	t.Set(0, "x")
+	t.Set(0, tree.Raw("x"))
 	return component.Must(component.New(
 		func(context.Context, io.Writer) error { return nil },
 		func(context.Context) (*tree.Tree, error) { return t, nil },
@@ -316,13 +316,13 @@ alone, raw and in index order.
 #+begin_src go :tangle tree/diff_test.go :comments org
 func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	old.Set(0, "1")
-	old.Set(1, "same")
-	old.Set(2, "z")
+	old.Set(0, tree.Raw("1"))
+	old.Set(1, tree.Raw("same"))
+	old.Set(2, tree.Raw("z"))
 	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	next.Set(0, "<b>2</b>")
-	next.Set(1, "same")
-	next.Set(2, "zz")
+	next.Set(0, tree.Raw("<b>2</b>"))
+	next.Set(1, tree.Raw("same"))
+	next.Set(2, tree.Raw("zz"))
 
 	d, err := tree.Compare(old, next)
 	if err != nil {
@@ -345,9 +345,9 @@ encodes as the empty object.
 #+begin_src go :tangle tree/diff_test.go :comments org
 func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, "1")
+	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, "1")
+	next.Set(0, tree.Raw("1"))
 
 	d, err := tree.Compare(old, next)
 	if err != nil {
@@ -370,9 +370,9 @@ statics is an error.
 #+begin_src go :tangle tree/diff_test.go :comments org
 func TestCompareRefusesChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, "1")
+	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})
-	next.Set(0, "1")
+	next.Set(0, tree.Raw("1"))
 
 	if _, err := tree.Compare(old, next); err == nil {
 		t.Fatal("Compare accepted changed statics")
@@ -403,7 +403,7 @@ func clickerPage(c *clicker) component.Component {
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
 		t := tree.New([]string{"<button>", "</button>"})
-		t.Set(0, strconv.Itoa(c.Pings))
+		t.Set(0, tree.Text(c.Pings))
 		return t, nil
 	}))
 }

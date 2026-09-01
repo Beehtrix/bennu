@@ -9,5 +9,6 @@ import (
 )
 
 func helloPageTree(context.Context) (*tree.Tree, error) {
-	return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
+	t := tree.New([]string{"<h1>Hello, world!</h1>"})
+	return t, nil
 }

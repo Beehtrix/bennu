@@ -27,7 +27,7 @@ func (p *brokenPage) View(any) component.Component {
 		statics = []string{"<q>", "</q>"}
 	}
 	t := tree.New(statics)
-	t.Set(0, "x")
+	t.Set(0, tree.Raw("x"))
 	return component.Must(component.New(
 		func(context.Context, io.Writer) error { return nil },
 		func(context.Context) (*tree.Tree, error) { return t, nil },

@@ -398,7 +398,6 @@ package main
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
@@ -420,7 +419,7 @@ func thermostatPageTree(ctx context.Context, t *Thermostat) (*tree.Tree, error) 
 		`Current temperature: `,
 		`°F <button phx-click="IncTemperature">+</button>`,
 	})
-	tr.Set(0, strconv.Itoa(t.Temperature))
+	tr.Set(0, tree.Text(t.Temperature))
 	return tr, nil
 }
 #+end_src

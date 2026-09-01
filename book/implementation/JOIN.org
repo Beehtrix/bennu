@@ -459,7 +459,6 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -1001,6 +1000,8 @@ package tree
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"html"
 	"strconv"
 	"strings"
 )
@@ -1012,8 +1013,24 @@ string: the value templ already escaped, ready to concatenate.
 
 #+name: tree-struct
 #+begin_src go :tangle tree/tree.go :comments org
-// Dyn is one dynamic value, pre-escaped and ready to write.
-type Dyn = string
+// Dyn is one slot's value.
+type Dyn interface {
+	// HTML is the slot's contribution to the stitched markup, escaped
+	// already.
+	HTML() string
+}
+
+// text is a slot holding escaped markup.
+type text string
+
+func (t text) HTML() string { return string(t) }
+
+// Text is the slot for a template's expression, escaped the way templ
+// escapes one.
+func Text(v any) Dyn { return text(html.EscapeString(fmt.Sprint(v))) }
+
+// Raw is the slot for markup a caller escaped itself.
+func Raw(s string) Dyn { return text(s) }
 
 type Tree struct {
 	Statics []string
@@ -1027,7 +1044,24 @@ func New(statics []string) *Tree {
 
 // Set assigns dynamic slot i.
 func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
+
+// slot is slot i's markup, or "" for a slot nothing filled.
+func (t *Tree) slot(i int) string {
+	if t.Dyns[i] == nil {
+		return ""
+	}
+	return t.Dyns[i].HTML()
+}
 #+end_src
+
+A slot's value is a =Dyn=. Today one kind fills one, the escaped text of a
+template's expression, and the interface is what lets the other kinds arrive
+without changing every signature that passes a slot around.
+
+A =Dyn= is escaped before it reaches a slot, and =Text= is what escapes it.
+templ pairs its own two calls, one to render the expression and one to escape
+the result, so =Text= makes the same pair, and the two agree on every value
+rather than only on the ones that need no escaping.
 
 The tree stores dynamic values pre-escaped, in Go's html.EscapeString style,
 exactly as templ's writer emits them; statics pass through verbatim. Neither
@@ -1045,7 +1079,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(t.Dyns[i])
+			b.WriteString(t.slot(i))
 		}
 	}
 	return []byte(b.String())
@@ -1071,11 +1105,11 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 	if err := encRaw(b, t.Statics); err != nil {
 		return err
 	}
-	for i, d := range t.Dyns {
+	for i := range t.Dyns {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, d); err != nil {
+		if err := encRaw(b, t.slot(i)); err != nil {
 			return err
 		}
 	}
@@ -1127,6 +1161,68 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 }
 #+end_src
 
+=tree.New= opens a slot per gap in the statics, and nothing fills it until a
+=Set= call does. A marshaler reaching an unfilled slot writes nothing there,
+which is what a template with no value for that expression renders.
+
+TestUnsetSlotMarshalsEmpty checks a slot nothing filled contributes nothing.
+
+#+name: TestUnsetSlotMarshalsEmpty
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestUnsetSlotMarshalsEmpty(t *testing.T) {
+	tr := tree.New([]string{"<p>", "</p>"})
+	if got := string(tr.MarshalHTML()); got != "<p></p>" {
+		t.Errorf("MarshalHTML gave %q, want %q", got, "<p></p>")
+	}
+	wire, err := tr.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":""}`; string(wire) != want {
+		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
+	}
+}
+#+end_src
+
+=Text= and templ have to agree, or a slot the client stitches differs from the
+byte the dead render wrote. The test asks templ itself, through the same two
+calls its generated code makes.
+
+#+begin_src go :tangle tree/text_test.go :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/tree"
+)
+
+func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
+	t.Helper()
+	joined, err := templ.JoinStringErrs(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, got := templ.EscapeString(joined), tree.Text(v).HTML(); got != want {
+		t.Errorf("Text(%v) = %q, templ writes %q", v, got, want)
+	}
+}
+#+end_src
+
+TestTextMatchesTemplEscaping checks a slot's value comes out of Text exactly
+as templ's own escaping writes it.
+
+#+name: TestTextMatchesTemplEscaping
+#+begin_src go :tangle tree/text_test.go :comments org
+func TestTextMatchesTemplEscaping(t *testing.T) {
+	sameAsTempl(t, "<b>&amp;</b>")
+	sameAsTempl(t, `a "quoted" 'one'`)
+	sameAsTempl(t, 70)
+	sameAsTempl(t, true)
+}
+#+end_src
+
 The tree does not fill the payload slot by itself. In a join reply the payload
 is the status envelope, its response field is {"rendered": <tree>,
 "liveview_version": ...}, and the tree is the value under rendered. The captured
@@ -1160,7 +1256,7 @@ func TestMarshalAgreeWithHTML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := tree.New(tc.statics)
 			for i, d := range tc.dyns {
-				tr.Set(i, d)
+				tr.Set(i, tree.Raw(d))
 			}
 			html := tr.MarshalHTML()
 			if string(html) != tc.html {

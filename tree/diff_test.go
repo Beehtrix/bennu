@@ -12,13 +12,13 @@ import (
 // alone, raw and in index order.
 func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	old.Set(0, "1")
-	old.Set(1, "same")
-	old.Set(2, "z")
+	old.Set(0, tree.Raw("1"))
+	old.Set(1, tree.Raw("same"))
+	old.Set(2, tree.Raw("z"))
 	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	next.Set(0, "<b>2</b>")
-	next.Set(1, "same")
-	next.Set(2, "zz")
+	next.Set(0, tree.Raw("<b>2</b>"))
+	next.Set(1, tree.Raw("same"))
+	next.Set(2, tree.Raw("zz"))
 
 	d, err := tree.Compare(old, next)
 	if err != nil {
@@ -37,9 +37,9 @@ func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 // encodes as the empty object.
 func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, "1")
+	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, "1")
+	next.Set(0, tree.Raw("1"))
 
 	d, err := tree.Compare(old, next)
 	if err != nil {
@@ -58,9 +58,9 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 // statics is an error.
 func TestCompareRefusesChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, "1")
+	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})
-	next.Set(0, "1")
+	next.Set(0, tree.Raw("1"))
 
 	if _, err := tree.Compare(old, next); err == nil {
 		t.Fatal("Compare accepted changed statics")
