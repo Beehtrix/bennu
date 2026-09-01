@@ -24,16 +24,31 @@ web server. The config points it at the fixture web server, and defines the
 command starting the server. Playwright kills it automatically, when it's no
 longer needed.
 
+Playwright starts two servers. The fixture server carries the pages the specs
+were written against, and =baseURL= points there. The second is the welcome
+guide's thermostat example. Each server is started from scratch;
+=reuseExistingServer= is off, so if there's a process already using the port, the
+tests won't start.
+
 #+begin_src js :tangle e2e/playwright.config.js
 const { defineConfig } = require('@playwright/test');
 
 module.exports = defineConfig({
   testDir: './tests',
   use: { baseURL: 'http://127.0.0.1:4004' },
-  webServer: {
-    command: 'go run ./support',
-    port: 4004,
-  },
+  webServer: [
+    {
+      command: 'go run ./support',
+      port: 4004,
+      reuseExistingServer: false,
+    },
+    {
+      command: 'go run .',
+      cwd: '../examples/thermostat',
+      port: 4000,
+      reuseExistingServer: false,
+    },
+  ],
 });
 #+end_src
 
@@ -48,6 +63,40 @@ Current versions of the JS packages:
     "phoenix_live_view": "1.2.8"
   }
 }
+#+end_src
+
+The thermostat spec is the smoke test for the welcome guide's example. It
+loads a page over one route, clicks the button the template wires with
+=live.On=, and reads the temperature back.
+
+#+name: thermostat-spec
+#+begin_src js :tangle e2e/tests/thermostat.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The example serves on its own port, so these go to absolute URLs
+// rather than through baseURL.
+const thermostat = 'http://127.0.0.1:4000';
+
+test('thermostat: the welcome example goes live and counts up', async ({ page }) => {
+  const resp = await page.goto(`${thermostat}/thermostat`);
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('body')).toContainText('Current temperature: 70');
+
+  await syncLV(page);
+  await page.click('button[phx-click="IncTemperature"]');
+  await syncLV(page);
+
+  await expect(page.locator('body')).toContainText('Current temperature: 71');
+});
+
+test('thermostat: a path value reaches the mount', async ({ page }) => {
+  const resp = await page.goto(`${thermostat}/houses/mine/thermostat`);
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  await expect(page.locator('body')).toContainText('Current temperature: 21');
+});
 #+end_src
 
 The fixture server has one route per fixture, i.e. a live page and serves them on port 4004:
@@ -92,8 +141,9 @@ mux.Handle(app.Assets())
 mux.Handle(app.Socket())
 #+end_src
 
-The two helpers are adapted from the Phoenix suite. They ensure tests fail if there are unhandled JS errors
-or if a data-phx-skip marker leaks into the final DOM.
+The two helpers are adapted from the Phoenix suite. They ensure tests fail if
+there are unhandled JS errors or if a data-phx-skip marker leaks into the final
+DOM.
 
 #+begin_quote
 Note: Upstream writes ESM. These files use CommonJS until the harness migrates
