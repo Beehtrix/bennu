@@ -14,8 +14,9 @@ import (
 
 // sessionClaims is the token's content. Identity only, never view state.
 type sessionClaims struct {
-	Path string `json:"p"`
-	URL   string `json:"u"`
+	Path    string            `json:"p"`
+	URL     string            `json:"u"`
+	Session map[string]string `json:"s,omitempty"`
 }
 
 // signSession encodes the claims and signs them with the App's secret.

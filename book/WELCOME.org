@@ -286,8 +286,7 @@ doesn't have direct access to cookies. The dead render reads the cookie once,
 with whatever session library the application already uses, and the signed token
 carries the result to every later mount. =WithSession= registers that read, and
 the mount finds its result in =lv.Session=. Here a stub, =readSession=, stands in
-for the library. {{{missing(The token does not carry the session to the join
-yet\, so a join sees an empty one.)}}}
+for the library.
 
 #+name: mount-user-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go

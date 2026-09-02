@@ -38,7 +38,7 @@ type Msg interface{ isMsg() }
 // out of the verified session token, so the server trusts it. URL is the
 // dead render's URL, out of the same token. ClientURL is the join payload's
 // own, unsigned, and the interpreter checks it against URL before anything
-// runs.
+// runs. Session is the dead render's session map, out of the same token.
 type Join struct {
 	Topic     string
 	JoinRef   string
@@ -46,6 +46,7 @@ type Join struct {
 	PageID    string
 	URL       string
 	ClientURL string
+	Session   map[string]string
 }
 
 // ClientEvent represents a browser event frame's payload, undecoded: decoding
@@ -108,15 +109,10 @@ type Page interface {
 const liveviewVersion = "1.2.8"
 #+end_src
 
-*************** PLANNED [A] The interpreter owns a cancellable context :ctx4:
-=New= creates it, and the process ends when it is cancelled. The page's =Ctx= is built over it, and the field for that =Ctx= is =lv=, since =ctx= now names a =context.Context=.
-*************** END
-
-The interpreter stores its page, {~~the =Ctx= it builds at the join~>its own context, which ends with the process,
-the =Ctx= it builds at the join over that context~~}, the state from the mount, the tree last
-sent to the client, {~~the =join_ref= for its crash frames, and whether it is
-dead~>and the =join_ref= for its crash frames. Dead is the context's state: crashed or
-closed, the context is cancelled~~}. The engine handles incoming messages
+The interpreter stores its page, its own context, which ends with the process,
+the =Ctx= it builds at the join over that context, the state from the mount, the tree last
+sent to the client, and the =join_ref= for its crash frames. Dead is the context's state: crashed or
+closed, the context is cancelled. The engine handles incoming messages
 serially, so the interpreter does not need locks.
 
 #+name: interp-type
@@ -160,94 +156,6 @@ func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
 }
 #+end_src
 
-#+name: interp-type--was
-#+begin_src go :tangle no :exports none
-// Interpreter evaluates a live page process's messages. Handle runs serially,
-// one message at a time; a dead interpreter ignores everything.
-type Interpreter struct {
-	page    Page
-	ctx     Ctx // built at the join, reused by every event
-	state   any
-	tree    *tree.Tree
-	joinRef string
-	dead    bool
-}
-
-// New creates a new [Interpreter].
-func New(p Page) *Interpreter { return &Interpreter{page: p} }
-
-// Handle consumes one message and returns the frames to write, plus
-// whether the interpreter is now dead.
-func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
-	if s.dead {
-		return nil, true
-	}
-	switch m := m.(type) {
-	case message.Join:
-		return s.join(m), s.dead
-	case message.ClientEvent:
-		return s.event(m), s.dead
-	default:
-		log.Printf("interpreter: unknown message %T", m)
-		return nil, false
-	}
-}
-#+end_src
-
-#+begin: src-block-diff :old interp-type--was :new interp-type
-#+begin_src diff
-@@ -1,28 +1,36 @@
- // Interpreter evaluates a live page process's messages. Handle runs serially,
- // one message at a time; a dead interpreter ignores everything.
- type Interpreter struct {
--	page    Page
--	ctx     Ctx // built at the join, reused by every event
-+	page Page
-+	// ctx is the process's context. crash and Close cancel it, so a
-+	// handler can stop its I/O when the process ends.
-+	ctx    context.Context
-+	cancel context.CancelFunc
-+	// lv is built at the join over ctx and reused by every event.
-+	lv      Ctx
- 	state   any
- 	tree    *tree.Tree
- 	joinRef string
--	dead    bool
- }
-
--// New creates a new [Interpreter].
--func New(p Page) *Interpreter { return &Interpreter{page: p} }
-+// New creates a new [Interpreter].
-+func New(p Page) *Interpreter {
-+	ctx, cancel := context.WithCancel(context.Background())
-+	return &Interpreter{page: p, ctx: ctx, cancel: cancel}
-+}
-
- // Handle consumes one message and returns the frames to write, plus
--// whether the interpreter is now dead.
-+// whether the process is now dead: crashed, or closed.
- func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
--	if s.dead {
-+	if s.dead() {
- 		return nil, true
- 	}
- 	switch m := m.(type) {
- 	case message.Join:
--		return s.join(m), s.dead
-+		return s.join(m), s.dead()
- 	case message.ClientEvent:
--		return s.event(m), s.dead
-+		return s.event(m), s.dead()
- 	default:
- 		log.Printf("interpreter: unknown message %T", m)
- 		return nil, false
-#+end_src
-#+end:
-
-*************** PLANNED [B] The join builds the Ctx over the process's context :ctx4:
-=context.Background()= goes; the =Ctx= ends when the process does.
-*************** END
-
 The join checks the client's URL against the token's first. The token's is
 signed and the client's is not, so a mismatch crashes the join, and a client
 cannot run one page's process under another page's path. Then it builds the =Ctx= from the token's page id and URL, runs the page's
@@ -272,8 +180,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 		if err := checkClientURL(u, j.ClientURL); err != nil {
 			return err
 		}
-		// The token carries no session yet, so a join sees an empty one.
-		s.lv = NewCtx(s.ctx, j.PageID, u, nil, true)
+		s.lv = NewCtx(s.ctx, j.PageID, u, j.Session, true)
 		state, err := s.page.Mount(s.lv)
 		if err != nil {
 			return err
@@ -297,69 +204,6 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	return out
 }
 #+end_src
-
-#+name: interp-join--was
-#+begin_src go :tangle no :exports none
-// join runs the connected mount and replies {rendered, liveview_version}.
-func (s *Interpreter) join(j message.Join) []channel.Frame {
-	s.joinRef = j.JoinRef
-	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
-	var out []channel.Frame
-	err := guard(func() error {
-		u, err := url.Parse(j.URL)
-		if err != nil {
-			return fmt.Errorf("token url %q: %w", j.URL, err)
-		}
-		if err := checkClientURL(u, j.ClientURL); err != nil {
-			return err
-		}
-		// The token carries no session yet, so a join sees an empty one.
-		s.ctx = NewCtx(context.Background(), j.PageID, u, nil, true)
-		state, err := s.page.Mount(s.ctx)
-		if err != nil {
-			return err
-		}
-		s.state = state
-		t, err := s.page.View(s.ctx, state)
-		if err != nil {
-			return err
-		}
-		s.tree = t
-		wire, err := t.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, wire, liveviewVersion)))
-		return nil
-	})
-	if err != nil {
-		return s.crash(j.Topic, "join", err)
-	}
-	return out
-}
-#+end_src
-
-#+begin: src-block-diff :old interp-join--was :new interp-join
-#+begin_src diff
-@@ -12,13 +12,13 @@
- 			return err
- 		}
- 		// The token carries no session yet, so a join sees an empty one.
--		s.ctx = NewCtx(context.Background(), j.PageID, u, nil, true)
--		state, err := s.page.Mount(s.ctx)
-+		s.lv = NewCtx(s.ctx, j.PageID, u, nil, true)
-+		state, err := s.page.Mount(s.lv)
- 		if err != nil {
- 			return err
- 		}
- 		s.state = state
--		t, err := s.page.View(s.ctx, state)
-+		t, err := s.page.View(s.lv, state)
- 		if err != nil {
- 			return err
- 		}
-#+end_src
-#+end:
 
 Only the path and the query count: the client sends a full URL, and the token
 holds the dead render's original request URI. The server compares them to
@@ -424,14 +268,10 @@ func TestCheckClientURL(t *testing.T) {
 The interpreter's =event= method answers browser events; the event handling
 chapter walks it beside the dispatch that serves it.
 
-*************** PLANNED [C] A crash cancels the context :ctx4:
-A handler still running elsewhere sees the process end.
-*************** END
-
 Errors and panics converge on one crash path. The guard turns a panic into an
 error with its stack, and handles it: logs the reason, pushes =phx_error= on the
-topic with the =join_ref= set and a null =ref=, and {~~goes dead~>cancels the process's
-context, which is what dead means~~}. The client rejoins
+topic with the =join_ref= set and a null =ref=, and cancels the process's
+context, which is what dead means. The client rejoins
 with backoff, a fresh mount, and a full reload if crashes persist.
 
 #+name: interp-crash
@@ -454,46 +294,6 @@ func guard(f func() error) (err error) {
 	return f()
 }
 #+end_src
-
-#+name: interp-crash--was
-#+begin_src go :tangle no :exports none
-// crash logs the reason, goes dead, and pushes phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
-	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
-	s.dead = true
-	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
-}
-
-// guard runs f and converts a panic into an error with its stack.
-func guard(f func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
-		}
-	}()
-	return f()
-}
-#+end_src
-
-#+begin: src-block-diff :old interp-crash--was :new interp-crash
-#+begin_src diff
-@@ -1,7 +1,8 @@
--// crash logs the reason, goes dead, and pushes phx_error on the topic.
-+// crash logs the reason, cancels the process's context, and pushes
-+// phx_error on the topic.
- func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
- 	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
--	s.dead = true
-+	s.cancel()
- 	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
- }
-
-#+end_src
-#+end:
-
-*************** PLANNED [D] Close, and the two tests :ctx4:
-An addition: nothing to diff against.
-*************** END
 
 The socket side ends a process the same way. =Close= cancels the context from
 any goroutine, which is the point: a handler blocked in I/O sees its context
@@ -682,13 +482,9 @@ type Socket interface {
 }
 #+end_src
 
-*************** PLANNED [E] The worker keeps its interpreter :ctx4:
-Closing the topic has to reach the process, not only its mailbox.
-*************** END
-
 =NewConn= binds a connection to the engine's =boot=, and a =Conn= holds one
-=topicWorker= per joined topic{++, each holding its interpreter, so closing a
-topic can end the process from the read loop++}.
+=topicWorker= per joined topic, each holding its interpreter, so closing a
+topic can end the process from the read loop.
 
 #+name: native-types
 #+begin_src go :tangle native/native.go
@@ -731,69 +527,9 @@ type topicWorker struct {
 }
 #+end_src
 
-#+name: native-types--was
-#+begin_src go :tangle no :exports none
-// mailboxSize bounds one process's buffered messages.
-const mailboxSize = 64
-
-// Boot turns a verified page id into a fresh interpreter for one
-// process. The engine supplies it and resolves ids against its registry.
-type Boot func(pageID string) (*interpreter.Interpreter, error)
-
-// NewConn binds one client connection to the processes started by boot.
-// A nil boot or socket is a wiring bug, reported as an error.
-func NewConn(boot Boot, s Socket) (*Conn, error) {
-	if boot == nil {
-		return nil, errors.New("native: boot must not be nil")
-	}
-	if s == nil {
-		return nil, errors.New("native: socket must not be nil")
-	}
-	return &Conn{boot: boot, sock: s, topics: map[string]*topicWorker{}}, nil
-}
-
-// Conn is one client connection's set of processes. Frames from them go
-// through the writer given to NewConn, in emission order per process.
-type Conn struct {
-	boot Boot
-	sock Socket
-
-	mu     sync.Mutex
-	topics map[string]*topicWorker
-}
-
-// topicWorker is one topic's process with a mailbox and the goroutine that
-// drains it, delivery order in, frames out, one message at a time.
-type topicWorker struct {
-	mbox chan message.Msg
-	done chan struct{}
-}
-#+end_src
-
-#+begin: src-block-diff :old native-types--was :new native-types
-#+begin_src diff
-@@ -28,8 +28,10 @@
- }
-
- // topicWorker is one topic's process with a mailbox and the goroutine that
--// drains it, delivery order in, frames out, one message at a time.
-+// drains it, delivery order in, frames out, one message at a time. It
-+// keeps the interpreter so that closing the topic can end the process.
- type topicWorker struct {
-+	sess *interpreter.Interpreter
- 	mbox chan message.Msg
- 	done chan struct{}
- }
-#+end_src
-#+end:
-
-*************** PLANNED [F] The goroutine closes its interpreter on exit :ctx4:
-A worker that stops for any reason, the connection gone included, ends its process.
-*************** END
-
 Spawn resolves the page against the node's registry, starts its process,
-replaces any process already at the topic, and delivers the join. {++The
-process's context ends with its goroutine, whatever ended that.++}
+replaces any process already at the topic, and delivers the join. The
+process's context ends with its goroutine, whatever ended that.
 
 #+name: native-spawn
 #+begin_src go :tangle native/native.go
@@ -832,59 +568,6 @@ func (c *Conn) Spawn(j message.Join) {
 }
 #+end_src
 
-#+name: native-spawn--was
-#+begin_src go :tangle no :exports none
-// startTopic starts one topic's process: the mailbox, and the goroutine
-// that drains it through the interpreter and writes the frames out.
-func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
-	w := &topicWorker{mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
-	go func() {
-		defer close(w.done)
-		for m := range w.mbox {
-			for _, f := range handle(sess, m, topic) {
-				if err := c.sock.WriteFrame(f); err != nil {
-					return // connection gone
-				}
-			}
-		}
-	}()
-	return w
-}
-
-// Spawn starts the topic's process and delivers the join to it.
-func (c *Conn) Spawn(j message.Join) {
-	sess, err := c.boot(j.PageID)
-	if err != nil {
-		log.Printf("native: spawn %s: %v", j.Topic, err)
-		return
-	}
-	w := c.startTopic(j.Topic, sess)
-	c.mu.Lock()
-	// rejoin replaces the crashed or stale process
-	c.deleteTopic(j.Topic)
-	c.topics[j.Topic] = w
-	c.mu.Unlock()
-	w.mbox <- j
-}
-#+end_src
-
-#+begin: src-block-diff :old native-spawn--was :new native-spawn
-#+begin_src diff
-@@ -1,9 +1,10 @@
- // startTopic starts one topic's process: the mailbox, and the goroutine
- // that drains it through the interpreter and writes the frames out.
- func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
--	w := &topicWorker{mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
-+	w := &topicWorker{sess: sess, mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
- 	go func() {
- 		defer close(w.done)
-+		defer sess.Close()
- 		for m := range w.mbox {
- 			for _, f := range handle(sess, m, topic) {
- 				if err := c.sock.WriteFrame(f); err != nil {
-#+end_src
-#+end:
-
 Deliver enqueues messages. A full mailbox drops the message and logs the drop,
 because blocking would let one busy topic stall the whole connection.
 
@@ -907,16 +590,12 @@ func (c *Conn) Deliver(topic string, m message.Msg) {
 }
 #+end_src
 
-*************** PLANNED [G] Deleting a topic ends its process first :ctx4:
-The cancel reaches a handler still inside Handle, which the closed mailbox alone never would.
-*************** END
-
 Closing discards processes. The socket calls CloseSession when the client
 leaves a topic and Close at connection teardown, and either call may race a
 Deliver from the read loop, so both take the lock that guards the topic
-map. {++Deleting a topic closes its interpreter before its mailbox, from the
+map. Deleting a topic closes its interpreter before its mailbox, from the
 read loop's goroutine, which is the point: a handler blocked in I/O sees its
-context end without waiting for the worker.++}
+context end without waiting for the worker.
 
 #+name: native-close
 #+begin_src go :tangle native/native.go
@@ -946,48 +625,6 @@ func (c *Conn) Close() {
 	}
 }
 #+end_src
-
-#+name: native-close--was
-#+begin_src go :tangle no :exports none
-// deleteTopic closes the topic's process and forgets it. Callers hold c.mu.
-func (c *Conn) deleteTopic(topic string) {
-	if w, ok := c.topics[topic]; ok {
-		close(w.mbox)
-		delete(c.topics, topic)
-	}
-}
-
-// CloseSession discards topic's process, if any.
-func (c *Conn) CloseSession(topic string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.deleteTopic(topic)
-}
-
-// Close discards every process of this connection.
-func (c *Conn) Close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for t := range c.topics {
-		c.deleteTopic(t)
-	}
-}
-#+end_src
-
-#+begin: src-block-diff :old native-close--was :new native-close
-#+begin_src diff
-@@ -1,6 +1,8 @@
--// deleteTopic closes the topic's process and forgets it. Callers hold c.mu.
-+// deleteTopic ends the topic's process, closes its mailbox, and forgets
-+// it. Callers hold c.mu.
- func (c *Conn) deleteTopic(topic string) {
- 	if w, ok := c.topics[topic]; ok {
-+		w.sess.Close()
- 		close(w.mbox)
- 		delete(c.topics, topic)
- 	}
-#+end_src
-#+end:
 
 The interpreter recovers from its own panics, but the topic's worker still does its own
 recovery. It recovers from the panic and answers with a crash frame: a =phx_error=
@@ -1030,10 +667,6 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
-
-*************** PLANNED [H] The scripted page can hold a handler :ctx4:
-It records its Ctx, reports when a handler starts, and can block that handler until the Ctx ends.
-*************** END
 
 #+name: native-test-page
 #+begin_src go :tangle native/native_test.go
@@ -1106,126 +739,6 @@ func (p *page) mountCtx() interpreter.Ctx {
 	return p.lv
 }
 #+end_src
-
-#+name: native-test-page--was
-#+begin_src go :tangle no :exports none
-// page is a scripted interpreter.Page: it records its joins, and it can
-// block, panic, fail, or return a chosen tree.
-type page struct {
-	mu     sync.Mutex
-	urls   []string
-	inUse  atomic.Int32
-	gate   chan struct{} // non-nil: Mount waits until closed
-	panics bool
-	err    error
-	tree   *tree.Tree
-}
-
-func (p *page) Mount(lv interpreter.Ctx) (any, error) {
-	p.inUse.Add(1)
-	defer p.inUse.Add(-1)
-	if p.gate != nil {
-		<-p.gate
-	}
-	if p.panics {
-		panic("scripted page panic")
-	}
-	p.mu.Lock()
-	p.urls = append(p.urls, lv.URL.String())
-	p.mu.Unlock()
-	if p.err != nil {
-		return nil, p.err
-	}
-	return p, nil
-}
-
-func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
-	t := p.tree
-	if t == nil {
-		t = tree.New([]string{"<p>x</p>"})
-	}
-	return t, nil
-}
-
-func (p *page) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
-	return state, nil
-}
-
-func (p *page) joins() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.urls)
-}
-#+end_src
-
-#+begin: src-block-diff :old native-test-page--was :new native-test-page
-#+begin_src diff
-@@ -1,13 +1,17 @@
--// page is a scripted interpreter.Page: it records its joins, and it can
--// block, panic, fail, or return a chosen tree.
-+// page is a scripted interpreter.Page: it records its joins and the Ctx
-+// of the last one, and it can block, panic, fail, return a chosen tree,
-+// or hold a handler until its Ctx ends.
- type page struct {
--	mu     sync.Mutex
--	urls   []string
--	inUse  atomic.Int32
--	gate   chan struct{} // non-nil: Mount waits until closed
--	panics bool
--	err    error
--	tree   *tree.Tree
-+	mu      sync.Mutex
-+	urls    []string
-+	lv      interpreter.Ctx
-+	inUse   atomic.Int32
-+	gate    chan struct{} // non-nil: Mount waits until closed
-+	panics  bool
-+	err     error
-+	tree    *tree.Tree
-+	wait    bool          // HandleEvent blocks until the Ctx ends
-+	entered chan struct{} // HandleEvent sends on it when it starts
- }
-
- func (p *page) Mount(lv interpreter.Ctx) (any, error) {
-@@ -21,6 +25,7 @@
- 	}
- 	p.mu.Lock()
- 	p.urls = append(p.urls, lv.URL.String())
-+	p.lv = lv
- 	p.mu.Unlock()
- 	if p.err != nil {
- 		return nil, p.err
-@@ -36,7 +41,16 @@
- 	return t, nil
- }
-
--func (p *page) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
-+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ string) (any, error) {
-+	if p.entered != nil {
-+		select {
-+		case p.entered <- struct{}{}:
-+		default:
-+		}
-+	}
-+	if p.wait {
-+		<-lv.Done()
-+	}
- 	return state, nil
- }
-
-@@ -45,3 +59,10 @@
- 	defer p.mu.Unlock()
- 	return len(p.urls)
- }
-+
-+// mountCtx is the Ctx the last mount received.
-+func (p *page) mountCtx() interpreter.Ctx {
-+	p.mu.Lock()
-+	defer p.mu.Unlock()
-+	return p.lv
-+}
-#+end_src
-#+end:
 
 #+begin_src go :tangle native/native_test.go
 // registry builds a boot function over a map, handing out one interpreter
@@ -1437,10 +950,6 @@ func TestJoinRepliesWithRenderedTree(t *testing.T) {
 	}
 }
 #+end_src
-
-*************** PLANNED [I] Two tests: a leave and a close reach a running handler :ctx4:
-An addition: nothing to diff against.
-*************** END
 
 TestLeaveUnblocksAHandler checks a leave reaches a handler still running:
 the handler waits on its Ctx, the leave ends the Ctx, and the handler's

@@ -63,7 +63,7 @@ func (app App) Socket() (string, http.Handler) {
 				}
 				procs.Spawn(message.Join{
 					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
-					PageID: claims.Path, URL: claims.URL, ClientURL: clientURL,
+					PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 				})
 			case f.Topic == "phoenix":
 			if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
@@ -102,21 +102,6 @@ func (w *wsWriter) WriteFrame(f channel.Frame) error {
 	return w.conn.WriteMessage(websocket.TextMessage, out)
 }
 
-// joinClaims decodes a join payload: it verifies the token inside it and
-// returns the claims beside the client's own URL, which nothing has
-// verified.
-func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
-	var body struct {
-		Session string `json:"session"`
-		URL     string `json:"url"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
-	}
-	claims, err := verifySession(secret, body.Session)
-	return claims, body.URL, err
-}
-
 // Mount builds the page state over the interpreter's connected Ctx.
 func (p *livePage) Mount(lv Ctx) (any, error) {
 	state, err := p.mount(lv)
@@ -130,6 +115,21 @@ func (p *livePage) Mount(lv Ctx) (any, error) {
 // as the render's context.
 func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
 	return p.view(state).RenderTree(lv)
+}
+
+// joinClaims decodes a join payload: it verifies the token inside it and
+// returns the claims beside the client's own URL, which nothing has
+// verified.
+func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
+	var body struct {
+		Session string `json:"session"`
+		URL     string `json:"url"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
+	}
+	claims, err := verifySession(secret, body.Session)
+	return claims, body.URL, err
 }
 
 // HandleEvent runs the named handler over the state and returns the

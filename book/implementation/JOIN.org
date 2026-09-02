@@ -262,7 +262,7 @@ sock := &wsWriter{conn: conn}
 		}
 		procs.Spawn(message.Join{
 			Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
-			PageID: claims.Path, URL: claims.URL, ClientURL: clientURL,
+			PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 		})
 	<<handle-heartbeat>>
 
@@ -303,63 +303,9 @@ func (w *wsWriter) WriteFrame(f channel.Frame) error {
 }
 #+end_src
 
-The client sends the session claims in the join payload. The server verifies the
-signature, and extracts the claims. The payload also carries the client's own
-URL, which the interpreter checks against the token's.
-
-#+name: join-claims
-#+begin_src go :tangle live/socket.go
-// joinClaims decodes a join payload: it verifies the token inside it and
-// returns the claims beside the client's own URL, which nothing has
-// verified.
-func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
-	var body struct {
-		Session string `json:"session"`
-		URL     string `json:"url"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
-	}
-	claims, err := verifySession(secret, body.Session)
-	return claims, body.URL, err
-}
-#+end_src
-
-#+begin_aside
-To verify the token, the server recomputes the HMAC over the payload and
-compares the two in constant time. A token that fails any step came from another
-server, or someone forged it, and either way the claims inside it are worthless.
-
-#+name: verify-session
-#+begin_src go :tangle live/session.go
-// verifySession checks the signature and returns the claims it protects.
-func verifySession(secret []byte, token string) (sessionClaims, error) {
-	var c sessionClaims
-	enc := base64.RawURLEncoding
-	body, sig, ok := strings.Cut(token, ".")
-	if !ok {
-		return c, errors.New("malformed session token")
-	}
-	payload, err := enc.DecodeString(body)
-	if err != nil {
-		return c, fmt.Errorf("session token payload: %w", err)
-	}
-	want, err := enc.DecodeString(sig)
-	if err != nil {
-		return c, fmt.Errorf("session token signature: %w", err)
-	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write(payload)
-	if !hmac.Equal(want, mac.Sum(nil)) {
-		return c, errors.New("session token signature mismatch")
-	}
-	if err := json.Unmarshal(payload, &c); err != nil {
-		return c, fmt.Errorf("session token claims: %w", err)
-	}
-	return c, nil
-}
-#+end_src
-#+end_aside
+The join payload carries the token and the client's own URL. =joinClaims=, in
+the session chapter, verifies the token and hands both to the interpreter, which
+checks the URL against the token's.
 
 =Spawn= passes the page id to the engine, which looks it up in its registry
 and wraps the page in a fresh interpreter. This is the hand-off from the dead
@@ -758,53 +704,6 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 	if got := <-saw; got != "mine" {
 		t.Fatalf("the join mounted with house %q, want mine", got)
-	}
-}
-#+end_src
-
-{{{missing(The token does not carry the session to the join yet\, so the join
-assertion below fails. This is the stage's declared hole.)}}}
-
-TestSessionReachesTheJoin checks the session the dead render read reaches the
-mount on the join.
-
-#+name: TestSessionReachesTheJoin
-#+begin_src go :tangle live/join_test.go :comments org
-func TestSessionReachesTheJoin(t *testing.T) {
-	saw := make(chan string, 2)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
-		saw <- lv.Session("user")
-		return &greeting{}, nil
-	}, live.WithSession(func(*http.Request) (map[string]string, error) {
-		return map[string]string{"user": "101"}, nil
-	})))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	id, session := deadRender(t, srv.URL+"/hello")
-	if got := <-saw; got != "101" {
-		t.Fatalf("the dead render mounted with user %q, want 101", got)
-	}
-
-	conn, _, err := websocket.DefaultDialer.Dial(
-		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
-		id, session, srv.URL+"/hello")
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := conn.ReadMessage(); err != nil {
-		t.Fatal(err)
-	}
-	if got := <-saw; got != "101" {
-		t.Fatalf("the join mounted with user %q, want 101", got)
 	}
 }
 #+end_src

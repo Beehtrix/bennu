@@ -69,10 +69,6 @@ Notice that the message sends payload as raw bytes for the interpreter to decode
 
 ** The interpreter runs the handler
 
-*************** PLANNED [J] The event runs under the join's Ctx, by its new name :ctx4:
-The field is =lv= now.
-*************** END
-
 An event names its handler in the payload. The interpreter decodes the field,
 hands the state and the name to the page, and stores the state that comes back.
 Then it renders that state, compares the fresh tree against the one last
@@ -123,67 +119,6 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	return out
 }
 #+end_src
-
-#+name: interp-event--was
-#+begin_src go :tangle no :exports none
-// event runs the named handler and answers with the slots whose values changed.
-func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
-	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	var out []channel.Frame
-	err := guard(func() error {
-		var body struct {
-			Event string `json:"event"`
-		}
-		if err := json.Unmarshal(m.Payload, &body); err != nil {
-			return fmt.Errorf("event payload: %w", err)
-		}
-		state, err := s.page.HandleEvent(s.ctx, s.state, body.Event)
-		if err != nil {
-			return err
-		}
-		s.state = state
-		next, err := s.page.View(s.ctx, state)
-		if err != nil {
-			return err
-		}
-		d, err := tree.Compare(s.tree, next)
-		if err != nil {
-			return err
-		}
-		s.tree = next
-		wire, err := d.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, wire)))
-		return nil
-	})
-	if err != nil {
-		return s.crash(m.Topic, "event", err)
-	}
-	return out
-}
-#+end_src
-
-#+begin: src-block-diff :old interp-event--was :new interp-event
-#+begin_src diff
-@@ -9,12 +9,12 @@
- 		if err := json.Unmarshal(m.Payload, &body); err != nil {
- 			return fmt.Errorf("event payload: %w", err)
- 		}
--		state, err := s.page.HandleEvent(s.ctx, s.state, body.Event)
-+		state, err := s.page.HandleEvent(s.lv, s.state, body.Event)
- 		if err != nil {
- 			return err
- 		}
- 		s.state = state
--		next, err := s.page.View(s.ctx, state)
-+		next, err := s.page.View(s.lv, state)
- 		if err != nil {
- 			return err
- 		}
-#+end_src
-#+end:
 
 ** From the name to the method
 

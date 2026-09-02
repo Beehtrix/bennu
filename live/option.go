@@ -4,8 +4,8 @@ package live
 
 import "net/http"
 
-// Option configures how a page is served. Handler applies each one to
-// the page it registers.
+// Option configures how a page is served. Handler applies each one to the page
+// it registers.
 type Option func(*livePage)
 
 // WithSession registers the read that fills the session at the dead render:

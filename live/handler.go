@@ -39,7 +39,7 @@ func newPageHandler(
 		}
 		// The token is the session: it names the route to boot and the URL
 		// mount saw. No record of this render stays on the server.
-		token := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
+		token := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String(), Session: session})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
 		_, _ = io.WriteString(w, layout(container(pageID(path), token, inner)))

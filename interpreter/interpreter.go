@@ -80,8 +80,7 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 		if err := checkClientURL(u, j.ClientURL); err != nil {
 			return err
 		}
-		// The token carries no session yet, so a join sees an empty one.
-		s.lv = NewCtx(s.ctx, j.PageID, u, nil, true)
+		s.lv = NewCtx(s.ctx, j.PageID, u, j.Session, true)
 		state, err := s.page.Mount(s.lv)
 		if err != nil {
 			return err

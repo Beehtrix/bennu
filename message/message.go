@@ -13,7 +13,7 @@ type Msg interface{ isMsg() }
 // out of the verified session token, so the server trusts it. URL is the
 // dead render's URL, out of the same token. ClientURL is the join payload's
 // own, unsigned, and the interpreter checks it against URL before anything
-// runs.
+// runs. Session is the dead render's session map, out of the same token.
 type Join struct {
 	Topic     string
 	JoinRef   string
@@ -21,6 +21,7 @@ type Join struct {
 	PageID    string
 	URL       string
 	ClientURL string
+	Session   map[string]string
 }
 
 // ClientEvent represents a browser event frame's payload, undecoded: decoding

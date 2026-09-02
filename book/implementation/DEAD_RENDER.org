@@ -454,7 +454,7 @@ container, and the container wrapped in the layout, and writes it in a response.
 #+begin_src go :tangle no :noweb yes inline
 // The token is the session: it names the route to boot and the URL
 // mount saw. No record of this render stays on the server.
-token := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
+token := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String(), Session: session})
 w.Header().Set("Content-Type", "text/html; charset=utf-8")
 // write errors mean the client left
 _, _ = io.WriteString(w, layout(container(pageID(path), token, inner)))
@@ -501,42 +501,8 @@ type livePage struct {
 }
 #+end_src
 
-The dead render asks the page for its session before it mounts, and a page
-without a read gets an empty one.
-
-#+name: live-page-read-session
-#+begin_src go :tangle live/page.go
-// readSession runs the WithSession read over the dead render's request.
-// A page without one has an empty session.
-func (p *livePage) readSession(r *http.Request) (map[string]string, error) {
-	if p.session == nil {
-		return map[string]string{}, nil
-	}
-	return p.session(r)
-}
-#+end_src
-
-An option edits the page before =Handler= registers it. =WithSession= is the
-first one: it stores the read the dead render runs.
-
-#+name: live-options
-#+begin_src go :tangle live/option.go
-package live
-
-import "net/http"
-
-// Option configures how a page is served. Handler applies each one to
-// the page it registers.
-type Option func(*livePage)
-
-// WithSession registers the read that fills the session at the dead render:
-// what it returns goes into the signed token and comes back as lv.Session on
-// every later mount. The map goes to the unencrypted (but signed) token the
-// client holds, so keep it small and free of secrets.
-func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
-	return func(p *livePage) { p.session = read }
-}
-#+end_src
+=WithSession= registers the session read, and =readSession= runs it before
+the mount. Both are in the session chapter.
 
 The path is the key under which =Handler= registers the page in the engine.
 When initiating the WebSocket connection, the client takes the path from the
@@ -544,56 +510,10 @@ session claims stored in the HTML, and includes it in the =join= message; the
 engine's registry resolves it on the way back. The Page state chapter defines
 the engine.
 
-** The session token
+** The container
 
-Phoenix signs the session token containing the session claims. Any server with
-the same secret can verify that signature, so a machine that never served the
-dead render can still answer the join. A reconnect therefore works even if there
-are multiple servers behind a load balancer without session affinity, etc.
-
-The token contains the page's route, and the URL from the dead render mount, but
-no page state, which the server obtains once more from mount while joining.
-
-#+begin_src go :tangle live/session.go :exports none
-package live
-
-import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"strings"
-)
-#+end_src
-
-#+name: session-claims
-#+begin_src go :tangle live/session.go
-// sessionClaims is the token's content. Identity only, never view state.
-type sessionClaims struct {
-	Path string `json:"p"`
-	URL   string `json:"u"`
-}
-#+end_src
-
-The server encodes the claims, appends an HMAC over them, and joins the two
-with a dot. The client stores the result and treats it as opaque, exactly as it
-treats Phoenix's own.
-
-#+name: sign-session
-#+begin_src go :tangle live/session.go
-// signSession encodes the claims and signs them with the App's secret.
-func signSession(secret []byte, c sessionClaims) string {
-	payload, _ := json.Marshal(c)
-	mac := hmac.New(sha256.New, secret)
-	mac.Write(payload)
-	enc := base64.RawURLEncoding
-	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil))
-}
-#+end_src
-
-The container contains that token. It also holds the id, which the client turns
+The handler signs a token naming the page, the URL, and the session, and the
+session chapter holds that code. The container contains that token. It also holds the id, which the client turns
 into a topic, and a second token under =data-phx-static=.
 
 #+name: container-imports
