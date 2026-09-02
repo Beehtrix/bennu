@@ -3,11 +3,8 @@
 package interpreter_test
 
 import (
-	"context"
-	"io"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
@@ -16,11 +13,13 @@ import (
 // brokenPage renders one set of statics for the join and another after.
 type brokenPage struct{ renders int }
 
-func (p *brokenPage) Mount(context.Context, string) (any, error) { return p, nil }
+func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(state any, _ string) (any, error) { return state, nil }
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+	return state, nil
+}
 
-func (p *brokenPage) View(any) component.Component {
+func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	p.renders++
 	statics := []string{"<p>", "</p>"}
 	if p.renders > 1 {
@@ -28,10 +27,7 @@ func (p *brokenPage) View(any) component.Component {
 	}
 	t := tree.New(statics)
 	t.Set(0, tree.Raw("x"))
-	return component.Must(component.New(
-		func(context.Context, io.Writer) error { return nil },
-		func(context.Context) (*tree.Tree, error) { return t, nil },
-	))
+	return t, nil
 }
 
 // TestEventCrashesOnChangedStatics checks a render that changes the statics kills

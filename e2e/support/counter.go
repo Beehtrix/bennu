@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -24,8 +23,8 @@ func (c *counter) Inc() { c.Count++ }
 
 func (c *counter) Dec() { c.Count-- }
 
-func counterComponent(c *counter) component.Component {
-	return component.Must(component.New(
+func counterComponent(c *counter) live.Component {
+	return live.MustComponent(live.NewComponent(
 		counterPage(c).Render,
 		func(ctx context.Context) (*tree.Tree, error) {
 			return counterPageTree(ctx, c)

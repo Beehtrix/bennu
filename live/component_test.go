@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package component_test
+package live_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -18,18 +18,18 @@ func TestNewRequiresCompleteComponent(t *testing.T) {
 	render := func(context.Context, io.Writer) error { return nil }
 	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
 
-	if _, err := component.New(nil, build); err == nil {
-		t.Error("New accepted a nil render function")
+	if _, err := live.NewComponent(nil, build); err == nil {
+		t.Error("NewComponent accepted a nil render function")
 	}
-	if _, err := component.New(render, nil); err == nil {
-		t.Error("New accepted a nil tree function")
+	if _, err := live.NewComponent(render, nil); err == nil {
+		t.Error("NewComponent accepted a nil tree function")
 	}
 }
 
 // TestComponent checks the component itself renders and returns the tree.
 func TestComponent(t *testing.T) {
 	const markup = "<p>hi</p>"
-	c, err := component.New(
+	c, err := live.NewComponent(
 		func(_ context.Context, w io.Writer) error {
 			_, err := io.WriteString(w, markup)
 			return err

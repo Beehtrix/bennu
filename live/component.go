@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package component
+package live
 
 import (
 	"context"
@@ -16,24 +16,24 @@ type Component struct {
 	renderTree func(ctx context.Context) (*tree.Tree, error)
 }
 
-// New builds a Component from its two rendering functions. Both are
+// NewComponent builds a Component from its two rendering functions. Both are
 // required: a component without a tree cannot serve a join.
-func New(
+func NewComponent(
 	renderHTML func(ctx context.Context, w io.Writer) error,
 	renderTree func(ctx context.Context) (*tree.Tree, error),
 ) (Component, error) {
 	if renderHTML == nil {
-		return Component{}, errors.New("component: renderHTML must not be nil")
+		return Component{}, errors.New("live: NewComponent: renderHTML must not be nil")
 	}
 	if renderTree == nil {
-		return Component{}, errors.New("component: renderTree must not be nil")
+		return Component{}, errors.New("live: NewComponent: renderTree must not be nil")
 	}
 	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 
-// Must returns the component, or panics when New refused it. Page
+// MustComponent returns the component, or panics when NewComponent refused it. Page
 // functions use it because their signature has no room for an error.
-func Must(c Component, err error) Component {
+func MustComponent(c Component, err error) Component {
 	if err != nil {
 		panic(err)
 	}

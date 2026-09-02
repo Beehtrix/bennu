@@ -13,8 +13,8 @@ func getHouseReading(house string) int {
 	}
 }
 
-func userIDFromRequest(req *http.Request) (string, error) {
-	return "101", nil
+func readSession(r *http.Request) (map[string]string, error) {
+	return map[string]string{"user": "101"}, nil
 }
 
 func getUserReading(userID string) int {

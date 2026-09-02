@@ -78,16 +78,21 @@ templ thermostatPage(t *Thermostat) {
 }
 #+end_src
 
+#+name: thermostat-state
 #+begin_src go :tangle examples/thermostat/thermostat.go :noweb yes inline
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+    "errors"
+
+    "github.com/bilus/live-templ/live"
+)
 
 type Thermostat struct {
     Temperature int
 }
 
-func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+func mountThermostat(lv live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: 70}, nil
 }
 
@@ -216,19 +221,20 @@ enforcement at the transport yet. See [[TODO][Security considerations]].
 :CUSTOM_ID: parameters-and-session
 :END:
 The mount closure receives one argument, a =live.Ctx=. It contains a
-=context.Context=, the =*http.Request= that dead-rendered the page, and a
+=context.Context=, the page's =URL=, a =PathValue= method reading the route's
+wildcards, and a
 =Connected()= method reporting whether this mount run has a live socket. It
 returns =false= on the dead render (i.e. initial static render), =true= on WebSocket
 join and reconnect.
 
-The request can be used to read information, such as path values and query
-strings, from the page URL. For example, assuming you have a =thermostat= package
+=PathValue= reads the route's wildcards, and =URL= holds the query string. For example, assuming you have a =thermostat= package
 defined somewhere that can provide a temperature in a house based on its name, you
 could write this:
 
+#+name: mount-house-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go
-func mountHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
-    house := ctx.Request.PathValue("house")
+func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+    house := lv.PathValue("house")
     return &Thermostat{Temperature: getHouseReading(house)}, nil
 }
 #+end_src
@@ -247,8 +253,8 @@ func getHouseReading(house string) int {
 	}
 }
 
-func userIDFromRequest(req *http.Request) (string, error) {
-	return "101", nil
+func readSession(r *http.Request) (map[string]string, error) {
+	return map[string]string{"user": "101"}, nil
 }
 
 func getUserReading(userID string) int {
@@ -275,15 +281,20 @@ And then in your mux:
 mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent, mountHouseThermostat))
 #+end_src
 
-Session information lives in cookies, which arrive on the same request. This is
-where you can store authentication information, such as the current user's id,
-using whatever cookie or session library your application already uses:
+A user's identity lives in a cookie, and mount runs again on every join, which
+doesn't have direct access to cookies. The dead render reads the cookie once,
+with whatever session library the application already uses, and the signed token
+carries the result to every later mount. =WithSession= registers that read, and
+the mount finds its result in =lv.Session=. Here a stub, =readSession=, stands in
+for the library. {{{missing(The token does not carry the session to the join
+yet\, so a join sees an empty one.)}}}
 
+#+name: mount-user-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go
-func mountUserThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := userIDFromRequest(ctx.Request)
-    if err != nil {
-        return nil, err
+func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
     }
     return &Thermostat{Temperature: getUserReading(userID)}, nil
 }
@@ -293,26 +304,27 @@ And then in your mux:
 
 #+name: user-thermostat-route
 #+begin_src go
-mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat))
+mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat, live.WithSession(readSession)))
 #+end_src
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix separates URL parameters and the signed session
 store into two distinct =mount/3= arguments, and ships authentication generators
-(=mix phx.gen.auth=). livetempl gives you the request and stays out of the way.
-This gives you a freedom to use your library of choice to handle parameters,
-cookies, headers, session handling, etc.
+(=mix phx.gen.auth=). livetempl hands the mount the URL's values and a signed session map, and leaves
+cookies and headers to the middleware in front of the handler, with whatever
+library the application already uses.
 #+end_quote
 
 Most times, in practice, you will use both:
 
+#+name: mount-user-house-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go
-func mountUserHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := userIDFromRequest(ctx.Request)
-    if err != nil {
-        return nil, err
+func mountUserHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
     }
-    house := ctx.Request.PathValue("house")
+    house := lv.PathValue("house")
     return &Thermostat{Temperature: getUserHouseReading(userID, house)}, nil
 }
 #+end_src
@@ -321,7 +333,7 @@ And then in your mux:
 
 #+name: user-house-thermostat-route
 #+begin_src go
-mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat))
+mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat, live.WithSession(readSession)))
 #+end_src
 
 In other words, you want to read the information about a given house, as long as
@@ -399,12 +411,12 @@ package main
 import (
 	"context"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-func thermostatPageComponent(t *Thermostat) component.Component {
-	return component.Must(component.New(
+func thermostatPageComponent(t *Thermostat) live.Component {
+	return live.MustComponent(live.NewComponent(
 		thermostatPage(t).Render,
 		func(ctx context.Context) (*tree.Tree, error) {
 			return thermostatPageTree(ctx, t)

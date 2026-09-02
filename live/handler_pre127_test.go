@@ -9,14 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 )
 
 type state struct{}
 type other struct{}
 
-func page(*state) component.Component     { return component.Component{} }
+func page(*state) live.Component     { return live.Component{} }
 func mount(live.Ctx) (*state, error) { return &state{}, nil }
 
 // Rows are the contract: what Handler takes, and what it refuses.
@@ -32,7 +31,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 	}{
 		{"matching pair", page, mount, false, ""},
 		{"page is not a func", "nope", mount, true, "page"},
-		{"page takes a value", func(state) component.Component { return component.Component{} }, mount, true, "page"},
+		{"page takes a value", func(state) live.Component { return live.Component{} }, mount, true, "page"},
 		{"page returns nothing", func(*state) {}, mount, true, "page"},
 		{"mount is not a func", page, 42, true, "mount"},
 		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true, "mount"},

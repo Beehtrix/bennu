@@ -3,9 +3,7 @@
 package native_test
 
 import (
-	"context"
 	"errors"
-	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,26 +12,29 @@ import (
 	"time"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/tree"
 )
 
-// page is a scripted interpreter.Page: it records its joins, and it can
-// block, panic, fail, or return a chosen tree.
+// page is a scripted interpreter.Page: it records its joins and the Ctx
+// of the last one, and it can block, panic, fail, return a chosen tree,
+// or hold a handler until its Ctx ends.
 type page struct {
-	mu     sync.Mutex
-	urls   []string
-	inUse  atomic.Int32
-	gate   chan struct{} // non-nil: Mount waits until closed
-	panics bool
-	err    error
-	tree   *tree.Tree
+	mu      sync.Mutex
+	urls    []string
+	lv      interpreter.Ctx
+	inUse   atomic.Int32
+	gate    chan struct{} // non-nil: Mount waits until closed
+	panics  bool
+	err     error
+	tree    *tree.Tree
+	wait    bool          // HandleEvent blocks until the Ctx ends
+	entered chan struct{} // HandleEvent sends on it when it starts
 }
 
-func (p *page) Mount(_ context.Context, url string) (any, error) {
+func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	p.inUse.Add(1)
 	defer p.inUse.Add(-1)
 	if p.gate != nil {
@@ -43,7 +44,8 @@ func (p *page) Mount(_ context.Context, url string) (any, error) {
 		panic("scripted page panic")
 	}
 	p.mu.Lock()
-	p.urls = append(p.urls, url)
+	p.urls = append(p.urls, lv.URL.String())
+	p.lv = lv
 	p.mu.Unlock()
 	if p.err != nil {
 		return nil, p.err
@@ -51,18 +53,24 @@ func (p *page) Mount(_ context.Context, url string) (any, error) {
 	return p, nil
 }
 
-func (p *page) View(any) component.Component {
+func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
 	}
-	return component.Must(component.New(
-		func(context.Context, io.Writer) error { return nil },
-		func(context.Context) (*tree.Tree, error) { return t, nil },
-	))
+	return t, nil
 }
 
-func (p *page) HandleEvent(state any, _ string) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ string) (any, error) {
+	if p.entered != nil {
+		select {
+		case p.entered <- struct{}{}:
+		default:
+		}
+	}
+	if p.wait {
+		<-lv.Done()
+	}
 	return state, nil
 }
 
@@ -70,6 +78,13 @@ func (p *page) joins() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.urls)
+}
+
+// mountCtx is the Ctx the last mount received.
+func (p *page) mountCtx() interpreter.Ctx {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lv
 }
 
 // registry builds a boot function over a map, handing out one interpreter
@@ -240,7 +255,7 @@ func TestJoinRepliesWithRenderedTree(t *testing.T) {
 	c := newConn(t, registry("p", p), w)
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello"})
+	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
 	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
 	f := w.written()[0]
 	body := string(f.Payload)
@@ -255,6 +270,40 @@ func TestJoinRepliesWithRenderedTree(t *testing.T) {
 	if p.joins() != 1 || p.urls[0] != "http://x/hello" {
 		t.Fatalf("page joined %d times with %v", p.joins(), p.urls)
 	}
+}
+
+// TestLeaveUnblocksAHandler checks a leave reaches a handler still running:
+// the handler waits on its Ctx, the leave ends the Ctx, and the handler's
+// reply comes out.
+func TestLeaveUnblocksAHandler(t *testing.T) {
+	w := &sink{}
+	p := &page{wait: true, entered: make(chan struct{}, 1)}
+	c := newConn(t, registry("p", p), w)
+	defer c.Close()
+
+	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
+	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
+	c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "4", Ref: "5", Payload: []byte(`{"event":"x"}`)})
+	<-p.entered
+	if p.mountCtx().Err() != nil {
+		t.Fatal("the Ctx ended before the leave")
+	}
+	c.CloseSession("t")
+	waitFor(t, "the handler to return", func() bool { return len(w.written()) == 2 })
+}
+
+// TestCloseUnblocksAHandler checks connection teardown does the same.
+func TestCloseUnblocksAHandler(t *testing.T) {
+	w := &sink{}
+	p := &page{wait: true, entered: make(chan struct{}, 1)}
+	c := newConn(t, registry("p", p), w)
+
+	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
+	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
+	c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "4", Ref: "5", Payload: []byte(`{"event":"x"}`)})
+	<-p.entered
+	c.Close()
+	waitFor(t, "the handler to return", func() bool { return len(w.written()) == 2 })
 }
 
 // TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.

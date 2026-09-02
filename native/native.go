@@ -51,8 +51,10 @@ type Conn struct {
 }
 
 // topicWorker is one topic's process with a mailbox and the goroutine that
-// drains it, delivery order in, frames out, one message at a time.
+// drains it, delivery order in, frames out, one message at a time. It
+// keeps the interpreter so that closing the topic can end the process.
 type topicWorker struct {
+	sess *interpreter.Interpreter
 	mbox chan message.Msg
 	done chan struct{}
 }
@@ -60,9 +62,10 @@ type topicWorker struct {
 // startTopic starts one topic's process: the mailbox, and the goroutine
 // that drains it through the interpreter and writes the frames out.
 func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
-	w := &topicWorker{mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
+	w := &topicWorker{sess: sess, mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
+		defer sess.Close()
 		for m := range w.mbox {
 			for _, f := range handle(sess, m, topic) {
 				if err := c.sock.WriteFrame(f); err != nil {
@@ -106,9 +109,11 @@ func (c *Conn) Deliver(topic string, m message.Msg) {
 	}
 }
 
-// deleteTopic closes the topic's process and forgets it. Callers hold c.mu.
+// deleteTopic ends the topic's process, closes its mailbox, and forgets
+// it. Callers hold c.mu.
 func (c *Conn) deleteTopic(topic string) {
 	if w, ok := c.topics[topic]; ok {
+		w.sess.Close()
 		close(w.mbox)
 		delete(c.topics, topic)
 	}

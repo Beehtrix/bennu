@@ -1,0 +1,62 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package interpreter_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
+)
+
+// lifetimePage records the Ctx its mount received, and its handler fails.
+type lifetimePage struct{ lv interpreter.Ctx }
+
+func (p *lifetimePage) Mount(lv interpreter.Ctx) (any, error) {
+	p.lv = lv
+	return p, nil
+}
+
+func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+	return tree.New([]string{"<p>x</p>"}), nil
+}
+
+func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+	return state, errors.New("scripted failure")
+}
+
+// TestCloseCancelsTheCtx checks Close ends the Ctx the mount received, and
+// that the interpreter ignores what comes after.
+func TestCloseCancelsTheCtx(t *testing.T) {
+	p := &lifetimePage{}
+	s := interpreter.New(p)
+	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
+		t.Fatal("the join crashed")
+	}
+	if p.lv.Err() != nil {
+		t.Fatal("the Ctx ended before Close")
+	}
+	s.Close()
+	if p.lv.Err() == nil {
+		t.Fatal("Close left the Ctx running")
+	}
+	if _, dead := s.Handle(message.ClientEvent{Topic: "t"}); !dead {
+		t.Fatal("a closed interpreter handled a message")
+	}
+}
+
+// TestCrashCancelsTheCtx checks a crash ends the Ctx too.
+func TestCrashCancelsTheCtx(t *testing.T) {
+	p := &lifetimePage{}
+	s := interpreter.New(p)
+	s.Handle(message.Join{Topic: "t"})
+	frames, dead := s.Handle(message.ClientEvent{Topic: "t", Payload: []byte(`{"event":"x"}`)})
+	if !dead || len(frames) != 1 || frames[0].Event != "phx_error" {
+		t.Fatalf("a failing handler answered %+v, dead=%v; want one phx_error and dead", frames, dead)
+	}
+	if p.lv.Err() == nil {
+		t.Fatal("the crash left the Ctx running")
+	}
+}

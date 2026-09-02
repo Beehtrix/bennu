@@ -146,19 +146,17 @@ the endpoint answers at =/live/websocket=.
 package live
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -252,7 +250,7 @@ defer conn.Close()
 sock := &wsWriter{conn: conn}
 <<begin-read-event-loop>>
 	case f.Event == "phx_join":
-		claims, err :=  joinClaims(app.secret, f.Payload)
+		claims, clientURL, err := joinClaims(app.secret, f.Payload)
 		if err != nil {
 			// an unanswerable join is the client's problem; the socket
 			// stays up and the reply says nothing
@@ -264,7 +262,7 @@ sock := &wsWriter{conn: conn}
 		}
 		procs.Spawn(message.Join{
 			Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
-			PageID: claims.Path, URL: claims.URL,
+			PageID: claims.Path, URL: claims.URL, ClientURL: clientURL,
 		})
 	<<handle-heartbeat>>
 
@@ -306,19 +304,24 @@ func (w *wsWriter) WriteFrame(f channel.Frame) error {
 #+end_src
 
 The client sends the session claims in the join payload. The server verifies the
-signature, and extracts the claims.
+signature, and extracts the claims. The payload also carries the client's own
+URL, which the interpreter checks against the token's.
 
 #+name: join-claims
 #+begin_src go :tangle live/socket.go
-// joinClaims decodes a join payload and verifies the token inside it.
-func joinClaims(secret []byte, payload []byte) (sessionClaims, error) {
+// joinClaims decodes a join payload: it verifies the token inside it and
+// returns the claims beside the client's own URL, which nothing has
+// verified.
+func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
 	var body struct {
 		Session string `json:"session"`
+		URL     string `json:"url"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil {
-		return sessionClaims{}, fmt.Errorf("join payload: %w", err)
+		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
 	}
-	return verifySession(secret, body.Session)
+	claims, err := verifySession(secret, body.Session)
+	return claims, body.URL, err
 }
 #+end_src
 
@@ -364,21 +367,15 @@ render: the token names the page, and the engine holds its mount and
 its view function. The Page state chapter defines the engine and the
 interpreter.
 
-The interpreter calls =Mount=, implemented by =livePage=. =Mount= rebuilds the request
-from the dead render request URL inside the token. The mount closure then runs
-over a connected =Ctx=, so =Connected= reports true.
+The interpreter calls =Mount=, implemented by =livePage=. The interpreter builds a
+connected =Ctx= from the token's URL first, so the mount closure sees =Connected=
+report true and the dead render's path values.
 
 #+name: live-page-mount
 #+begin_src go :tangle live/socket.go
-// Mount rebuilds the dead render's request from url and builds the page
-// state over a connected Ctx.
-func (p *livePage) Mount(ctx context.Context, url string) (any, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("token url %q: %w", url, err)
-	}
-	setPathValues(req, p.path)
-	state, err := p.mount(newCtx(ctx, req, true))
+// Mount builds the page state over the interpreter's connected Ctx.
+func (p *livePage) Mount(lv Ctx) (any, error) {
+	state, err := p.mount(lv)
 	if err != nil {
 		return nil, fmt.Errorf("mount: %w", err)
 	}
@@ -388,14 +385,18 @@ func (p *livePage) Mount(ctx context.Context, url string) (any, error) {
 
 Names come from the pattern, values from the URL: each ={name}= segment
 takes the segment at its position, and a ={name...}= tail takes the joined
-rest.
+rest. =matchPath= lives in the interpreter, because the interpreter builds
+the =Ctx=, and the dead render calls the same constructor, so both runs derive
+the values one way. Nothing else calls it, so it stays unexported.
 
-#+name: set-path-values
-#+begin_src go :tangle live/socket.go
-// setPathValues matches req's path against the route pattern and fills
-// the request's path values: names from the pattern, values from the URL.
-func setPathValues(req *http.Request, pattern string) {
-	segs := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+#+name: path-values
+#+begin_src go :tangle interpreter/ctx.go
+// matchPath matches path against a route pattern: names come from the
+// pattern's wildcards, values from the path. A {name...} tail takes the
+// joined rest, and {$} takes nothing.
+func matchPath(pattern, path string) map[string]string {
+	values := map[string]string{}
+	segs := strings.Split(strings.Trim(path, "/"), "/")
 	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
 		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
 			continue
@@ -403,31 +404,67 @@ func setPathValues(req *http.Request, pattern string) {
 		name := part[1 : len(part)-1]
 		if wild, ok := strings.CutSuffix(name, "..."); ok {
 			if i < len(segs) {
-				req.SetPathValue(wild, strings.Join(segs[i:], "/"))
+				values[wild] = strings.Join(segs[i:], "/")
 			}
-			return
+			return values
 		}
 		if name != "$" && i < len(segs) {
-			req.SetPathValue(name, segs[i])
+			values[name] = segs[i]
+		}
+	}
+	return values
+}
+#+end_src
+
+#+begin_src go :tangle interpreter/ctx_test.go :exports none
+package interpreter
+
+import (
+	"maps"
+	"testing"
+)
+#+end_src
+
+TestMatchPath pins the matching rules: a wildcard takes its segment, a tail
+takes the rest, and a pattern longer than the path takes nothing. It is an
+internal test, because the matcher is.
+
+#+name: TestMatchPath
+#+begin_src go :tangle interpreter/ctx_test.go :comments org
+func TestMatchPath(t *testing.T) {
+	tests := []struct {
+		pattern, path string
+		want          map[string]string
+	}{
+		{"/houses/{house}/thermostat", "/houses/mine/thermostat", map[string]string{"house": "mine"}},
+		{"/files/{path...}", "/files/a/b", map[string]string{"path": "a/b"}},
+		{"/{$}", "/", map[string]string{}},
+		{"/houses/{house}", "/houses", map[string]string{}},
+		{"/plain", "/plain", map[string]string{}},
+	}
+	for _, tc := range tests {
+		if got := matchPath(tc.pattern, tc.path); !maps.Equal(got, tc.want) {
+			t.Errorf("matchPath(%q, %q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
 		}
 	}
 }
 #+end_src
 
 =Mount= returns the fresh state; the interpreter keeps it and hands it
-back to =Render= for the tree. The third of the page's methods,
+back to =View= for the tree. The third of the page's methods,
 =HandleEvent=, answers clicks, and the event handling chapter walks it.
 
 #+name: live-page-view
 #+begin_src go :tangle live/socket.go
-// View pairs the state with the page's markup.
-func (p *livePage) View(state any) component.Component {
-	return p.view(state)
+// View renders the state's tree through the page's markup, with the Ctx
+// as the render's context.
+func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
+	return p.view(state).RenderTree(lv)
 }
 #+end_src
 
 The interpreter finishes the
-join flow; it renders the component, builds the render tree, wraps it in the
+join flow; it takes that tree, wraps it in the
 reply, and writes the frame through the shared writer. The Page state chapter
 holds that code.
 
@@ -464,15 +501,14 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
 type greeting struct{}
 
-func greetingPage(*greeting) component.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+func greetingPage(*greeting) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
@@ -648,8 +684,8 @@ func TestMountConnectedOnJoin(t *testing.T) {
 	saw := make(chan bool, 2)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, func(ctx live.Ctx) (*greeting, error) {
-		saw <- ctx.Connected()
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.Connected()
 		return &greeting{}, nil
 	}))
 	mux.Handle(app.Socket())
@@ -681,8 +717,8 @@ func TestMountConnectedOnJoin(t *testing.T) {
 }
 #+end_src
 
-The same closure reads the value twice: the mux fills it on the dead
-render, Mount fills it on the join, and the reads must agree.
+The same closure reads the value twice: =NewCtx= fills it on both runs, from the
+mux's request URL and from the token's, and the reads must agree.
 
 TestMountPathValuesOnJoin checks the mount reads the same path value on the
 dead render and on the join.
@@ -693,8 +729,8 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	saw := make(chan string, 2)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(ctx live.Ctx) (*greeting, error) {
-		saw <- ctx.Request.PathValue("house")
+	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.PathValue("house")
 		return &greeting{}, nil
 	}))
 	mux.Handle(app.Socket())
@@ -722,6 +758,93 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 	if got := <-saw; got != "mine" {
 		t.Fatalf("the join mounted with house %q, want mine", got)
+	}
+}
+#+end_src
+
+{{{missing(The token does not carry the session to the join yet\, so the join
+assertion below fails. This is the stage's declared hole.)}}}
+
+TestSessionReachesTheJoin checks the session the dead render read reaches the
+mount on the join.
+
+#+name: TestSessionReachesTheJoin
+#+begin_src go :tangle live/join_test.go :comments org
+func TestSessionReachesTheJoin(t *testing.T) {
+	saw := make(chan string, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.Session("user")
+		return &greeting{}, nil
+	}, live.WithSession(func(*http.Request) (map[string]string, error) {
+		return map[string]string{"user": "101"}, nil
+	})))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	if got := <-saw; got != "101" {
+		t.Fatalf("the dead render mounted with user %q, want 101", got)
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-saw; got != "101" {
+		t.Fatalf("the join mounted with user %q, want 101", got)
+	}
+}
+#+end_src
+
+TestJoinURLMismatchCrashes checks a join from a URL other than the token's
+gets phx_error, so a client cannot run one page's process under another
+page's path.
+
+#+name: TestJoinURLMismatchCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestJoinURLMismatchCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/other")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
 	}
 }
 #+end_src

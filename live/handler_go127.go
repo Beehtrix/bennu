@@ -4,11 +4,7 @@
 
 package live
 
-import (
-	"net/http"
-
-	"github.com/bilus/live-templ/component"
-)
+import "net/http"
 
 // Handler serves a stateful live page at path, and returns the mux pattern to
 // register it under along with the handler itself: mux.Handle(app.Handler(...)).
@@ -17,12 +13,12 @@ import (
 // safe to repeat.
 func (app App) Handler[T any](
 	path string,
-	page func(*T) component.Component,
+	page func(*T) Component,
 	mount func(Ctx) (*T, error),
 	options ...Option,
 ) (string, http.Handler) {
 	return newPageHandler(app, path,
-		func(state any) component.Component { return page(state.(*T)) },
-		func(ctx Ctx) (any, error) { return mount(ctx) },
+		func(state any) Component { return page(state.(*T)) },
+		func(lv Ctx) (any, error) { return mount(lv) },
 		options)
 }

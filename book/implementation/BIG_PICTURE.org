@@ -93,40 +93,59 @@ A mount function can, for example, load the state from a database, or just initi
 
 There are two more types:
 
-- =Ctx= contains information about the current request and WebSocket connection.
+- =Ctx= contains information about the page's URL, the session, and WebSocket connection.
 - =Component= is a renderable piece of UI. Its =RenderHTML= method writes HTML
   to an =io.Writer=, and its =RenderTree= method returns the same HTML in a
   structured format called a "render tree".
 
-=Ctx= holds the request that produced the render. It also lets a mount tell the
-initial request (the dead render) from an active WebSocket connection. One visit
+=Ctx= holds the page's URL and the values its route matched. It also lets a mount tell the
+initial request (the dead render) from an active WebSocket connection. The
+interpreter builds one per run, so the type lives in the interpreter package,
+and =live= re-exports it under the name every mount uses. One visit
 runs mount at least twice, so guard any side effect with =Connected=.
-
-#+name: live-options
-#+begin_src go :tangle live/option.go
-package live
-
-// Option configures how a page is served.
-type Option func()
-#+end_src
 
 #+name: live-ctx
 #+begin_src go :tangle live/ctx.go
 package live
 
+import "github.com/bilus/live-templ/interpreter"
+
+// Ctx is the interpreter's Ctx: the context, the page's URL, its path
+// values, and whether a socket is open. Name its parameters lv.
+type Ctx = interpreter.Ctx
+#+end_src
+
+The interpreter's =Ctx= carries the context, the page's URL, its path values,
+and the session. =WithSession=, in the dead render chapter, registers the read
+that fills the session.
+
+#+begin_src go :tangle interpreter/ctx.go :exports none
+package interpreter
+
 import (
 	"context"
-	"net/http"
+	"net/url"
+	"strings"
 )
+#+end_src
 
-// Ctx is an enriched context.Context.
+#+name: interp-ctx
+#+begin_src go :tangle interpreter/ctx.go
+// Ctx is what a page's callbacks know about the run they serve: the
+// context, the page's URL, the route's wildcard values, the session, and
+// whether a socket is open. Its parameters are named lv, never ctx, which is a
+// context.Context.
 type Ctx struct {
 	context.Context
 
-	// Request dead-rendered the page. On a join it is rebuilt from the
-	// URL in the session token: that URL, path values re-derived from
-	// the route pattern, and nothing else.
-	Request *http.Request
+	// URL is the page's, as the dead render saw it.
+	URL *url.URL
+
+	// pathValues holds the route pattern's wildcards, matched against URL.
+	pathValues map[string]string
+
+	// session holds what the WithSession read produced at the dead render.
+	session map[string]string
 
 	connected bool
 }
@@ -135,9 +154,22 @@ type Ctx struct {
 // true on a join. Guard side effects with it.
 func (c Ctx) Connected() bool { return c.connected }
 
-// newCtx builds the Ctx for one mount run.
-func newCtx(ctx context.Context, r *http.Request, connected bool) Ctx {
-	return Ctx{Context: ctx, Request: r, connected: connected}
+// PathValue returns the value the route's {name} wildcard matched, or "".
+func (c Ctx) PathValue(name string) string { return c.pathValues[name] }
+
+// Session returns the value the WithSession read stored under key, or "".
+func (c Ctx) Session(key string) string { return c.session[key] }
+
+// NewCtx builds the Ctx for one run: the dead render passes its request's
+// URL and the session it read, and the interpreter passes the token's.
+func NewCtx(ctx context.Context, pattern string, u *url.URL, session map[string]string, connected bool) Ctx {
+	return Ctx{
+		Context:    ctx,
+		URL:        u,
+		pathValues: matchPath(pattern, u.Path),
+		session:    session,
+		connected:  connected,
+	}
 }
 #+end_src
 
@@ -145,8 +177,8 @@ func newCtx(ctx context.Context, r *http.Request, connected bool) Ctx {
 tree, the same HTML in a structured form. That tree is what makes the page
 behave like an SPA.
 
-#+begin_src go :tangle component/component.go :exports none
-package component
+#+begin_src go :tangle live/component.go :exports none
+package live
 
 import (
 	"context"
@@ -158,7 +190,7 @@ import (
 #+end_src
 
 #+name: component-type
-#+begin_src go :tangle component/component.go
+#+begin_src go :tangle live/component.go
 // Component is a renderable piece of UI.
 type Component struct {
 	renderHTML func(ctx context.Context, w io.Writer) error
@@ -166,39 +198,39 @@ type Component struct {
 }
 #+end_src
 
-=New= creates a new Component, and it requires both rendering functions. You
+=NewComponent= creates a new Component, and it requires both rendering functions. You
 will see later that a generator writes both of them from a =.templ= template.
 
 #+name: component-new
-#+begin_src go :tangle component/component.go
-// New builds a Component from its two rendering functions. Both are
+#+begin_src go :tangle live/component.go
+// NewComponent builds a Component from its two rendering functions. Both are
 // required: a component without a tree cannot serve a join.
-func New(
+func NewComponent(
 	renderHTML func(ctx context.Context, w io.Writer) error,
 	renderTree func(ctx context.Context) (*tree.Tree, error),
 ) (Component, error) {
 	if renderHTML == nil {
-		return Component{}, errors.New("component: renderHTML must not be nil")
+		return Component{}, errors.New("live: NewComponent: renderHTML must not be nil")
 	}
 	if renderTree == nil {
-		return Component{}, errors.New("component: renderTree must not be nil")
+		return Component{}, errors.New("live: NewComponent: renderTree must not be nil")
 	}
 	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 #+end_src
 
 A view function cannot return an error: =Handler= registers it as a
-=func(*T) component.Component=. =Must= is for that case, and it is the only
+=func(*T) Component=. =MustComponent= is for that case, and it is the only
 place a nil function still panics.
 
-=New= has a companion helper, =Must=, because where it is usually
+=NewComponent= has a companion helper, =MustComponent=, because where it is usually
 called{{{missing(\(in generated code\))}}} {{{revise(it is supposed to panic)}}}.
 
 #+name: component-must
-#+begin_src go :tangle component/component.go
-// Must returns the component, or panics when New refused it. Page
+#+begin_src go :tangle live/component.go
+// MustComponent returns the component, or panics when NewComponent refused it. Page
 // functions use it because their signature has no room for an error.
-func Must(c Component, err error) Component {
+func MustComponent(c Component, err error) Component {
 	if err != nil {
 		panic(err)
 	}
@@ -210,7 +242,7 @@ One of those methods is =RenderHTML=. The dead render uses it to write out the
 component's HTML.
 
 #+name: component-render-html
-#+begin_src go :tangle component/component.go
+#+begin_src go :tangle live/component.go
 // RenderHTML streams the component's markup.
 func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
 	return c.renderHTML(ctx, w)
@@ -220,7 +252,7 @@ func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
 =RenderTree=, on the other hand, generates a render tree.
 
 #+name: component-render-tree
-#+begin_src go :tangle component/component.go
+#+begin_src go :tangle live/component.go
 // RenderTree generates the render tree from the markup; the join payload
 // sent over a WebSocket is built from it.
 func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
@@ -235,8 +267,8 @@ func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
 generator writes both =renderTree= and =renderHTML=, as I mentioned above. We
 will get to that.
 
-#+begin_src go :tangle component/component_test.go :exports none
-package component_test
+#+begin_src go :tangle live/component_test.go :exports none
+package live_test
 
 import (
 	"context"
@@ -244,7 +276,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
@@ -253,16 +285,16 @@ TestNewRequiresCompleteComponent ensures that a component is complete in that it
 knows how to render both HTML bytes and its tree.
 
 #+name: TestNewRequiresCompleteComponent
-#+begin_src go :tangle component/component_test.go :comments org
+#+begin_src go :tangle live/component_test.go :comments org
 func TestNewRequiresCompleteComponent(t *testing.T) {
 	render := func(context.Context, io.Writer) error { return nil }
 	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
 
-	if _, err := component.New(nil, build); err == nil {
-		t.Error("New accepted a nil render function")
+	if _, err := live.NewComponent(nil, build); err == nil {
+		t.Error("NewComponent accepted a nil render function")
 	}
-	if _, err := component.New(render, nil); err == nil {
-		t.Error("New accepted a nil tree function")
+	if _, err := live.NewComponent(render, nil); err == nil {
+		t.Error("NewComponent accepted a nil tree function")
 	}
 }
 #+end_src
@@ -270,10 +302,10 @@ func TestNewRequiresCompleteComponent(t *testing.T) {
 TestComponent checks the component itself renders and returns the tree.
 
 #+name: TestComponent
-#+begin_src go :tangle component/component_test.go :comments org
+#+begin_src go :tangle live/component_test.go :comments org
 func TestComponent(t *testing.T) {
 	const markup = "<p>hi</p>"
-	c, err := component.New(
+	c, err := live.NewComponent(
 		func(_ context.Context, w io.Writer) error {
 			_, err := io.WriteString(w, markup)
 			return err

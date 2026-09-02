@@ -15,8 +15,8 @@ func main() {
     mux := http.NewServeMux()
     mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
 	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent, mountHouseThermostat))
-	mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat))
-	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat))
+	mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat, live.WithSession(readSession)))
+	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat, live.WithSession(readSession)))
     mux.Handle(app.Assets())
     mux.Handle(app.Socket())
 

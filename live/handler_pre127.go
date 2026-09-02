@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-
-	"github.com/bilus/live-templ/component"
 )
 
 // Handler serves a stateful live page at path: page maps the state
@@ -28,10 +26,10 @@ import (
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
-	componentType := reflect.TypeFor[component.Component]()
+	componentType := reflect.TypeFor[Component]()
 	if pt.Kind() != reflect.Func || pt.NumIn() != 1 || pt.NumOut() != 1 ||
 	    pt.Out(0) != componentType || pt.In(0).Kind() != reflect.Pointer {
-	    panic(fmt.Sprintf("live: Handler: page must be func(*T) component.Component, got %T", page))
+	    panic(fmt.Sprintf("live: Handler: page must be func(*T) live.Component, got %T", page))
 	}
 	stateType := pt.In(0) // *T
 	
@@ -42,11 +40,11 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 	    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
 	        stateType, mount))
 	}
-	view := func(state any) component.Component {
-		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(component.Component)
+	view := func(state any) Component {
+		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(Component)
 	}
-	mountFn := func(ctx Ctx) (any, error) {
-		out := mv.Call([]reflect.Value{reflect.ValueOf(ctx)})
+	mountFn := func(lv Ctx) (any, error) {
+		out := mv.Call([]reflect.Value{reflect.ValueOf(lv)})
 		var err error
 		if !out[1].IsNil() {
 			err = out[1].Interface().(error)

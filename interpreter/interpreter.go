@@ -9,50 +9,58 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"runtime/debug"
 
 	"github.com/bilus/live-templ/channel"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
 // Page is a live page definition, stateless and shared by every process
-// on its route. Mount builds a fresh state over url, the dead render's
-// URL; View pairs a state with its component; HandleEvent returns the
-// state for the next render.
+// on its route. Mount builds a fresh state over the run's Ctx; View
+// renders a state's tree; HandleEvent returns the state for the next
+// render.
 type Page interface {
-	Mount(ctx context.Context, url string) (any, error)
-	View(state any) component.Component
-	HandleEvent(state any, name string) (any, error)
+	Mount(lv Ctx) (any, error)
+	View(lv Ctx, state any) (*tree.Tree, error)
+	HandleEvent(lv Ctx, state any, name string) (any, error)
 }
 
 const liveviewVersion = "1.2.8"
 
-// Interpreter evaluates one page process's messages. Handle runs serially,
+// Interpreter evaluates a live page process's messages. Handle runs serially,
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
-	page    Page
+	page Page
+	// ctx is the process's context. crash and Close cancel it, so a
+	// handler can stop its I/O when the process ends.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// lv is built at the join over ctx and reused by every event.
+	lv      Ctx
 	state   any
 	tree    *tree.Tree
 	joinRef string
-	dead    bool
 }
 
-// New builds the interpreter over one page definition.
-func New(p Page) *Interpreter { return &Interpreter{page: p} }
+// New creates a new [Interpreter].
+func New(p Page) *Interpreter {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Interpreter{page: p, ctx: ctx, cancel: cancel}
+}
 
 // Handle consumes one message and returns the frames to write, plus
-// whether the interpreter is now dead.
+// whether the process is now dead: crashed, or closed.
 func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
-	if s.dead {
+	if s.dead() {
 		return nil, true
 	}
 	switch m := m.(type) {
 	case message.Join:
-		return s.join(m), s.dead
+		return s.join(m), s.dead()
 	case message.ClientEvent:
-		return s.event(m), s.dead
+		return s.event(m), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
@@ -65,12 +73,21 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
 	var out []channel.Frame
 	err := guard(func() error {
-		state, err := s.page.Mount(context.Background(), j.URL)
+		u, err := url.Parse(j.URL)
+		if err != nil {
+			return fmt.Errorf("token url %q: %w", j.URL, err)
+		}
+		if err := checkClientURL(u, j.ClientURL); err != nil {
+			return err
+		}
+		// The token carries no session yet, so a join sees an empty one.
+		s.lv = NewCtx(s.ctx, j.PageID, u, nil, true)
+		state, err := s.page.Mount(s.lv)
 		if err != nil {
 			return err
 		}
 		s.state = state
-		t, err := s.page.View(state).RenderTree(context.Background())
+		t, err := s.page.View(s.lv, state)
 		if err != nil {
 			return err
 		}
@@ -88,10 +105,25 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 	return out
 }
 
-// crash logs the reason, goes dead, and pushes phx_error on the topic.
+// checkClientURL compares the URL the client joined with against the
+// token's. The token's is signed and the client's is not, so the two must
+// agree before anything runs.
+func checkClientURL(token *url.URL, client string) error {
+	c, err := url.Parse(client)
+	if err != nil {
+		return fmt.Errorf("join url %q: %w", client, err)
+	}
+	if c.RequestURI() != token.RequestURI() {
+		return fmt.Errorf("join url %q does not match the token's %q", c.RequestURI(), token.RequestURI())
+	}
+	return nil
+}
+
+// crash logs the reason, cancels the process's context, and pushes
+// phx_error on the topic.
 func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
 	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
-	s.dead = true
+	s.cancel()
 	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
 }
 
@@ -105,6 +137,14 @@ func guard(f func() error) (err error) {
 	return f()
 }
 
+// Close ends the process from any goroutine: its context is cancelled, so
+// a running handler can stop its I/O, and every later message is ignored.
+// Closing twice is harmless.
+func (s *Interpreter) Close() { s.cancel() }
+
+// dead reports whether the process has ended, by a crash or by Close.
+func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
+
 // event runs the named handler and answers with the slots whose values changed.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
@@ -116,12 +156,12 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 		if err := json.Unmarshal(m.Payload, &body); err != nil {
 			return fmt.Errorf("event payload: %w", err)
 		}
-		state, err := s.page.HandleEvent(s.state, body.Event)
+		state, err := s.page.HandleEvent(s.lv, s.state, body.Event)
 		if err != nil {
 			return err
 		}
 		s.state = state
-		next, err := s.page.View(state).RenderTree(context.Background())
+		next, err := s.page.View(s.lv, state)
 		if err != nil {
 			return err
 		}

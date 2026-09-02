@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/interpreter"
 )
 
 // newPageHandler is the actual handler implementation shared by the generic
@@ -17,47 +17,55 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	view func(any) component.Component,
+	view func(any) Component,
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
 	page := &livePage{path: path, mount: mount, view: view}
+	for _, opt := range options {
+		opt(page)
+	}
 	app.engine.Register(path, page)
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		inner, err := render(page, newCtx(r.Context(), r, false))
+		session, err := page.readSession(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		inner, err := render(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		// The token is the session: it names the route to boot and the URL
 		// mount saw. No record of this render stays on the server.
-		session := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
+		token := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String()})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
-		_, _ = io.WriteString(w, layout(container(pageID(path), session, inner)))
+		_, _ = io.WriteString(w, layout(container(pageID(path), token, inner)))
 	})
 }
 
 // mountPage mounts the page and returns the component for this run. Mount runs
 // on the GET, on the join, and on every reconnect, so it must be safe to call
-// twice. Use ctx.Connected, which returns true if the WebSocket connection is
+// twice. Use lv.Connected, which returns true if the WebSocket connection is
 // open, to tell a dead render from join.
-func mountPage(p *livePage, ctx Ctx) (component.Component, error) {
-	state, err := p.mount(ctx)
+func mountPage(p *livePage, lv Ctx) (Component, error) {
+	state, err := p.mount(lv)
 	if err != nil {
-		return component.Component{}, fmt.Errorf("mount: %w", err)
+		return Component{}, fmt.Errorf("mount: %w", err)
 	}
 	return p.view(state), nil
 }
 
 // render mounts the page and renders its markup.
-func render(p *livePage, ctx Ctx) (string, error) {
-	c, err := mountPage(p, ctx)
+func render(p *livePage, lv Ctx) (string, error) {
+	c, err := mountPage(p, lv)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	if err := c.RenderHTML(ctx, &b); err != nil {
+	if err := c.RenderHTML(lv, &b); err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
 	return b.String(), nil

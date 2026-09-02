@@ -16,15 +16,14 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
 type greeting struct{}
 
-func greetingPage(*greeting) component.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+func greetingPage(*greeting) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
@@ -174,8 +173,8 @@ func TestMountConnectedOnJoin(t *testing.T) {
 	saw := make(chan bool, 2)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, func(ctx live.Ctx) (*greeting, error) {
-		saw <- ctx.Connected()
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.Connected()
 		return &greeting{}, nil
 	}))
 	mux.Handle(app.Socket())
@@ -212,8 +211,8 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	saw := make(chan string, 2)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(ctx live.Ctx) (*greeting, error) {
-		saw <- ctx.Request.PathValue("house")
+	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.PathValue("house")
 		return &greeting{}, nil
 	}))
 	mux.Handle(app.Socket())
@@ -244,6 +243,82 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 }
 
+// TestSessionReachesTheJoin checks the session the dead render read reaches the
+// mount on the join.
+func TestSessionReachesTheJoin(t *testing.T) {
+	saw := make(chan string, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.Session("user")
+		return &greeting{}, nil
+	}, live.WithSession(func(*http.Request) (map[string]string, error) {
+		return map[string]string{"user": "101"}, nil
+	})))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	if got := <-saw; got != "101" {
+		t.Fatalf("the dead render mounted with user %q, want 101", got)
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-saw; got != "101" {
+		t.Fatalf("the join mounted with user %q, want 101", got)
+	}
+}
+
+// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
+// gets phx_error, so a client cannot run one page's process under another
+// page's path.
+func TestJoinURLMismatchCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/other")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
+	}
+}
+
 type clicker struct {
 	clicked chan string
 	Pings   int
@@ -254,9 +329,9 @@ func (c *clicker) Ping() {
 	c.clicked <- "Ping"
 }
 
-func clickerPage(c *clicker) component.Component {
+func clickerPage(c *clicker) live.Component {
 	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, markup)
 		return err
 	}, func(context.Context) (*tree.Tree, error) {

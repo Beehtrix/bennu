@@ -2,13 +2,17 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+    "errors"
+
+    "github.com/bilus/live-templ/live"
+)
 
 type Thermostat struct {
     Temperature int
 }
 
-func mountThermostat(ctx live.Ctx) (*Thermostat, error) {
+func mountThermostat(lv live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: 70}, nil
 }
 
@@ -16,24 +20,24 @@ func (t *Thermostat) IncTemperature() {
     t.Temperature++
 }
 
-func mountHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
-    house := ctx.Request.PathValue("house")
+func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+    house := lv.PathValue("house")
     return &Thermostat{Temperature: getHouseReading(house)}, nil
 }
 
-func mountUserThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := userIDFromRequest(ctx.Request)
-    if err != nil {
-        return nil, err
+func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
     }
     return &Thermostat{Temperature: getUserReading(userID)}, nil
 }
 
-func mountUserHouseThermostat(ctx live.Ctx) (*Thermostat, error) {
-    userID, err := userIDFromRequest(ctx.Request)
-    if err != nil {
-        return nil, err
+func mountUserHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
     }
-    house := ctx.Request.PathValue("house")
+    house := lv.PathValue("house")
     return &Thermostat{Temperature: getUserHouseReading(userID, house)}, nil
 }
