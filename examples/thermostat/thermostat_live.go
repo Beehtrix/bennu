@@ -9,7 +9,7 @@ import (
 )
 
 func thermostatPageTree(_ context.Context, t *Thermostat) (*tree.Tree, error) {
-	livegenTree := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button>"})
-	livegenTree.Set(0, tree.Text(t.Temperature))
-	return livegenTree, nil
+	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button>"})
+	t_g1.Set(0, tree.Text(t.Temperature))
+	return t_g1, nil
 }

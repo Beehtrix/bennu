@@ -10,6 +10,21 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 )
 
+// TestScope checks the numbering: two names for one base, and a separate count
+// per base.
+func TestScope(t *testing.T) {
+	s := newScope()
+	if got := s.fresh("t"); got != "t_g1" {
+		t.Errorf("the first t is %s, want t_g1", got)
+	}
+	if got := s.fresh("t"); got != "t_g2" {
+		t.Errorf("the second t is %s, want t_g2", got)
+	}
+	if got := s.fresh("i"); got != "i_g1" {
+		t.Errorf("a second base is %s, want i_g1", got)
+	}
+}
+
 // TestEmitTree checks the statics for an accepted template, and the error when it
 // encounters an unsupported node.
 func TestEmitTree(t *testing.T) {
@@ -22,8 +37,8 @@ func TestEmitTree(t *testing.T) {
 		{"one element", "templ p() {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
 		{"nested elements", "templ p() {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
 		{"constant attribute", "templ p() {\n\t<div id=\"x\">hi</div>\n}", `"<div id=\"x\">hi</div>"`, ""},
-		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `livegenTree.Set(0, tree.Text(s))`, ""},
-		{"a parameter named like the local", "templ p(t *T) {\n\t<h1>{ t.N }</h1>\n}", `livegenTree := tree.New`, ""},
+		{"one slot", "templ p() {\n\t<h1>{ s }</h1>\n}", `t_g1.Set(0, tree.Text(s))`, ""},
+		{"a parameter named t", "templ p(t *T) {\n\t<h1>{ t.N }</h1>\n}", `t_g1 := tree.New`, ""},
 		{"slot splits the statics", "templ p() {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
 		{"parameters reach the signature", "templ p(n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(_ context.Context, n int)`, ""},
 		{"live.On folds into the statics", "templ p(c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},

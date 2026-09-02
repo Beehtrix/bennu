@@ -9,7 +9,7 @@ import (
 )
 
 func counterPageTree(_ context.Context, c *counter) (*tree.Tree, error) {
-	livegenTree := tree.New([]string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"Dec\">-</button> <button phx-click=\"Inc\">+</button></div>"})
-	livegenTree.Set(0, tree.Text(c.Count))
-	return livegenTree, nil
+	t_g1 := tree.New([]string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"Dec\">-</button> <button phx-click=\"Inc\">+</button></div>"})
+	t_g1.Set(0, tree.Text(c.Count))
+	return t_g1, nil
 }
