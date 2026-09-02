@@ -1,33 +1,20 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package generator
+package generator_test
 
 import (
-	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/generator"
 )
 
-// TestScope checks the numbering: two names for one base, and a separate count
-// per base.
-func TestScope(t *testing.T) {
-	s := newScope()
-	if got := s.fresh("t"); got != "t_g1" {
-		t.Errorf("the first t is %s, want t_g1", got)
-	}
-	if got := s.fresh("t"); got != "t_g2" {
-		t.Errorf("the second t is %s, want t_g2", got)
-	}
-	if got := s.fresh("i"); got != "i_g1" {
-		t.Errorf("a second base is %s, want i_g1", got)
-	}
-}
-
-// TestEmitTree checks the statics for an accepted template, and the error when it
+// TestGenerate writes each row's template into a directory of its own, runs
+// livegen over it, and checks the statics for an accepted template, and the error when it
 // encounters an unsupported node.
-func TestEmitTree(t *testing.T) {
+func TestGenerate(t *testing.T) {
 	tests := []struct {
 		name     string
 		template string
@@ -49,15 +36,16 @@ func TestEmitTree(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tf, err := parser.ParseString("package main\n\n" + tc.template + "\n")
-			if err != nil {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "p.templ")
+			src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + tc.template + "\n"
+			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			var b bytes.Buffer
-			err = emitTree(&b, tf.Nodes[0].(*parser.HTMLTemplate))
+			err := generator.Generate(path)
 			if tc.refuses != "" {
 				if err == nil {
-					t.Fatalf("livegen accepted %s and wrote %s", tc.name, b.String())
+					t.Fatalf("livegen accepted %s", tc.name)
 				}
 				if !strings.Contains(err.Error(), tc.refuses) {
 					t.Fatalf("refused with %v, want a reason naming %s", err, tc.refuses)
@@ -67,8 +55,12 @@ func TestEmitTree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(b.String(), tc.want) {
-				t.Fatalf("statics %s, want %s", b.String(), tc.want)
+			out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(out), tc.want) {
+				t.Fatalf("livegen wrote %s, want %s", out, tc.want)
 			}
 		})
 	}

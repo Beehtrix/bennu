@@ -87,9 +87,9 @@ func mountCounter(live.Ctx) (*counter, error) {
 }
 
 // The buttons name these two handlers.
-func (c *counter) Inc() { c.Count++ }
+func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 
-func (c *counter) Dec() { c.Count-- }
+func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 
 func counterComponent(c *counter) live.Component {
 	return live.MustComponent(live.NewComponent(

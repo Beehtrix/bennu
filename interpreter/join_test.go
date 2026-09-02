@@ -1,15 +1,17 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package interpreter
+package interpreter_test
 
 import (
-	"net/url"
 	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 
-// TestCheckClientURL pins the comparison: path and query must match, the
+// TestJoinChecksTheClientURL pins the comparison through a join: path and query must match, the
 // fragment does not count, and a URL that does not parse is a mismatch.
-func TestCheckClientURL(t *testing.T) {
+func TestJoinChecksTheClientURL(t *testing.T) {
 	tests := []struct {
 		token, client string
 		ok            bool
@@ -23,12 +25,13 @@ func TestCheckClientURL(t *testing.T) {
 		{"/hello", "://bad", false},
 	}
 	for _, tc := range tests {
-		u, err := url.Parse(tc.token)
-		if err != nil {
-			t.Fatal(err)
+		s := interpreter.New(&lifetimePage{})
+		frames, dead := s.Handle(message.Join{Topic: "t", URL: tc.token, ClientURL: tc.client})
+		if got := !dead; got != tc.ok {
+			t.Errorf("join with token %q and client %q accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
 		}
-		if got := checkClientURL(u, tc.client) == nil; got != tc.ok {
-			t.Errorf("checkClientURL(%q, %q) accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
+		if !tc.ok && (len(frames) != 1 || frames[0].Event != "phx_error") {
+			t.Errorf("join with token %q and client %q answered %+v, want one phx_error", tc.token, tc.client, frames)
 		}
 	}
 }

@@ -54,17 +54,21 @@ dead render can still answer the join. A reconnect therefore works, even if
 there are several servers behind a load balancer without session affinity.
 
 The server encodes the claims, appends an HMAC over them, and joins the two
-with a dot. The client stores the result and treats it as opaque.
+with a dot. An encoding failure is an error, and the handler answers it with
+a 500, as it answers a failed mount. The client stores the result and treats it as opaque.
 
 #+name: sign-session
 #+begin_src go :tangle live/session.go
 // signSession encodes the claims and signs them with the App's secret.
-func signSession(secret []byte, c sessionClaims) string {
-	payload, _ := json.Marshal(c)
+func signSession(secret []byte, c sessionClaims) (string, error) {
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return "", fmt.Errorf("session claims: %w", err)
+	}
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(payload)
 	enc := base64.RawURLEncoding
-	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil))
+	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil)), nil
 }
 #+end_src
 

@@ -18,7 +18,7 @@ import (
 )
 
 // Page is a live page definition, stateless and shared by every process
-// on its route. Mount builds a fresh state over the run's Ctx; View
+// on its route. Mount builds a fresh state over the process's Ctx; View
 // renders a state's tree; HandleEvent returns the state for the next
 // render.
 type Page interface {

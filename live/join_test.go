@@ -319,12 +319,114 @@ func TestSessionReachesTheJoin(t *testing.T) {
 	}
 }
 
+// ctxProbe is a page state with one handler of the right shape, which
+// records the Ctx it received, and one handler of the wrong shape.
+type ctxProbe struct{ saw chan string }
+
+func (p *ctxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+
+func (p *ctxProbe) Niladic() {}
+
+func ctxProbePage(*ctxProbe) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>probe</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>probe</p>"}), nil
+	}))
+}
+
+// probeJoined dead-renders path, joins it over a socket, and returns the
+// connection and the page id, ready for an event.
+func probeJoined(t *testing.T, srv *httptest.Server, path string) (*websocket.Conn, string) {
+	t.Helper()
+	id, session := deadRender(t, srv.URL+path)
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+path)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	return conn, id
+}
+
+// replyEvent is the event name of the next frame the connection reads.
+func replyEvent(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	return string(frame[3])
+}
+
+// TestHandlerReceivesTheCtx checks the handler gets the process's =lv=: the
+// route has a wildcard, and the handler reads it.
+func TestHandlerReceivesTheCtx(t *testing.T) {
+	saw := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/houses/{house}/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
+		return &ctxProbe{saw: saw}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/houses/mine/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the handler saw house %q, want mine", got)
+	}
+}
+
+// TestNiladicHandlerCrashes checks a handler of another shape crashes the
+// process instead of running.
+func TestNiladicHandlerCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
+		return &ctxProbe{saw: make(chan string, 1)}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Niladic","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("a niladic handler answered %s, want phx_error", got)
+	}
+}
+
 type clicker struct {
 	clicked chan string
 	Pings   int
 }
 
-func (c *clicker) Ping() {
+func (c *clicker) Ping(lv live.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }

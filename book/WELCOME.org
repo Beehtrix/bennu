@@ -365,11 +365,11 @@ example, to react to a click on a button, you would render the element:
 <button phx-click={ live.On(t.IncTemperature) }>+</button>
 #+end_src
 
-Then on the server, the binding is handled by the referenced method:
+Then on the server, the binding is handled by the referenced method.
 
 #+name: thermostat-inc-temperature
 #+begin_src go
-func (t *Thermostat) IncTemperature() {
+func (t *Thermostat) IncTemperature(lv live.Ctx) {
     t.Temperature++
 }
 #+end_src

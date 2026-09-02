@@ -134,6 +134,6 @@ func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
 
 // HandleEvent runs the named handler over the state and returns the
 // state for the next render.
-func (p *livePage) HandleEvent(_ Ctx, state any, name string) (any, error) {
-	return state, dispatch(state, name)
+func (p *livePage) HandleEvent(lv Ctx, state any, name string) (any, error) {
+	return state, dispatch(lv, state, name)
 }

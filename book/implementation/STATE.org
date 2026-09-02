@@ -97,7 +97,7 @@ import (
 )
 
 // Page is a live page definition, stateless and shared by every process
-// on its route. Mount builds a fresh state over the run's Ctx; View
+// on its route. Mount builds a fresh state over the process's Ctx; View
 // renders a state's tree; HandleEvent returns the state for the next
 // render.
 type Page interface {
@@ -227,20 +227,22 @@ func checkClientURL(token *url.URL, client string) error {
 #+end_src
 
 #+begin_src go :tangle interpreter/join_test.go :exports none
-package interpreter
+package interpreter_test
 
 import (
-	"net/url"
 	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 #+end_src
 
-TestCheckClientURL pins the comparison: path and query must match, the
+TestJoinChecksTheClientURL pins the comparison through a join: path and query must match, the
 fragment does not count, and a URL that does not parse is a mismatch.
 
-#+name: TestCheckClientURL
+#+name: TestJoinChecksTheClientURL
 #+begin_src go :tangle interpreter/join_test.go :comments org
-func TestCheckClientURL(t *testing.T) {
+func TestJoinChecksTheClientURL(t *testing.T) {
 	tests := []struct {
 		token, client string
 		ok            bool
@@ -254,12 +256,13 @@ func TestCheckClientURL(t *testing.T) {
 		{"/hello", "://bad", false},
 	}
 	for _, tc := range tests {
-		u, err := url.Parse(tc.token)
-		if err != nil {
-			t.Fatal(err)
+		s := interpreter.New(&lifetimePage{})
+		frames, dead := s.Handle(message.Join{Topic: "t", URL: tc.token, ClientURL: tc.client})
+		if got := !dead; got != tc.ok {
+			t.Errorf("join with token %q and client %q accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
 		}
-		if got := checkClientURL(u, tc.client) == nil; got != tc.ok {
-			t.Errorf("checkClientURL(%q, %q) accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
+		if !tc.ok && (len(frames) != 1 || frames[0].Event != "phx_error") {
+			t.Errorf("join with token %q and client %q answered %+v, want one phx_error", tc.token, tc.client, frames)
 		}
 	}
 }
@@ -491,13 +494,13 @@ topic can end the process from the read loop.
 // mailboxSize bounds one process's buffered messages.
 const mailboxSize = 64
 
-// Boot turns a verified page id into a fresh interpreter for one
+// BootFn turns a verified page id into a fresh interpreter for one
 // process. The engine supplies it and resolves ids against its registry.
-type Boot func(pageID string) (*interpreter.Interpreter, error)
+type BootFn func(pageID string) (*interpreter.Interpreter, error)
 
 // NewConn binds one client connection to the processes started by boot.
 // A nil boot or socket is a wiring bug, reported as an error.
-func NewConn(boot Boot, s Socket) (*Conn, error) {
+func NewConn(boot BootFn, s Socket) (*Conn, error) {
 	if boot == nil {
 		return nil, errors.New("native: boot must not be nil")
 	}
@@ -510,7 +513,7 @@ func NewConn(boot Boot, s Socket) (*Conn, error) {
 // Conn is one client connection's set of processes. Frames from them go
 // through the writer given to NewConn, in emission order per process.
 type Conn struct {
-	boot Boot
+	boot BootFn
 	sock Socket
 
 	mu     sync.Mutex
@@ -740,10 +743,11 @@ func (p *page) mountCtx() interpreter.Ctx {
 }
 #+end_src
 
+#+name: native-test-helpers
 #+begin_src go :tangle native/native_test.go
 // registry builds a boot function over a map, handing out one interpreter
 // per boot call so a rejoin gets a fresh one.
-func registry(id string, ps ...*page) native.Boot {
+func registry(id string, ps ...*page) native.BootFn {
 	var mu sync.Mutex
 	q := ps
 	return func(got string) (*interpreter.Interpreter, error) {
@@ -783,7 +787,7 @@ func (w *sink) written() []channel.Frame {
 	return append([]channel.Frame(nil), w.frames...)
 }
 
-func newConn(t *testing.T, boot native.Boot, s native.Socket) *native.Conn {
+func newConn(t *testing.T, boot native.BootFn, s native.Socket) *native.Conn {
 	t.Helper()
 	c, err := native.NewConn(boot, s)
 	if err != nil {

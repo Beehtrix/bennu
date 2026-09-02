@@ -129,31 +129,145 @@ state for the next render.
 #+begin_src go :tangle live/socket.go
 // HandleEvent runs the named handler over the state and returns the
 // state for the next render.
-func (p *livePage) HandleEvent(_ Ctx, state any, name string) (any, error) {
-	return state, dispatch(state, name)
+func (p *livePage) HandleEvent(lv Ctx, state any, name string) (any, error) {
+	return state, dispatch(lv, state, name)
 }
 #+end_src
 
-The =dispatch= function is =On='s counterpart. =On= turns a method into its
-wire name at render; =dispatch= turns the wire name back into a method call
-on the state. Both use the same reflection, so the two ends agree on the
-string. A name with no method, or a handler with parameters, is an error,
-and the interpreter turns that error into a crash.
+The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name
+at render; =dispatch= turns the wire name back into a method call on the state.
+The compiler ensures consistency (if the corresponding method is not found, the
+page's process will crash).
+
+=Ctx= contains =context.Context=, canceled when the live page's process ends.
 
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
-// dispatch resolves name to an exported niladic method on state and
-// calls it.
-func dispatch(state any, name string) error {
+// dispatch resolves name to an exported method on state that takes the
+// Ctx and nothing else, and calls it with lv.
+func dispatch(lv Ctx, state any, name string) error {
 	m := reflect.ValueOf(state).MethodByName(name)
 	if !m.IsValid() {
 		return fmt.Errorf("live: no handler %q on %T", name, state)
 	}
-	if m.Type().NumIn() != 0 {
-		return fmt.Errorf("live: handler %s must take no arguments", name)
+	if t := m.Type(); t.NumIn() != 1 || t.In(0) != reflect.TypeFor[Ctx]() {
+		return fmt.Errorf("live: handler %s must take a live.Ctx and nothing else", name)
 	}
-	m.Call(nil)
+	m.Call([]reflect.Value{reflect.ValueOf(lv)})
 	return nil
+}
+#+end_src
+
+
+#+begin_src go :tangle live/join_test.go :exports none
+// ctxProbe is a page state with one handler of the right shape, which
+// records the Ctx it received, and one handler of the wrong shape.
+type ctxProbe struct{ saw chan string }
+
+func (p *ctxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+
+func (p *ctxProbe) Niladic() {}
+
+func ctxProbePage(*ctxProbe) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>probe</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>probe</p>"}), nil
+	}))
+}
+
+// probeJoined dead-renders path, joins it over a socket, and returns the
+// connection and the page id, ready for an event.
+func probeJoined(t *testing.T, srv *httptest.Server, path string) (*websocket.Conn, string) {
+	t.Helper()
+	id, session := deadRender(t, srv.URL+path)
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+path)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	return conn, id
+}
+
+// replyEvent is the event name of the next frame the connection reads.
+func replyEvent(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	return string(frame[3])
+}
+#+end_src
+
+TestHandlerReceivesTheCtx checks the handler gets the process's =lv=: the
+route has a wildcard, and the handler reads it.
+
+#+name: TestHandlerReceivesTheCtx
+#+begin_src go :tangle live/join_test.go :comments org
+func TestHandlerReceivesTheCtx(t *testing.T) {
+	saw := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/houses/{house}/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
+		return &ctxProbe{saw: saw}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/houses/mine/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the handler saw house %q, want mine", got)
+	}
+}
+#+end_src
+
+TestNiladicHandlerCrashes checks a handler of another shape crashes the
+process instead of running.
+
+#+name: TestNiladicHandlerCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestNiladicHandlerCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
+		return &ctxProbe{saw: make(chan string, 1)}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Niladic","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("a niladic handler answered %s, want phx_error", got)
+	}
 }
 #+end_src
 
@@ -388,7 +502,7 @@ type clicker struct {
 	Pings   int
 }
 
-func (c *clicker) Ping() {
+func (c *clicker) Ping(lv live.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }

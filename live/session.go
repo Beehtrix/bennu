@@ -20,12 +20,15 @@ type sessionClaims struct {
 }
 
 // signSession encodes the claims and signs them with the App's secret.
-func signSession(secret []byte, c sessionClaims) string {
-	payload, _ := json.Marshal(c)
+func signSession(secret []byte, c sessionClaims) (string, error) {
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return "", fmt.Errorf("session claims: %w", err)
+	}
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(payload)
 	enc := base64.RawURLEncoding
-	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil))
+	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil)), nil
 }
 
 // verifySession checks the signature and returns the claims it protects.

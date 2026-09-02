@@ -89,7 +89,7 @@ func (p *page) mountCtx() interpreter.Ctx {
 
 // registry builds a boot function over a map, handing out one interpreter
 // per boot call so a rejoin gets a fresh one.
-func registry(id string, ps ...*page) native.Boot {
+func registry(id string, ps ...*page) native.BootFn {
 	var mu sync.Mutex
 	q := ps
 	return func(got string) (*interpreter.Interpreter, error) {
@@ -129,7 +129,7 @@ func (w *sink) written() []channel.Frame {
 	return append([]channel.Frame(nil), w.frames...)
 }
 
-func newConn(t *testing.T, boot native.Boot, s native.Socket) *native.Conn {
+func newConn(t *testing.T, boot native.BootFn, s native.Socket) *native.Conn {
 	t.Helper()
 	c, err := native.NewConn(boot, s)
 	if err != nil {

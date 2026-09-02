@@ -16,7 +16,7 @@ func mountThermostat(lv live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: 70}, nil
 }
 
-func (t *Thermostat) IncTemperature() {
+func (t *Thermostat) IncTemperature(lv live.Ctx) {
     t.Temperature++
 }
 

@@ -21,16 +21,16 @@ func On(f any) string {
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
 }
 
-// dispatch resolves name to an exported niladic method on state and
-// calls it.
-func dispatch(state any, name string) error {
+// dispatch resolves name to an exported method on state that takes the
+// Ctx and nothing else, and calls it with lv.
+func dispatch(lv Ctx, state any, name string) error {
 	m := reflect.ValueOf(state).MethodByName(name)
 	if !m.IsValid() {
 		return fmt.Errorf("live: no handler %q on %T", name, state)
 	}
-	if m.Type().NumIn() != 0 {
-		return fmt.Errorf("live: handler %s must take no arguments", name)
+	if t := m.Type(); t.NumIn() != 1 || t.In(0) != reflect.TypeFor[Ctx]() {
+		return fmt.Errorf("live: handler %s must take a live.Ctx and nothing else", name)
 	}
-	m.Call(nil)
+	m.Call([]reflect.Value{reflect.ValueOf(lv)})
 	return nil
 }

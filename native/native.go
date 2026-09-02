@@ -24,13 +24,13 @@ type Socket interface {
 // mailboxSize bounds one process's buffered messages.
 const mailboxSize = 64
 
-// Boot turns a verified page id into a fresh interpreter for one
+// BootFn turns a verified page id into a fresh interpreter for one
 // process. The engine supplies it and resolves ids against its registry.
-type Boot func(pageID string) (*interpreter.Interpreter, error)
+type BootFn func(pageID string) (*interpreter.Interpreter, error)
 
 // NewConn binds one client connection to the processes started by boot.
 // A nil boot or socket is a wiring bug, reported as an error.
-func NewConn(boot Boot, s Socket) (*Conn, error) {
+func NewConn(boot BootFn, s Socket) (*Conn, error) {
 	if boot == nil {
 		return nil, errors.New("native: boot must not be nil")
 	}
@@ -43,7 +43,7 @@ func NewConn(boot Boot, s Socket) (*Conn, error) {
 // Conn is one client connection's set of processes. Frames from them go
 // through the writer given to NewConn, in emission order per process.
 type Conn struct {
-	boot Boot
+	boot BootFn
 	sock Socket
 
 	mu     sync.Mutex
