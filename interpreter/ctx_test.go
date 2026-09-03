@@ -3,7 +3,6 @@
 package interpreter_test
 
 import (
-	"context"
 	"net/url"
 	"testing"
 
@@ -24,7 +23,7 @@ func TestPathValue(t *testing.T) {
 		{"/plain", "/plain", "x", ""},
 	}
 	for _, tc := range tests {
-		lv := interpreter.NewCtx(context.Background(), tc.pattern, &url.URL{Path: tc.path}, nil, true)
+		lv := interpreter.NewCtx(t.Context(), tc.pattern, &url.URL{Path: tc.path}, nil, true)
 		if got := lv.PathValue(tc.name); got != tc.want {
 			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", tc.name, tc.pattern, tc.path, got, tc.want)
 		}

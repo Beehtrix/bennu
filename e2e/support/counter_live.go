@@ -3,12 +3,11 @@
 package main
 
 import (
-	"context"
-
+	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-func counterPageTree(_ context.Context, c *counter) (*tree.Tree, error) {
+func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"Dec\">-</button> <button phx-click=\"Inc\">+</button></div>"})
 	t_g1.Set(0, tree.Text(c.Count))
 	return t_g1, nil

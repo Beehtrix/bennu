@@ -8,16 +8,16 @@ import (
 	"strings"
 )
 
-// Ctx is what a page's callbacks know about the live page's process, or
-// about the dead render that precedes it: the context, the page's URL, the
-// route's wildcard values, the session, and whether a socket is open.
+// Ctx is what a page's callbacks know about the live page's process, in
+// addition to its state struct.
 type Ctx struct {
 	context.Context
 
-	// URL is the page's, as the dead render saw it.
+	// URL is the page's original URL from the dead render.
 	URL *url.URL
 
-	// pathValues holds the route pattern's wildcards, matched against URL.
+	// pathValues holds the route pattern's wildcards, coming from
+	// http.Request.PathValue.
 	pathValues map[string]string
 
 	// session holds the session values by key.
@@ -26,8 +26,8 @@ type Ctx struct {
 	connected bool
 }
 
-// Connected reports whether a socket is open: false on the dead render,
-// true on a join. Guard side effects with it.
+// Connected reports whether a socket is open: false on the dead render, true on
+// a join, in event handlers etc. Guard expensive side effects with it in mount.
 func (c Ctx) Connected() bool { return c.connected }
 
 // PathValue returns the value the route's {name} wildcard matched, or "".
@@ -39,8 +39,14 @@ func (c Ctx) Session(key string) string { return c.session[key] }
 
 // NewCtx builds the Ctx for a live page's process, or for the dead render:
 // the dead render passes its request's URL and the session it read, and the
-// interpreter passes the token's.
-func NewCtx(ctx context.Context, pattern string, u *url.URL, session map[string]string, connected bool) Ctx {
+// interpreter passes the same URL it gets through the join message.
+func NewCtx(
+    ctx context.Context,
+	pattern string,
+	u *url.URL,
+	session map[string]string,
+	connected bool,
+) Ctx {
 	return Ctx{
 		Context:    ctx,
 		URL:        u,

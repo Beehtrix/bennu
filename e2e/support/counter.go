@@ -23,11 +23,11 @@ func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 
 func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 
-func counterComponent(c *counter) live.Component {
+func counterComponent(lv live.Ctx, c *counter) live.Component {
 	return live.MustComponent(live.NewComponent(
-		counterPage(c).Render,
-		func(ctx context.Context) (*tree.Tree, error) {
-			return counterPageTree(ctx, c)
+		counterPage(lv, c).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return counterPageTree(lv, c)
 		},
 	))
 }

@@ -17,7 +17,7 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	view func(any) Component,
+	view func(lv Ctx, state any) Component,
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
@@ -59,7 +59,7 @@ func mountPage(p *livePage, lv Ctx) (Component, error) {
 	if err != nil {
 		return Component{}, fmt.Errorf("mount: %w", err)
 	}
-	return p.view(state), nil
+	return p.view(lv, state), nil
 }
 
 // render mounts the page and renders its markup.

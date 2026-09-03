@@ -19,6 +19,22 @@ route, and the URL of the original request.
 and every join carries it\, so the map holds only identifiers: a user id and a
 few keys\, never a password or a profile.)}}}
 
+** The secret
+
+As I mentioned above, the session token is signed during dead render. The server
+uses a secret, stored by the =App=. {{{missing(It is generated\, unless you
+provide it via the =WithSessionSecret= option\, which is far from ideal, as the
+secret regenerates on every server restart, forcing all live pages to
+reconnect.)}}}
+
+#+name: new-app-generate-secret
+#+begin_src go
+secret := make([]byte, 32)
+// crypto/rand.Read is documented never to fail.
+_, _ = rand.Read(secret)
+#+end_src
+
+
 ** The token
 
 The token contains the page's route, the URL from the dead render mount, and
@@ -106,7 +122,6 @@ func verifySession(secret []byte, token string) (sessionClaims, error) {
 	return c, nil
 }
 #+end_src
-
 ** The dead render's side
 
 The handler extract the session from the request before the mount, puts it into

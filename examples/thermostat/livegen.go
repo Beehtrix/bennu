@@ -9,11 +9,11 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-func thermostatPageComponent(t *Thermostat) live.Component {
+func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 	return live.MustComponent(live.NewComponent(
-		thermostatPage(t).Render,
-		func(ctx context.Context) (*tree.Tree, error) {
-			return thermostatPageTree(ctx, t)
+		thermostatPage(lv, t).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return thermostatPageTree(lv, t)
 		},
 	))
 }

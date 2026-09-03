@@ -2,12 +2,20 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+	"context"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
 
 type hello struct{}
 
-func helloComponent(*hello) live.Component {
-	return live.MustComponent(live.NewComponent(helloPage().Render, helloPageTree))
+func helloComponent(lv live.Ctx, _ *hello) live.Component {
+	return live.MustComponent(live.NewComponent(
+		helloPage(lv).Render,
+		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
+	))
 }
 
 func mountHello(live.Ctx) (*hello, error) {

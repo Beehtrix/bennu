@@ -20,18 +20,18 @@ import (
 // This is the pre-go1.27 form: Go methods could not have type parameters before
 // 1.27, so page and mount are typed `any` here and validated by reflection when
 // the route is registered (a mispaired call panics at startup). page must be a
-// func(*T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
+// func(live.Ctx, *T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
 // 1.27+ this method is generic and the same call sites are checked by the
 // compiler instead.
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
 	componentType := reflect.TypeFor[Component]()
-	if pt.Kind() != reflect.Func || pt.NumIn() != 1 || pt.NumOut() != 1 ||
-	    pt.Out(0) != componentType || pt.In(0).Kind() != reflect.Pointer {
-	    panic(fmt.Sprintf("live: Handler: page must be func(*T) live.Component, got %T", page))
+	if pt.Kind() != reflect.Func || pt.NumIn() != 2 || pt.In(0) != reflect.TypeFor[Ctx]() || pt.NumOut() != 1 ||
+	    pt.Out(0) != componentType || pt.In(1).Kind() != reflect.Pointer {
+	    panic(fmt.Sprintf("live: Handler: page must be func(live.Ctx, *T) live.Component, got %T", page))
 	}
-	stateType := pt.In(0) // *T
+	stateType := pt.In(1) // *T
 	
 	mv := reflect.ValueOf(mount)
 	mt := mv.Type()
@@ -40,8 +40,8 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 	    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
 	        stateType, mount))
 	}
-	view := func(state any) Component {
-		return pv.Call([]reflect.Value{reflect.ValueOf(state)})[0].Interface().(Component)
+	view := func(lv Ctx, state any) Component {
+		return pv.Call([]reflect.Value{reflect.ValueOf(lv), reflect.ValueOf(state)})[0].Interface().(Component)
 	}
 	mountFn := func(lv Ctx) (any, error) {
 		out := mv.Call([]reflect.Value{reflect.ValueOf(lv)})

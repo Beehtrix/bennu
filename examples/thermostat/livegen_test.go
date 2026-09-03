@@ -3,21 +3,23 @@
 package main
 
 import (
-	"context"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
 )
 
 // TestThermostatTreeMatchesRender checks the hand-written tree against templ's
 // render: stitching the tree must reproduce the render's bytes.
 func TestThermostatTreeMatchesRender(t *testing.T) {
-	ctx := context.Background()
+	lv := interpreter.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
 	th := &Thermostat{Temperature: 70}
 	var b strings.Builder
-	if err := thermostatPage(th).Render(ctx, &b); err != nil {
+	if err := thermostatPage(lv, th).Render(lv, &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := thermostatPageTree(ctx, th)
+	tr, err := thermostatPageTree(lv, th)
 	if err != nil {
 		t.Fatal(err)
 	}

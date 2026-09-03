@@ -3,12 +3,11 @@
 package main
 
 import (
-	"context"
-
+	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-func helloPageTree(context.Context) (*tree.Tree, error) {
+func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"<h1>Hello, world!</h1>"})
 	return t_g1, nil
 }

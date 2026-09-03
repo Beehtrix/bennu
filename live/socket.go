@@ -114,7 +114,7 @@ func (p *livePage) Mount(lv Ctx) (any, error) {
 // View renders the state's tree through the page's markup, with the Ctx
 // as the render's context.
 func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
-	return p.view(state).RenderTree(lv)
+	return p.view(lv, state).RenderTree(lv)
 }
 
 // joinClaims decodes a join payload: it verifies the token inside it and

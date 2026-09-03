@@ -51,7 +51,7 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
-templ counterPage(c *counter) {
+templ counterPage(lv live.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
 		<button phx-click={ live.On(c.Dec) }>-</button>
@@ -91,11 +91,11 @@ func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 
 func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 
-func counterComponent(c *counter) live.Component {
+func counterComponent(lv live.Ctx, c *counter) live.Component {
 	return live.MustComponent(live.NewComponent(
-		counterPage(c).Render,
-		func(ctx context.Context) (*tree.Tree, error) {
-			return counterPageTree(ctx, c)
+		counterPage(lv, c).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return counterPageTree(lv, c)
 		},
 	))
 }
@@ -121,9 +121,11 @@ does.
 package main
 
 import (
-	"context"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
 )
 #+end_src
 
@@ -133,13 +135,13 @@ render: stitching the tree must reproduce the render's bytes for the same count.
 #+name: TestCounterTreeMatchesRender
 #+begin_src go :tangle e2e/support/counter_test.go :comments org
 func TestCounterTreeMatchesRender(t *testing.T) {
-	ctx := context.Background()
+	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
 	c := &counter{Count: 3}
 	var b strings.Builder
-	if err := counterPage(c).Render(ctx, &b); err != nil {
+	if err := counterPage(lv, c).Render(lv, &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := counterPageTree(ctx, c)
+	tr, err := counterPageTree(lv, c)
 	if err != nil {
 		t.Fatal(err)
 	}

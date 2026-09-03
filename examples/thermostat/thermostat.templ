@@ -4,7 +4,7 @@ package main
 
 import "github.com/bilus/live-templ/live"
 
-templ thermostatPage(t *Thermostat) {
+templ thermostatPage(lv live.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
 	<button phx-click={ live.On(t.IncTemperature) }>+</button>
 }

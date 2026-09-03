@@ -15,8 +15,8 @@ import (
 type state struct{}
 type other struct{}
 
-func page(*state) live.Component     { return live.Component{} }
-func mount(live.Ctx) (*state, error) { return &state{}, nil }
+func page(live.Ctx, *state) live.Component { return live.Component{} }
+func mount(live.Ctx) (*state, error)       { return &state{}, nil }
 
 // Rows are the contract: what Handler takes, and what it refuses.
 func TestHandlerArgumentShapes(t *testing.T) {
@@ -31,8 +31,9 @@ func TestHandlerArgumentShapes(t *testing.T) {
 	}{
 		{"matching pair", page, mount, false, ""},
 		{"page is not a func", "nope", mount, true, "page"},
-		{"page takes a value", func(state) live.Component { return live.Component{} }, mount, true, "page"},
-		{"page returns nothing", func(*state) {}, mount, true, "page"},
+		{"page takes a value", func(live.Ctx, state) live.Component { return live.Component{} }, mount, true, "page"},
+		{"page takes no Ctx", func(*state) live.Component { return live.Component{} }, mount, true, "page"},
+		{"page returns nothing", func(live.Ctx, *state) {}, mount, true, "page"},
 		{"mount is not a func", page, 42, true, "mount"},
 		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true, "mount"},
 		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true, "mount"},

@@ -33,7 +33,7 @@ the render tree.
 [Boot the interpreter]
     > page id
     < live page
-    |Registry|
+    |Engine|
 > interpreter
 [Mount]
 > state
@@ -366,7 +366,6 @@ func matchPath(pattern, path string) map[string]string {
 package interpreter_test
 
 import (
-	"context"
 	"net/url"
 	"testing"
 
@@ -391,7 +390,7 @@ func TestPathValue(t *testing.T) {
 		{"/plain", "/plain", "x", ""},
 	}
 	for _, tc := range tests {
-		lv := interpreter.NewCtx(context.Background(), tc.pattern, &url.URL{Path: tc.path}, nil, true)
+		lv := interpreter.NewCtx(t.Context(), tc.pattern, &url.URL{Path: tc.path}, nil, true)
 		if got := lv.PathValue(tc.name); got != tc.want {
 			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", tc.name, tc.pattern, tc.path, got, tc.want)
 		}
@@ -408,7 +407,7 @@ back to =View= for the tree. The third of the page's methods,
 // View renders the state's tree through the page's markup, with the Ctx
 // as the render's context.
 func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
-	return p.view(state).RenderTree(lv)
+	return p.view(lv, state).RenderTree(lv)
 }
 #+end_src
 
@@ -456,7 +455,7 @@ import (
 
 type greeting struct{}
 
-func greetingPage(*greeting) live.Component {
+func greetingPage(live.Ctx, *greeting) live.Component {
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err

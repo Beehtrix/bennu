@@ -6,7 +6,7 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
-templ counterPage(c *counter) {
+templ counterPage(lv live.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
 		<button phx-click={ live.On(c.Dec) }>-</button>

@@ -31,8 +31,7 @@ func NewComponent(
 	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 
-// MustComponent returns the component, or panics when NewComponent refused it. Page
-// functions use it because their signature has no room for an error.
+// MustComponent can be used to wrap a NewComponent call, to panic on error.
 func MustComponent(c Component, err error) Component {
 	if err != nil {
 		panic(err)

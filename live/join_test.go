@@ -22,7 +22,7 @@ import (
 
 type greeting struct{}
 
-func greetingPage(*greeting) live.Component {
+func greetingPage(live.Ctx, *greeting) live.Component {
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
@@ -327,7 +327,7 @@ func (p *ctxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
 
 func (p *ctxProbe) Niladic() {}
 
-func ctxProbePage(*ctxProbe) live.Component {
+func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<p>probe</p>")
 		return err
@@ -431,7 +431,7 @@ func (c *clicker) Ping(lv live.Ctx) {
 	c.clicked <- "Ping"
 }
 
-func clickerPage(c *clicker) live.Component {
+func clickerPage(_ live.Ctx, c *clicker) live.Component {
 	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, markup)

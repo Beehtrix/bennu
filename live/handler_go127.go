@@ -13,12 +13,12 @@ import "net/http"
 // safe to repeat.
 func (app App) Handler[T any](
 	path string,
-	page func(*T) Component,
+	page func(lv Ctx, state *T) Component,
 	mount func(Ctx) (*T, error),
 	options ...Option,
 ) (string, http.Handler) {
 	return newPageHandler(app, path,
-		func(state any) Component { return page(state.(*T)) },
+		func(lv Ctx, state any) Component { return page(lv, state.(*T)) },
 		func(lv Ctx) (any, error) { return mount(lv) },
 		options)
 }

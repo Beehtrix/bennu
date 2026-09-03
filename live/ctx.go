@@ -4,6 +4,6 @@ package live
 
 import "github.com/bilus/live-templ/interpreter"
 
-// Ctx is the interpreter's Ctx: the context, the page's URL, its path
-// values, the session, and whether a socket is open.
+// Ctx is the interpreter's context, containing additional information about the
+// live page's process, in addition to the state struct.
 type Ctx = interpreter.Ctx

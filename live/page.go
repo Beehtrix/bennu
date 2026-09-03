@@ -12,7 +12,7 @@ type livePage struct {
 	// against it.
 	path  string
 	mount func(Ctx) (any, error)
-	view  func(state any) Component
+	view  func(lv Ctx, state any) Component
 	// session is the WithSession read, or nil.
 	session func(*http.Request) (map[string]string, error)
 }

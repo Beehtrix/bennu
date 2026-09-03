@@ -58,21 +58,22 @@ live page process, and a crash in one page never affects another. See
 :PROPERTIES:
 :CUSTOM_ID: example
 :END:
-livetempl is a Go library. To use it, add the =livetempl= module to your =go.mod=
-and install its code generator, =livetempl/cmd/livegen=. livegen calls
-[[https://templ.guide][templ]]'s generator as a library, so =templ= itself needs no place on your
-PATH.
+livetempl is a Go library. To use it, add it to your =go.mod= and install its code
+generator. livegen calls [[https://templ.guide][templ]]'s generator as a library, so the =templ= CLI itself
+doesn't have to be installed.
 
-The behavior of a live page is defined by a state struct, its handler methods, a
-templ template, and a mount closure. Let's see an example. Write the two files
-below to a =main= package:
+TODO: Installation instructions somewhere and link to it from here.
+
+The behavior of a live page is defined by a Go type defining its state, handler
+methods, a templ template, and a mount closure. Let's see an example. Write the
+two files below to a =main= package:
 
 #+begin_src go :tangle examples/thermostat/thermostat.templ :noweb yes inline
 package main
 
 import "github.com/bilus/live-templ/live"
 
-templ thermostatPage(t *Thermostat) {
+templ thermostatPage(lv live.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
 	<<thermostat-click>>
 }
@@ -99,31 +100,32 @@ func mountThermostat(lv live.Ctx) (*Thermostat, error) {
 <<thermostat-inc-temperature>>
 #+end_src
 
-The first file is the template, which receives the state struct as its one
-parameter and is responsible for the content rendered on the page. templ
-templates are HTML plus Go: typed parameters, expressions in braces, and plain
-=phx-*= attributes. Running =livegen thermostat.templ= produces the render
-function through templ's generator, and everything live beside it: the tree
-rendering function used for diffing, the =thermostatPageComponent= view
-function, and the event table scanned from the =live.On= calls in =phx-*=
-attributes. You can learn more about the template syntax in the
-[[https://templ.guide][templ documentation]].
+The first file is the template, which receives the live page's context and the
+state struct as its parameters and is responsible for the content rendered on
+the page.
+
+The templates are HTML plus Go: typed parameters, expressions in braces, and
+plain =phx-*= attributes. Running =livegen thermostat.templ= produces a Go file
+containing the render function through templ's generator, and everything live
+beside it: the supporting syntax. You can learn more about the template syntax
+in the [[https://templ.guide][templ documentation]].
 
 The second file contains the definition of the state, its transformations, and
 event handlers. State is encapsulated in a regular Go type. A new instance is
 created on every mount, one per browser tab, and kept in memory while the
-connection is alive. The struct is passed to the template (=thermostatPage=) and used
-to render the page.
+connection is alive. The struct is passed to the template (=thermostatPage=) and
+used to render the page.
 
-The initial state comes from the mount closure, =mountThermostat=, which
-you pass to =app.Handler= when wiring the route (shown below). The mount closure
-is invoked when the live page starts. In it, you can access the request (URL,
-headers, cookies, typically information which identifies who is the current
-user) through =live.Ctx=, and you return the initial state struct. Mount assigns a
-default temperature of 70 to the state. Returning =(*Thermostat, error)= with a
-nil error signals that we were able to mount the live page successfully. After
-mount, livetempl renders the page with the values from the state struct and
-sends it to the client.
+In our example, the initial state comes from =mountThermostat=, which you pass you
+pass to =app.Handler= when wiring the route (shown below). The mount closure is
+invoked when the live page starts. In it, you can access information about the
+request (e.g. is this a WebSocket connection) through =live.Ctx=, and use it to
+built the state struct.
+
+Mount assigns a default temperature of 70 to the state. Returning =(*Thermostat,
+error)= with a nil error signals that we were able to mount the live page
+successfully. After mount, livetempl renders the page with the values from the
+state struct and sends it to the client.
 
 #+begin_quote
 The mount closure is called twice every time page loads. It's initially called
@@ -211,15 +213,15 @@ on every reconnect; tab state lives only as long as the socket.
 *Phoenix vs livetempl:* in Phoenix, =mix phx.new= generates an =assets/js/app.js= that
 builds the LiveSocket and passes a CSRF token in its params. livetempl's default
 layout emits the boot script itself, and the client bundles are unmodified npm
-builds embedded in the binary. The session and static tokens are generated but
-opaque and unverified in this prototype: there is no signing and no CSRF
-enforcement at the transport yet. See [[TODO][Security considerations]].
+builds embedded in the binary.
 #+end_quote
 
 ** Parameters and session
 :PROPERTIES:
 :CUSTOM_ID: parameters-and-session
 :END:
+XXX: This live.Ctx description is too detailed and it repeats in several places now. Put this information in a single location and link to that chapter from here. This is an overview. It's ok to give examples to make the idea of Ctx concrete, e.g. "... a =live.Ctx= containing information about the current live page's process (e.g. session, whether socket connection is open, etc.). Find out more ..."
+
 The mount closure receives one argument, a =live.Ctx=. It contains a
 =context.Context=, the page's =URL=, a =PathValue= method reading the route's
 wildcards, and a
@@ -227,9 +229,18 @@ wildcards, and a
 returns =false= on the dead render (i.e. initial static render), =true= on WebSocket
 join and reconnect.
 
-=PathValue= reads the route's wildcards, and =URL= holds the query string. For example, assuming you have a =thermostat= package
-defined somewhere that can provide a temperature in a house based on its name, you
-could write this:
+=PathValue= reads the route's wildcards, and =URL= holds the query string. For
+example, let's say you the live page is mounted like so:
+
+#+name: house-thermostat-route
+#+begin_src go
+mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent,
+	mountHouseThermostat))
+#+end_src
+
+Then, assuming you have a =thermostat= package defined somewhere that can provide
+a temperature in a house based on its name, you could write the mount function
+above like so:
 
 #+name: mount-house-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go
@@ -238,6 +249,10 @@ func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: getHouseReading(house)}, nil
 }
 #+end_src
+
+It reads the house identifier from the path value defined using ={house}= in the
+handler path.
+
 
 #+begin_src go :tangle examples/thermostat/support.go :exports none
 package main
@@ -274,19 +289,15 @@ func getUserHouseReading(userID, house string) int {
 }
 #+end_src
 
-And then in your mux:
+Let's now extend the example. Imagine a user's identity lives in a cookie. You can access the session via the =Session= method , provided you had used =WithSession=):
 
-#+name: house-thermostat-route
+#+name: user-thermostat-route
 #+begin_src go
-mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent, mountHouseThermostat))
+mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat,
+	live.WithSession(func(req *http.Request) map[string]string {
+		// TODO: Fill it out to read from req.
+	})))
 #+end_src
-
-A user's identity lives in a cookie, and mount runs again on every join, which
-doesn't have direct access to cookies. The dead render reads the cookie once,
-with whatever session library the application already uses, and the signed token
-carries the result to every later mount. =WithSession= registers that read, and
-the mount finds its result in =lv.Session=. Here a stub, =readSession=, stands in
-for the library.
 
 #+name: mount-user-thermostat
 #+begin_src go :tangle examples/thermostat/thermostat.go
@@ -299,19 +310,13 @@ func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
 }
 #+end_src
 
-And then in your mux:
-
-#+name: user-thermostat-route
-#+begin_src go
-mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat, live.WithSession(readSession)))
-#+end_src
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix separates URL parameters and the signed session
 store into two distinct =mount/3= arguments, and ships authentication generators
-(=mix phx.gen.auth=). livetempl hands the mount the URL's values and a signed session map, and leaves
-cookies and headers to the middleware in front of the handler, with whatever
-library the application already uses.
+(=mix phx.gen.auth=). livetempl hands the mount the URL's values and a signed
+session map, and leaves cookies and headers to the middleware in front of the
+handler, with whatever library the application already uses.
 #+end_quote
 
 Most times, in practice, you will use both:
@@ -328,20 +333,14 @@ func mountUserHouseThermostat(lv live.Ctx) (*Thermostat, error) {
 }
 #+end_src
 
-And then in your mux:
-
-#+name: user-house-thermostat-route
+#+name: user-house-thermostat-route :lit-hide yes
 #+begin_src go
-mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent, mountUserHouseThermostat, live.WithSession(readSession)))
+mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent,
+	mountUserHouseThermostat, live.WithSession(readSession)))
 #+end_src
 
-In other words, you want to read the information about a given house, as long as
-the user has access to it. And because mount reruns on the join and on every
-reconnect, the check holds for the whole life of the live page, not only for the
-first HTTP request. If there's no user ID in the session, the connection will be rejected.
-
-Middleware wraps the handler, not the live page. =Handler= returns the pattern
-and the handler separately, so you can split the call and wrap the second half:
+Middleware wraps the handler, not the live page. =Handler= returns the pattern and
+the handler separately, so you can split the call and wrap the second half:
 
 #+caption: Wrapping a page handler in middleware
 #+begin_src go :tangle no
@@ -349,9 +348,7 @@ path, h := app.Handler("/admin", adminComponent, mountAdmin)
 mux.Handle(path, requireAuth(h))
 #+end_src
 
-The guard then covers the dead render alone. The join arrives at
-=/live/websocket=, and the wrapper never runs there, which is the other half of
-why the check above belongs in mount.
+It is important to remember than any guards you put there will only apply to the initial render of the page (dead render), because the join message arrives via WebSocket, and that's a completely separate HTTP request to =/live/websocket=. The solution is to put the guard into the mount function, while carrying over information from the session via =WithSession=.
 
 ** Bindings
 :PROPERTIES:
@@ -365,7 +362,7 @@ example, to react to a click on a button, you would render the element:
 <button phx-click={ live.On(t.IncTemperature) }>+</button>
 #+end_src
 
-Then on the server, the binding is handled by the referenced method.
+Then on the server, the click is handled by the referenced method.
 
 #+name: thermostat-inc-temperature
 #+begin_src go
@@ -374,34 +371,32 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 }
 #+end_src
 
-A handler method may also take one tagged args struct to receive the event's
-payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"= for
-form fields, converted and checked at generation time. All the =phx-*= bindings
-the client pushes (click, submit, change, keyup, keydown, blur, focus, and their
-window variants) dispatch this way.
+{{{missing(A handler method may also take one tagged args struct to receive the
+event's payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"=
+for form fields\, converted and checked at generation time. All the =phx-*=
+bindings the client supports (=click\=, =submit\=, =change\=, =keyup\=, =keydown\=, =blur\=,
+=focus\=, and their window variants) dispatch this way.)}}}
 
-livetempl has built-in support for forms: bind =phx-change= and =phx-submit= to
-handler methods, and receive the inputs through a =form:"..."= tagged struct. The
-[[TODO][Form bindings]] guide provides more information. File uploads (=live.NewUpload=,
-entry progress, =Consume=) are proposed but not implemented; see the [[TODO][Uploads]]
-guide.
+XXX: Example once this works.
+
+{{{missing(livetempl has built-in support for forms: bind =phx-change= and
+=phx-submit= to handler methods\, and receive the inputs through a =form:"..."=
+tagged struct. The [[TODO][Form bindings]] guide provides more information.)}}}
 
 ** Code generation
 :PROPERTIES:
+
 :CUSTOM_ID: code-generation
 :END:
-livetempl has one generation step. =livegen= reads each =.templ= file and the
-package's state structs, and writes both Go files: the render function, through
-templ's generator, and the live half of its own.
+=livegen= reads each =.templ= file and the package's state structs, and writes both
+Go files: the static render function, through templ's generator, and the
+functions supporting live components.
 
 #+begin_src shell
 $ livegen thermostat.templ
 #+end_src
 
-Until =livegen= exists, that second half is written by hand. The thermostat
-needs one function: it pairs templ's render with a tree over the same markup,
-and only the temperature sits in a slot, because the event name is the same
-string on every render. A test checks that the two agree.
+=livegen= writes the tree rendering function, =thermostatPageTree=, into =thermostat_live.go=. {{{missing(One function is still written by hand: the view function pairs templ's render with that tree over the same markup.)}}}
 
 #+name: thermostat-livegen
 #+begin_src go :tangle examples/thermostat/livegen.go
@@ -414,44 +409,46 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-func thermostatPageComponent(t *Thermostat) live.Component {
+func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 	return live.MustComponent(live.NewComponent(
-		thermostatPage(t).Render,
-		func(ctx context.Context) (*tree.Tree, error) {
-			return thermostatPageTree(ctx, t)
+		thermostatPage(lv, t).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return thermostatPageTree(lv, t)
 		},
 	))
 }
 
 #+end_src
 
-The hand-written statics have to reproduce templ's own output byte for
-byte, or the client would patch the page into markup that differs from the
-dead render's. The test renders both ways and compares.
+The generated functions must produce equivalent HTML. Specifically, marshalling
+the render tree (=thermostatPageTree=) must produce the same HTML as the result of
+rendering the static version (=thermostatPage=).
 
 #+begin_src go :tangle examples/thermostat/livegen_test.go :exports none
 package main
 
 import (
-	"context"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
 )
 #+end_src
 
-TestThermostatTreeMatchesRender checks the hand-written tree against templ's
-render: stitching the tree must reproduce the render's bytes.
+TestThermostatTreeMatchesRender checks the render tree is marshalled to the same
+HTML as the static template.
 
 #+name: TestThermostatTreeMatchesRender
 #+begin_src go :tangle examples/thermostat/livegen_test.go :comments org
 func TestThermostatTreeMatchesRender(t *testing.T) {
-	ctx := context.Background()
+	lv := interpreter.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
 	th := &Thermostat{Temperature: 70}
 	var b strings.Builder
-	if err := thermostatPage(th).Render(ctx, &b); err != nil {
+	if err := thermostatPage(lv, th).Render(lv, &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := thermostatPageTree(ctx, th)
+	tr, err := thermostatPageTree(lv, th)
 	if err != nil {
 		t.Fatal(err)
 	}
