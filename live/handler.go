@@ -39,14 +39,19 @@ func newPageHandler(
 		}
 		// The token is the session: it names the route to boot and the URL
 		// mount saw. No record of this render stays on the server.
-		token, err := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String(), Session: session})
+		tok, err := app.signer.Sign(sessionToken{Path: path, URL: r.URL.String(), Session: session})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		static, err := app.signer.Sign(staticToken{Path: path})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
-		_, _ = io.WriteString(w, layout(container(pageID(path), token, inner)))
+		_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner)))
 	})
 }
 

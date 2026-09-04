@@ -10,8 +10,8 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// TestThermostatTreeMatchesRender checks the hand-written tree against templ's
-// render: stitching the tree must reproduce the render's bytes.
+// TestThermostatTreeMatchesRender checks the render tree is marshalled to the same
+// HTML as the static template.
 func TestThermostatTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
 	th := &Thermostat{Temperature: 70}

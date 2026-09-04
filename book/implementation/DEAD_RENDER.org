@@ -243,7 +243,9 @@ func newPageHandler(
 }
 #+end_src
 
-The server wraps the page HTML in layout HTML. That layout is not live{{{missing(\, though there are ways to interact it in some limited ways. For example, you can dynamically change the page title.)}}}.
+The server wraps the page HTML in layout HTML. That layout is not
+live{{{missing(\, though there are ways to interact it in some limited ways. For
+example\, you can dynamically change the page title.)}}}.
 
 #+begin_src go :tangle live/layout.go :exports none
 package live
@@ -266,10 +268,11 @@ client finds and boots from.  The container has these four attributes:
 - an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
   it),
 - ~data-phx-main~, which marks the main component,
-- ~data-phx-session~, a signed token the client echoes back at join. The token
-  is opaque to the client, and it names the page the server renders on that
-  join.
-- ~data-phx-static~, a second token, opaque the same way.
+- ~data-phx-session~, a signed token the client echoes back at join. It is the
+  session token. The token is opaque to the client, and it names the page the
+  server renders on that join.
+- ~data-phx-static~, a second token, opaque the same way: the static token,
+  signed the same way and echoed the same way.
 
 The container holds the HTML that templ rendered for the component.
 
@@ -470,14 +473,19 @@ container, and the container wrapped in the layout, and writes it in a response.
 #+begin_src go :tangle no :noweb yes inline
 // The token is the session: it names the route to boot and the URL
 // mount saw. No record of this render stays on the server.
-token, err := signSession(app.secret, sessionClaims{Path: path, URL: r.URL.String(), Session: session})
+tok, err := app.signer.Sign(sessionToken{Path: path, URL: r.URL.String(), Session: session})
+if err != nil {
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+	return
+}
+static, err := app.signer.Sign(staticToken{Path: path})
 if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
 }
 w.Header().Set("Content-Type", "text/html; charset=utf-8")
 // write errors mean the client left
-_, _ = io.WriteString(w, layout(container(pageID(path), token, inner)))
+_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner)))
 #+end_src
 
 The HTML also contains the session claims. What are those?
@@ -533,16 +541,17 @@ XXX: We're jumping ahead of ourselves, but livePage satisfies the =interpreter.P
 
 ** The container
 
-A container is a =div= element wrapping the component markup. The handler signs a token naming the page, the URL, and the session. The container's =data-phx-session= contains that token. It also
-holds the id, which the client turns into a topic, and a second token under
-=data-phx-static=.
+A container is a =div= element wrapping the component markup. The dead render
+handler signs the session token, and the static token, and puts them into the
+container's =data-phx-session= and =data-phx-static= attributes. The token names the
+page, contains the request URL, the session, and the page id, which the client turns
+into a topic.
 
 #+name: container-imports
 #+begin_src go :tangle live/container.go :exports none
 package live
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -551,23 +560,18 @@ import (
 
 #+name: live-container
 #+begin_src go :tangle live/container.go :noweb yes
-// container wraps markup in the boot div.
-func container(id, session, inner string) string {
+// container wraps markup in a div, with the session token and the static token.
+func container(id, session, static, inner string) string {
 	return fmt.Sprintf(
 		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
-		id, session, token(), inner)
-}
-
-// token is random hex, sixteen bytes.
-func token() string {
-	<<live-token>>
+		id, session, static, inner)
 }
 #+end_src
 
-A path makes a poor DOM id. A slash is legal in one and awkward everywhere
-else, and the client would derive a topic that reads ~lv:phx-/hello~. Hashing
-the path gives a short opaque id instead. That id changes only with the path,
-which is exactly when every token for that page stops verifying anyway.
+The =id= argument to the =container= function is a hashed page path. The client
+finds the container, takes its DOM id and opens its channel on the topic =lv:=
+plus that id. Every frame for the page carries that topic from then on: the
+join, the events, the leave.
 
 #+name: page-id
 #+begin_src go :tangle live/container.go
@@ -579,19 +583,8 @@ func pageID(path string) string {
 }
 #+end_src
 
-The second token is sixteen random bytes as hex. The client stores it and hands
-it back at join, and the server ignores it.
-
 #+begin_quote
-*Phoenix vs livetempl:* Phoenix uses =data-phx-static= for the statics of a page
-that renders inside another page. livetempl nests no pages, so its token means
-nothing, and the server ignores it on the way back.
+*Phoenix vs livetempl:* Phoenix's static token carries what the static render
+computed, the =assign_new= keys and the flash, for the first connected mount.
+livetempl's carries the page's path and nothing else yet; the join verifies it and binds it to the session token.
 #+end_quote
-
-#+name: live-token
-#+begin_src go
-b := make([]byte, 16)
-// crypto/rand.Read is documented never to fail.
-_, _ = rand.Read(b)
-return hex.EncodeToString(b)
-#+end_src

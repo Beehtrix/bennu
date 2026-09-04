@@ -22,9 +22,10 @@ few keys\, never a password or a profile.)}}}
 ** The secret
 
 As I mentioned above, the session token is signed during dead render. The server
-uses a secret, stored by the =App=. {{{missing(It is generated\, unless you
-provide it via the =WithSessionSecret= option\, which is far from ideal, as the
-secret regenerates on every server restart, forcing all live pages to
+uses a secret, stored by the =App= inside its signer, which the token
+package below defines. {{{missing(It is generated\, unless you
+provide it via the =WithSessionSecret= option\, which is far from ideal\, as the
+secret regenerates on every server restart\, forcing all live pages to
 reconnect.)}}}
 
 #+name: new-app-generate-secret
@@ -37,11 +38,72 @@ _, _ = rand.Read(secret)
 
 ** The token
 
-The token contains the page's route, the URL from the dead render mount, and
-the session.
+The session token contains the page's route, the URL from the dead render mount,
+and the session. The static token beside it carries the page's path and nothing
+else yet, so the join can bind it to the session token.
 
 #+begin_src go :tangle live/session.go :exports none
 package live
+
+import "time"
+#+end_src
+
+#+name: session-token
+#+begin_src go :tangle live/session.go
+// sessionToken is what data-phx-session carries: the page's identity and
+// its session, never view state. The client echoes it back at the join.
+type sessionToken struct {
+	Path    string            `json:"p"`
+	URL     string            `json:"u"`
+	Session map[string]string `json:"s,omitempty"`
+}
+
+// staticToken is what data-phx-static carries, echoed at the join the
+// same way. The path binds it to its session token; nothing else rides
+// in it yet.
+type staticToken struct {
+	Path string `json:"p"`
+}
+
+// sessionMaxAge is how long a signed token stays valid: two weeks.
+const sessionMaxAge = 14 * 24 * time.Hour
+#+end_src
+
+The server signs the session token. Any server with the same secret can
+verify that signature, so a machine that never served the
+dead render can still answer the join. A reconnect therefore works, even if
+there are several servers behind a load balancer without session affinity.
+
+The =token= package writes both tokens. A token is three base64url parts
+joined by dots: a protected header naming the algorithm, =HS256=; the payload,
+a JSON envelope holding the data, a version, and the time of signing; and an
+HMAC-SHA256 over the first two parts. An encoding failure is an error, and the
+handler answers it with a 500, as it answers a failed mount. The client stores
+the result and treats it as opaque.
+
+#+begin_quote
+*Phoenix vs livetempl:* =Phoenix.Token= signs an Erlang term with a key derived
+from the endpoint's secret and a signing salt, wraps the data with a version
+and the signing time, and refuses a token older than two weeks. livetempl's
+=token= package signs JSON with the App secret as it is and keeps the rest:
+the same three parts on the wire, the same =HS256= header that renders as
+=SFMyNTY=, a version, a signing time, and the two-week limit.
+#+end_quote
+
+
+To verify the token, the server recomputes the HMAC over the payload and
+compares it with the token's HMAC in constant time, then checks the age: a token older
+than the signer's maximum, two weeks, is refused even if nobody touched it. A token that fails any step came from another
+server, or someone forged it, and the socket answers that join with an empty
+reply and starts no process.
+
+#+begin_src go :tangle token/token.go :exports none
+// Package token signs JSON payloads: three base64url parts joined by
+// dots, a protected header, the payload, and an HMAC-SHA256 signature over
+// the first two. The payload is readable by
+// anyone who decodes it; the signature stops edits, and a maximum age
+// stops old tokens.
+package token
 
 import (
 	"crypto/hmac"
@@ -51,77 +113,208 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 #+end_src
 
-#+name: session-claims
-#+begin_src go :tangle live/session.go
-// sessionClaims is the token's content. Identity only, never view state.
-type sessionClaims struct {
-	Path    string            `json:"p"`
-	URL     string            `json:"u"`
-	Session map[string]string `json:"s,omitempty"`
+A =Signer= holds the secret and the maximum age, and a clock the tests can
+set. The header is the algorithm's name, and the envelope carries a version:
+a payload change bumps it, and every token from before stops verifying.
+
+#+name: token-signer
+#+begin_src go :tangle token/token.go
+// header is the protected part: the algorithm's name.
+const header = "HS256"
+
+// version is the envelope's current version. A token of another version
+// is outdated, however well signed, which is how a payload change retires
+// every token minted before it.
+const version = 1
+
+// Signer signs and verifies tokens with one secret. MaxAge zero means a
+// token never expires. Version zero means the package's current version.
+// Now stands in for time.Now when set.
+type Signer struct {
+	Secret  []byte
+	MaxAge  time.Duration
+	Version int
+	Now     func() time.Time
+}
+
+// envelope wraps the payload with the time of signing, for the age check.
+type envelope struct {
+	Version  int             `json:"vsn"`
+	Data     json.RawMessage `json:"data"`
+	SignedAt int64           `json:"signed_at"`
+}
+
+func (s Signer) version() int {
+	if s.Version != 0 {
+		return s.Version
+	}
+	return version
+}
+
+func (s Signer) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// mac is the HMAC-SHA256 over the header and the payload, joined.
+func (s Signer) mac(signed string) []byte {
+	m := hmac.New(sha256.New, s.Secret)
+	m.Write([]byte(signed))
+	return m.Sum(nil)
 }
 #+end_src
 
-Phoenix signs the session token containing the session claims. Any server with
-the same secret can verify that signature, so a machine that never served the
-dead render can still answer the join. A reconnect therefore works, even if
-there are several servers behind a load balancer without session affinity.
+=Sign= encodes the payload into the envelope, then the envelope into the
+middle part, and signs the header and that part together.
 
-The server encodes the claims, appends an HMAC over them, and joins the two
-with a dot. An encoding failure is an error, and the handler answers it with
-a 500, as it answers a failed mount. The client stores the result and treats it as opaque.
-
-#+name: sign-session
-#+begin_src go :tangle live/session.go
-// signSession encodes the claims and signs them with the App's secret.
-func signSession(secret []byte, c sessionClaims) (string, error) {
-	payload, err := json.Marshal(c)
+#+name: token-sign
+#+begin_src go :tangle token/token.go
+// Sign encodes v with the current time and signs it.
+func (s Signer) Sign(v any) (string, error) {
+	data, err := json.Marshal(v)
 	if err != nil {
-		return "", fmt.Errorf("session claims: %w", err)
+		return "", fmt.Errorf("token: payload: %w", err)
 	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write(payload)
+	payload, err := json.Marshal(envelope{Version: s.version(), Data: data, SignedAt: s.now().Unix()})
+	if err != nil {
+		return "", fmt.Errorf("token: envelope: %w", err)
+	}
 	enc := base64.RawURLEncoding
-	return enc.EncodeToString(payload) + "." + enc.EncodeToString(mac.Sum(nil)), nil
+	signed := enc.EncodeToString([]byte(header)) + "." + enc.EncodeToString(payload)
+	return signed + "." + enc.EncodeToString(s.mac(signed)), nil
 }
 #+end_src
 
-To verify the token, the server recomputes the HMAC over the payload and
-compares it with the token's HMAC in constant time. A token that fails any step came from another
-server, or someone forged it, and the socket answers that join with an empty
-reply and starts no process.
+=Verify= verifies the token in the order that costs the least to refuse: the
+shape, the header, the signature in constant time, and only then the payload,
+whose version and age it checks before it decodes the data.
 
-#+name: verify-session
-#+begin_src go :tangle live/session.go
-// verifySession checks the signature and returns the claims it protects.
-func verifySession(secret []byte, token string) (sessionClaims, error) {
-	var c sessionClaims
+#+name: token-verify
+#+begin_src go :tangle token/token.go
+// Verify checks tok's signature and age, then decodes its payload into v.
+func (s Signer) Verify(tok string, v any) error {
 	enc := base64.RawURLEncoding
-	body, sig, ok := strings.Cut(token, ".")
-	if !ok {
-		return c, errors.New("malformed session token")
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return errors.New("token: malformed")
 	}
-	payload, err := enc.DecodeString(body)
+	if got, err := enc.DecodeString(parts[0]); err != nil || string(got) != header {
+		return errors.New("token: unknown header")
+	}
+	want, err := enc.DecodeString(parts[2])
 	if err != nil {
-		return c, fmt.Errorf("session token payload: %w", err)
+		return fmt.Errorf("token: signature: %w", err)
 	}
-	want, err := enc.DecodeString(sig)
+	if !hmac.Equal(want, s.mac(parts[0]+"."+parts[1])) {
+		return errors.New("token: signature mismatch")
+	}
+	payload, err := enc.DecodeString(parts[1])
 	if err != nil {
-		return c, fmt.Errorf("session token signature: %w", err)
+		return fmt.Errorf("token: payload: %w", err)
 	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write(payload)
-	if !hmac.Equal(want, mac.Sum(nil)) {
-		return c, errors.New("session token signature mismatch")
+	var e envelope
+	if err := json.Unmarshal(payload, &e); err != nil {
+		return fmt.Errorf("token: envelope: %w", err)
 	}
-	if err := json.Unmarshal(payload, &c); err != nil {
-		return c, fmt.Errorf("session token claims: %w", err)
+	if e.Version != s.version() {
+		return errors.New("token: outdated")
 	}
-	return c, nil
+	if s.MaxAge > 0 && s.now().Sub(time.Unix(e.SignedAt, 0)) > s.MaxAge {
+		return errors.New("token: expired")
+	}
+	if err := json.Unmarshal(e.Data, v); err != nil {
+		return fmt.Errorf("token: payload: %w", err)
+	}
+	return nil
 }
 #+end_src
+
+#+begin_src go :tangle token/token_test.go :exports none
+package token_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bilus/live-templ/token"
+)
+
+// mustSign signs v or stops the test.
+func mustSign(t *testing.T, s token.Signer, v any) string {
+	t.Helper()
+	tok, err := s.Sign(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+#+end_src
+
+TestTokenRoundTrip checks a signed payload comes back, and that the token has
+the three parts with the =HS256= header.
+
+#+name: TestTokenRoundTrip
+#+begin_src go :tangle token/token_test.go :comments org
+func TestTokenRoundTrip(t *testing.T) {
+	s := token.Signer{Secret: []byte("k")}
+	tok, err := s.Sign(map[string]string{"user": "101"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parts := strings.Split(tok, "."); len(parts) != 3 || parts[0] != "SFMyNTY" {
+		t.Fatalf("token %q, want three parts starting with SFMyNTY", tok)
+	}
+	var got map[string]string
+	if err := s.Verify(tok, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["user"] != "101" {
+		t.Fatalf("payload came back as %v", got)
+	}
+}
+#+end_src
+
+TestTokenRefusals checks every way a token fails: an edit, another secret, a
+missing part, another version, and age.
+
+#+name: TestTokenRefusals
+#+begin_src go :tangle token/token_test.go :comments org
+func TestTokenRefusals(t *testing.T) {
+	t0 := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
+	s := token.Signer{Secret: []byte("k"), MaxAge: time.Hour, Now: func() time.Time { return t0 }}
+	tok, err := s.Sign("payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(tok, ".")
+	edited := parts[0] + "." + parts[1][:len(parts[1])-2] + "AA." + parts[2]
+	tests := []struct {
+		name   string
+		signer token.Signer
+		tok    string
+	}{
+		{"an edited payload", s, edited},
+		{"another secret", token.Signer{Secret: []byte("other"), Now: s.Now}, tok},
+		{"a missing part", s, parts[0] + "." + parts[1]},
+		{"another version", s, mustSign(t, token.Signer{Secret: s.Secret, Version: 99, Now: s.Now}, "payload")},
+		{"an expired token", token.Signer{Secret: s.Secret, MaxAge: s.MaxAge, Now: func() time.Time { return t0.Add(2 * time.Hour) }}, tok},
+	}
+	for _, tc := range tests {
+		var v string
+		if err := tc.signer.Verify(tc.tok, &v); err == nil {
+			t.Errorf("%s verified", tc.name)
+		}
+	}
+}
+#+end_src
+
 ** The dead render's side
 
 The handler extract the session from the request before the mount, puts it into
@@ -169,25 +362,61 @@ handler signs the claims into a token and writes the token into the container.
 
 ** The join's side
 
-The client sends the session token back in the join payload. =joinClaims= verifies
-the token and passes the claims, session included, to the socket, which puts
-them in the join message.
+The client sends both tokens back in the join payload. =joinClaims= verifies them,
+refuses a join whose topic is not the token's page or whose static token is
+another page's, and passes the session token's payload, session included, to the
+socket, which puts them in the join message.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
+topic to be =lv:= followed by that token's id, and requires the static token's
+id to match it; its static token carries the =assign_new= keys and the flash
+for the first connected mount. livetempl runs the same three checks over the
+page's path, and its static token carries that path alone.
+#+end_quote
 
 #+name: join-claims
 #+begin_src go :tangle live/socket.go
-// joinClaims decodes a join payload: it verifies the token inside it and
-// returns the claims beside the client's own URL, which nothing has
-// verified.
-func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
+// joinClaims decodes a join payload: it verifies the tokens inside it,
+// checks that the topic and the static token belong to the session
+// token's page, and returns that token's payload beside the client's own
+// URL, which nothing has verified.
+func joinClaims(
+	signer token.Signer,
+	topic string,
+	payload []byte,
+) (
+	sessionToken,
+	string,
+	error,
+) {
 	var body struct {
 		Session string `json:"session"`
+		Static  string `json:"static"`
 		URL     string `json:"url"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil {
-		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
+		return sessionToken{}, "", fmt.Errorf("join payload: %w", err)
 	}
-	claims, err := verifySession(secret, body.Session)
-	return claims, body.URL, err
+	var claims sessionToken
+	if err := signer.Verify(body.Session, &claims); err != nil {
+		return sessionToken{}, "", fmt.Errorf("session token: %w", err)
+	}
+	// The client takes the id from the container <div> and prefixes it with
+	// "lv:".
+	if topic != "lv:"+pageID(claims.Path) {
+		return sessionToken{}, "", fmt.Errorf("topic %s is not the token's page", topic)
+	}
+	if body.Static != "" {
+		var static staticToken
+		if err := signer.Verify(body.Static, &static); err != nil {
+			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
+		}
+		if static.Path != claims.Path {
+			return sessionToken{}, "", errors.New("static token: another page's")
+		}
+	}
+	return claims, body.URL, nil
 }
 #+end_src
 
@@ -236,6 +465,271 @@ func TestSessionReachesTheJoin(t *testing.T) {
 	}
 	if got := <-saw; got != "101" {
 		t.Fatalf("the join mounted with user %q, want 101", got)
+	}
+}
+#+end_src
+
+What the join refuses, in the order the checks run: a forged session token,
+another topic, a forged static token, a static token from another page, and
+another URL.
+
+TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
+only the empty reply.
+
+#+name: TestForgedTokenJoinRepliesEmpty
+#+begin_src go :tangle live/join_test.go :comments org
+func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	forger := live.NewApp()
+	fmux := http.NewServeMux()
+	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
+	fsrv := httptest.NewServer(fmux)
+	defer fsrv.Close()
+
+	id, _ := deadRender(t, srv.URL+"/hello")
+	_, stolen := deadRender(t, fsrv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, stolen, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+TestJoinOnAnotherTopicGetsAnEmptyReply checks the topic has to be the
+token's page: a valid token joining another topic gets
+the empty reply.
+
+#+name: TestJoinOnAnotherTopicGetsAnEmptyReply
+#+begin_src go :tangle live/join_test.go :comments org
+func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	_, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:phx-other","phx_join",{"session":%q,"url":%q}]`,
+		session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a join on another topic replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+TestForgedStaticTokenGetsAnEmptyReply checks the static token is verified
+too: a real session token with a forged static one gets the same empty reply.
+
+#+name: TestForgedStaticTokenGetsAnEmptyReply
+#+begin_src go :tangle live/join_test.go :comments org
+func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":"forged","url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a forged static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+TestStaticTokenOfAnotherPageIsRefused checks the static token has to be
+the session token's page: a static token from a second page, valid on its
+own, gets the empty reply.
+
+#+name: TestStaticTokenOfAnotherPageIsRefused
+#+begin_src go :tangle live/join_test.go :comments org
+func TestStaticTokenOfAnotherPageIsRefused(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Handler("/other", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	static := staticOf(t, srv.URL+"/other")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":%q,"url":%q}]`,
+		id, session, static, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("another page's static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// staticOf dead-renders url and returns its container's static token.
+func staticOf(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`data-phx-static="([^"]*)"`).FindSubmatch(body)
+	if m == nil {
+		t.Fatalf("no static token in %s", body)
+	}
+	return string(m[1])
+}
+#+end_src
+
+TestJoinURLMismatchCrashes checks a join from a URL other than the token's
+gets phx_error, so a client cannot run one page's process under another
+page's path.
+
+#+name: TestJoinURLMismatchCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestJoinURLMismatchCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/other")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
 	}
 }
 #+end_src

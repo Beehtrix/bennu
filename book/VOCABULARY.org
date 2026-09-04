@@ -27,8 +27,12 @@ definition links to its own entry.
 - <<term-root-layout>> root layout :: the document around the
   [[term-live-container][live container]]. It is rendered once per HTTP request
   and never updated over the socket.
-- <<term-session>> session :: the signed cookie data for a request, and the
-  token that sends it to the [[term-join][join]].
+- <<term-session>> session :: the map of strings produced from the dead render's session.
+- <<term-session-token>> session token :: the signed payload naming the page,
+  the URL, and the session, placed in =data-phx-session= and echoed back at
+  the [[term-join][join]].
+- <<term-static-token>> static token :: the signed payload in =data-phx-static=,
+  echoed back the the [[term-join][join]].
 - <<term-join>> join :: the exchange that opens a
   [[term-component][component]]'s channel. Its reply contains the
   [[term-render-tree][render tree]].

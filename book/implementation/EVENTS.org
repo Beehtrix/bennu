@@ -74,10 +74,14 @@ hands the state and the name to the page, and stores the state that comes back.
 Then it renders that state, compares the fresh tree against the one last
 sent to the client, and answers with the diff. The new tree becomes the
 baseline for the next event. A decode failure, an unknown name, or
-a handler error crashes the page process (not the entire server, mind you:),
-which is also what Phoenix does when an event doesn't reach a handler.
+a handler error crashes the page process (not the entire server, mind you:).
 Changed statics crash it too: the client stitches against the statics it
 cached at join, so a diff built on different ones would corrupt the page.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix crashes the LiveView process when an event
+reaches no handler, and the client rejoins. livetempl does the same.
+#+end_quote
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go

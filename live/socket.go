@@ -4,6 +4,7 @@ package live
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -51,7 +53,7 @@ func (app App) Socket() (string, http.Handler) {
 			}
 			switch {
 			case f.Event == "phx_join":
-				claims, clientURL, err := joinClaims(app.secret, f.Payload)
+				claims, clientURL, err := joinClaims(app.signer, f.Topic, f.Payload)
 				if err != nil {
 					// an unanswerable join is the client's problem; the socket
 					// stays up and the reply says nothing
@@ -117,19 +119,46 @@ func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
 	return p.view(lv, state).RenderTree(lv)
 }
 
-// joinClaims decodes a join payload: it verifies the token inside it and
-// returns the claims beside the client's own URL, which nothing has
-// verified.
-func joinClaims(secret []byte, payload []byte) (sessionClaims, string, error) {
+// joinClaims decodes a join payload: it verifies the tokens inside it,
+// checks that the topic and the static token belong to the session
+// token's page, and returns that token's payload beside the client's own
+// URL, which nothing has verified.
+func joinClaims(
+	signer token.Signer,
+	topic string,
+	payload []byte,
+) (
+	sessionToken,
+	string,
+	error,
+) {
 	var body struct {
 		Session string `json:"session"`
+		Static  string `json:"static"`
 		URL     string `json:"url"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil {
-		return sessionClaims{}, "", fmt.Errorf("join payload: %w", err)
+		return sessionToken{}, "", fmt.Errorf("join payload: %w", err)
 	}
-	claims, err := verifySession(secret, body.Session)
-	return claims, body.URL, err
+	var claims sessionToken
+	if err := signer.Verify(body.Session, &claims); err != nil {
+		return sessionToken{}, "", fmt.Errorf("session token: %w", err)
+	}
+	// The client takes the id from the container <div> and prefixes it with
+	// "lv:".
+	if topic != "lv:"+pageID(claims.Path) {
+		return sessionToken{}, "", fmt.Errorf("topic %s is not the token's page", topic)
+	}
+	if body.Static != "" {
+		var static staticToken
+		if err := signer.Verify(body.Static, &static); err != nil {
+			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
+		}
+		if static.Path != claims.Path {
+			return sessionToken{}, "", errors.New("static token: another page's")
+		}
+	}
+	return claims, body.URL, nil
 }
 
 // HandleEvent runs the named handler over the state and returns the

@@ -114,59 +114,6 @@ func match(t *testing.T, pattern string, body []byte) string {
 	return string(m[1])
 }
 
-// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
-// only the empty reply.
-func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	forger := live.NewApp()
-	fmux := http.NewServeMux()
-	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
-	fsrv := httptest.NewServer(fmux)
-	defer fsrv.Close()
-
-	id, _ := deadRender(t, srv.URL+"/hello")
-	_, stolen := deadRender(t, fsrv.URL+"/hello")
-
-	conn, _, err := websocket.DefaultDialer.Dial(
-		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-
-	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
-		id, stolen, srv.URL+"/hello")
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
-		t.Fatal(err)
-	}
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var frame [5]json.RawMessage
-	if err := json.Unmarshal(data, &frame); err != nil {
-		t.Fatal(err)
-	}
-	var reply struct {
-		Status   string          `json:"status"`
-		Response json.RawMessage `json:"response"`
-	}
-	if err := json.Unmarshal(frame[4], &reply); err != nil {
-		t.Fatal(err)
-	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("forged join replied %s %s, want ok with an empty response",
-			reply.Status, reply.Response)
-	}
-}
-
 // TestMountConnectedOnJoin checks Connected is false for the dead render's
 // mount and true for the join's.
 func TestMountConnectedOnJoin(t *testing.T) {
@@ -243,42 +190,6 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 }
 
-// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
-// gets phx_error, so a client cannot run one page's process under another
-// page's path.
-func TestJoinURLMismatchCrashes(t *testing.T) {
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	id, session := deadRender(t, srv.URL+"/hello")
-	conn, _, err := websocket.DefaultDialer.Dial(
-		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
-		id, session, srv.URL+"/other")
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
-		t.Fatal(err)
-	}
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var frame [5]json.RawMessage
-	if err := json.Unmarshal(data, &frame); err != nil {
-		t.Fatal(err)
-	}
-	if string(frame[3]) != `"phx_error"` {
-		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
-	}
-}
-
 // TestSessionReachesTheJoin checks that the session from the dead render reaches
 // the mount on the join.
 func TestSessionReachesTheJoin(t *testing.T) {
@@ -316,6 +227,247 @@ func TestSessionReachesTheJoin(t *testing.T) {
 	}
 	if got := <-saw; got != "101" {
 		t.Fatalf("the join mounted with user %q, want 101", got)
+	}
+}
+
+// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
+// only the empty reply.
+func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	forger := live.NewApp()
+	fmux := http.NewServeMux()
+	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
+	fsrv := httptest.NewServer(fmux)
+	defer fsrv.Close()
+
+	id, _ := deadRender(t, srv.URL+"/hello")
+	_, stolen := deadRender(t, fsrv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, stolen, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// TestJoinOnAnotherTopicGetsAnEmptyReply checks the topic has to be the
+// token's page: a valid token joining another topic gets
+// the empty reply.
+func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	_, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:phx-other","phx_join",{"session":%q,"url":%q}]`,
+		session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a join on another topic replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// TestForgedStaticTokenGetsAnEmptyReply checks the static token is verified
+// too: a real session token with a forged static one gets the same empty reply.
+func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":"forged","url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a forged static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// TestStaticTokenOfAnotherPageIsRefused checks the static token has to be
+// the session token's page: a static token from a second page, valid on its
+// own, gets the empty reply.
+func TestStaticTokenOfAnotherPageIsRefused(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Handler("/other", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	static := staticOf(t, srv.URL+"/other")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":%q,"url":%q}]`,
+		id, session, static, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("another page's static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// staticOf dead-renders url and returns its container's static token.
+func staticOf(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`data-phx-static="([^"]*)"`).FindSubmatch(body)
+	if m == nil {
+		t.Fatalf("no static token in %s", body)
+	}
+	return string(m[1])
+}
+
+// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
+// gets phx_error, so a client cannot run one page's process under another
+// page's path.
+func TestJoinURLMismatchCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/other")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/bilus/live-templ/engine"
+	"github.com/bilus/live-templ/token"
 )
 
 // App is shared by a group of live pages.
@@ -19,7 +20,7 @@ type App struct {
 	// TODO(bilus): persist it. A secret generated per App dies with the
 	// process, so a restart invalidates every token in every open tab, and
 	// two machines behind a load balancer reject each other's tokens.
-	secret []byte          // signs session tokens
+	signer token.Signer // signs and verifies the session and static tokens
 	engine *engine.Engine
 }
 
@@ -28,7 +29,7 @@ func NewApp() App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
 	_, _ = rand.Read(secret)
-	return App{secret: secret, engine: engine.New()}
+	return App{signer: token.Signer{Secret: secret, MaxAge: sessionMaxAge}, engine: engine.New()}
 }
 
 // Assets serves the embedded client bundles and the pattern to mount them

@@ -374,8 +374,8 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 {{{missing(A handler method may also take one tagged args struct to receive the
 event's payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"=
 for form fields\, converted and checked at generation time. All the =phx-*=
-bindings the client supports (=click\=, =submit\=, =change\=, =keyup\=, =keydown\=, =blur\=,
-=focus\=, and their window variants) dispatch this way.)}}}
+bindings the client supports (=click\=\, =submit\=\, =change\=\, =keyup\=\, =keydown\=\, =blur\=\,
+=focus\=\, and their window variants) dispatch this way.)}}}
 
 XXX: Example once this works.
 
