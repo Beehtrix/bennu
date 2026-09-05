@@ -12,3 +12,8 @@ func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
 	t_g1.Set(0, tree.Text(t.Temperature))
 	return t_g1, nil
 }
+
+// LiveHandlers maps the event names in the statics to their methods.
+func (t *Thermostat) LiveHandlers() live.Handlers {
+	return live.Handlers{"IncTemperature": t.IncTemperature}
+}

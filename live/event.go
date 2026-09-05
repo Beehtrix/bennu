@@ -21,16 +21,25 @@ func On(f any) string {
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
 }
 
-// dispatch resolves name to an exported method on state that takes the
-// Ctx and nothing else, and calls it with lv.
+// Handlers is a state type's event table: each wire name in the page's
+// statics beside the method that answers it. livegen writes one per state
+// type, from the template's live.On calls.
+type Handlers map[string]func(lv Ctx)
+
+// handlerTable is what a state type with an event table satisfies.
+type handlerTable interface{ LiveHandlers() Handlers }
+
+// dispatch looks name up in the state's event table and calls the handler
+// with lv. A state without a table, or a name the table lacks, is an error.
 func dispatch(lv Ctx, state any, name string) error {
-	m := reflect.ValueOf(state).MethodByName(name)
-	if !m.IsValid() {
+	table, ok := state.(handlerTable)
+	if !ok {
+		return fmt.Errorf("live: %T has no event table: run livegen", state)
+	}
+	handler, ok := table.LiveHandlers()[name]
+	if !ok {
 		return fmt.Errorf("live: no handler %q on %T", name, state)
 	}
-	if t := m.Type(); t.NumIn() != 1 || t.In(0) != reflect.TypeFor[Ctx]() {
-		return fmt.Errorf("live: handler %s must take a live.Ctx and nothing else", name)
-	}
-	m.Call([]reflect.Value{reflect.ValueOf(lv)})
+	handler(lv)
 	return nil
 }

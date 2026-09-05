@@ -12,3 +12,8 @@ func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	t_g1.Set(0, tree.Text(c.Count))
 	return t_g1, nil
 }
+
+// LiveHandlers maps the event names in the statics to their methods.
+func (c *counter) LiveHandlers() live.Handlers {
+	return live.Handlers{"Dec": c.Dec, "Inc": c.Inc}
+}

@@ -139,38 +139,55 @@ func (p *livePage) HandleEvent(lv Ctx, state any, name string) (any, error) {
 #+end_src
 
 The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name
-at render; =dispatch= turns the wire name back into a method call on the state.
-The compiler ensures consistency (if the corresponding method is not found, the
-page's process will crash).
+at render; =dispatch= turns the wire name back into a method call on the state,
+through the event table livegen writes for the state type: a map from each wire
+name to the method behind it. The table's entries are the template's own
+expressions, so a method the state does not have fails to compile, and so does
+one of another shape than =func(lv live.Ctx)=. A name the client sends that the
+table lacks crashes the page's process, and so does a state with no table at
+all, a page nobody ran livegen over.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
-// dispatch resolves name to an exported method on state that takes the
-// Ctx and nothing else, and calls it with lv.
+// Handlers is a state type's event table: each wire name in the page's
+// statics beside the method that answers it. livegen writes one per state
+// type, from the template's live.On calls.
+type Handlers map[string]func(lv Ctx)
+
+// handlerTable is what a state type with an event table satisfies.
+type handlerTable interface{ LiveHandlers() Handlers }
+
+// dispatch looks name up in the state's event table and calls the handler
+// with lv. A state without a table, or a name the table lacks, is an error.
 func dispatch(lv Ctx, state any, name string) error {
-	m := reflect.ValueOf(state).MethodByName(name)
-	if !m.IsValid() {
+	table, ok := state.(handlerTable)
+	if !ok {
+		return fmt.Errorf("live: %T has no event table: run livegen", state)
+	}
+	handler, ok := table.LiveHandlers()[name]
+	if !ok {
 		return fmt.Errorf("live: no handler %q on %T", name, state)
 	}
-	if t := m.Type(); t.NumIn() != 1 || t.In(0) != reflect.TypeFor[Ctx]() {
-		return fmt.Errorf("live: handler %s must take a live.Ctx and nothing else", name)
-	}
-	m.Call([]reflect.Value{reflect.ValueOf(lv)})
+	handler(lv)
 	return nil
 }
 #+end_src
 
 
 #+begin_src go :tangle live/join_test.go :exports none
-// ctxProbe is a page state with one handler of the right shape, which
-// records the Ctx it received, and one handler of the wrong shape.
+// ctxProbe is a page state with one handler, which records the Ctx it
+// received, and the table livegen would write for it.
 type ctxProbe struct{ saw chan string }
 
-func (p *ctxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+func (p *ctxProbe) Right(lv live.Ctx) {
+	p.saw <- lv.PathValue("house")
+}
 
-func (p *ctxProbe) Niladic() {}
+func (p *ctxProbe) LiveHandlers() live.Handlers {
+	return live.Handlers{"Right": p.Right}
+}
 
 func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
@@ -248,12 +265,12 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 }
 #+end_src
 
-TestNiladicHandlerCrashes checks a handler of another shape crashes the
-process instead of running.
+TestUnlistedHandlerCrashes checks a name the table lacks crashes the process
+instead of running anything.
 
-#+name: TestNiladicHandlerCrashes
+#+name: TestUnlistedHandlerCrashes
 #+begin_src go :tangle live/join_test.go :comments org
-func TestNiladicHandlerCrashes(t *testing.T) {
+func TestUnlistedHandlerCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
@@ -265,12 +282,12 @@ func TestNiladicHandlerCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Niladic","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Unlisted","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("a niladic handler answered %s, want phx_error", got)
+		t.Fatalf("an unlisted name answered %s, want phx_error", got)
 	}
 }
 #+end_src
@@ -511,6 +528,9 @@ func (c *clicker) Ping(lv live.Ctx) {
 	c.clicked <- "Ping"
 }
 
+// LiveHandlers is the table livegen would write for the clicker.
+func (c *clicker) LiveHandlers() live.Handlers { return live.Handlers{"Ping": c.Ping} }
+
 func clickerPage(_ live.Ctx, c *clicker) live.Component {
 	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
@@ -638,16 +658,16 @@ func TestUnknownEventCrashesTheProcess(t *testing.T) {
 }
 #+end_src
 
-The spec[fn:event-click] drives the whole round trip through a real browser,
-and it is the first one where the page changes. It clicks the + button and
-waits for the reply; =syncLV= returns once the client clears its loading
-state, which happens on the ack. The count then reads 1, stitched by the
-client from one cached set of statics and one changed slot. Clicking - afterwards
-returns the count to 0, which only arrives if the fresh render replaced the
-baseline: against a stale one the second comparison finds nothing to send.
-The spec watches the container for the =phx-error= class, because after a
-crash the client rejoins to a fresh mount at zero, and a count that never
-moved would otherwise look the same as a click that arrived late.
+The spec[fn:event-click] drives the whole round trip through a real browser, and
+it is the first one where the page changes. It clicks the + button and waits for
+the reply; =syncLV= returns once the client clears its loading state, which
+happens on the ack. The count then reads 1, stitched by the client from one
+cached set of statics and one changed slot. Clicking - afterwards returns the
+count to 0, which only arrives if the fresh render replaced the baseline:
+against a stale one the second comparison finds nothing to send. The spec
+watches the container for the =phx-error= class, because after a crash the client
+rejoins to a fresh mount at zero, and a count that never moved would otherwise
+look the same as a click that arrived late.
 
 #+name: event-click-spec
 #+begin_src js :tangle e2e/tests/events.spec.js

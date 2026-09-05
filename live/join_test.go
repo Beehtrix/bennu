@@ -471,13 +471,17 @@ func TestJoinURLMismatchCrashes(t *testing.T) {
 	}
 }
 
-// ctxProbe is a page state with one handler of the right shape, which
-// records the Ctx it received, and one handler of the wrong shape.
+// ctxProbe is a page state with one handler, which records the Ctx it
+// received, and the table livegen would write for it.
 type ctxProbe struct{ saw chan string }
 
-func (p *ctxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+func (p *ctxProbe) Right(lv live.Ctx) {
+	p.saw <- lv.PathValue("house")
+}
 
-func (p *ctxProbe) Niladic() {}
+func (p *ctxProbe) LiveHandlers() live.Handlers {
+	return live.Handlers{"Right": p.Right}
+}
 
 func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
 	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
@@ -550,9 +554,9 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 	}
 }
 
-// TestNiladicHandlerCrashes checks a handler of another shape crashes the
-// process instead of running.
-func TestNiladicHandlerCrashes(t *testing.T) {
+// TestUnlistedHandlerCrashes checks a name the table lacks crashes the process
+// instead of running anything.
+func TestUnlistedHandlerCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
@@ -564,12 +568,12 @@ func TestNiladicHandlerCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Niladic","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Unlisted","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("a niladic handler answered %s, want phx_error", got)
+		t.Fatalf("an unlisted name answered %s, want phx_error", got)
 	}
 }
 
@@ -582,6 +586,9 @@ func (c *clicker) Ping(lv live.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }
+
+// LiveHandlers is the table livegen would write for the clicker.
+func (c *clicker) LiveHandlers() live.Handlers { return live.Handlers{"Ping": c.Ping} }
 
 func clickerPage(_ live.Ctx, c *clicker) live.Component {
 	markup := fmt.Sprintf("<button>%d</button>", c.Pings)

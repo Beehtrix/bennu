@@ -371,6 +371,11 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 }
 #+end_src
 
+A template names its own state's handlers and nothing else: =live.On= takes a
+method of =t= here, not of a value inside =t= and not of =lv=. livegen refuses
+anything else when it generates the file, and a method with another shape than
+=func(lv live.Ctx)= fails to compile.
+
 {{{missing(A handler method may also take one tagged args struct to receive the
 event's payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"=
 for form fields\, converted and checked at generation time. All the =phx-*=

@@ -152,6 +152,25 @@ func TestCounterTreeMatchesRender(t *testing.T) {
 }
 #+end_src
 
+TestCounterHandlers checks the generated table lists the counter's two
+handlers and reaches them: =Inc= through the table moves the count.
+
+#+name: TestCounterHandlers
+#+begin_src go :tangle e2e/support/counter_test.go :comments org
+func TestCounterHandlers(t *testing.T) {
+	c := &counter{}
+	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
+	table := c.LiveHandlers()
+	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
+		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
+	}
+	table["Inc"](lv)
+	if c.Count != 1 {
+		t.Fatalf("Inc through the table left the count at %d", c.Count)
+	}
+}
+#+end_src
+
 The spec[fn:counter-join] drives the quiet join with a real dynamic: the
 client receives two statics and one dynamic value, stitches them, and must
 arrive at exactly the DOM the dead render produced. The observer is the same

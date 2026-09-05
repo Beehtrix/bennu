@@ -7,12 +7,14 @@ package generator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -78,7 +80,7 @@ func runLiveTemplGenerator(tf *parser.TemplateFile) ([]byte, error) {
 		if !ok {
 			continue
 		}
-		if err := emitTree(&body, t); err != nil {
+		if err := emitRenderTreeFunc(&body, t); err != nil {
 			return nil, err
 		}
 	}
@@ -110,11 +112,11 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	const treePkg = "github.com/bilus/live-templ/tree"
 	paths := []string{treePkg}
 	for _, n := range tf.Nodes {
-		g, ok := n.(*parser.TemplateFileGoExpression)
+		goStmt, ok := n.(*parser.TemplateFileGoExpression)
 		if !ok {
 			continue
 		}
-		f, err := goparser.ParseFile(token.NewFileSet(), "", "package p\n"+g.Expression.Value, goparser.ImportsOnly)
+		f, err := goparser.ParseFile(token.NewFileSet(), "", "package p\n"+goStmt.Expression.Value, goparser.ImportsOnly)
 		if err != nil {
 			return nil, fmt.Errorf("imports: %w", err)
 		}
@@ -136,36 +138,26 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	return paths, nil
 }
 
-// emitTree writes one template's rendering function around them.
-func emitTree(b *bytes.Buffer, t *parser.HTMLTemplate) error {
-	name, params, ok := strings.Cut(t.Expression.Value, "(")
-	if !ok {
-		return fmt.Errorf("template %q: no parameter list", t.Expression.Value)
+// emitRenderTreeFunc writes the template's tree rendering function, and its event table
+// when the template names handlers.
+func emitRenderTreeFunc(b *bytes.Buffer, t *parser.HTMLTemplate) error {
+	templ, err := parseLiveTemplate(t)
+	if err != nil {
+		return err
 	}
-	params = strings.TrimSuffix(params, ")")
-	if !leadsWithCtx(params) {
-		return fmt.Errorf("template %s: the first parameter must be lv live.Ctx", name)
-	}
-	var m markup
-	if err := walk(&m, t.Children, nil); err != nil {
-		return fmt.Errorf("template %s: %w", name, err)
-	}
-	statics, slots := m.done()
 	local := newScope().fresh("t")
-	fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(name), params)
-	fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", local, quoteAll(statics))
-	for i, expr := range slots {
+	fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(templ.name), templ.params)
+	fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", local, quoteAll(templ.statics))
+	for i, expr := range templ.slots {
 		fmt.Fprintf(b, "\t%s.Set(%d, tree.Text(%s))\n", local, i, expr)
 	}
 	fmt.Fprintf(b, "\treturn %s, nil\n}\n\n", local)
+	if len(templ.handlers) > 0 {
+		if err := emitHandlers(b, templ.params, templ.handlers); err != nil {
+			return fmt.Errorf("template %s: %w", templ.name, err)
+		}
+	}
 	return nil
-}
-
-// leadsWithCtx reports whether a parameter list starts with lv live.Ctx,
-// which every template's must: the tree rendering function takes the
-// template's parameters as its own, and the first is the live page's Ctx.
-func leadsWithCtx(params string) bool {
-	return params == "lv live.Ctx" || strings.HasPrefix(params, "lv live.Ctx,")
 }
 
 // quoteAll writes statics as a Go string literal list.
@@ -181,111 +173,21 @@ func quoteAll(statics []string) string {
 // helloPage gets helloPageTree.
 func treeFuncName(template string) string { return fmt.Sprintf("%sTree", template) }
 
-// scope numbers the locals inside one generated function. Every
-// generated name ends in _g and a number, a suffix livegen reserves for
-// itself.
-type scope struct{ counts map[string]int }
-
-func newScope() *scope { return &scope{counts: make(map[string]int)} }
-
-// fresh generates the next name for base: t_g1, then t_g2.
-func (s *scope) fresh(base string) string {
-	s.counts[base]++
-	return fmt.Sprintf("%s_g%d", base, s.counts[base])
-}
-
-// markup collects a template's statics and the Go expressions between
-// them. Writing to it appends to the static under construction; opening a
-// slot closes that static and starts the next.
-type markup struct {
-	statics []string
-	slots   []string
-	cur     strings.Builder
-}
-
-func (m *markup) write(s string) { m.cur.WriteString(s) }
-
-func (m *markup) slot(expr string) {
-	m.statics = append(m.statics, m.cur.String())
-	m.cur.Reset()
-	m.slots = append(m.slots, expr)
-}
-
-// done closes the last static. A template with n slots has n+1 statics,
-// which is what tree.New counts on.
-func (m *markup) done() ([]string, []string) {
-	return append(m.statics, m.cur.String()), m.slots
-}
-
-// walk appends the markup of nodes to m, and refuses a node it does not
-// know how to write.
-func walk(m *markup, nodes []parser.Node, next parser.Node) error {
-	for i, n := range nodes {
-		after := next
-		if i+1 < len(nodes) {
-			after = nodes[i+1]
-		}
-		switch n := n.(type) {
-		case *parser.Element:
-			m.write("<" + n.Name)
-			if err := writeAttrs(m, n); err != nil {
-				return err
-			}
-			m.write(">")
-			if err := walk(m, n.Children, nil); err != nil {
-				return err
-			}
-			m.write("</" + n.Name + ">")
-		case *parser.Text:
-			m.write(n.Value)
-		case *parser.StringExpression:
-			m.slot(n.Expression.Value)
-		case *parser.Whitespace:
-			continue
-		default:
-			return fmt.Errorf("%T is not supported yet", n)
-		}
-		writeTrailingSpace(m, n, after)
-	}
-	return nil
-}
-
-// writeTrailingSpace writes the one space templ writes here, which it does
-// only between two nodes that both render inline.
-func writeTrailingSpace(m *markup, n, after parser.Node) {
-	if !inlineOrText(n) || !inlineOrText(after) {
-		return
-	}
-	if w, ok := n.(parser.WhitespaceTrailer); ok && w.Trailing() != parser.SpaceNone {
-		m.write(" ")
-	}
-}
-
-// inlineOrText reports whether a node renders without whitespace around it,
-// which is templ's test for whether the space between two nodes survives.
-func inlineOrText(n parser.Node) bool {
-	switch n := n.(type) {
-	case *parser.Element:
-		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression:
-		return true
-	}
-	return false
-}
-
 // writeAttrs writes an element's attributes. A constant one is markup, so
-// it joins the statics, and so does the event name behind a live.On call.
-func writeAttrs(m *markup, e *parser.Element) error {
+// it joins the statics, and so does the event name behind a live.On call,
+// which the walk records for the event table too.
+func writeAttrs(m *markupParser, e *parser.Element) error {
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			m.write(" " + a.Key.String() + `="` + a.Value + `"`)
 		case *parser.ExpressionAttribute:
-			name, err := eventName(a.Expression.Value)
+			ref, err := handlerRefOf(a.Expression.Value)
 			if err != nil {
 				return fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
 			}
-			m.write(" " + a.Key.String() + `="` + name + `"`)
+			m.handlers = append(m.handlers, ref)
+			m.write(" " + a.Key.String() + `="` + ref.method + `"`)
 		default:
 			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
@@ -293,25 +195,59 @@ func writeAttrs(m *markup, e *parser.Element) error {
 	return nil
 }
 
-// eventName reads the handler's name out of a live.On call. The whole
-// attribute value has to be that call: anything else would leave a name
-// for the running server to resolve, and livegen exists to settle it here.
-func eventName(expr string) (string, error) {
-	parsed, err := goparser.ParseExpr(expr)
+// stateParam is the template's state parameter: the one after lv, a
+// pointer to a type of this package, so the event table can be a method
+// on that type. A template with handlers and no such parameter has
+// nowhere to hang its table.
+func stateParam(params string) (name, typeName string, err error) {
+	parsed, err := goparser.ParseExpr("func(" + params + "){}")
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", expr, err)
+		return "", "", fmt.Errorf("parameters: %w", err)
 	}
-	call, ok := parsed.(*goast.CallExpr)
-	if !ok || len(call.Args) != 1 {
-		return "", fmt.Errorf("%s: want a live.On call", expr)
+	fields := parsed.(*goast.FuncLit).Type.Params.List
+	if len(fields) < 2 || len(fields[1].Names) != 1 {
+		return "", "", errors.New("handlers need a state parameter after lv")
 	}
-	fn, ok := call.Fun.(*goast.SelectorExpr)
-	if !ok || fn.Sel.Name != "On" {
-		return "", fmt.Errorf("%s: want a live.On call", expr)
-	}
-	handler, ok := call.Args[0].(*goast.SelectorExpr)
+	star, ok := fields[1].Type.(*goast.StarExpr)
 	if !ok {
-		return "", fmt.Errorf("%s: want a method of the template's state", expr)
+		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
 	}
-	return handler.Sel.Name, nil
+	ident, ok := star.X.(*goast.Ident)
+	if !ok {
+		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
+	}
+	return fields[1].Names[0].Name, ident.Name, nil
+}
+
+// emitHandlers writes the state type's event table: the wire names the
+// template's live.On calls put into the statics, each beside the method it
+// names. The receiver is the template's state parameter, because the
+// entries are the template's own expressions.
+func emitHandlers(b *bytes.Buffer, params string, refs []handlerRef) error {
+	recv, typeName, err := stateParam(params)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, r := range refs {
+		if r.root != recv {
+			return fmt.Errorf("live.On(%s.%s): want a method of %s, the state parameter", r.root, r.method, recv)
+		}
+		if !seen[r.method] {
+			seen[r.method] = true
+			names = append(names, r.method)
+		}
+	}
+	sort.Strings(names)
+	fmt.Fprintf(b, "// LiveHandlers maps the event names in the statics to their methods.\n")
+	fmt.Fprintf(b, "func (%s *%s) LiveHandlers() live.Handlers {\n\treturn live.Handlers{", recv, typeName)
+	for i, n := range names {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(b, "%q: %s.%s", n, recv, n)
+	}
+	b.WriteString("}\n}\n\n")
+	return nil
 }

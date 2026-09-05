@@ -8,7 +8,7 @@ import (
 	"fmt"
 )
 
-// container wraps markup in the boot div, with both tokens on it.
+// container wraps markup in a div, with the session token and the static token.
 func container(id, session, static, inner string) string {
 	return fmt.Sprintf(
 		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
