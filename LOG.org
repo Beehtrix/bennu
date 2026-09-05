@@ -1,0 +1,120 @@
+#+title: Log
+
+* 2026-08-20
+- I set up the repository for literate programming: devbox for the tools, and a Makefile that includes =lit/lit.mk=.
+- I wrote the welcome chapter, =WELCOME.org=, adapted from Phoenix LiveView's welcome guide, with a thermostat as the running example.
+- =IMPLEMENTATION.org= opens with the big picture: the dead render, the join, then events and diffs, drawn in =fig:flow=.
+- I moved the vocabulary into its own chapter, =VOCABULARY.org=, and the guides list into =GUIDES_TOC.org=.
+
+* 2026-08-21
+- Added a GitHub Actions workflow that weaves the book inside a devbox Docker image.
+  - Push to master publishes the book as a release asset.
+  - The image fills tectonic's cache at build time (or weave downloads TeX stuff on every run).
+- I added a roadmap chapter, =ROADMAP.org=, from foundations and conformance tests to telemetry and tooling.
+- The welcome chapter's examples tangle into =examples/thermostat= (doesn't compile yet).
+- The =live= package: =App= type; Assets handler serves embedded Phoenix bundles.
+- Conformance test harness done: Playwright specs against a fixture server.
+
+* 2026-08-22
+- I edited welcome + implementation chapters, and rewrote the vocabulary around high-level concepts.
+- *The dead render works: =App.Handler= mounts a page and renders it inside a live container, checked by a Playwright spec.*
+- The live container has =data-phx-main= plus session and static attributes, filled with random hex for now.
+- Generic =Handler= on Go 1.27 plus reflection for older versions.
+- I moved =Component= into its own =component= package, with a New function.
+- The implementation chapter split into three files: the big picture, the dead render and the join.
+- The dead render buffers the whole page before the first write, because a failure after the first byte would leave a truncated 200.
+
+* 2026-08-23
+- *The socket join works: =App.Socket= upgrades the connection, decodes the five-slot frames, and answers a join with the page's statics.*
+- The root layout loads the two Phoenix bundles and boots a =LiveSocket= at =/live=.
+- The dead render stores its tree in a registry under the container id, and the join reads it back (no TTL!).
+- Added diagrams to the chain grapher: frame anatomy, a template's split into statics and slots, and a captured statics-only payload.
+
+* 2026-08-25
+- I replaced the tree registry with a signed session token in =data-phx-session=.
+- Join handles the token: verifies, mounts the page again, sends markup as one static. Bad token = empty reply.
+- Added =Connected= to =Ctx= for mount guards.
+- =TestJoinRepliesWithStatics= tests minimal dead render + join over a real socket.
+- The caller now names each page and passes the name to =Handler= first.
+- I rejected the idea of root =live.Ctx= passed to =Handler=: it's too general.
+
+* 2026-08-26
+- Decided that =Handler= returns its mux pattern with its handler.
+  - Nobody writes the socket or assets path twice.
+  - I rejected an =app.RootPath= method and mounting the whole App under one pattern.
+
+* 2026-08-27
+- *Decided to use the path as the page key.*
+  - Order-based ids shifted when routes moved, and an explicit id is a worse API.
+  - The session token now names the path, and the join looks the page up by it.
+  - Decided to hash the path into the container id: stable across builds. Phoenix keys per-render state by a random container id. livetempl keeps no such state, so the id needs no randomness.
+  - Important: One page cannot appear twice in a document, since the server routes a join by the token's path.
+  - I rejected wrapping the handler in =http.StripPrefix=: the token would record the stripped path while the address bar shows the prefix.
+  - I also rejected the App as one =http.Handler= mounted at the root, since a caller's GET root route would take every page GET.
+  - Finally, I rejected a builder pattern, even though it gives you a certain moment routes are never written to = no mutex is necessary.
+- =Assets= and =Socket= return their patterns too, so the caller never repeats those paths.
+- =TestHandlerArgumentShapes= now checks the panic's message for the blamed argument, so a row cannot pass on a panic about the other one.
+- I moved the root layout's listing from the join chapter into the dead render chapter, talks about the layout.
+
+* 2026-08-29
+- The join now replies with the component's own render tree rather than the rendered markup wrapped as one static.
+- =component.New= requires the tree function and panics without one, because a component without a split cannot serve a join.
+- The fixture server gained a counter page with one slot, its tree hand-written pending livegen, and a quiet-join spec.
+- The dead render and join chapters got data-flow diagrams.
+- Refactored the welcome chapter, the implementation, and dead render chapters.
+- =live.On= returning a handler method's own name for a =phx-click= attribute.
+- The counter got =Inc= and =Dec= buttons. Nothing handles a click yet, and nothing tells two instances of one component apart.
+- =Executor= covered in =STATE.org= with native backend using goroutines + channels.
+
+* 2026-08-30
+- Updated the vocabulary.
+- The big picture chapter: the per-tab process + the mount closure, and why =Connected= guards side effects.
+- =component.New= may return an error, =component.Must= panics. Simplified component tests.
+- I restructured the join chapter into steps: read token claims, look up the live page, create the context, generate the message.
+- *I replaced the closure-based backend with messages: live view process can (in principle) run on another node.*
+- The =interpreter= package to hold page state and return frames. Native backend runs it (tests done). Not connected to socket yet.
+
+* 2026-08-31
+- *Join starts the page's process: the socket spawns an interpreter per topic and routes every frame to it.*
+- Added =wsWriter= (mutex):  gorilla allows one concurrent writer.
+- =livePage= satisfies =interpreter.Page= now.
+- More tests for join.
+- I fixed the empty path values on join: the live page keeps its pattern, and =Mount= fills the values from the token's URL.
+- The welcome example now uses the real API alone. It had imported a backend package and called two methods missing from the library.
+- I renamed the backend to =engine=, a package of its own that owns the page registry and starts a process per join.
+- Flattened the packages, since Go packages do not nest.
+- Route registration moved from =App= into the engine's =Register=, so nothing passes a boot function around.
+- I replaced stray panics with explicit error returns.
+- The component's two methods become =RenderHTML= and =RenderTree=.
+- The interpreter now holds the page state. Its page interface gained =Render= and =HandleEvent=. Mount returns the state.
+- =HandleEvent= returns the state for the next render, so a page definition stays stateless and shared by every process on its route.
+- *Events reach handlers.*
+- Two socket tests cover a click: =TestEventRunsTheHandler= and =TestUnknownEventCrashesTheProcess=.
+- Event handling chapter, =EVENTS.org=.
+- The event blocks moved out of the join, dynamics and state chapters into the new one.
+- =tree.Compare= returns =Diff=: the slots whose values changed between two renders. No diff in reply yet.
+
+* 2026-09-01
+- Every generated local ends in =_g= and a number.
+
+* 2026-09-02
+- I unified =Generate=. The function calls =runTemplGenerator= and =runLiveTemplGenerator= the same way.
+- I rewrote the walk paragraph of =GENERATION.org=.
+- I designed the Ctx: the interpreter builds it from the URL, the path values and the session.
+- I folded =Component= back into =live=. =Page.View= now returns the tree.
+- The join now checks the client's URL against the token's.
+- The interpreter holds a cancellable context, and =Close= cancels it.
+- I added =SESSION.org=: session flowing from the dead render to the join.
+
+* 2026-09-03
+- *I gave templates and views =lv= as their first parameter, and made livegen keep the imports required by the generated code.*
+- Test cleanup.
+
+* 2026-09-04
+- *Encoded the tokens like =Phoenix.Token= \Rightarrow new =token= package.*
+- Moved the trust tests to =SESSION.org=
+- *I replaced reflection with an event table: livegen writes a =LiveHandlers= method.*
+
+* 2026-09-05
+- I refactored =generator.go= and =GENERATION.org=.
+- Fixed livegen writing =</br>=, with a closing tag, unlike templ.
