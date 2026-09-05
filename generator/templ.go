@@ -84,6 +84,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 				return err
 			}
 			mp.write(">")
+			if n.IsVoidElement() {
+				break // void elements have no closing tag, and templ writes none
+			}
 			if err := mp.parse(n.Children, nil); err != nil {
 				return err
 			}

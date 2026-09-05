@@ -15,8 +15,8 @@ import (
 
 // TestMarkupParser pins the split. Each row is a template body with its expected
 // statics and slots, read back from the tree rendering function in the generated
-// file, and the last three rows are refusals: an if, a for and a comment.
-// {{{missing(A void element\, br or input\, still gets a closing tag\, which templ's render leaves out\, so it has no row yet.)}}}
+// file, and the last three rows are refusals: an if, a for and a comment. Two
+// rows hold void elements, which templ writes without a closing tag.
 // livegen runs the generator over one template, in a directory of its own,
 // and returns the tree rendering file it wrote.
 func livegen(t *testing.T, template string) (string, error) {
@@ -62,6 +62,8 @@ func TestMarkupParser(t *testing.T) {
 		{"text keeps its entities", "<p>a &amp; b</p>", []string{"<p>a &amp; b</p>"}, nil, ""},
 		{"text keeps a backslash", `<p>a\b</p>`, []string{`<p>a\b</p>`}, nil, ""},
 		{"text outside ASCII", "<p>zażółć</p>", []string{"<p>zażółć</p>"}, nil, ""},
+		{"a void element", "<p>a<br/>b</p>", []string{"<p>a<br>b</p>"}, nil, ""},
+		{"a void element with attributes", `<input type="text"/>`, []string{`<input type="text">`}, nil, ""},
 		{"an if", "if s != \"\" {\n\t\t<b>x</b>\n\t}", nil, nil, "IfExpression is not supported yet"},
 		{"a for", "for _, x := range xs {\n\t\t<b>{ x }</b>\n\t}", nil, nil, "ForExpression is not supported yet"},
 		{"a comment", "<!-- note -->\n\t<b>x</b>", nil, nil, "HTMLComment is not supported yet"},
