@@ -19,6 +19,15 @@ test('thermostat: the welcome example goes live and counts up', async ({ page })
   await expect(page.locator('body')).toContainText('Current temperature: 71');
 });
 
+test('thermostat: a preset button sets the temperature', async ({ page }) => {
+  await page.goto(`${thermostat}/thermostat`);
+  await syncLV(page);
+  await page.click('button[phx-value-degrees="68"]');
+  await syncLV(page);
+
+  await expect(page.locator('body')).toContainText('Current temperature: 68');
+});
+
 test('thermostat: a path value reaches the mount', async ({ page }) => {
   const resp = await page.goto(`${thermostat}/houses/mine/thermostat`);
   expect(resp.status()).toBe(200);

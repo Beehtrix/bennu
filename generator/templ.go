@@ -10,11 +10,11 @@ import (
 )
 
 type liveTempl struct {
-	name     string
-	params   string
-	statics  []string
-	slots    []string
-	handlers []handlerRef
+	name    string
+	params  string
+	statics []string
+	slots   []string
+	sources []sourceElement
 }
 
 func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
@@ -31,7 +31,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	if err := m.parse(t.Children, nil); err != nil {
 		return templ, fmt.Errorf("template %s: %w", templ.name, err)
 	}
-	templ.statics, templ.slots, templ.handlers = m.done()
+	templ.statics, templ.slots, templ.sources = m.done()
 
 	return templ, nil
 }
@@ -45,14 +45,15 @@ func leadsWithCtx(params string) bool {
 }
 
 // markupParser parses template markup to collect its statics, the Go
-// expressions between them, and the handlers its live.On calls name. Writing to
-// it appends to the static under construction; opening a slot closes that
-// static and starts the next.
+// expressions between them, and the source elements: the elements with
+// live.On calls, each with its handlers and its phx-value attributes. Writing to it appends
+// to the static under construction; opening a slot closes that static and
+// starts the next.
 type markupParser struct {
-	statics  []string
-	slots    []string
-	handlers []handlerRef
-	cur      strings.Builder
+	statics []string
+	slots   []string
+	sources []sourceElement
+	cur     strings.Builder
 }
 
 func (mp *markupParser) write(s string) { mp.cur.WriteString(s) }
@@ -65,8 +66,8 @@ func (mp *markupParser) slot(expr string) {
 
 // done closes the last static. A template with n slots has n+1 statics,
 // which is what tree.New counts on.
-func (mp *markupParser) done() ([]string, []string, []handlerRef) {
-	return append(mp.statics, mp.cur.String()), mp.slots, mp.handlers
+func (mp *markupParser) done() ([]string, []string, []sourceElement) {
+	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources
 }
 
 // parse appends the markup of nodes to m, and refuses a node it does not
@@ -80,8 +81,12 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		switch n := n.(type) {
 		case *parser.Element:
 			mp.write("<" + n.Name)
-			if err := writeAttrs(mp, n); err != nil {
+			el, err := writeAttrs(mp, n)
+			if err != nil {
 				return err
+			}
+			if len(el.targets) > 0 {
+				mp.sources = append(mp.sources, el)
 			}
 			mp.write(">")
 			if n.IsVoidElement() {

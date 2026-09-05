@@ -28,6 +28,9 @@ definition links to its own entry.
   [[term-live-container][live container]]. It is rendered once per HTTP request
   and never updated over the socket.
 - <<term-session>> session :: the map of strings produced from the dead render's session.
+- <<term-dispatch-table>> event dispatch table :: the map livegen writes for a
+  state type, from each wire event name to the function that binds the
+  event's values and calls the handler method.
 - <<term-session-token>> session token :: the signed payload naming the page,
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].

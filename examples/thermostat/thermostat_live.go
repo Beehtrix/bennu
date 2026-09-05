@@ -8,12 +8,26 @@ import (
 )
 
 func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button>"})
+	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"68\">68</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"72\">72</button>"})
 	t_g1.Set(0, tree.Text(t.Temperature))
 	return t_g1, nil
 }
 
-// LiveHandlers maps the event names in the statics to their methods.
-func (t *Thermostat) LiveHandlers() live.Handlers {
-	return live.Handlers{"IncTemperature": t.IncTemperature}
+// DispatchTable maps the event names in the statics to the functions that
+// bind their values and call their methods.
+func (t *Thermostat) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"IncTemperature": func(lv live.Ctx, _ live.Event) error {
+			t.IncTemperature(lv)
+			return nil
+		},
+		"SetTemperature": func(lv live.Ctx, e_g1 live.Event) error {
+			degrees_g1, err_g1 := live.Param[int](e_g1, "degrees")
+			if err_g1 != nil {
+				return err_g1
+			}
+			t.SetTemperature(lv, degrees_g1)
+			return nil
+		},
+	}
 }

@@ -85,7 +85,6 @@ package interpreter
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
@@ -103,7 +102,7 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, name string) (any, error)
+	HandleEvent(lv Ctx, state any, e Event) (any, error)
 }
 
 const liveviewVersion = "1.2.8"
@@ -337,7 +336,7 @@ func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, errors.New("scripted failure")
 }
 #+end_src
@@ -510,7 +509,7 @@ func NewConn(boot BootFn, s Socket) (*Conn, error) {
 	return &Conn{boot: boot, sock: s, topics: map[string]*topicWorker{}}, nil
 }
 
-// Conn is one client connection's set of processes. Frames from them go
+// Conn is a client connection's set of processes. Frames from them go
 // through the writer given to NewConn, in emission order per process.
 type Conn struct {
 	boot BootFn
@@ -520,7 +519,7 @@ type Conn struct {
 	topics map[string]*topicWorker
 }
 
-// topicWorker is one topic's process with a mailbox and the goroutine that
+// topicWorker is a topic's process with a mailbox and the goroutine that
 // drains it, delivery order in, frames out, one message at a time. It
 // keeps the interpreter so that closing the topic can end the process.
 type topicWorker struct {
@@ -716,7 +715,7 @@ func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ string) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:

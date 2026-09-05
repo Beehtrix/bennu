@@ -61,7 +61,7 @@ func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ string) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:

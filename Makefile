@@ -5,7 +5,7 @@ export DFD_ARGS := --theme plex --background ffffff
 # in the book, and livegen refuses them on purpose rather than guessing.
 LIVEGEN_TEMPLATES = e2e/support/hello.templ e2e/support/counter.templ examples/thermostat/thermostat.templ
 
-CHECK_EXTRA = -x .lit -x .ci -x .github -x .dockerignore -x Dockerfile -x todo.org -x ROADMAP.org -x GENERATION-draft.org -x NEW_PROCESS.md -x REVIEW.md -x LOG.org -x tools -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go' -x '*_live.go'
+CHECK_EXTRA = -x .lit -x .ci -x .github -x .dockerignore -x Dockerfile -x todo.org -x ROADMAP.org -x DEPRECATED_PROCESS.md -x REVIEW.md -x LOG.org -x tools -x .projectile -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go' -x '*_live.go'
 # A checkout has no lit/: the toolchain is vendored, not committed. Make
 # remakes a missing include and restarts, so any target bootstraps it.
 lit/lit.mk:

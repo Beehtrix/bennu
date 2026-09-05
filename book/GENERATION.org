@@ -8,14 +8,11 @@ as a render tree for the socket. Both come from one template. This part builds
 =livegen=, the generator that reads that template and writes its tree
 rendering function.
 
-** What livegen produces
+** livegen and its outputs
 
-=livegen= reads a =.templ= file and generates the two Go files implementing
-the templates: =<name>_templ.go=, the HTML rendering function, and
-=<name>_live.go=, the tree rendering function. livegen calls templ's generator
-as a library for the first, then walks the same AST itself for the second.
-
-The user runs =livegen= and never =templ generate=.
+=livegen= reads a =.templ= file and generates Go source files providing functions
+for using the templates. Internally, =livegen= uses templ's generator as a
+library, so the user never has to run =templ generate= separately.
 
 Let's start with a simple live template.
 
@@ -26,9 +23,11 @@ templ helloPage(lv live.Ctx) {
 }
 #+end_src
 
-=livegen e2e/support/hello.templ= writes both files. templ's generator
-produces =hello_templ.go=, identical to the output of its own command. The
-tree rendering function beside it is livegen's.
+=livegen e2e/support/hello.templ= writes both files. templ's generator produces
+=hello_templ.go=, identical to the output of its own command, and =hello_live.go=
+containing the tree rendering function.
+
+XXX: Show templ output
 
 #+caption: e2e/support/hello_live.go, written by livegen
 #+begin_src go :tangle no
@@ -47,17 +46,16 @@ func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
 }
 #+end_src
 
-One static holds the whole template, because =helloPage= has no dynamic parts.
-Every template takes =lv= first, the live page's =Ctx=, and the tree rendering
-function takes the template's parameters as its own. A dynamic expression opens
-a slot between two statics, and the function sets that slot from those
-parameters. livegen resolves an event name as it runs and writes the name into
-the statics, so a click sends a name the server already knows as a handler
-method.
+Every template takes =the live page's =Ctx=, as the first parameter, and then any
+additional parameters after that. There are none in this particular example.
+
+Inside the generated function, one static string contains the whole template
+HTML, because =helloPage= has no dynamic parts.
 
 ** The CLI
 
-=livegen= takes a path to a .templ file and generates the corresponding .go files.
+=livegen= takes a path to a .templ file as an argument and generates the
+corresponding .go files.
 
 #+name: livegen-imports
 #+begin_src go :tangle cmd/livegen/main.go :exports none
@@ -72,6 +70,24 @@ import (
 	"github.com/bilus/live-templ/generator"
 )
 #+end_src
+
+#+name: livegen-main
+#+begin_src go :tangle cmd/livegen/main.go
+func main() {
+	log.SetFlags(0)
+	for _, path := range os.Args[1:] {
+		if err := generator.Generate(path); err != nil {
+			log.Fatalf("livegen: %s: %v", path, err)
+		}
+	}
+}
+#+end_src
+
+** Generating static and dynamic code
+
+=Generate=, called from =main=, parses the file once and hands the AST to both
+generators. templ's goes first: if templ rejects a template, livegen has no
+business walking it.
 
 #+name: generator-imports
 #+begin_src go :tangle generator/generator.go :exports none
@@ -88,6 +104,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -99,63 +116,47 @@ import (
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
-#+name: livegen-main
-#+begin_src go :tangle cmd/livegen/main.go
-func main() {
-	log.SetFlags(0)
-	for _, path := range os.Args[1:] {
-		if err := generator.Generate(path); err != nil {
-			log.Fatalf("livegen: %s: %v", path, err)
-		}
-	}
-}
-#+end_src
-
-** Generating static and live code
-
-=Generate= parses the file once and hands the AST to both generators. templ's
-goes first: when templ rejects a template, livegen has no business walking
-it. For a file with no templates in it, livegen writes no =_live.go= at
-all.
-
 #+name: livegen-generate
 #+begin_src go :tangle generator/generator.go
-// Generate writes <name>_templ.go and <name>_live.go beside path.
-func Generate(path string) error {
-	tf, err := parser.Parse(path)
+// Generate outputs the generated Go files, containing functions for working
+// with the template, inside the same directory containing the template.
+func Generate(templatePath string) error {
+	tf, err := parser.Parse(templatePath)
 	if err != nil {
 		return err
 	}
-	base := strings.TrimSuffix(path, filepath.Ext(path))
+	outputFname := func(suffix string) string {
+		base := strings.TrimSuffix(templatePath, filepath.Ext(templatePath))
+		return fmt.Sprintf("%s%s", base, suffix)
+	}
 
-	templSrc, err := runTemplGenerator(tf, path)
+	templSrc, err := runTemplGenerator(tf, templatePath)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(base+"_templ.go", templSrc, 0o644); err != nil {
+	if err := os.WriteFile(outputFname("_templ.go"), templSrc, 0o644); err != nil {
 		return err
 	}
 
-	liveSrc, err := runLiveTemplGenerator(tf)
+	liveSrc, err := runLiveTemplGenerator(tf, templatePath)
 	if err != nil {
 		return err
 	}
 	if len(liveSrc) == 0 {
 		return nil
 	}
-	return os.WriteFile(base+"_live.go", liveSrc, 0o644)
+	return os.WriteFile(outputFname("_live.go"), liveSrc, 0o644)
 }
 #+end_src
 
 Part of livegen's work is running templ's generator. It comes from templ as a
-library, so livegen hands it the AST and takes back the Go source instead of
-starting a second command over the same file. Two options make that source match
-what =templ generate= writes: the version templ stamps into its own output, and
-the file name it records. templ's generator leaves its Go unformatted, so
-livegen formats it here.
+library, so all livegen has to do is hand it the AST and take back the Go
+source.
 
 #+name: livegen-run-templ
 #+begin_src go :tangle generator/generator.go
@@ -178,25 +179,26 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 }
 #+end_src
 
-livegen's own generator writes the other file. It walks the AST for templates,
-collects a tree rendering function from each one, and puts the package clause in
-front with the imports the functions name: the tree package always, and the
-template's own where a signature or a slot mentions them. =emitRenderTreeFunc=
-handles a single template, and the next chapter follows it through the AST.
+livegen's own generator writes the other file. It scans the Go files in the
+package =path= points to, collects information about the declared types, and
+generates the source code with tree rendering functions, and supporting code.
 
 #+name: livegen-run-live-templ
 #+begin_src go :tangle generator/generator.go
-// runLiveTemplGenerator returns the Go source for the file's tree
-// rendering functions, formatted. A file with no templates in it yields
-// no source, and Generate then writes no _live.go.
-func runLiveTemplGenerator(tf *parser.TemplateFile) ([]byte, error) {
+// runLiveTemplGenerator returns the Go source for the file's tree rendering
+// functions and event dispatch tables, formatted.
+func runLiveTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
+	pkg, err := gosrc.Parse(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
 	var body bytes.Buffer
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
-		if err := emitRenderTreeFunc(&body, t); err != nil {
+		if err := generateForTemplate(&body, t, pkg); err != nil {
 			return nil, err
 		}
 	}
@@ -207,6 +209,7 @@ func runLiveTemplGenerator(tf *parser.TemplateFile) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// XXX: Export this into a helper \Rightarrow generatePackage(&out...).
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "// Code generated by livegen. DO NOT EDIT.\n\n%s\n\n", tf.Package.Expression.Value)
 	out.WriteString("import (\n")
@@ -223,65 +226,144 @@ func runLiveTemplGenerator(tf *parser.TemplateFile) ([]byte, error) {
 }
 #+end_src
 
-A template file imports what its expressions need, and the tree rendering
-functions repeat those expressions, so the generated file needs the same
-imports, minus the unused ones. =keptImports= keeps an import when the emitted
-code names its package.
+The =_live.go= file needs to import packages the generated code uses. =keptImports=
+returns these import paths.
 
 #+name: livegen-kept-imports
 #+begin_src go :tangle generator/generator.go
-// keptImports is the template file's imports that the emitted code names,
-// beside the tree package every tree rendering function needs.
+// keptImports is the template file's imports that are in use by the
+// generated code.
 func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
-	const treePkg = "github.com/bilus/live-templ/tree"
-	paths := []string{treePkg}
+	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
+	paths := []string{treePkgPath}
 	for _, n := range tf.Nodes {
-		goStmt, ok := n.(*parser.TemplateFileGoExpression)
+		g, ok := n.(*parser.TemplateFileGoExpression)
 		if !ok {
 			continue
 		}
-		f, err := goparser.ParseFile(token.NewFileSet(), "", "package p\n"+goStmt.Expression.Value, goparser.ImportsOnly)
+		src := "package p\n" + g.Expression.Value
+		imports, err := listImports(src)
 		if err != nil {
-			return nil, fmt.Errorf("imports: %w", err)
+			return nil, err
 		}
-		for _, spec := range f.Imports {
-			path, err := strconv.Unquote(spec.Path.Value)
+
+		for _, spec := range imports {
+			path, name, err := parseImport(spec)
 			if err != nil {
-				return nil, fmt.Errorf("imports: %w", err)
+				return nil, err
 			}
-			name := path[strings.LastIndex(path, "/")+1:]
-			if spec.Name != nil {
-				name = spec.Name.Name
+			if path == treePkgPath {
+				continue
 			}
 			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\.`)
-			if path != treePkg && named.MatchString(body) {
+			if named.MatchString(body) {
 				paths = append(paths, path)
 			}
 		}
 	}
 	return paths, nil
 }
+
+func parseImport(spec *goast.ImportSpec) (path string, name string, err error) {
+	path, err = strconv.Unquote(spec.Path.Value)
+	if err != nil {
+		return
+	}
+	if spec.Name != nil {
+		return path, spec.Name.Name, nil
+	}
+	return path, path[strings.LastIndex(path, "/")+1:], nil
+}
+
+func listImports(src string) ([]*goast.ImportSpec, error) {
+	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
+	if err != nil {
+		return nil, fmt.Errorf("imports: %w", err)
+	}
+	return f.Imports, nil
+}
 #+end_src
 
-=emitRenderTreeFunc= takes a template and generates its tree rendering function, and the
-method defining the state struct's event table.
+=generateForTemplate= takes a template and generates its tree rendering function,
+and the method defining the state struct's event dispatch table.
 
-#+name: livegen-emit-tree
+#+name: generate-for-template
 #+begin_src go :tangle generator/generator.go :noweb yes
-// emitRenderTreeFunc writes the template's tree rendering function, and its event table
-// when the template names handlers.
-func emitRenderTreeFunc(b *bytes.Buffer, t *parser.HTMLTemplate) error {
+// generateForTemplate writes the template's tree rendering function, and
+// (optionally) its event dispatch table.
+func generateForTemplate(b *bytes.Buffer, t *parser.HTMLTemplate, pkg gosrc.Package) error {
 	templ, err := parseLiveTemplate(t)
 	if err != nil {
 		return err
 	}
-	<<emit-tree-function>>
-	<<emit-tree-event-table>>
+	<<generate-for-template-function>>
+	<<generate-dispatch-table>>
 	return nil
 }
 #+end_src
 
-It first parses the template into a =liveTempl=. We will talk in detail about how that works later on.
+It first parses the template into a =liveTempl=. We will talk in detail about how
+that works later on.
+
+XXX: Add caption
+#+begin_src :tangle no :noweb yes inline
+<<livegen-parse-live-template>>
+#+end_src
+
+With the template parsed, =generateForTemplate= writes out the whole function, generating a unique name for the variable holding the tree.
+
+#+name: generate-for-template-function
+#+begin_src go :tangle no
+local := newScope().fresh("t")
+fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", renderTreeFuncName(templ.name), templ.params)
+fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", local, quoteAll(templ.statics))
+for i, expr := range templ.slots {
+	fmt.Fprintf(b, "\t%s.Set(%d, tree.Text(%s))\n", local, i, expr)
+}
+fmt.Fprintf(b, "\treturn %s, nil\n}\n\n", local)
+#+end_src
+
+The last step is generating the method for the event dispatch table, provided that any
+event handlers were found.
+
+#+name: generate-dispatch-table
+#+begin_src go :tangle no
+if len(templ.sources) > 0 {
+	if err := generateDispatchTable(b, templ.params, templ.sources, pkg); err != nil {
+		return fmt.Errorf("template %s: %w", templ.name, err)
+	}
+}
+#+end_src
+
+=quoteAll= writes statics as a list of string literals in valid Go syntax.
+
+#+begin_src go :tangle generator/generator.go
+// quoteAll writes statics as a Go string literal list.
+func quoteAll(statics []string) string {
+	quoted := make([]string, len(statics))
+	for i, s := range statics {
+		quoted[i] = strconv.Quote(s)
+	}
+	return strings.Join(quoted, ", ")
+}
+#+end_src
+
+The generated tree rendering functions are named based on the original template
+name. For example, =helloPage= becomes =helloPageTree=.
+
+#+begin_src go :tangle generator/generator.go
+// renderTreeFuncName is the tree rendering function's name for a template:
+// helloPage becomes helloPageTree.
+func renderTreeFuncName(templateName string) string {
+	return fmt.Sprintf("%sTree", templateName)
+}
+#+end_src
+
+** Parsing live templates
+
+Parsing a live template means taking .templ code, such as the template in
+[[counter-templ-example]] below, and turning it into the =liveTempl= struct of
+[[livegen-parse-live-template]].
 
 #+begin_src go :tangle generator/templ.go :exports none
 package generator
@@ -297,108 +379,27 @@ import (
 #+name: livegen-parse-live-template
 #+begin_src go :tangle generator/templ.go :noweb yes
 type liveTempl struct {
-	name     string
-	params   string
-	statics  []string
-	slots    []string
-	handlers []handlerRef
+	name    string
+	params  string
+	statics []string
+	slots   []string
+	sources []sourceElement
 }
 
 func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
-	<<emit-tree-signature>>
-	<<emit-tree-walk>>
+	<<generate-tree-templ>>
+	<<parse-template-body>>
 
 	return templ, nil
 }
 #+end_src
 
-With the template parsed, =emitRenderTreeFunc= writes the function. It generates a unique name for the variable holding the tree.
-
-#+name: emit-tree-function
-#+begin_src go :tangle no
-local := newScope().fresh("t")
-fmt.Fprintf(b, "func %s(%s) (*tree.Tree, error) {\n", treeFuncName(templ.name), templ.params)
-fmt.Fprintf(b, "\t%s := tree.New([]string{%s})\n", local, quoteAll(templ.statics))
-for i, expr := range templ.slots {
-	fmt.Fprintf(b, "\t%s.Set(%d, tree.Text(%s))\n", local, i, expr)
-}
-fmt.Fprintf(b, "\treturn %s, nil\n}\n\n", local)
-#+end_src
-
-All generated variables' must have non-crashing names and =fresh= returns a unique
-name each time it's called. =gensym= keeps the generated local identifiers in a
-generated function unique. The first =t= (base name) is =t_g1=, the second
-=t_g2=, etc.
-
-#+begin_src go :tangle generator/gensym.go :exports none
-package generator
-
-import "fmt"
-#+end_src
-
-#+name: livegen-gensym
-#+begin_src go :tangle generator/gensym.go
-// gensym numbers the locals inside one generated function. Every
-// generated name ends in _g and a number, a suffix livegen reserves for
-// itself.
-type gensym struct{ counts map[string]int }
-
-func newScope() *gensym { return &gensym{counts: make(map[string]int)} }
-
-// fresh generates the next name for base: t_g1, then t_g2.
-func (s *gensym) fresh(base string) string {
-	s.counts[base]++
-	return fmt.Sprintf("%s_g%d", base, s.counts[base])
-}
-#+end_src
-
-It quotes all statics to make them valid Go literals.
-
-#+name: livegen-quote-all
-#+begin_src go :tangle generator/generator.go
-// quoteAll writes statics as a Go string literal list.
-func quoteAll(statics []string) string {
-	quoted := make([]string, len(statics))
-	for i, s := range statics {
-		quoted[i] = strconv.Quote(s)
-	}
-	return strings.Join(quoted, ", ")
-}
-#+end_src
-
-As I mentioned above, the tree rendering function's name comes from the template's.
-
-#+name: livegen-tree-func-name
-#+begin_src go :tangle generator/generator.go
-// treeFuncName is the tree rendering function's name for a template:
-// helloPage gets helloPageTree.
-func treeFuncName(template string) string { return fmt.Sprintf("%sTree", template) }
-#+end_src
-
-Finally, it writes the method for the event table, provided that any event
-handlers were found.
-
-#+name: emit-tree-event-table
-#+begin_src go :tangle no
-if len(templ.handlers) > 0 {
-	if err := emitHandlers(b, templ.params, templ.handlers); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
-	}
-}
-#+end_src
-
-
-** Parsing live templates
-
-Parsing a live template means taking .templ code, such as the template in
-[[counter-templ-example]] below, and turning it into the =liveTempl= struct of
-[[livegen-parse-live-template]].
-
-The name and the parameters come from the passed function signature, and the
-statics, the slots and the handlers from the walk over the template body markup.
+The statics (parts of the template HTML that never change), the slots (the
+dynamically changing parts), and the handlers come from the template body
+markup, while name and the parameters come its  signature.
 
 For example, the following signature, =helloPage(lv live.Ctx),= has just the
-context, and no other arguments, while the counter's template adds its state.
+context, and no other parameters, while the counter's template adds its state.
 =counterPage(lv live.Ctx, c *counter)=.
 
 #+name: counter-templ-example
@@ -407,9 +408,11 @@ context, and no other arguments, while the counter's template adds its state.
 <<counter-templ>>
 #+end_src
 
-The first step separates the name and the argument list. It will use them for generating the render tree function. It fails with an error if the first argument isn't =live.Ctx=.
+The first step separates the name and the parameter list. It will use them for
+generating the render tree function. It exits with an error if the first
+parameter isn't =live.Ctx=.
 
-#+name: emit-tree-signature
+#+name: generate-tree-templ
 #+begin_src go :tangle no
 var ok bool
 templ.name, templ.params, ok = strings.Cut(t.Expression.Value, "(")
@@ -433,34 +436,37 @@ func leadsWithCtx(params string) bool {
 }
 #+end_src
 
-Then it parses the body of the template, splitting it into statics and slots, and extracting event handlers, if any.
+Then it parses the body of the template, splitting it into statics and slots,
+and collecting the source elements (the elements with event handlers).
 
-#+name: emit-tree-walk
+#+name: parse-template-body
 #+begin_src go :tangle no
 var m markupParser
 if err := m.parse(t.Children, nil); err != nil {
 	return templ, fmt.Errorf("template %s: %w", templ.name, err)
 }
-templ.statics, templ.slots, templ.handlers = m.done()
+templ.statics, templ.slots, templ.sources = m.done()
 #+end_src
 
-The generator uses =markupParser= for that.
+The generator uses a =markupParser= for that.
 
 #+name: livegen-walk
 #+begin_src go :tangle generator/templ.go
 // markupParser parses template markup to collect its statics, the Go
-// expressions between them, and the handlers its live.On calls name. Writing to
-// it appends to the static under construction; opening a slot closes that
-// static and starts the next.
+// expressions between them, and the source elements: the elements with
+// live.On calls, each with its handlers and its phx-value attributes. Writing to it appends
+// to the static under construction; opening a slot closes that static and
+// starts the next.
 type markupParser struct {
-	statics  []string
-	slots    []string
-	handlers []handlerRef
-	cur      strings.Builder
+	statics []string
+	slots   []string
+	sources []sourceElement
+	cur     strings.Builder
 }
 #+end_src
 
-To start parsing, you call the =parse= method on a zero =markupParser=.
+To start parsing, you call the =parse= method. We will go through its code in a
+moment but let's first have a look at the helper methods it uses.
 
 #+caption: Parsing markup.
 #+name: livegen-markup-parser-parse-decl
@@ -468,12 +474,12 @@ To start parsing, you call the =parse= method on a zero =markupParser=.
 func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 #+end_src
 
-As it parses the template, it builds the current static via calls to =write=. When
-a slot is detected, it calls =slot=, which collects the accumulated static, and
-the new slot, and clears the static accumulator's state, to prepare for parsing
-the subsequent static. A call to =done= finalizes parsing and returns statics,
-slots, and event handlers.
+As it parses the template markup, =parse= builds the current static via calls to
+=write=. When a dynamic slot is detected, it calls =slot= to store it, and then
+collects the accumulated static, resetting =cur= before continuing parsing. A call
+to =done= finalizes parsing and returns statics, slots, and source elements.
 
+#+name: livegen-markup-parser-methods
 #+begin_src go :tangle generator/templ.go
 func (mp *markupParser) write(s string) { mp.cur.WriteString(s) }
 
@@ -485,12 +491,12 @@ func (mp *markupParser) slot(expr string) {
 
 // done closes the last static. A template with n slots has n+1 statics,
 // which is what tree.New counts on.
-func (mp *markupParser) done() ([]string, []string, []handlerRef) {
-	return append(mp.statics, mp.cur.String()), mp.slots, mp.handlers
+func (mp *markupParser) done() ([]string, []string, []sourceElement) {
+	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources
 }
 #+end_src
 
-{{{missing(Parsing is a recursive process TODO)}}}
+{{{missing(Parsing is a recursive process TODO: it isn't yet)}}}
 
 #+name: livegen-markup-parser-parse
 #+begin_src go :tangle generator/templ.go :noweb yes inline
@@ -505,8 +511,12 @@ func (mp *markupParser) done() ([]string, []string, []handlerRef) {
 		switch n := n.(type) {
 		case *parser.Element:
 			mp.write("<" + n.Name)
-			if err := writeAttrs(mp, n); err != nil {
+			el, err := writeAttrs(mp, n)
+			if err != nil {
 				return err
+			}
+			if len(el.targets) > 0 {
+				mp.sources = append(mp.sources, el)
 			}
 			mp.write(">")
 			if n.IsVoidElement() {
@@ -536,7 +546,6 @@ none, so the parser writes only the opening tag. The test is the element's
 name, against templ's own list of void elements, rather than a slash in the
 source: =<div/>= renders as =<div></div>=, and =<br>= renders like =<br/>=.
 
-
 A space survives only between inline nodes, where templ's render keeps one,
 since the statics must match it.
 
@@ -565,48 +574,50 @@ func inlineOrText(n parser.Node) bool {
 }
 #+end_src
 
-A constant attribute is markup like any other, so it joins the static. An
-attribute whose value is a =live.On= call joins the static too: livegen reads the
-handler's name out of the call at generation time and writes the name into the
-markup. The client receives the name inside the statics, and the server never
-resolves it at render time.
+Attributes of each element are treated differently, depending on whether their
+values are constants or dynamic values.
+
+A constant attribute is markup like any other, so it joins the static. The same
+applies to =phx-value= attribute with a constant value but in addition
+about it in that regard.
+
+{{{missing(Attributes with arbitrary dynamic expression ...)}}}
+
+An attribute with an event handler is also accumulated as a static, rather than
+resolved dynamically.
 
 #+name: livegen-write-attrs
 #+begin_src go :tangle generator/generator.go
-// writeAttrs writes an element's attributes. A constant one is markup, so
-// it joins the statics, and so does the event name behind a live.On call,
-// which the walk records for the event table too.
-func writeAttrs(m *markupParser, e *parser.Element) error {
+// writeAttrs writes an element's attributes and returns the element as a source
+// element.
+func writeAttrs(m *markupParser, e *parser.Element) (sourceElement, error) {
+	el := sourceElement{name: e.Name, values: map[string]string{}}
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			m.write(" " + a.Key.String() + `="` + a.Value + `"`)
+			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
+				el.values[key] = a.Value
+			}
 		case *parser.ExpressionAttribute:
+			if strings.HasPrefix(a.Key.String(), "phx-value-") {
+				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, a.Key.String())
+			}
 			ref, err := handlerRefOf(a.Expression.Value)
 			if err != nil {
-				return fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
+				return el, fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
 			}
-			m.handlers = append(m.handlers, ref)
+			el.targets = append(el.targets, ref)
 			m.write(" " + a.Key.String() + `="` + ref.method + `"`)
 		default:
-			return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
-	return nil
+	return el, nil
 }
 #+end_src
 
-{{{revise(The attribute value has to be the whole =live.On= call. A =live.On= inside
-a larger expression would require the server to compute the name at render time.
-livegen resolves handler names at generation time, so the walk rejects any other
-expression and reports an error that names the element and the attribute. The
-call's argument has to be a method of the template's own state parameter, =c.Inc=
-and nothing else. Not =lv.Inc=: the state parameter becomes the event table's
-receiver, and nothing else is in scope there. Not =c.Sub.Inc=: the wire name is
-the bare method name, so two nested handlers called =Inc= would share one key, and
-a nested target needs an identity the table does not carry yet. livegen refuses
-both while it generates the file. A template triggers events on its own state
-only; a nested value with handlers of its own needs a template of its own.)}}}
+You may have noticed that the function returns =sourceElement=. What is that? We cover that in XXX: add link.
 
 #+begin_src go :tangle generator/generator_test.go :exports none
 package generator_test
@@ -614,6 +625,7 @@ package generator_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -623,18 +635,14 @@ import (
 )
 #+end_src
 
-TestMarkupParser pins the split. Each row is a template body with its expected
-statics and slots, read back from the tree rendering function in the generated
-file, and the last three rows are refusals: an if, a for and a comment. Two
-rows hold void elements, which templ writes without a closing tag.
+TestMarkupParser verifies that markup is parsed correctly.
 
 #+name: TestMarkupParser
 #+begin_src go :tangle generator/generator_test.go :comments org
-// livegen runs the generator over one template, in a directory of its own,
-// and returns the tree rendering file it wrote.
-func livegen(t *testing.T, template string) (string, error) {
+// livegenIn runs the generator over a template written into dir and
+// returns the tree rendering file it wrote.
+func livegenIn(t *testing.T, dir, template string) (string, error) {
 	t.Helper()
-	dir := t.TempDir()
 	path := filepath.Join(dir, "p.templ")
 	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -648,6 +656,12 @@ func livegen(t *testing.T, template string) (string, error) {
 		t.Fatal(err)
 	}
 	return string(out), nil
+}
+
+// livegen runs the generator over a template, in a directory of its own.
+func livegen(t *testing.T, template string) (string, error) {
+	t.Helper()
+	return livegenIn(t, t.TempDir(), template)
 }
 
 func TestMarkupParser(t *testing.T) {
@@ -716,59 +730,7 @@ func quoted(statics []string) string {
 }
 #+end_src
 
-#+begin_src go :tangle generator/handler.go :exports none
-package generator
-
-import (
-	"fmt"
-	goast "go/ast"
-	goparser "go/parser"
-)
-#+end_src
-
-A handler reference needs to know which template parameter to dispatch events
-to, and its method name.
-
-#+name: livegen-handler-ref
-#+begin_src go :tangle generator/handler.go
-// handlerRef is a live.On call's argument taken apart: the parameter it
-// is rooted in, and the method it names.
-type handlerRef struct{ root, method string }
-
-// handlerRefOf reads the handler out of a live.On call. The whole
-// attribute value has to be the call, so a live.On buried in a larger
-// expression is an error, and the argument has to be a method of one of
-// the template's parameters, named directly.
-func handlerRefOf(expr string) (handlerRef, error) {
-	parsed, err := goparser.ParseExpr(expr)
-	if err != nil {
-		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
-	}
-	call, ok := parsed.(*goast.CallExpr)
-	if !ok || len(call.Args) != 1 {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
-	}
-	fn, ok := call.Fun.(*goast.SelectorExpr)
-	if !ok || fn.Sel.Name != "On" {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
-	}
-	handler, ok := call.Args[0].(*goast.SelectorExpr)
-	if !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
-	}
-	root, ok := handler.X.(*goast.Ident)
-	if !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
-	}
-	return handlerRef{root: root.Name, method: handler.Sel.Name}, nil
-}
-#+end_src
-
-TestGenerate writes each row's template into a directory of its own, runs
-livegen over it, and checks the statics for an accepted template, and the error when it
-encounters an unsupported node. The last rows cover the event table: its shape,
-that a handler appears once however many attributes name it, and the three
-ways a =live.On= call can miss the state parameter.
+TestGenerate verifies the =Generate= function works correctly.
 
 #+name: TestGenerate
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -793,8 +755,8 @@ func TestGenerate(t *testing.T) {
 		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
-		{"the event table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `func (c *C) LiveHandlers() live.Handlers`, ""},
-		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>a</b><b phx-click={ live.On(c.Dec) }>b</b><b phx-click={ live.On(c.Inc) }>c</b>\n}", "live.Handlers{\"Dec\": c.Dec, \"Inc\": c.Inc}\n", ""},
+		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
+		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>a</b><b phx-click={ live.On(c.Dec) }>b</b><b phx-click={ live.On(c.Inc) }>c</b>\n}", "\"Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"Inc\": func(", ""},
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv.Inc) }>hi</b>\n}", "", "want a method of c"},
 		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "need a state parameter"},
@@ -832,45 +794,336 @@ func TestGenerate(t *testing.T) {
 }
 #+end_src
 
-** The event table
+** The event dispatch table
 
-A click sends a name, and the server has to turn that name back into a method
-call on the page's state. livegen writes the table that does it, one per state
-type, from the same =live.On= calls whose names it puts into the statics. The
-counter's template names two handlers, so its state gets this method beside
-the tree rendering function:
+A click sends the name of the target as a string, and the server has to turn
+that name back into a method call on the page's state. livegen generates the
+table that handles the mapping, one per state type. The counter's template has
+two handlers, so its state gets this method beside the tree rendering function:
 
-#+caption: e2e/support/counter_live.go, the event table
+#+name: counter-event-table-example
+#+caption: The counter's dispatch table, as livegen writes it into e2e/support/counter_live.go
 #+begin_src go :tangle no
-// LiveHandlers maps the event names in the statics to their methods.
-func (c *counter) LiveHandlers() live.Handlers {
-	return live.Handlers{"Dec": c.Dec, "Inc": c.Inc}
+// DispatchTable maps the event names in the statics to the functions that
+// bind their values and call their methods.
+func (c *counter) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"Dec": func(lv live.Ctx, _ live.Event) error {
+			c.Dec(lv)
+			return nil
+		},
+		"Inc": func(lv live.Ctx, _ live.Event) error {
+			c.Inc(lv)
+			return nil
+		},
+	}
 }
 #+end_src
 
-Every entry is the template's own expression: the receiver is the template's
-state parameter, and each value is the method =live.On= named. It follows that
-a template's events all go to its own state. A =live.On= on anything but the
-state parameter is refused before the file is written; a method the state does
-not have fails to compile in the generated file, before any client can send its
-name; and a method of another shape, one that does not take =lv=, fails to
-compile too, since the table's values are =func(lv live.Ctx)=. The event handling chapter's =dispatch= asserts this
-method on the state and looks the name up; nothing resolves a handler by
-reflection at click time.
+Every entry comes from the event expression; for example, =live.On(c.Dec)= is
+translated to the ="Dec"= entry above. The generator rejects =live.On= call on
+anything but methods on the state parameter passed to the template, a type in
+the same package in the template. If it cannot find the corresponding method in
+the available Go source files, it will leave it to resolve dynamically at
+runtime.
 
-The walk collects the handlers as it writes the statics, so =emitRenderTreeFunc= has
-them when the tree is done. The table hangs on the template's state
-parameter, the one after =lv=, which =stateParam= finds and checks: it has
-to be a pointer to a type of this package, since a method cannot be declared
-on another package's type.
+Let's look at the counter template again:
+
+XXX: Insert via noweb yes inline with <<..>>
+
+The state parameter in the counter example is XXX: so it's valid to use its
+event handler methods, =Dec= and =Inc=.
+
+As the generator processes a template, it collects the HTML elements containing
+=phx-= event handlers, called "source elements".
+
+#+begin_src go :tangle generator/handler.go :exports none
+package generator
+
+import (
+	"fmt"
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+begin_src go :tangle generator/handler.go
+// sourceElement is an element with live.On calls, the element the browser
+// events come from.
+type sourceElement struct {
+	name    string
+	values  map[string]string
+	targets []handlerRef
+}
+#+end_src
+
+A handler reference knows which the name of the method and the receiver, i.e. which template parameter to dispatch events to.
+
+#+name: livegen-handler-ref
+#+begin_src go :tangle generator/handler.go
+// handlerRef is a live.On call's argument taken apart: the receiver it
+// is called on, and the method it names.
+type handlerRef struct{ receiver, method string }
+
+// handlerRefOf reads the handler out of a live.On call. The whole
+// attribute value has to be the call, so a live.On buried in a larger
+// expression is an error, and the argument has to be a method of one of
+// the template's parameters, named directly.
+func handlerRefOf(expr string) (handlerRef, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	call, ok := parsed.(*goast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
+	}
+	fn, ok := call.Fun.(*goast.SelectorExpr)
+	if !ok || fn.Sel.Name != "On" {
+		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
+	}
+	handler, ok := call.Args[0].(*goast.SelectorExpr)
+	if !ok {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
+	}
+	receiver, ok := handler.X.(*goast.Ident)
+	if !ok {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
+	}
+	return handlerRef{receiver: receiver.Name, method: handler.Sel.Name}, nil
+}
+#+end_src
+
+=generateDispatchTable= does two jobs: it validates the template =phx-= event handlers,
+and it generates the event dispatch table.
+
+Validation matches each element's =phx-value= attributes against its handlers'
+parameters: a missing or unused attribute is refused. Only when every element
+passes does it write the entries, one per method, sorted by name so the file is
+the same on every run.
+
+#+name: generate-dispatch-table-func
+#+begin_src go :tangle generator/generator.go
+// generateDispatchTable writes the state type's event dispatch table: the wire names the
+// template's live.On calls put into the statics, each beside a function
+// that binds the event's values and calls the method. The receiver is the
+// template's state parameter, because the entries are the template's own
+// expressions.
+func generateDispatchTable(b *bytes.Buffer, params string, sources []sourceElement, pkg gosrc.Package) error {
+	recv, typeName, err := parseStateParam(params)
+	if err != nil {
+		return err
+	}
+	found, known := pkg.Type(typeName)
+	state := stateType{found}
+	seen := map[string]bool{}
+	var names []string
+	for _, at := range sources {
+		for _, r := range at.targets {
+			if r.receiver != recv {
+				return fmt.Errorf("live.On(%s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
+			}
+			if known {
+				if err := state.checkHandlerRef(r, at); err != nil {
+					return err
+				}
+			}
+			if !seen[r.method] {
+				seen[r.method] = true
+				names = append(names, r.method)
+			}
+		}
+		if known {
+			if err := state.checkSourceElement(at); err != nil {
+				return err
+			}
+		}
+	}
+	sort.Strings(names)
+	fmt.Fprintf(b, "// DispatchTable maps the event names in the statics to the functions that\n// bind their values and call their methods.\n")
+	fmt.Fprintf(b, "func (%s *%s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", recv, typeName)
+	for _, n := range names {
+		sig, _ := state.Method(n)
+		generateDispatchEntry(b, recv, n, sig)
+	}
+	b.WriteString("\t}\n}\n\n")
+	return nil
+}
+#+end_src
+
+An entry maps a wire name to a function: read the method's parameters from the
+event, then call it. The client sends strings, so =live.Param= converts each to
+its parameter's type. A failure crashes the live page process.
+
+#+name: generate-dispatch-entry
+#+begin_src go :tangle generator/generator.go
+// generateDispatchEntry writes one table entry: a function that reads each parameter
+// after lv out of the event with live.Param and calls the method. A method
+// the scan did not see gets the call as the template wrote it, with lv
+// alone, and the compiler checks the shape.
+func generateDispatchEntry(b *bytes.Buffer, recv, method string, sig gosrc.Signature) {
+	sc := newScope()
+	event := "_"
+	if len(sig.Params) > 1 {
+		event = sc.fresh("e")
+	}
+	fmt.Fprintf(b, "\t\t%q: func(lv live.Ctx, %s live.Event) error {\n", method, event)
+	args := []string{"lv"}
+	for _, p := range sig.Params[min(1, len(sig.Params)):] {
+		local, errName := sc.fresh(p.Name), sc.fresh("err")
+		fmt.Fprintf(b, "\t\t\t%s, %s := live.Param[%s](%s, %q)\n\t\t\tif %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			local, errName, p.Type, event, p.Name, errName, errName)
+		args = append(args, local)
+	}
+	fmt.Fprintf(b, "\t\t\t%s.%s(%s)\n\t\t\treturn nil\n\t\t},\n", recv, method, strings.Join(args, ", "))
+}
+#+end_src
+
+One template per state type, for now: two templates over the same type would
+both declare =DispatchTable=, and the package would not compile. {{{missing(Nested
+components get their own tables and their own identity\, which is where the
+table's home is decided for good.)}}}
+
+** Event handler parameters
+
+A handler accepts additional parameters after the leading ==live.Ctx=, and their
+values are defined by =phx-value= attributes keyed by parameter name, for example
+=phx-value-degrees= for a parameter called =degrees=.
+
+The signature comes from the =gosrc= package, described in
+[[file:PKG.org::#gosrc][Supporting packages]]: =gosrc.Parse= reads the
+template's directory, =Type= finds the state type by name, and =Method= finds
+the handler's =Signature=. Both lookups answer comma-ok, because absence carries
+meaning here: a method absent from the package's declarations, a promoted one
+for instance, is called as the template wrote it, with =lv= alone, and the
+compiler checks that call. Everything livegen reads is text as the source writes
+it, so a =live.Ctx= spelled through an alias or a renamed import is refused,
+since the check compares names.
+
+What remains in livegen is its own rule book. A =stateType= embeds the
+package's =Type=, and the checks are its methods.
+
+#+begin_src go :tangle generator/state.go :exports none
+package generator
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+#+name: livegen-state-type-wrapper
+#+begin_src go :tangle generator/state.go
+// stateType is a template's state type as livegen reads it: the type the
+// package declares, with livegen's checks on the handlers a template
+// names on it.
+type stateType struct{ gosrc.Type }
+#+end_src
+
+A parameter's type has to be one =live.Param= reads: =string=, =int=,
+=int64=, =float64= or =bool=. Two checks, both on the state type.
+=checkHandlerRef= takes a target and its element: the method takes =lv= first,
+and each parameter after it has a bindable type, a value on the element, and a
+literal that reads as the type, the way =live.Param= will read it.
+=checkSourceElement= takes the element once its targets are done: no value
+is left that none of its handlers takes. A method the scan did not see gets no
+check, and while an element has one, its values go unchecked, since nothing
+says what that handler takes.
+
+#+name: livegen-checks
+#+begin_src go :tangle generator/state.go
+// bindable reports whether a parameter of this type can be read out of an
+// event's values: the set live.Param accepts.
+func bindable(typ string) bool {
+	switch typ {
+	case "string", "int", "int64", "float64", "bool":
+		return true
+	}
+	return false
+}
+
+// parses reports whether a phx-value literal reads as the parameter's
+// type, the way live.Param will read it at click time.
+func parses(value, typ string) error {
+	var err error
+	switch typ {
+	case "int":
+		_, err = strconv.Atoi(value)
+	case "int64":
+		_, err = strconv.ParseInt(value, 10, 64)
+	case "float64":
+		_, err = strconv.ParseFloat(value, 64)
+	case "bool":
+		_, err = strconv.ParseBool(value)
+	}
+	return err
+}
+
+// checkHandlerRef checks a target against the method it names, when
+// the scan saw that method: the method takes lv first, and each parameter
+// after it has a type livegen binds, a value on the element, and a literal
+// that reads as the type. A method the scan did not see gets no check;
+// the compiler checks the call.
+func (s stateType) checkHandlerRef(r handlerRef, at sourceElement) error {
+	sig, found := s.Method(r.method)
+	if !found {
+		return nil
+	}
+	if len(sig.Params) == 0 || sig.Params[0].Type != "live.Ctx" {
+		return fmt.Errorf("%s: the first parameter must be lv live.Ctx", r.method)
+	}
+	for _, p := range sig.Params[1:] {
+		if !bindable(p.Type) {
+			return fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", r.method, p.Name, p.Type)
+		}
+		v, ok := at.values[p.Name]
+		if !ok {
+			return fmt.Errorf("<%s>: %s wants phx-value-%s", at.name, r.method, p.Name)
+		}
+		if err := parses(v, p.Type); err != nil {
+			return fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v, r.method, p.Type)
+		}
+	}
+	return nil
+}
+
+// checkSourceElement reports a value none of the element's handlers
+// takes, once the scan has seen them all. While one of them is unseen,
+// nothing says what it takes, and the element's values go unchecked.
+func (s stateType) checkSourceElement(at sourceElement) error {
+	taken := map[string]bool{}
+	for _, r := range at.targets {
+		sig, found := s.Method(r.method)
+		if !found {
+			return nil
+		}
+		for _, p := range sig.Params[min(1, len(sig.Params)):] {
+			taken[p.Name] = true
+		}
+	}
+	keys := make([]string, 0, len(at.values))
+	for k := range at.values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !taken[k] {
+			return fmt.Errorf("<%s>: no handler takes phx-value-%s", at.name, k)
+		}
+	}
+	return nil
+}
+#+end_src
 
 #+name: livegen-state-param
 #+begin_src go :tangle generator/generator.go
-// stateParam is the template's state parameter: the one after lv, a
-// pointer to a type of this package, so the event table can be a method
-// on that type. A template with handlers and no such parameter has
-// nowhere to hang its table.
-func stateParam(params string) (name, typeName string, err error) {
+// parseStateParam is the template's state parameter, the one after lv, a
+// pointer to a type in this package acting as a target for browser events. A
+// template with handlers and no such parameter has no target to dispatch to.
+func parseStateParam(params string) (name, typeName string, err error) {
 	parsed, err := goparser.ParseExpr("func(" + params + "){}")
 	if err != nil {
 		return "", "", fmt.Errorf("parameters: %w", err)
@@ -891,47 +1144,235 @@ func stateParam(params string) (name, typeName string, err error) {
 }
 #+end_src
 
-=emitHandlers= refuses a handler rooted anywhere but that parameter, since the
-receiver could not reach it, lists each method once however many attributes
-name it, and sorts the names so the file is the same on every run.
+TestParameters writes a state type beside each row's template, so the scan has
+a signature to read, and checks the entry livegen writes or the reason it
+refuses: a parameter bound from its attribute in either order, two parameters
+in order, two handlers on one element sharing its values, a handler without parameters, a promoted method called as written,
+and the refusals for a missing attribute, a surplus one, a literal of the wrong
+type, a type livegen cannot bind, a handler without =lv=, and an expression
+value.
 
-#+name: livegen-emit-handlers
-#+begin_src go :tangle generator/generator.go
-// emitHandlers writes the state type's event table: the wire names the
-// template's live.On calls put into the statics, each beside the method it
-// names. The receiver is the template's state parameter, because the
-// entries are the template's own expressions.
-func emitHandlers(b *bytes.Buffer, params string, refs []handlerRef) error {
-	recv, typeName, err := stateParam(params)
-	if err != nil {
-		return err
+#+name: TestParameters
+#+begin_src go :tangle generator/generator_test.go :comments org
+// livegenWith runs the generator over a template beside the Go source of
+// its state type, so the scan has methods to read.
+func livegenWith(t *testing.T, state, template string) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	seen := map[string]bool{}
-	var names []string
-	for _, r := range refs {
-		if r.root != recv {
-			return fmt.Errorf("live.On(%s.%s): want a method of %s, the state parameter", r.root, r.method, recv)
-		}
-		if !seen[r.method] {
-			seen[r.method] = true
-			names = append(names, r.method)
-		}
+	return livegenIn(t, dir, template)
+}
+
+func TestParameters(t *testing.T) {
+	add := "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n"
+	tests := []struct {
+		name     string
+		state    string
+		template string
+		want     string
+		refuses  string
+	}{
+		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
+		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
+		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-keyup={ live.On(c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
+		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
+		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
+		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
+		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
+		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
+		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
+		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
+		{"an expression value is not supported yet", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", "", "not supported yet"},
 	}
-	sort.Strings(names)
-	fmt.Fprintf(b, "// LiveHandlers maps the event names in the statics to their methods.\n")
-	fmt.Fprintf(b, "func (%s *%s) LiveHandlers() live.Handlers {\n\treturn live.Handlers{", recv, typeName)
-	for i, n := range names {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(b, "%q: %s.%s", n, recv, n)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := livegenWith(t, tc.state, tc.template)
+			if tc.refuses != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refuses) {
+					t.Fatalf("livegen answered %v, want a refusal naming %s", err, tc.refuses)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
+			}
+		})
 	}
-	b.WriteString("}\n}\n\n")
-	return nil
 }
 #+end_src
 
-One template per state type, for now: two templates over the same type would
-both declare =LiveHandlers=, and the package would not compile. {{{missing(Nested
-components get their own tables and their own identity\, which is where the
-table's home is decided for good.)}}}
+** Keeping generater symbols unique
+
+All generated variables' must have non-clashing names and =fresh= returns a unique
+name each time it's called. For example for =t= as a base name, the first would be
+=t_g1=, the second =t_g2=, etc.
+
+#+begin_src go :tangle generator/gensym.go :exports none
+package generator
+
+import "fmt"
+#+end_src
+
+#+name: livegen-gensym
+#+begin_src go :tangle generator/gensym.go
+// gensym numbers the locals inside one generated function. Every
+// generated name ends in _g and a number, a suffix livegen reserves for
+// itself.
+type gensym struct{ counts map[string]int }
+
+func newScope() *gensym { return &gensym{counts: make(map[string]int)} }
+
+// fresh generates the next name for base: t_g1, then t_g2.
+func (s *gensym) fresh(base string) string {
+	s.counts[base]++
+	return fmt.Sprintf("%s_g%d", base, s.counts[base])
+}
+#+end_src
+
+** The compile-time contract
+
+livegen refuses what it can see. What it cannot see, a promoted method or a
+method that is not there, reaches the generated file as the template wrote it,
+and the compiler refuses it. That is part of the contract, so a test compiles
+the generated file. Each fixture under =testdata= holds a template and the Go
+source it names; the helper copies it into a module of its own, replaces
+=live-templ= with this checkout, runs livegen, and returns what the compiler
+said.
+
+#+caption: generator/testdata/promoted/p.templ
+#+begin_src go :tangle generator/testdata/promoted/p.templ
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, t *T) {
+	<button phx-click={ live.On(t.Reset) }>reset</button>
+}
+#+end_src
+
+#+caption: generator/testdata/promoted/state.go
+#+begin_src go :tangle generator/testdata/promoted/state.go
+package fixture
+
+type base struct{}
+
+// Reset lacks the lv parameter every handler takes. It reaches T through
+// the embedding, which the scan does not follow, so the compiler is the
+// check.
+func (b *base) Reset() {}
+
+type T struct{ base }
+#+end_src
+
+#+caption: generator/testdata/missing/p.templ
+#+begin_src go :tangle generator/testdata/missing/p.templ
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, t *T) {
+	<button phx-click={ live.On(t.Missing) }>go</button>
+}
+#+end_src
+
+#+caption: generator/testdata/missing/state.go
+#+begin_src go :tangle generator/testdata/missing/state.go
+package fixture
+
+// T has no Missing method, and no scan can prove a method absent: it may
+// be promoted from an embedded struct the scan does not follow.
+type T struct{}
+#+end_src
+
+TestCompileContract compiles both fixtures and matches the compiler's message:
+too many arguments for the promoted method without =lv=, and an undefined
+method for the one the state lacks.
+
+#+name: TestCompileContract
+#+begin_src go :tangle generator/generator_test.go :comments org
+// compileFixture runs livegen over a fixture directory, copied into a
+// module of its own that replaces live-templ with this checkout, and
+// returns what the Go compiler said about the result: nothing when it
+// compiled. A fixture holds a template and the Go source it names.
+func compileFixture(t *testing.T, name string) string {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	dir := t.TempDir()
+	src := filepath.Join("testdata", name)
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goDirective(t, root), root)
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
+		t.Fatalf("livegen refused the fixture: %v", err)
+	}
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir = dir
+	if out, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy: %v\n%s", err, out)
+	}
+	build := exec.Command("go", "build", ".")
+	build.Dir = dir
+	out, _ := build.CombinedOutput()
+	return string(out)
+}
+
+// goDirective is the go line of the module's go.mod, so a fixture module
+// builds under the same language version.
+func goDirective(t *testing.T, root string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "go ") {
+			return line
+		}
+	}
+	t.Fatal("go.mod has no go directive")
+	return ""
+}
+
+func TestCompileContract(t *testing.T) {
+	tests := []struct{ fixture, want string }{
+		{"promoted", "too many arguments in call to t.Reset"},
+		{"missing", "t.Missing undefined"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.fixture, func(t *testing.T) {
+			out := compileFixture(t, tc.fixture)
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("the compiler said %q, want %s", out, tc.want)
+			}
+		})
+	}
+}
+#+end_src

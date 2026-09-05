@@ -13,7 +13,17 @@ func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	return t_g1, nil
 }
 
-// LiveHandlers maps the event names in the statics to their methods.
-func (c *counter) LiveHandlers() live.Handlers {
-	return live.Handlers{"Dec": c.Dec, "Inc": c.Inc}
+// DispatchTable maps the event names in the statics to the functions that
+// bind their values and call their methods.
+func (c *counter) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"Dec": func(lv live.Ctx, _ live.Event) error {
+			c.Dec(lv)
+			return nil
+		},
+		"Inc": func(lv live.Ctx, _ live.Event) error {
+			c.Inc(lv)
+			return nil
+		},
+	}
 }

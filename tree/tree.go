@@ -16,7 +16,7 @@ import (
 // Tree holds the results of rendering a template: the statics and the dynamic
 // values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
 // string: the value templ already escaped, ready to concatenate.
-// Dyn is one slot's value.
+// Dyn is a slot's value.
 type Dyn interface {
 	// HTML is the slot's contribution to the stitched markup, escaped
 	// already.

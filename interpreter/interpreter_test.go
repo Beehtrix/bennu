@@ -15,7 +15,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 

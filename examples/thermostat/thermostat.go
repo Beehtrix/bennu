@@ -20,6 +20,10 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
     t.Temperature++
 }
 
+func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int) {
+    t.Temperature = degrees
+}
+
 func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
     house := lv.PathValue("house")
     return &Thermostat{Temperature: getHouseReading(house)}, nil

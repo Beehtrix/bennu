@@ -17,8 +17,12 @@ func main() {
 	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent,
 		mountHouseThermostat))
 	mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat,
-		live.WithSession(func(req *http.Request) map[string]string {
-			// TODO: Fill it out to read from req.
+		live.WithSession(func(req *http.Request) (map[string]string, error) {
+			c, err := req.Cookie("user")
+			if err != nil {
+				return nil, nil // no cookie, no session: the mount refuses the page
+			}
+			return map[string]string{"user": c.Value}, nil
 		})))
 	
     mux.Handle(app.Assets())

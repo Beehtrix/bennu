@@ -85,18 +85,17 @@ reaches no handler, and the client rejoins. livetempl does the same.
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go
-// event runs the named handler and answers with the slots whose values changed.
+// event runs the handler the event names and answers with the slots whose
+// values changed.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
 	var out []channel.Frame
 	err := guard(func() error {
-		var body struct {
-			Event string `json:"event"`
+		e, err := decodeEvent(m.Payload)
+		if err != nil {
+			return err
 		}
-		if err := json.Unmarshal(m.Payload, &body); err != nil {
-			return fmt.Errorf("event payload: %w", err)
-		}
-		state, err := s.page.HandleEvent(s.lv, s.state, body.Event)
+		state, err := s.page.HandleEvent(s.lv, s.state, e)
 		if err != nil {
 			return err
 		}
@@ -124,6 +123,85 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 }
 #+end_src
 
+The event carries the wire name and the values from the element's
+=phx-value= attributes, as strings, which is how the client sends them. The
+values sit behind =Value=, so a handler reads them and nothing rewrites them.
+A form sends a string rather than an object, and such an event carries no
+values. {{{missing(Form fields reach the handler through the same event once
+form binding lands.)}}}
+
+#+begin_src go :tangle interpreter/event.go :exports none
+package interpreter
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"strconv"
+)
+#+end_src
+
+#+name: interp-event-type
+#+begin_src go :tangle interpreter/event.go
+// Event is a browser event as the client sent it: the wire name of the
+// handler, and the values the element carried in its phx-value attributes.
+type Event struct {
+	// Name is the wire name the client sent, the one live.On put into the
+	// statics.
+	Name string
+
+	values map[string]string
+}
+
+// NewEvent builds an event by hand, for a test that drives a handler
+// without a client.
+func NewEvent(name string, values map[string]string) Event {
+	return Event{Name: name, values: maps.Clone(values)}
+}
+
+// Value returns the named value and whether the client sent it.
+func (e Event) Value(key string) (string, bool) {
+	v, ok := e.values[key]
+	return v, ok
+}
+
+// decodeEvent reads an event frame's payload: the name under "event", and
+// the phx-value attributes as the object under "value". The client sends
+// attribute values as strings; a number or a boolean, which a JavaScript
+// hook can push, is kept as the text it was written as. A value that is
+// not an object carries nothing, which is what a form sends.
+func decodeEvent(payload []byte) (Event, error) {
+	var body struct {
+		Event string          `json:"event"`
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return Event{}, fmt.Errorf("event payload: %w", err)
+	}
+	e := Event{Name: body.Event, values: map[string]string{}}
+	if len(body.Value) == 0 || body.Value[0] != '{' {
+		return e, nil
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(body.Value, &raw); err != nil {
+		return Event{}, fmt.Errorf("event value: %w", err)
+	}
+	for k, v := range raw {
+		switch v := v.(type) {
+		case string:
+			e.values[k] = v
+		case float64:
+			e.values[k] = strconv.FormatFloat(v, 'f', -1, 64)
+		case bool:
+			e.values[k] = strconv.FormatBool(v)
+		default:
+			e.values[k] = fmt.Sprint(v)
+		}
+	}
+	return e, nil
+}
+#+end_src
+
 ** From the name to the method
 
 =HandleEvent= runs the named handler, passing the page state, and returns the
@@ -131,50 +209,96 @@ state for the next render.
 
 #+name: live-page-handle-event
 #+begin_src go :tangle live/socket.go
-// HandleEvent runs the named handler over the state and returns the
-// state for the next render.
-func (p *livePage) HandleEvent(lv Ctx, state any, name string) (any, error) {
-	return state, dispatch(lv, state, name)
+// HandleEvent runs the handler the event names over the state and
+// returns the state for the next render.
+func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
+	return state, dispatch(lv, state, e)
 }
 #+end_src
 
 The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name
 at render; =dispatch= turns the wire name back into a method call on the state,
-through the event table livegen writes for the state type: a map from each wire
-name to the method behind it. The table's entries are the template's own
+through the event dispatch table livegen writes for the state type: a map from each wire
+name to a function that binds the event's values and
+calls the method. The table's entries are the template's own
 expressions, so a method the state does not have fails to compile, and so does
-one of another shape than =func(lv live.Ctx)=. A name the client sends that the
-table lacks crashes the page's process, and so does a state with no table at
+one whose parameters differ from
+what livegen read. A name the client sends that the
+table lacks crashes the page's process, and so does a value that does not
+bind, and so does a state with no table at
 all, a page nobody ran livegen over.
+
+=Param= reads a value as the parameter's type. The generated entry calls
+it once per parameter, with the parameter's own name, and returns its error,
+which crashes the process, since no template writes a value of another type.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
-// Handlers is a state type's event table: each wire name in the page's
-// statics beside the method that answers it. livegen writes one per state
-// type, from the template's live.On calls.
-type Handlers map[string]func(lv Ctx)
+// Event is a browser event: the wire name of the handler, and the
+// values the element carried in its phx-value attributes. The interpreter
+// declares it, for the same reason it declares Ctx.
+type Event = interpreter.Event
 
-// handlerTable is what a state type with an event table satisfies.
-type handlerTable interface{ LiveHandlers() Handlers }
+// DispatchTable is a state type's event dispatch table: each wire name in
+// the page's statics beside the function that binds the event's values
+// and calls the method. livegen writes one per state type, from the
+// template's live.On calls and the methods' signatures.
+type DispatchTable map[string]func(lv Ctx, e Event) error
 
-// dispatch looks name up in the state's event table and calls the handler
-// with lv. A state without a table, or a name the table lacks, is an error.
-func dispatch(lv Ctx, state any, name string) error {
-	table, ok := state.(handlerTable)
+// dispatcher is what a state type with a dispatch table satisfies.
+type dispatcher interface{ DispatchTable() DispatchTable }
+
+// dispatch looks the event's name up in the state's dispatch table and runs
+// the entry. A state without a table, a name the table lacks, or a value
+// that does not bind is an error.
+func dispatch(lv Ctx, state any, e Event) error {
+	table, ok := state.(dispatcher)
 	if !ok {
-		return fmt.Errorf("live: %T has no event table: run livegen", state)
+		return fmt.Errorf("live: %T has no dispatch table: run livegen", state)
 	}
-	handler, ok := table.LiveHandlers()[name]
+	handler, ok := table.DispatchTable()[e.Name]
 	if !ok {
-		return fmt.Errorf("live: no handler %q on %T", name, state)
+		return fmt.Errorf("live: no handler %q on %T", e.Name, state)
 	}
-	handler(lv)
-	return nil
+	return handler(lv, e)
+}
+
+// Bindable is the set of types a handler parameter can take from an
+// event's values, which arrive as strings.
+type Bindable interface {
+	string | int | int64 | float64 | bool
+}
+
+// Param reads the event's value for a handler parameter as T. livegen calls it
+// from the dispatch table, once per parameter, with the parameter's name taken
+// from the key of the phx-value attribute.
+func Param[T Bindable](e Event, name string) (T, error) {
+	var v T
+	s, ok := e.Value(name)
+	if !ok {
+		return v, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
+	}
+	var err error
+	switch p := any(&v).(type) {
+	case *string:
+		*p = s
+	case *int:
+		*p, err = strconv.Atoi(s)
+	case *int64:
+		*p, err = strconv.ParseInt(s, 10, 64)
+	case *float64:
+		*p, err = strconv.ParseFloat(s, 64)
+	case *bool:
+		*p, err = strconv.ParseBool(s)
+	}
+	if err != nil {
+		return v, fmt.Errorf("live: event %s: %s: %w", e.Name, name, err)
+	}
+	return v, nil
 }
 #+end_src
-
 
 #+begin_src go :tangle live/join_test.go :exports none
 // ctxProbe is a page state with one handler, which records the Ctx it
@@ -185,8 +309,11 @@ func (p *ctxProbe) Right(lv live.Ctx) {
 	p.saw <- lv.PathValue("house")
 }
 
-func (p *ctxProbe) LiveHandlers() live.Handlers {
-	return live.Handlers{"Right": p.Right}
+func (p *ctxProbe) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Right": func(lv live.Ctx, _ live.Event) error {
+		p.Right(lv)
+		return nil
+	}}
 }
 
 func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
@@ -292,6 +419,102 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 }
 #+end_src
 
+The setter is a state with one handler that takes a parameter, beside the
+table livegen would write for it.
+
+#+name: setter-fixture
+#+begin_src go :tangle live/join_test.go
+// setter is a page state with one handler that takes a parameter, and
+// the table livegen would write for it.
+type setter struct {
+	N   int
+	set chan int
+}
+
+func (s *setter) Set(lv live.Ctx, n int) {
+	s.N = n
+	s.set <- n
+}
+
+func (s *setter) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Set": func(lv live.Ctx, e live.Event) error {
+		n, err := live.Param[int](e, "n")
+		if err != nil {
+			return err
+		}
+		s.Set(lv, n)
+		return nil
+	}}
+}
+
+func setterPage(live.Ctx, *setter) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>set</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>set</p>"}), nil
+	}))
+}
+#+end_src
+
+TestHandlerReceivesItsParameters checks the value a click carries reaches the
+handler as its parameter, converted to the parameter's type.
+
+#+name: TestHandlerReceivesItsParameters
+#+begin_src go :tangle live/join_test.go :comments org
+func TestHandlerReceivesItsParameters(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: set}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"7"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src
+
+TestAValueThatDoesNotBindCrashes checks a value that does not read as the
+parameter's type crashes the process, like any other handler error.
+
+#+name: TestAValueThatDoesNotBindCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestAValueThatDoesNotBindCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: make(chan int, 1)}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"seven"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("a value that does not bind answered %s, want phx_error", got)
+	}
+}
+#+end_src
+
 As a reminder, here's the =On= function.
 
 #+caption: On function.
@@ -319,7 +542,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -528,8 +751,13 @@ func (c *clicker) Ping(lv live.Ctx) {
 	c.clicked <- "Ping"
 }
 
-// LiveHandlers is the table livegen would write for the clicker.
-func (c *clicker) LiveHandlers() live.Handlers { return live.Handlers{"Ping": c.Ping} }
+// DispatchTable is the table livegen would write for the clicker.
+func (c *clicker) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+		c.Ping(lv)
+		return nil
+	}}
+}
 
 func clickerPage(_ live.Ctx, c *clicker) live.Component {
 	markup := fmt.Sprintf("<button>%d</button>", c.Pings)

@@ -23,7 +23,7 @@ func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ string) (any, error) {
+func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, errors.New("scripted failure")
 }
 

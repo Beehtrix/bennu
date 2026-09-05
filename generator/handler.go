@@ -8,9 +8,17 @@ import (
 	goparser "go/parser"
 )
 
-// handlerRef is a live.On call's argument taken apart: the parameter it
-// is rooted in, and the method it names.
-type handlerRef struct{ root, method string }
+// sourceElement is an element with live.On calls, the element the browser
+// events come from.
+type sourceElement struct {
+	name    string
+	values  map[string]string
+	targets []handlerRef
+}
+
+// handlerRef is a live.On call's argument taken apart: the receiver it
+// is called on, and the method it names.
+type handlerRef struct{ receiver, method string }
 
 // handlerRefOf reads the handler out of a live.On call. The whole
 // attribute value has to be the call, so a live.On buried in a larger
@@ -33,9 +41,9 @@ func handlerRefOf(expr string) (handlerRef, error) {
 	if !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}
-	root, ok := handler.X.(*goast.Ident)
+	receiver, ok := handler.X.(*goast.Ident)
 	if !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}
-	return handlerRef{root: root.Name, method: handler.Sel.Name}, nil
+	return handlerRef{receiver: receiver.Name, method: handler.Sel.Name}, nil
 }

@@ -40,7 +40,7 @@ func NewConn(boot BootFn, s Socket) (*Conn, error) {
 	return &Conn{boot: boot, sock: s, topics: map[string]*topicWorker{}}, nil
 }
 
-// Conn is one client connection's set of processes. Frames from them go
+// Conn is a client connection's set of processes. Frames from them go
 // through the writer given to NewConn, in emission order per process.
 type Conn struct {
 	boot BootFn
@@ -50,7 +50,7 @@ type Conn struct {
 	topics map[string]*topicWorker
 }
 
-// topicWorker is one topic's process with a mailbox and the goroutine that
+// topicWorker is a topic's process with a mailbox and the goroutine that
 // drains it, delivery order in, frames out, one message at a time. It
 // keeps the interpreter so that closing the topic can end the process.
 type topicWorker struct {

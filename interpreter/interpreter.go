@@ -6,7 +6,6 @@ package interpreter
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
@@ -24,7 +23,7 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, name string) (any, error)
+	HandleEvent(lv Ctx, state any, e Event) (any, error)
 }
 
 const liveviewVersion = "1.2.8"
@@ -144,18 +143,17 @@ func (s *Interpreter) Close() { s.cancel() }
 // dead reports whether the process has ended, by a crash or by Close.
 func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 
-// event runs the named handler and answers with the slots whose values changed.
+// event runs the handler the event names and answers with the slots whose
+// values changed.
 func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
 	var out []channel.Frame
 	err := guard(func() error {
-		var body struct {
-			Event string `json:"event"`
+		e, err := decodeEvent(m.Payload)
+		if err != nil {
+			return err
 		}
-		if err := json.Unmarshal(m.Payload, &body); err != nil {
-			return fmt.Errorf("event payload: %w", err)
-		}
-		state, err := s.page.HandleEvent(s.lv, s.state, body.Event)
+		state, err := s.page.HandleEvent(s.lv, s.state, e)
 		if err != nil {
 			return err
 		}

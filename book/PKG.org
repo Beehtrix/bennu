@@ -1,0 +1,281 @@
+* Supporting packages
+
+The packages in this chapter are generic support packages. Each could be
+extracted into a separate library.
+
+** gosrc: Go declarations as text
+:PROPERTIES:
+:CUSTOM_ID: gosrc
+:END:
+
+=gosrc= analyzes Go source files and returns information about it, such as which
+methods it declares, with which parameters, and so on. alone. It parses with
+=go/parser=, so it needs no build and no dependencies, and it works on packages
+that do not compile yet.
+
+#+begin_src go :tangle gosrc/gosrc.go :exports none
+// Package gosrc parses Go source files to extract information about the types
+// and methods.
+package gosrc
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"os"
+	"strings"
+
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+name: gosrc-param
+#+begin_src go :tangle gosrc/gosrc.go
+// Param is a function/method parameter.
+type Param struct{ Name, Type string }
+
+func newParam(name, typ string) Param { return Param{Name: name, Type: typ} }
+
+// TypeName is the parameter's type without a leading pointer.
+func (p Param) TypeName() string { return strings.TrimPrefix(p.Type, "*") }
+
+// Signature contains information about a function's signature.
+type Signature struct {
+	name   string
+	Params []Param
+}
+
+func newSignature(name string, params []Param) Signature {
+	return Signature{name: name, Params: params}
+}
+#+end_src
+
+#+name: gosrc-package
+#+begin_src go :tangle gosrc/gosrc.go
+// Package contains information about a Go package.
+type Package struct {
+	types map[string]Type
+}
+
+func newPackage() Package { return Package{types: map[string]Type{}} }
+
+// Type reports the named type, and whether the package declares a type
+// of that name.
+func (p Package) Type(name string) (Type, bool) {
+	t, ok := p.types[name]
+	return t, ok
+}
+#+end_src
+
+#+name: gosrc-type
+#+begin_src go :tangle gosrc/gosrc.go
+// Type is a named type with the methods declared on it, by either
+// receiver form.
+type Type struct {
+	name    string
+	methods map[string]Signature
+}
+
+func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+
+// Method reports a method's signature, and whether the type declares the
+// method.
+func (t Type) Method(name string) (Signature, bool) {
+	sig, ok := t.methods[name]
+	return sig, ok
+}
+
+func (t *Type) addMethod(sig Signature) { t.methods[sig.name] = sig }
+#+end_src
+
+=Parse= reads every non-test file in the directory and records each method
+under the bare name of its receiver's type, =T= for both =T= and =*T=.
+
+There are three known limitations. A type appears only through its methods, so a
+type without any methods is absent. A generic receiver is skipped. Build
+constraints are not applied, so a method in a file left out of the build is
+parsed too.
+
+#+name: gosrc-parse
+#+begin_src go :tangle gosrc/gosrc.go
+// Parse extracts information about a Go package from the source files in a
+// directory. It skips test files. It ignores build tags, so it may include
+// methods from files that are not built. It returns a [Package].
+func Parse(dir string) (Package, error) {
+	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
+		return !strings.HasSuffix(fi.Name(), "_test.go")
+	}, 0)
+	if err != nil {
+		return Package{}, fmt.Errorf("gosrc: %w", err)
+	}
+	found := newPackage()
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*goast.FuncDecl)
+				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
+					continue
+				}
+				recv := Param{Type: types.ExprString(fn.Recv.List[0].Type)}.TypeName()
+				if !token.IsIdentifier(recv) {
+					continue
+				}
+				t, ok := found.types[recv]
+				if !ok {
+					t = newType(recv)
+				}
+				t.addMethod(newSignature(fn.Name.Name, paramsOf(fn.Type)))
+				found.types[recv] = t
+			}
+		}
+	}
+	return found, nil
+}
+#+end_src
+
+=ParseParams= reads a parameter list written as text, =a int, b string=, and yields
+the same =Param= values as =Parse=.
+
+#+name: gosrc-parse-params
+#+begin_src go :tangle gosrc/gosrc.go
+// ParseParams reads a parameter list written as text, "a int, b string",
+// the form a signature takes outside a Go file.
+func ParseParams(list string) ([]Param, error) {
+	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
+	if err != nil {
+		return nil, fmt.Errorf("parameters: %w", err)
+	}
+	return paramsOf(parsed.(*goast.FuncLit).Type), nil
+}
+
+// paramsOf lists a function type's parameters, one entry per name, with
+// the type printed the way the source writes it.
+func paramsOf(fn *goast.FuncType) []Param {
+	var params []Param
+	for _, field := range fn.Params.List {
+		typ := types.ExprString(field.Type)
+		for _, name := range field.Names {
+			params = append(params, newParam(name.Name, typ))
+		}
+	}
+	return params
+}
+#+end_src
+
+The tests read a fixture directory holding a type with a method on the pointer
+and one on the value, a method in a test file, a generic receiver and a plain
+function. Only the first two reach the type. =ParseParams= gets its rows, and
+=TypeName= its two cases.
+
+#+begin_src go :tangle gosrc/testdata/pkg/state.go
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package pkg
+
+type Thermostat struct{ Temperature int }
+
+func (t *Thermostat) Set(lv Ctx, degrees int) {}
+
+func (t Thermostat) Read(lv Ctx) {}
+
+type Ctx struct{}
+
+type List[T any] struct{}
+
+func (l *List[T]) Add(v T) {}
+
+func helper(a, b int) {}
+#+end_src
+
+#+begin_src go :tangle gosrc/testdata/pkg/state_test.go
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package pkg
+
+func (t *Thermostat) TestOnly() {}
+#+end_src
+
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+package gosrc_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+#+name: gosrc-tests
+#+begin_src go :tangle gosrc/gosrc_test.go
+func TestParseRecordsMethodsByReceiverType(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, ok := pkg.Type("Thermostat")
+	if !ok {
+		t.Fatal("Thermostat not found")
+	}
+	set, ok := th.Method("Set")
+	if !ok {
+		t.Fatal("Set not found on Thermostat")
+	}
+	want := []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "degrees", Type: "int"}}
+	if len(set.Params) != len(want) || set.Params[0] != want[0] || set.Params[1] != want[1] {
+		t.Fatalf("Set has parameters %v, want %v", set.Params, want)
+	}
+	if _, ok := th.Method("Read"); !ok {
+		t.Fatal("Read, declared on the value receiver, not found on Thermostat")
+	}
+	if _, ok := th.Method("TestOnly"); ok {
+		t.Fatal("a method from a test file was recorded")
+	}
+	if _, ok := pkg.Type("List"); ok {
+		t.Fatal("a generic receiver was recorded")
+	}
+	if _, ok := pkg.Type("helper"); ok {
+		t.Fatal("a function without a receiver was recorded as a type")
+	}
+	if _, ok := pkg.Type("Missing"); ok {
+		t.Fatal("an undeclared type was found")
+	}
+}
+
+func TestParseParams(t *testing.T) {
+	tests := []struct {
+		list string
+		want []gosrc.Param
+	}{
+		{"lv Ctx, c *counter", []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "c", Type: "*counter"}}},
+		{"a, b int", []gosrc.Param{{Name: "a", Type: "int"}, {Name: "b", Type: "int"}}},
+		{"", nil},
+	}
+	for _, tc := range tests {
+		got, err := gosrc.ParseParams(tc.list)
+		if err != nil {
+			t.Fatalf("ParseParams(%q): %v", tc.list, err)
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+			}
+		}
+	}
+	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
+		t.Fatal("a parameter without a type was accepted")
+	}
+}
+
+func TestTypeNameStripsThePointer(t *testing.T) {
+	if got := (gosrc.Param{Type: "*counter"}).TypeName(); got != "counter" {
+		t.Fatalf("TypeName of *counter = %q", got)
+	}
+	if got := (gosrc.Param{Type: "pkg.Ctx"}).TypeName(); got != "pkg.Ctx" {
+		t.Fatalf("TypeName of pkg.Ctx = %q", got)
+	}
+}
+#+end_src

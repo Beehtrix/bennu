@@ -161,8 +161,8 @@ func joinClaims(
 	return claims, body.URL, nil
 }
 
-// HandleEvent runs the named handler over the state and returns the
-// state for the next render.
-func (p *livePage) HandleEvent(lv Ctx, state any, name string) (any, error) {
-	return state, dispatch(lv, state, name)
+// HandleEvent runs the handler the event names over the state and
+// returns the state for the next render.
+func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
+	return state, dispatch(lv, state, e)
 }

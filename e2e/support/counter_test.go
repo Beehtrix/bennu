@@ -34,11 +34,13 @@ func TestCounterTreeMatchesRender(t *testing.T) {
 func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
 	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
-	table := c.LiveHandlers()
+	table := c.DispatchTable()
 	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	table["Inc"](lv)
+	if err := table["Inc"](lv, interpreter.Event{}); err != nil {
+		t.Fatal(err)
+	}
 	if c.Count != 1 {
 		t.Fatalf("Inc through the table left the count at %d", c.Count)
 	}

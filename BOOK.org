@@ -1,11 +1,12 @@
 #+options: ^:nil
 #+todo: PLANNED(p!) | LIVE(l!) DROPPED(d@)
-#+macro: missing @@latex:\textcolor{red}{$1}@@
-#+macro: revise @@latex:\textcolor{purple}{$1}@@
+#+macro: missing @@latex:\textcolor{red}{@@$1@@latex:}@@
+#+macro: revise @@latex:\textcolor{purple}{@@$1@@latex:}@@
 #+INCLUDE: "book/WELCOME.org"
 #+INCLUDE: "book/GUIDES_TOC.org"
 #+INCLUDE: "book/IMPLEMENTATION.org"
 #+INCLUDE: "book/GENERATION.org"
+#+INCLUDE: "book/PKG.org"
 #+INCLUDE: "book/CONFORMANCE.org"
 #+INCLUDE: "book/VOCABULARY.org"
 

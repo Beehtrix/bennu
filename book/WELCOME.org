@@ -68,6 +68,7 @@ The behavior of a live page is defined by a Go type defining its state, handler
 methods, a templ template, and a mount closure. Let's see an example. Write the
 two files below to a =main= package:
 
+#+name: thermostat-templ
 #+begin_src go :tangle examples/thermostat/thermostat.templ :noweb yes inline
 package main
 
@@ -76,6 +77,7 @@ import "github.com/bilus/live-templ/live"
 templ thermostatPage(lv live.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
 	<<thermostat-click>>
+	<<thermostat-preset>>
 }
 #+end_src
 
@@ -98,6 +100,8 @@ func mountThermostat(lv live.Ctx) (*Thermostat, error) {
 }
 
 <<thermostat-inc-temperature>>
+
+<<thermostat-set-temperature>>
 #+end_src
 
 The first file is the template, which receives the live page's context and the
@@ -253,7 +257,6 @@ func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
 It reads the house identifier from the path value defined using ={house}= in the
 handler path.
 
-
 #+begin_src go :tangle examples/thermostat/support.go :exports none
 package main
 
@@ -294,8 +297,12 @@ Let's now extend the example. Imagine a user's identity lives in a cookie. You c
 #+name: user-thermostat-route
 #+begin_src go
 mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat,
-	live.WithSession(func(req *http.Request) map[string]string {
-		// TODO: Fill it out to read from req.
+	live.WithSession(func(req *http.Request) (map[string]string, error) {
+		c, err := req.Cookie("user")
+		if err != nil {
+			return nil, nil // no cookie, no session: the mount refuses the page
+		}
+		return map[string]string{"user": c.Value}, nil
 	})))
 #+end_src
 
@@ -309,7 +316,6 @@ func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: getUserReading(userID)}, nil
 }
 #+end_src
-
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix separates URL parameters and the signed session
@@ -373,16 +379,44 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 
 A template names its own state's handlers and nothing else: =live.On= takes a
 method of =t= here, not of a value inside =t= and not of =lv=. livegen refuses
-anything else when it generates the file, and a method with another shape than
-=func(lv live.Ctx)= fails to compile.
+anything else when it generates the file, and a method whose parameters livegen could not read
+fails to compile in the generated file.
 
-{{{missing(A handler method may also take one tagged args struct to receive the
-event's payload: fields tagged =phx-value:"key"= for click payloads and =form:"key"=
-for form fields\, converted and checked at generation time. All the =phx-*=
-bindings the client supports (=click\=\, =submit\=\, =change\=\, =keyup\=\, =keydown\=\, =blur\=\,
-=focus\=\, and their window variants) dispatch this way.)}}}
+A handler can take parameters after =lv=, and the element carries their values
+in attributes named after them, =phx-value-degrees= for a parameter called
+=degrees=. The thermostat has two preset buttons:
 
-XXX: Example once this works.
+#+name: thermostat-preset
+#+begin_src templ
+<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="68">68</button>
+<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="72">72</button>
+#+end_src
+
+Both name one method, which takes the degrees as an =int=:
+
+#+name: thermostat-set-temperature
+#+begin_src go
+func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int) {
+    t.Temperature = degrees
+}
+#+end_src
+
+A parameter is a =string=, an =int=, an =int64=, a =float64= or a =bool=.
+livegen reads the method's signature out of the package's Go files and fails
+with an error when a button's attributes do not match it: a parameter without
+its attribute, an attribute without its parameter, or a literal that does not
+read as the parameter's type. The click sends the attribute's text, and the generated
+dispatch table converts it before the call. A value that does not convert crashes
+the page's process, since no template writes such a value.
+
+{{{missing(Every =phx-*= binding the client supports dispatches this way: =click=\,
+=submit=\, =change=\, =keyup=\, =keydown=\, =blur=\, =focus= and their window variants.
+The payload a key event or a form carries\, the key pressed or the form's
+fields\, does not reach a parameter yet.)}}}
+
+{{{missing(A =phx-value= attribute may also carry an expression\, such as
+={ t.Target }=\, which livegen checks against the parameter's type at compile
+time.)}}}
 
 {{{missing(livetempl has built-in support for forms: bind =phx-change= and
 =phx-submit= to handler methods\, and receive the inputs through a =form:"..."=

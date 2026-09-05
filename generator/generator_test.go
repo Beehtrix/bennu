@@ -5,6 +5,7 @@ package generator_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,15 +14,11 @@ import (
 	"github.com/bilus/live-templ/generator"
 )
 
-// TestMarkupParser pins the split. Each row is a template body with its expected
-// statics and slots, read back from the tree rendering function in the generated
-// file, and the last three rows are refusals: an if, a for and a comment. Two
-// rows hold void elements, which templ writes without a closing tag.
-// livegen runs the generator over one template, in a directory of its own,
-// and returns the tree rendering file it wrote.
-func livegen(t *testing.T, template string) (string, error) {
+// TestMarkupParser verifies that markup is parsed correctly.
+// livegenIn runs the generator over a template written into dir and
+// returns the tree rendering file it wrote.
+func livegenIn(t *testing.T, dir, template string) (string, error) {
 	t.Helper()
-	dir := t.TempDir()
 	path := filepath.Join(dir, "p.templ")
 	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
@@ -35,6 +32,12 @@ func livegen(t *testing.T, template string) (string, error) {
 		t.Fatal(err)
 	}
 	return string(out), nil
+}
+
+// livegen runs the generator over a template, in a directory of its own.
+func livegen(t *testing.T, template string) (string, error) {
+	t.Helper()
+	return livegenIn(t, t.TempDir(), template)
 }
 
 func TestMarkupParser(t *testing.T) {
@@ -102,11 +105,7 @@ func quoted(statics []string) string {
 	return strings.Join(q, ", ")
 }
 
-// TestGenerate writes each row's template into a directory of its own, runs
-// livegen over it, and checks the statics for an accepted template, and the error when it
-// encounters an unsupported node. The last rows cover the event table: its shape,
-// that a handler appears once however many attributes name it, and the three
-// ways a =live.On= call can miss the state parameter.
+// TestGenerate verifies the =Generate= function works correctly.
 func TestGenerate(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -128,8 +127,8 @@ func TestGenerate(t *testing.T) {
 		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
-		{"the event table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `func (c *C) LiveHandlers() live.Handlers`, ""},
-		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>a</b><b phx-click={ live.On(c.Dec) }>b</b><b phx-click={ live.On(c.Inc) }>c</b>\n}", "live.Handlers{\"Dec\": c.Dec, \"Inc\": c.Inc}\n", ""},
+		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
+		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>a</b><b phx-click={ live.On(c.Dec) }>b</b><b phx-click={ live.On(c.Inc) }>c</b>\n}", "\"Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"Inc\": func(", ""},
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv.Inc) }>hi</b>\n}", "", "want a method of c"},
 		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "need a state parameter"},
@@ -161,6 +160,148 @@ func TestGenerate(t *testing.T) {
 			}
 			if !strings.Contains(string(out), tc.want) {
 				t.Fatalf("livegen wrote %s, want %s", out, tc.want)
+			}
+		})
+	}
+}
+
+// TestParameters writes a state type beside each row's template, so the scan has
+// a signature to read, and checks the entry livegen writes or the reason it
+// refuses: a parameter bound from its attribute in either order, two parameters
+// in order, two handlers on one element sharing its values, a handler without parameters, a promoted method called as written,
+// and the refusals for a missing attribute, a surplus one, a literal of the wrong
+// type, a type livegen cannot bind, a handler without =lv=, and an expression
+// value.
+// livegenWith runs the generator over a template beside the Go source of
+// its state type, so the scan has methods to read.
+func livegenWith(t *testing.T, state, template string) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return livegenIn(t, dir, template)
+}
+
+func TestParameters(t *testing.T) {
+	add := "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n"
+	tests := []struct {
+		name     string
+		state    string
+		template string
+		want     string
+		refuses  string
+	}{
+		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
+		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
+		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-keyup={ live.On(c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
+		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
+		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
+		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
+		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
+		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
+		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
+		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
+		{"an expression value is not supported yet", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", "", "not supported yet"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := livegenWith(t, tc.state, tc.template)
+			if tc.refuses != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refuses) {
+					t.Fatalf("livegen answered %v, want a refusal naming %s", err, tc.refuses)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
+			}
+		})
+	}
+}
+
+// TestCompileContract compiles both fixtures and matches the compiler's message:
+// too many arguments for the promoted method without =lv=, and an undefined
+// method for the one the state lacks.
+// compileFixture runs livegen over a fixture directory, copied into a
+// module of its own that replaces live-templ with this checkout, and
+// returns what the Go compiler said about the result: nothing when it
+// compiled. A fixture holds a template and the Go source it names.
+func compileFixture(t *testing.T, name string) string {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	dir := t.TempDir()
+	src := filepath.Join("testdata", name)
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goDirective(t, root), root)
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
+		t.Fatalf("livegen refused the fixture: %v", err)
+	}
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir = dir
+	if out, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy: %v\n%s", err, out)
+	}
+	build := exec.Command("go", "build", ".")
+	build.Dir = dir
+	out, _ := build.CombinedOutput()
+	return string(out)
+}
+
+// goDirective is the go line of the module's go.mod, so a fixture module
+// builds under the same language version.
+func goDirective(t *testing.T, root string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "go ") {
+			return line
+		}
+	}
+	t.Fatal("go.mod has no go directive")
+	return ""
+}
+
+func TestCompileContract(t *testing.T) {
+	tests := []struct{ fixture, want string }{
+		{"promoted", "too many arguments in call to t.Reset"},
+		{"missing", "t.Missing undefined"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.fixture, func(t *testing.T) {
+			out := compileFixture(t, tc.fixture)
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("the compiler said %q, want %s", out, tc.want)
 			}
 		})
 	}

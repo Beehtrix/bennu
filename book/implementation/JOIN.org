@@ -943,7 +943,7 @@ string: the value templ already escaped, ready to concatenate.
 
 #+name: tree-struct
 #+begin_src go :tangle tree/tree.go :comments org
-// Dyn is one slot's value.
+// Dyn is a slot's value.
 type Dyn interface {
 	// HTML is the slot's contribution to the stitched markup, escaped
 	// already.
