@@ -58,6 +58,9 @@ type Param struct {
 
 func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
 
+// String is the parameter as a signature writes it: the name, a space and the type.
+func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
+
 // Signature contains information about a function's signature.
 type Signature struct {
 	name   string
@@ -192,7 +195,7 @@ type Selector struct {
 }
 
 // ParseSelector parses a selector expression written as text. An operand that
-// is not a chain of names, a call or an index, is refused.
+// is not a chain of names, a call or an index, is rejected.
 func ParseSelector(expr string) (Selector, error) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {

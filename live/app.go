@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package live serves live pages. A group of pages shares one App, and its
-// methods return the http.Handlers for a server's mux.
+// Package live serves live pages. A group of pages shares one App, and
+// its methods return the http.Handlers for a server's mux.
 package live
 
 import (
@@ -32,9 +32,9 @@ func NewApp() App {
 	return App{signer: token.Signer{Secret: secret, MaxAge: sessionMaxAge}, engine: engine.New()}
 }
 
-// Assets serves the embedded client bundles and the pattern to mount them
-// under: mux.Handle(app.Assets()). A request for /assets/phoenix.min.js
-// returns the pinned phoenix build.
+// Assets serves the embedded client bundles and the pattern to mount
+// them under: mux.Handle(app.Assets()). A request for
+// /assets/phoenix.min.js returns the pinned phoenix build.
 func (App) Assets() (string, http.Handler) {
 	sub, err := fs.Sub(assets, "assets")
 	if err != nil {

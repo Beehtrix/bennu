@@ -20,7 +20,7 @@ func main() {
 		live.WithSession(func(req *http.Request) (map[string]string, error) {
 			c, err := req.Cookie("user")
 			if err != nil {
-				return nil, nil // no cookie, no session: the mount refuses the page
+				return nil, nil // no cookie, no session: the mount rejects the page
 			}
 			return map[string]string{"user": c.Value}, nil
 		})))

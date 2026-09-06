@@ -40,9 +40,9 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 }
 
-// TestTokenRefusals checks every way a token fails: an edit, another secret, a
+// TestTokenRejections checks every way a token fails: an edit, another secret, a
 // missing part, another version, and age.
-func TestTokenRefusals(t *testing.T) {
+func TestTokenRejections(t *testing.T) {
 	t0 := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	s := token.Signer{Secret: []byte("k"), MaxAge: time.Hour, Now: func() time.Time { return t0 }}
 	tok, err := s.Sign("payload")

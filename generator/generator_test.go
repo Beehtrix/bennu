@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,13 +41,19 @@ func livegen(t *testing.T, template string) (string, error) {
 	return livegenIn(t, t.TempDir(), template)
 }
 
+// withoutDirectives is the generated source with its line directives
+// removed, for a check on the code between them.
+func withoutDirectives(src string) string {
+	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
+}
+
 func TestMarkupParser(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    string
 		statics []string
 		slots   []string
-		refuses string
+		rejects string
 	}{
 		{"text", "hi", []string{"hi"}, nil, ""},
 		{"a slot splits the static", "<h1>{ s }</h1>", []string{"<h1>", "</h1>"}, []string{"s"}, ""},
@@ -74,9 +81,9 @@ func TestMarkupParser(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+tc.body+"\n}")
-			if tc.refuses != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.refuses) {
-					t.Fatalf("livegen answered %v, want a refusal naming %s", err, tc.refuses)
+			if tc.rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
 				}
 				return
 			}
@@ -88,7 +95,7 @@ func TestMarkupParser(t *testing.T) {
 			for i, expr := range tc.slots {
 				fmt.Fprintf(&want, "\tt_g1.Set(%d, tree.Text(%s))\n", i, expr)
 			}
-			if !strings.Contains(out, want.String()) {
+			if !strings.Contains(withoutDirectives(out), want.String()) {
 				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())
 			}
 		})
@@ -111,7 +118,7 @@ func TestGenerate(t *testing.T) {
 		name     string
 		template string
 		want     string
-		refuses  string
+		rejects  string
 	}{
 		{"one element", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
 		{"nested elements", "templ p(lv live.Ctx) {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
@@ -142,12 +149,12 @@ func TestGenerate(t *testing.T) {
 				t.Fatal(err)
 			}
 			err := generator.Generate(path)
-			if tc.refuses != "" {
+			if tc.rejects != "" {
 				if err == nil {
 					t.Fatalf("livegen accepted %s", tc.name)
 				}
-				if !strings.Contains(err.Error(), tc.refuses) {
-					t.Fatalf("refused with %v, want a reason naming %s", err, tc.refuses)
+				if !strings.Contains(err.Error(), tc.rejects) {
+					t.Fatalf("rejected with %v, want a reason naming %s", err, tc.rejects)
 				}
 				return
 			}
@@ -158,20 +165,15 @@ func TestGenerate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(out), tc.want) {
+			if !strings.Contains(withoutDirectives(string(out)), tc.want) {
 				t.Fatalf("livegen wrote %s, want %s", out, tc.want)
 			}
 		})
 	}
 }
 
-// TestParameters writes a state type beside each row's template, so the scan has
-// a signature to read, and checks the entry livegen writes or the reason it
-// refuses: a parameter bound from its attribute in either order, two parameters
-// in order, two handlers on one element sharing its values, a handler without parameters, a promoted method called as written,
-// and the refusals for a missing attribute, a surplus one, a literal of the wrong
-// type, a type livegen cannot bind, a handler without =lv=, and an expression
-// value.
+// TestParameters checks what livegen writes to bind =phx-value= attributes to
+// handler parameters, or why it fails.
 // livegenWith runs the generator over a template beside the Go source of
 // its state type, so the scan has methods to read.
 func livegenWith(t *testing.T, state, template string) (string, error) {
@@ -191,7 +193,7 @@ func TestParameters(t *testing.T) {
 		state    string
 		template string
 		want     string
-		refuses  string
+		rejects  string
 	}{
 		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
 		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
@@ -205,14 +207,18 @@ func TestParameters(t *testing.T) {
 		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
 		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
 		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
-		{"an expression value is not supported yet", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", "", "not supported yet"},
+		{"an expression opens a slot inside the attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"Add\" phx-value-n=\"", "\">hi</b>"})`, ""},
+		{"an expression gets a witness for the parameter's type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.Text(live.Arg[int](/*line `, ""},
+		{"the directives return to the generated file", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `c.N/*line `, ""},
+		{"an expression is left to the compiler", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ \"five\" }>hi</b>\n}", `live.Arg[int](`, ""},
+		{"one expression for two handlers of different types", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, n string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-keyup={ live.On(c.Key) } phx-value-n={ c.N }>hi</b>\n}", "", "Add wants int, Key wants string"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := livegenWith(t, tc.state, tc.template)
-			if tc.refuses != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.refuses) {
-					t.Fatalf("livegen answered %v, want a refusal naming %s", err, tc.refuses)
+			if tc.rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
 				}
 				return
 			}
@@ -226,9 +232,11 @@ func TestParameters(t *testing.T) {
 	}
 }
 
-// TestCompileContract compiles both fixtures and matches the compiler's message:
-// too many arguments for the promoted method without =lv=, and an undefined
-// method for the one the state lacks.
+// TestCompileContract compiles the fixtures and matches the compiler's messages:
+// too many arguments for the promoted method without =lv=, an undefined method
+// for the one the state lacks, and for the mismatch, a string where an int is
+// wanted, reported at the template's line and column, followed by the undefined
+// method at its line in the generated file.
 // compileFixture runs livegen over a fixture directory, copied into a
 // module of its own that replaces live-templ with this checkout, and
 // returns what the Go compiler said about the result: nothing when it
@@ -262,7 +270,7 @@ func compileFixture(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
-		t.Fatalf("livegen refused the fixture: %v", err)
+		t.Fatalf("livegen rejected the fixture: %v", err)
 	}
 	tidy := exec.Command("go", "mod", "tidy")
 	tidy.Dir = dir
@@ -293,15 +301,21 @@ func goDirective(t *testing.T, root string) string {
 }
 
 func TestCompileContract(t *testing.T) {
-	tests := []struct{ fixture, want string }{
-		{"promoted", "too many arguments in call to t.Reset"},
-		{"missing", "t.Missing undefined"},
+	tests := []struct {
+		fixture string
+		wants   []string
+	}{
+		{"promoted", []string{"too many arguments in call to t.Reset"}},
+		{"missing", []string{"t.Missing undefined"}},
+		{"mismatch", []string{"p.templ:8:54: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]", "p_live.go:21:6: t.Missing undefined"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.fixture, func(t *testing.T) {
 			out := compileFixture(t, tc.fixture)
-			if !strings.Contains(out, tc.want) {
-				t.Fatalf("the compiler said %q, want %s", out, tc.want)
+			for _, want := range tc.wants {
+				if !strings.Contains(out, want) {
+					t.Fatalf("the compiler said %q, want %s", out, want)
+				}
 			}
 		})
 	}

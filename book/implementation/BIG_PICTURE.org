@@ -75,8 +75,8 @@ engine, and get the path to install it under in a mux, and the HTTP handler.
 
 #+name: app-file
 #+begin_src go :tangle live/app.go :noweb yes :lit-hide yes
-// Package live serves live pages. A group of pages shares one App, and its
-// methods return the http.Handlers for a server's mux.
+// Package live serves live pages. A group of pages shares one App, and
+// its methods return the http.Handlers for a server's mux.
 package live
 
 import (
@@ -128,8 +128,8 @@ package live
 
 import "github.com/bilus/live-templ/interpreter"
 
-// Ctx is the interpreter's context, containing additional information about the
-// live page's process, in addition to the state struct.
+// Ctx is the interpreter's context, containing additional information
+// about the live page's process, in addition to the state struct.
 type Ctx = interpreter.Ctx
 #+end_src
 
@@ -227,8 +227,8 @@ type Component struct {
 
 #+name: component-new
 #+begin_src go :tangle live/component.go
-// NewComponent builds a Component from its two rendering functions. Both are
-// required: a component without a tree cannot serve a join.
+// NewComponent builds a Component from its two rendering functions.
+// Both are required: a component without a tree cannot serve a join.
 func NewComponent(
 	renderHTML func(ctx context.Context, w io.Writer) error,
 	renderTree func(ctx context.Context) (*tree.Tree, error),
@@ -249,7 +249,8 @@ error.
 
 #+name: component-must
 #+begin_src go :tangle live/component.go
-// MustComponent can be used to wrap a NewComponent call, to panic on error.
+// MustComponent can be used to wrap a NewComponent call, to panic on
+// error.
 func MustComponent(c Component, err error) Component {
 	if err != nil {
 		panic(err)
@@ -274,8 +275,8 @@ func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
 
 #+name: component-render-tree
 #+begin_src go :tangle live/component.go
-// RenderTree generates the render tree from the markup; the join payload
-// sent over a WebSocket is built from it.
+// RenderTree generates the render tree from the markup; the join
+// payload sent over a WebSocket is built from it.
 func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
 	if c.renderTree == nil {
 		return nil, errors.New("component: no tree")

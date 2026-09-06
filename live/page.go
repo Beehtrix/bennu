@@ -4,9 +4,7 @@ package live
 
 import "net/http"
 
-// livePage is what a route renders with: its route pattern, how to build
-// the page state, how to turn that state into markup, and what to keep
-// in the session.
+// livePage is a live page as Handler registered it.
 type livePage struct {
 	// path is the registered pattern; the join re-derives path values
 	// against it.

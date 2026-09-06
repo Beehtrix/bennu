@@ -370,10 +370,10 @@ func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
 	}
 }
 
-// TestStaticTokenOfAnotherPageIsRefused checks the static token has to be
+// TestStaticTokenOfAnotherPageIsRejected checks the static token has to be
 // the session token's page: a static token from a second page, valid on its
 // own, gets the empty reply.
-func TestStaticTokenOfAnotherPageIsRefused(t *testing.T) {
+func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))

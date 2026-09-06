@@ -18,7 +18,7 @@ type other struct{}
 func page(live.Ctx, *state) live.Component { return live.Component{} }
 func mount(live.Ctx) (*state, error)       { return &state{}, nil }
 
-// Rows are the contract: what Handler takes, and what it refuses.
+// Rows are the contract: what Handler takes, and what it rejects.
 func TestHandlerArgumentShapes(t *testing.T) {
 	tests := []struct {
 		name   string

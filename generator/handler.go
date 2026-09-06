@@ -9,22 +9,36 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// sourceElement is an element with live.On calls, the element the browser
-// events come from.
+// sourceElement is an element with live.On calls.
 type sourceElement struct {
 	name    string
-	values  map[string]string
+	values  map[string]phxValue
 	targets []handlerRef
 }
 
-// handlerRef is a live.On call's argument taken apart: the receiver it
-// is called on, and the method it names.
+// newSourceElement is a source element without values or targets yet.
+func newSourceElement(name string) sourceElement {
+	return sourceElement{name: name, values: map[string]phxValue{}}
+}
+
+// phxValue is a phx-value attribute's value, a literal or an
+// expression.
+type phxValue struct {
+	literal string
+	slot    slot
+	dynamic bool
+}
+
+// phxLiteral is a value written as text.
+func phxLiteral(text string) phxValue { return phxValue{literal: text} }
+
+// phxExpression is a value written as an expression, which fills a slot.
+func phxExpression(s slot) phxValue { return phxValue{slot: s, dynamic: true} }
+
+// handlerRef is the method and receiver named in a live.On call.
 type handlerRef struct{ receiver, method string }
 
-// handlerRefOf reads the handler out of a live.On call. The whole
-// attribute value has to be the call, so a live.On buried in a larger
-// expression is an error, and the argument has to be a method of one of
-// the template's parameters, named directly.
+// handlerRefOf reads the handler out of a live.On call.
 func handlerRefOf(expr string) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 1 {

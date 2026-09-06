@@ -9,7 +9,7 @@ import (
 
 func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"Dec\">-</button> <button phx-click=\"Inc\">+</button></div>"})
-	t_g1.Set(0, tree.Text(c.Count))
+	t_g1.Set(0, tree.Text(/*line e2e/support/counter.templ:11:25*/c.Count/*line e2e/support/counter_live.go:12:114*/))
 	return t_g1, nil
 }
 

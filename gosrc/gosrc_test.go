@@ -32,6 +32,17 @@ func TestParseType(t *testing.T) {
 	}
 }
 
+// TestParamString parses a parameter and writes it back.
+func TestParamString(t *testing.T) {
+	params, err := gosrc.ParseParams("lv Ctx, c *counter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := params[1].String(); got != "c *counter" {
+		t.Fatalf("String = %q, want c *counter", got)
+	}
+}
+
 // TestParseRecordsMethodsByReceiverType reads the fixture directory: the method on
 // the pointer and the one on the value reach the type, while the method in the
 // test file, the generic receiver, the plain function and a reference into
@@ -73,7 +84,7 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	}
 }
 
-// TestParseParams reads three lists, and refuses a parameter without a type.
+// TestParseParams reads three lists, and fails on a parameter without a type.
 func TestParseParams(t *testing.T) {
 	tests := []struct {
 		list  string
@@ -103,7 +114,7 @@ func TestParseParams(t *testing.T) {
 	}
 }
 
-// TestParseCall takes a call apart, keeps an argument as written, and refuses a
+// TestParseCall takes a call apart, keeps an argument as written, and rejects a
 // selector.
 func TestParseCall(t *testing.T) {
 	call, err := gosrc.ParseCall("live.On(c.Inc)")
@@ -126,7 +137,7 @@ func TestParseCall(t *testing.T) {
 }
 
 // TestParseSelector takes a selector apart, keeps a dotted operand as a path of
-// names, and refuses an identifier and a call operand.
+// names, and rejects an identifier and a call operand.
 func TestParseSelector(t *testing.T) {
 	sel, err := gosrc.ParseSelector("c.Inc")
 	if err != nil {
@@ -151,7 +162,7 @@ func TestParseSelector(t *testing.T) {
 }
 
 // TestParseImports reads a block with a plain path and two aliased ones, checks
-// the name each import goes by, and refuses a source without a package clause.
+// the name each import goes by, and rejects a source without a package clause.
 func TestParseImports(t *testing.T) {
 	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
 	imports, err := gosrc.ParseImports(src)

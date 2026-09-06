@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 846" font-family="Helvetica, Arial, sans-serif">
+<rect x="20" y="20" width="540" height="262" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/><line x1="20" y1="46" x2="560" y2="46" stroke="#CBD5E1"/>
+<rect x="572" y="20" width="408" height="262" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/><line x1="572" y1="46" x2="980" y2="46" stroke="#CBD5E1"/>
+<rect x="20" y="372" width="960" height="454" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/><line x1="20" y1="398" x2="980" y2="398" stroke="#CBD5E1"/>
+<path d="M315.4,80 C385.4,80 555.1,104 625.1,104" fill="none" stroke="#2563EB" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M295.6,176 C365.6,176 641.2,248 711.2,248" fill="none" stroke="#7C3AED" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M414.7,176 C484.7,176 753.7,248 823.7,248" fill="none" stroke="#D97706" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M239.3,131 C239.3,377.5 272.4,377.5 272.4,624" fill="none" stroke="#059669" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M388.2,203 C388.2,425.5 249.2,425.5 249.2,648" fill="none" stroke="#059669" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M249.2,179 C249.2,329.5 640.2,329.5 640.2,480" fill="none" stroke="#7C3AED" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M721.1,251 C721.1,425.5 663.4,425.5 663.4,600" fill="none" stroke="#7C3AED" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<path d="M840.2,251 C840.2,377.5 805.7,377.5 805.7,504" fill="none" stroke="#D97706" stroke-opacity="0.2" stroke-width="9" stroke-linecap="round"/>
+<text x="32" y="37" font-size="12" font-weight="bold" fill="#475569" font-family="Menlo, Consolas, monospace">counter.templ</text>
+<text x="44" y="77" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">templ counterPage(lv live.Ctx, c *counter) {</text>
+<text x="44" y="101" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  &lt;div id="counter"&gt;</text>
+<text x="44" y="125" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    &lt;span class="count"&gt;{ c.Count }&lt;/span&gt;</text>
+<text x="44" y="149" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    &lt;button phx-click={ live.On(c.Dec) }&gt;-&lt;/button&gt;</text>
+<text x="44" y="173" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    &lt;button phx-click={ live.On(c.Add) } phx-value-n="5"&gt;+5&lt;/button&gt;</text>
+<text x="44" y="197" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    &lt;button phx-click={ live.On(c.Add) } phx-value-n={ c.Step }&gt;+step&lt;/button&gt;</text>
+<text x="44" y="221" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  &lt;/div&gt;</text>
+<text x="44" y="245" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">}</text>
+<line x1="163.2" y1="80" x2="236.0" y2="80" stroke="#2563EB" stroke-width="2"/>
+<text x="163.2" y="66" font-size="9" font-weight="bold" fill="#1E40AF">live context</text>
+<line x1="249.2" y1="80" x2="315.4" y2="80" stroke="#2563EB" stroke-width="2"/>
+<text x="249.2" y="66" font-size="9" font-weight="bold" fill="#1E40AF">state parameter</text>
+<line x1="202.9" y1="128" x2="275.7" y2="128" stroke="#059669" stroke-width="2"/>
+<text x="202.9" y="114" font-size="9" font-weight="bold" fill="#065F46">slot</text>
+<line x1="70.5" y1="152" x2="381.6" y2="152" stroke="#7C3AED" stroke-width="2"/>
+<text x="70.5" y="138" font-size="9" font-weight="bold" fill="#5B21B6">source element</text>
+<line x1="123.4" y1="176" x2="308.8" y2="176" stroke="#7C3AED" stroke-width="2"/>
+<text x="123.4" y="162" font-size="9" font-weight="bold" fill="#5B21B6">handler binding</text>
+<line x1="315.4" y1="176" x2="414.7" y2="176" stroke="#D97706" stroke-width="2"/>
+<text x="315.4" y="162" font-size="9" font-weight="bold" fill="#92400E">value binding</text>
+<line x1="315.4" y1="200" x2="461.1" y2="200" stroke="#059669" stroke-width="2"/>
+<text x="315.4" y="186" font-size="9" font-weight="bold" fill="#065F46">argument slot</text>
+<path d="M40,67 L36,67 L36,250 L40,250" fill="none" stroke="#2563EB" stroke-width="1.5"/>
+<text x="36" y="264" font-size="9" font-weight="bold" fill="#1E40AF">live template</text>
+<text x="584" y="37" font-size="12" font-weight="bold" fill="#475569" font-family="Menlo, Consolas, monospace">counter.go</text>
+<text x="592" y="77" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">// counter is the page state.</text>
+<text x="592" y="101" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">type counter struct {</text>
+<text x="592" y="125" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  Count, Step int</text>
+<text x="592" y="149" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">}</text>
+<text x="592" y="197" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">func (c *counter) Dec(lv live.Ctx) { c.Count-- }</text>
+<text x="592" y="245" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">func (c *counter) Add(lv live.Ctx, n int) { c.Count += n }</text>
+<line x1="625.1" y1="104" x2="671.4" y2="104" stroke="#2563EB" stroke-width="2"/>
+<text x="625.1" y="90" font-size="9" font-weight="bold" fill="#1E40AF">state type</text>
+<line x1="711.2" y1="200" x2="731.0" y2="200" stroke="#7C3AED" stroke-width="2"/>
+<text x="711.2" y="186" font-size="9" font-weight="bold" fill="#5B21B6">event handler</text>
+<line x1="711.2" y1="248" x2="731.0" y2="248" stroke="#7C3AED" stroke-width="2"/>
+<line x1="823.7" y1="248" x2="856.8" y2="248" stroke="#D97706" stroke-width="2"/>
+<text x="32" y="389" font-size="12" font-weight="bold" fill="#475569" font-family="Menlo, Consolas, monospace">counter_live.go, written by livegen</text>
+<text x="44" y="429" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {</text>
+<text x="44" y="453" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  t_g1 := tree.New([]string{</text>
+<text x="44" y="477" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    "&lt;div id=\"counter\"&gt;&lt;span class=\"count\"&gt;",</text>
+<text x="44" y="501" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    "&lt;/span&gt; &lt;button phx-click=\"Dec\"&gt;-&lt;/button&gt;</text>
+<text x="44" y="525" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">     &lt;button phx-click=\"Add\" phx-value-n=\"5\"&gt;+5&lt;/button&gt;</text>
+<text x="44" y="549" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">     &lt;button phx-click=\"Add\" phx-value-n=\"",</text>
+<text x="44" y="573" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    "\"&gt;+step&lt;/button&gt;&lt;/div&gt;"})</text>
+<text x="44" y="597" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  t_g1.Set(0, tree.Text(</text>
+<text x="44" y="621" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    /*line counter.templ:7:25*/c.Count/*line counter_live.go:12:88*/))</text>
+<text x="44" y="645" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  t_g1.Set(1, tree.Text(live.Arg[int](</text>
+<text x="44" y="669" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    /*line counter.templ:10:54*/c.Step/*line counter_live.go:13:103*/)))</text>
+<text x="44" y="693" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  return t_g1, nil</text>
+<text x="44" y="717" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">}</text>
+<line x1="183.0" y1="504" x2="295.6" y2="504" stroke="#7C3AED" stroke-width="2"/>
+<text x="183.0" y="490" font-size="9" font-weight="bold" fill="#5B21B6">event name</text>
+<line x1="70.5" y1="624" x2="249.2" y2="624" stroke="#059669" stroke-width="2"/>
+<text x="70.5" y="610" font-size="9" font-weight="bold" fill="#065F46">line directives</text>
+<line x1="249.2" y1="624" x2="295.6" y2="624" stroke="#059669" stroke-width="2"/>
+<line x1="295.6" y1="624" x2="494.2" y2="624" stroke="#059669" stroke-width="2"/>
+<line x1="202.9" y1="648" x2="295.6" y2="648" stroke="#059669" stroke-width="2"/>
+<text x="202.9" y="634" font-size="9" font-weight="bold" fill="#065F46">argument slot</text>
+<line x1="70.5" y1="672" x2="255.8" y2="672" stroke="#059669" stroke-width="2"/>
+<line x1="295.6" y1="672" x2="500.8" y2="672" stroke="#059669" stroke-width="2"/>
+<path d="M40,419 L36,419 L36,722 L40,722" fill="none" stroke="#2563EB" stroke-width="1.5"/>
+<text x="36" y="736" font-size="9" font-weight="bold" fill="#1E40AF">tree rendering function</text>
+<text x="574" y="429" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">func (c *counter) DispatchTable() live.DispatchTable {</text>
+<text x="574" y="453" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  return live.DispatchTable{</text>
+<text x="574" y="477" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    "Add": func(lv live.Ctx, e_g1 live.Event) error {</text>
+<text x="574" y="501" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      n_g1, err_g1 := live.Param[int](e_g1, "n")</text>
+<text x="574" y="525" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      if err_g1 != nil {</text>
+<text x="574" y="549" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">        return err_g1</text>
+<text x="574" y="573" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      }</text>
+<text x="574" y="597" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      c.Add(lv, n_g1)</text>
+<text x="574" y="621" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      return nil</text>
+<text x="574" y="645" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    },</text>
+<text x="574" y="669" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    "Dec": func(lv live.Ctx, _ live.Event) error {</text>
+<text x="574" y="693" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      c.Dec(lv)</text>
+<text x="574" y="717" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">      return nil</text>
+<text x="574" y="741" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">    },</text>
+<text x="574" y="765" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">  }</text>
+<text x="574" y="789" font-size="11" fill="#334155" font-family="Menlo, Consolas, monospace" xml:space="preserve">}</text>
+<line x1="600.5" y1="480" x2="679.9" y2="480" stroke="#7C3AED" stroke-width="2"/>
+<text x="600.5" y="466" font-size="9" font-weight="bold" fill="#5B21B6">entry</text>
+<line x1="719.6" y1="504" x2="891.8" y2="504" stroke="#D97706" stroke-width="2"/>
+<text x="719.6" y="490" font-size="9" font-weight="bold" fill="#92400E">binds n</text>
+<line x1="613.7" y1="600" x2="713.0" y2="600" stroke="#7C3AED" stroke-width="2"/>
+<path d="M570,419 L566,419 L566,794 L570,794" fill="none" stroke="#7C3AED" stroke-width="1.5"/>
+<text x="566" y="808" font-size="9" font-weight="bold" fill="#5B21B6">dispatch table</text>
+<text x="968" y="818" text-anchor="end" font-size="10" fill="#94A3B8">three lines are wrapped for the figure</text>
+<text x="980" y="331.0" text-anchor="end" font-size="12" fill="#94A3B8">livegen reads both files and writes the third</text>
+</svg>

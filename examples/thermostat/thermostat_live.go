@@ -9,7 +9,7 @@ import (
 
 func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"68\">68</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"72\">72</button>"})
-	t_g1.Set(0, tree.Text(t.Temperature))
+	t_g1.Set(0, tree.Text(/*line examples/thermostat/thermostat.templ:8:28*/t.Temperature/*line examples/thermostat/thermostat_live.go:12:141*/))
 	return t_g1, nil
 }
 

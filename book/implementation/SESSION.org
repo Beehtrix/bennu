@@ -50,17 +50,16 @@ import "time"
 
 #+name: session-token
 #+begin_src go :tangle live/session.go
-// sessionToken is what data-phx-session carries: the page's identity and
-// its session, never view state. The client echoes it back at the join.
+// sessionToken is the token data-phx-session carries and the client
+// echoes back at the join. It holds no view state.
 type sessionToken struct {
 	Path    string            `json:"p"`
 	URL     string            `json:"u"`
 	Session map[string]string `json:"s,omitempty"`
 }
 
-// staticToken is what data-phx-static carries, echoed at the join the
-// same way. The path binds it to its session token; nothing else rides
-// in it yet.
+// staticToken is the token data-phx-static carries, echoed at the join
+// the same way. The path binds it to its session token.
 type staticToken struct {
 	Path string `json:"p"`
 }
@@ -84,7 +83,7 @@ the result and treats it as opaque.
 #+begin_quote
 *Phoenix vs livetempl:* =Phoenix.Token= signs an Erlang term with a key derived
 from the endpoint's secret and a signing salt, wraps the data with a version
-and the signing time, and refuses a token older than two weeks. livetempl's
+and the signing time, and rejects a token older than two weeks. livetempl's
 =token= package signs JSON with the App secret as it is and keeps the rest:
 the same three parts on the wire, the same =HS256= header that renders as
 =SFMyNTY=, a version, a signing time, and the two-week limit.
@@ -93,7 +92,7 @@ the same three parts on the wire, the same =HS256= header that renders as
 
 To verify the token, the server recomputes the HMAC over the payload and
 compares it with the token's HMAC in constant time, then checks the age: a token older
-than the signer's maximum, two weeks, is refused even if nobody touched it. A token that fails any step came from another
+than the signer's maximum, two weeks, is rejected even if nobody touched it. A token that fails any step came from another
 server, or someone forged it, and the socket answers that join with an empty
 reply and starts no process.
 
@@ -191,7 +190,7 @@ func (s Signer) Sign(v any) (string, error) {
 }
 #+end_src
 
-=Verify= verifies the token in the order that costs the least to refuse: the
+=Verify= verifies the token in the order that costs the least to reject: the
 shape, the header, the signature in constant time, and only then the payload,
 whose version and age it checks before it decodes the data.
 
@@ -281,12 +280,12 @@ func TestTokenRoundTrip(t *testing.T) {
 }
 #+end_src
 
-TestTokenRefusals checks every way a token fails: an edit, another secret, a
+TestTokenRejections checks every way a token fails: an edit, another secret, a
 missing part, another version, and age.
 
-#+name: TestTokenRefusals
+#+name: TestTokenRejections
 #+begin_src go :tangle token/token_test.go :comments org
-func TestTokenRefusals(t *testing.T) {
+func TestTokenRejections(t *testing.T) {
 	t0 := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	s := token.Signer{Secret: []byte("k"), MaxAge: time.Hour, Now: func() time.Time { return t0 }}
 	tok, err := s.Sign("payload")
@@ -327,14 +326,14 @@ package live
 
 import "net/http"
 
-// Option configures how a page is served. Handler applies each one to the page
-// it registers.
+// Option configures how a page is served. Handler applies each one to
+// the page it registers.
 type Option func(*livePage)
 
-// WithSession registers the read that fills the session at the dead render:
-// what it returns goes into the signed token and comes back as lv.Session on
-// every later mount. The map goes to the unencrypted (but signed) token the
-// client holds, so keep it small and free of secrets.
+// WithSession registers the read that fills the session at the dead
+// render: what it returns goes into the signed token and comes back as
+// lv.Session on every later mount. The map goes to the unencrypted (but
+// signed) token the client holds, so keep it small and free of secrets.
 func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 	return func(p *livePage) { p.session = read }
 }
@@ -363,7 +362,7 @@ handler signs the claims into a token and writes the token into the container.
 ** The join's side
 
 The client sends both tokens back in the join payload. =joinClaims= verifies them,
-refuses a join whose topic is not the token's page or whose static token is
+rejects a join whose topic is not the token's page or whose static token is
 another page's, and passes the session token's payload, session included, to the
 socket, which puts them in the join message.
 
@@ -377,10 +376,8 @@ page's path, and its static token carries that path alone.
 
 #+name: join-claims
 #+begin_src go :tangle live/socket.go
-// joinClaims decodes a join payload: it verifies the tokens inside it,
-// checks that the topic and the static token belong to the session
-// token's page, and returns that token's payload beside the client's own
-// URL, which nothing has verified.
+// joinClaims verifies a join payload's tokens and returns the session's
+// claims beside the client's own URL, which nothing has verified.
 func joinClaims(
 	signer token.Signer,
 	topic string,
@@ -469,7 +466,7 @@ func TestSessionReachesTheJoin(t *testing.T) {
 }
 #+end_src
 
-What the join refuses, in the order the checks run: a forged session token,
+What the join rejects, in the order the checks run: a forged session token,
 another topic, a forged static token, a static token from another page, and
 another URL.
 
@@ -625,13 +622,13 @@ func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
 }
 #+end_src
 
-TestStaticTokenOfAnotherPageIsRefused checks the static token has to be
+TestStaticTokenOfAnotherPageIsRejected checks the static token has to be
 the session token's page: a static token from a second page, valid on its
 own, gets the empty reply.
 
-#+name: TestStaticTokenOfAnotherPageIsRefused
+#+name: TestStaticTokenOfAnotherPageIsRejected
 #+begin_src go :tangle live/join_test.go :comments org
-func TestStaticTokenOfAnotherPageIsRefused(t *testing.T) {
+func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))

@@ -4,9 +4,7 @@ package generator
 
 import "fmt"
 
-// gensym numbers the locals inside one generated function. Every
-// generated name ends in _g and a number, a suffix livegen reserves for
-// itself.
+// gensym numbers the locals inside one generated function.
 type gensym struct{ counts map[string]int }
 
 func newScope() *gensym { return &gensym{counts: make(map[string]int)} }

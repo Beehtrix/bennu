@@ -11,9 +11,10 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// newPageHandler is the actual handler implementation shared by the generic
-// (go1.27) and reflective (earlier) forms of App.Handler. The path identifies
-// the page in its session tokens, and its hash roots the ids it renders.
+// newPageHandler is the actual handler implementation shared by the
+// generic (go1.27) and reflective (earlier) forms of App.Handler. The
+// path identifies the page in its session tokens, and its hash roots
+// the ids it renders.
 func newPageHandler(
 	app App,
 	path string,
@@ -55,10 +56,10 @@ func newPageHandler(
 	})
 }
 
-// mountPage mounts the page and returns the component for this run. Mount runs
-// on the GET, on the join, and on every reconnect, so it must be safe to call
-// twice. Use lv.Connected, which returns true if the WebSocket connection is
-// open, to tell a dead render from join.
+// mountPage mounts the page and returns the component for this run.
+// Mount runs on the GET, on the join, and on every reconnect, so it
+// must be safe to call twice. Use lv.Connected, which returns true if
+// the WebSocket connection is open, to tell a dead render from join.
 func mountPage(p *livePage, lv Ctx) (Component, error) {
 	state, err := p.mount(lv)
 	if err != nil {

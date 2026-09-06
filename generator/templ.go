@@ -3,6 +3,7 @@
 package generator
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -13,23 +14,27 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
+// liveTempl represents a single live template.
 type liveTempl struct {
 	name    string
-	params  string
+	params  []gosrc.Param
 	statics []string
-	slots   []string
+	slots   []slot
 	sources []sourceElement
 }
 
+// parseLiveTemplate parses a single templ template AST into a live template.
 func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
-	var ok bool
-	templ.name, templ.params, ok = strings.Cut(t.Expression.Value, "(")
+	name, list, ok := strings.Cut(t.Expression.Value, "(")
 	if !ok {
 		return templ, fmt.Errorf("template %q: no parameter list", t.Expression.Value)
 	}
-	templ.params = strings.TrimSuffix(templ.params, ")")
+	templ.name = name
+	if templ.params, err = gosrc.ParseParams(strings.TrimSuffix(list, ")")); err != nil {
+		return templ, fmt.Errorf("template %s: %w", name, err)
+	}
 	if !leadsWithCtx(templ.params) {
-		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", templ.name)
+		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", name)
 	}
 	var m markupParser
 	if err := m.parse(t.Children, nil); err != nil {
@@ -38,6 +43,36 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	templ.statics, templ.slots, templ.sources = m.done()
 
 	return templ, nil
+}
+
+// slot is a rendered expression at its place in the template.
+type slot struct {
+	expr string
+	pos  position
+	typ  gosrc.TypeRef
+}
+
+// newSlot is the slot for an expression at a templ parser position.
+func newSlot(expr string, at parser.Position) slot {
+	return slot{expr: expr, pos: positionOf(at)}
+}
+
+// withType is the slot as a handler's argument of the parameter's type.
+func (s slot) withType(typ gosrc.TypeRef) slot {
+	s.typ = typ
+	return s
+}
+
+// typed reports whether the slot is a handler's argument.
+func (s slot) typed() bool { return s.typ.Name != "" }
+
+// position is a line and column in the template, counted from one.
+type position struct{ line, col int }
+
+// positionOf is the position of a templ parser position, which counts
+// from zero.
+func positionOf(at parser.Position) position {
+	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
 }
 
 // ctxType is live.Ctx.
@@ -52,42 +87,38 @@ var (
 	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
 )
 
-// leadsWithCtx reports whether a parameter list starts with a live.Ctx,
-// which every template's must: the tree rendering function takes the
-// template's parameters as its own, and the first is the live page's Ctx.
-func leadsWithCtx(params string) bool {
-	list, err := gosrc.ParseParams(params)
-	return err == nil && len(list) > 0 && list[0].Type == ctxType
+// leadsWithCtx reports whether a parameter list starts with a live.Ctx.
+func leadsWithCtx(params []gosrc.Param) bool {
+	return len(params) > 0 && params[0].Type == ctxType
 }
 
-// markupParser parses template markup to collect its statics, the Go
-// expressions between them, and the source elements: the elements with
-// live.On calls, each with its handlers and its phx-value attributes. Writing to it appends
-// to the static under construction; opening a slot closes that static and
-// starts the next.
+// markupParser parses template markup into statics, slots and source
+// elements.
 type markupParser struct {
 	statics []string
-	slots   []string
+	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
 
-func (mp *markupParser) write(s string) { mp.cur.WriteString(s) }
+func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 
-func (mp *markupParser) slot(expr string) {
+// openSlot opens a slot for the expression at a position and returns
+// it.
+func (mp *markupParser) openSlot(expr string, at parser.Position) slot {
 	mp.statics = append(mp.statics, mp.cur.String())
 	mp.cur.Reset()
-	mp.slots = append(mp.slots, expr)
+	s := newSlot(expr, at)
+	mp.slots = append(mp.slots, s)
+	return s
 }
 
-// done closes the last static. A template with n slots has n+1 statics,
-// which is what tree.New counts on.
-func (mp *markupParser) done() ([]string, []string, []sourceElement) {
+// done closes the last static and returns the parse.
+func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources
 }
 
-// parse appends the markup of nodes to m, and refuses a node it does not
-// know how to write.
+// parse consumes nodes into the statics and rejects unsupported kinds.
 func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 	for i, n := range nodes {
 		after := next
@@ -96,49 +127,49 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		}
 		switch n := n.(type) {
 		case *parser.Element:
-			mp.write("<" + n.Name)
-			el, err := writeAttrs(mp, n)
+			mp.append("<" + n.Name)
+			el, err := mp.consumeAttrs(n)
 			if err != nil {
 				return err
 			}
 			if len(el.targets) > 0 {
 				mp.sources = append(mp.sources, el)
 			}
-			mp.write(">")
+			mp.append(">")
 			if n.IsVoidElement() {
 				break // void elements have no closing tag, and templ writes none
 			}
 			if err := mp.parse(n.Children, nil); err != nil {
 				return err
 			}
-			mp.write("</" + n.Name + ">")
+			mp.append("</" + n.Name + ">")
 		case *parser.Text:
-			mp.write(n.Value)
+			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.slot(n.Expression.Value)
+			mp.openSlot(n.Expression.Value, n.Expression.Range.From)
 		case *parser.Whitespace:
 			continue
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
 		}
-		mp.writeTrailingSpace(n, after)
+		mp.consumeTrailingSpace(n, after)
 	}
 	return nil
 }
 
-// writeTrailingSpace writes the one space templ writes here, which it does
-// only between two nodes that both render inline.
-func (mp *markupParser) writeTrailingSpace(n, after parser.Node) {
+// consumeTrailingSpace writes the one space templ writes between two
+// inline nodes.
+func (mp *markupParser) consumeTrailingSpace(n, after parser.Node) {
 	if !inlineOrText(n) || !inlineOrText(after) {
 		return
 	}
 	if w, ok := n.(parser.WhitespaceTrailer); ok && w.Trailing() != parser.SpaceNone {
-		mp.write(" ")
+		mp.append(" ")
 	}
 }
 
-// inlineOrText reports whether a node renders without whitespace around it,
-// which is templ's test for whether the space between two nodes survives.
+// inlineOrText reports whether a node renders inline, templ's test for
+// a surviving space.
 func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
@@ -147,4 +178,47 @@ func inlineOrText(n parser.Node) bool {
 		return true
 	}
 	return false
+}
+
+// consumeAttrs consumes an element's attributes and returns it as a
+// source element.
+func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
+	el := newSourceElement(e.Name)
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			mp.append(" " + a.Key.String() + `="` + a.Value + `"`)
+			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
+				el.values[key] = phxLiteral(a.Value)
+			}
+		case *parser.ExpressionAttribute:
+			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
+				mp.append(" " + a.Key.String() + `="`)
+				el.values[key] = phxExpression(mp.openSlot(a.Expression.Value, a.Expression.Range.From))
+				mp.append(`"`)
+				continue
+			}
+			ref, err := handlerRefOf(a.Expression.Value)
+			if err != nil {
+				return el, fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
+			}
+			el.targets = append(el.targets, ref)
+			mp.append(" " + a.Key.String() + `="` + ref.method + `"`)
+		default:
+			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+		}
+	}
+	return el, nil
+}
+
+// stateParam is the template's state parameter, the one after lv.
+func (t liveTempl) stateParam() (gosrc.Param, error) {
+	if len(t.params) < 2 {
+		return gosrc.Param{}, errors.New("handlers need a state parameter after lv")
+	}
+	state := t.params[1]
+	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
+		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
+	}
+	return state, nil
 }

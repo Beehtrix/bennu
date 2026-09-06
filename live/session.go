@@ -4,17 +4,16 @@ package live
 
 import "time"
 
-// sessionToken is what data-phx-session carries: the page's identity and
-// its session, never view state. The client echoes it back at the join.
+// sessionToken is the token data-phx-session carries and the client
+// echoes back at the join. It holds no view state.
 type sessionToken struct {
 	Path    string            `json:"p"`
 	URL     string            `json:"u"`
 	Session map[string]string `json:"s,omitempty"`
 }
 
-// staticToken is what data-phx-static carries, echoed at the join the
-// same way. The path binds it to its session token; nothing else rides
-// in it yet.
+// staticToken is the token data-phx-static carries, echoed at the join
+// the same way. The path binds it to its session token.
 type staticToken struct {
 	Path string `json:"p"`
 }

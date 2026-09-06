@@ -1115,11 +1115,11 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 }
 #+end_src
 
-TestNewConnRefusesANilBoot checks a wiring mistake fails at construction.
+TestNewConnRejectsANilBoot checks a wiring mistake fails at construction.
 
-#+name: TestNewConnRefusesANilBoot
+#+name: TestNewConnRejectsANilBoot
 #+begin_src go :tangle native/native_test.go :comments org
-func TestNewConnRefusesANilBoot(t *testing.T) {
+func TestNewConnRejectsANilBoot(t *testing.T) {
 	if _, err := native.NewConn(nil, &sink{}); err == nil {
 		t.Fatal("NewConn accepted a nil boot function")
 	}

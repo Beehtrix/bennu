@@ -300,7 +300,7 @@ mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserTherm
 	live.WithSession(func(req *http.Request) (map[string]string, error) {
 		c, err := req.Cookie("user")
 		if err != nil {
-			return nil, nil // no cookie, no session: the mount refuses the page
+			return nil, nil // no cookie, no session: the mount rejects the page
 		}
 		return map[string]string{"user": c.Value}, nil
 	})))
@@ -378,7 +378,7 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 #+end_src
 
 A template names its own state's handlers and nothing else: =live.On= takes a
-method of =t= here, not of a value inside =t= and not of =lv=. livegen refuses
+method of =t= here, not of a value inside =t= and not of =lv=. livegen rejects
 anything else when it generates the file, and a method whose parameters livegen could not read
 fails to compile in the generated file.
 

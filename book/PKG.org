@@ -126,6 +126,28 @@ type Param struct {
 func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
 #+end_src
 
+String is the parameter as a signature writes it: the name, a space and the type.
+
+#+name: gosrc-param-string
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
+#+end_src
+
+TestParamString parses a parameter and writes it back.
+
+#+name: TestParamString
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParamString(t *testing.T) {
+	params, err := gosrc.ParseParams("lv Ctx, c *counter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := params[1].String(); got != "c *counter" {
+		t.Fatalf("String = %q, want c *counter", got)
+	}
+}
+#+end_src
+
 Signature contains information about a function's signature.
 
 #+name: gosrc-signature
@@ -331,7 +353,7 @@ func ParseParams(list string) ([]Param, error) {
 }
 #+end_src
 
-TestParseParams reads three lists, and refuses a parameter without a type.
+TestParseParams reads three lists, and fails on a parameter without a type.
 
 #+name: TestParseParams
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
@@ -414,7 +436,7 @@ func ParseCall(expr string) (Call, error) {
 }
 #+end_src
 
-TestParseCall takes a call apart, keeps an argument as written, and refuses a
+TestParseCall takes a call apart, keeps an argument as written, and rejects a
 selector.
 
 #+name: TestParseCall
@@ -452,7 +474,7 @@ type Selector struct {
 #+end_src
 
 ParseSelector parses a selector expression written as text. An operand that
-is not a chain of names, a call or an index, is refused.
+is not a chain of names, a call or an index, is rejected.
 
 #+name: gosrc-parse-selector
 #+begin_src go :tangle gosrc/gosrc.go :comments org
@@ -482,7 +504,7 @@ func ParseSelector(expr string) (Selector, error) {
 #+end_src
 
 TestParseSelector takes a selector apart, keeps a dotted operand as a path of
-names, and refuses an identifier and a call operand.
+names, and rejects an identifier and a call operand.
 
 #+name: TestParseSelector
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
@@ -563,7 +585,7 @@ func ParseImports(src string) ([]Import, error) {
 #+end_src
 
 TestParseImports reads a block with a plain path and two aliased ones, checks
-the name each import goes by, and refuses a source without a package clause.
+the name each import goes by, and rejects a source without a package clause.
 
 #+name: TestParseImports
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
@@ -590,6 +612,157 @@ func TestParseImports(t *testing.T) {
 	}
 	if _, err := gosrc.ParseImports("import \"fmt\""); err == nil {
 		t.Fatal("a source without a package clause was accepted")
+	}
+}
+#+end_src
+
+** read: text into values
+:PROPERTIES:
+:CUSTOM_ID: read
+:END:
+
+=read= turns text into a value of one of a fixed set of types, the way
+Haskell's =read= does: the caller names the type, and =read= parses the text as
+it or fails with an error. A caller that holds the type as a Go type uses =FromString=. A
+caller that holds it as text, a name read out of a source file, asks by name.
+
+#+begin_src go :tangle read/read.go :exports none
+// Package read turns text into a value of one of a fixed set of types.
+package read
+
+import (
+	"fmt"
+	"strconv"
+)
+#+end_src
+
+#+begin_src go :tangle read/read_test.go :exports none
+package read_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/read"
+)
+#+end_src
+
+Readable is the set of types that can be read from strings.
+
+#+name: read-readable
+#+begin_src go :tangle read/read.go :comments org
+type Readable interface {
+	string | int | int64 | float64 | bool
+}
+#+end_src
+
+FromString reads s as T.
+
+#+name: read-from-string
+#+begin_src go :tangle read/read.go :comments org
+func FromString[T Readable](s string) (T, error) {
+	var v T
+	var err error
+	switch p := any(&v).(type) {
+	case *string:
+		,*p = s
+	case *int:
+		,*p, err = strconv.Atoi(s)
+	case *int64:
+		,*p, err = strconv.ParseInt(s, 10, 64)
+	case *float64:
+		,*p, err = strconv.ParseFloat(s, 64)
+	case *bool:
+		,*p, err = strconv.ParseBool(s)
+	}
+	return v, err
+}
+#+end_src
+
+TestFromString reads one value of each type, and rejects a word as an int.
+
+#+name: TestFromString
+#+begin_src go :tangle read/read_test.go :comments org
+// reads checks that s reads as want.
+func reads[T read.Readable](t *testing.T, s string, want T) {
+	t.Helper()
+	got, err := read.FromString[T](s)
+	if err != nil || got != want {
+		t.Fatalf("FromString[%T](%q) = %v, %v, want %v", want, s, got, err, want)
+	}
+}
+
+func TestFromString(t *testing.T) {
+	reads(t, "a b", "a b")
+	reads(t, "5", 5)
+	reads(t, "9", int64(9))
+	reads(t, "1.5", 1.5)
+	reads(t, "true", true)
+	if _, err := read.FromString[int]("five"); err == nil {
+		t.Fatal("five read as an int")
+	}
+}
+#+end_src
+
+A caller that holds a type as text, a name read out of a source file, asks by
+name. Every entry of the table is FromString for its type, so an entry naming
+a type outside Readable does not compile, and the two spellings of the set
+cannot drift apart.
+
+byName is the same set by each type's name, with a reader for each.
+
+#+name: read-by-name
+#+begin_src go :tangle read/read.go :comments org
+var byName = map[string]func(string) error{
+	"string":  check[string],
+	"int":     check[int],
+	"int64":   check[int64],
+	"float64": check[float64],
+	"bool":    check[bool],
+}
+
+// check reads s as T and keeps only the verdict.
+func check[T Readable](s string) error {
+	_, err := FromString[T](s)
+	return err
+}
+#+end_src
+
+Reads reports whether read reads the type named.
+
+#+name: read-reads
+#+begin_src go :tangle read/read.go :comments org
+func Reads(name string) bool {
+	_, ok := byName[name]
+	return ok
+}
+#+end_src
+
+Check reads s as the type named and reports the reader's verdict.
+
+#+name: read-check
+#+begin_src go :tangle read/read.go :comments org
+func Check(name, s string) error {
+	reader, ok := byName[name]
+	if !ok {
+		return fmt.Errorf("read: no reader for %s", name)
+	}
+	return reader(s)
+}
+#+end_src
+
+TestByName asks by name for types and values, known and unknown.
+
+#+name: TestByName
+#+begin_src go :tangle read/read_test.go :comments org
+func TestByName(t *testing.T) {
+	if !read.Reads("int") || read.Reads("uint") {
+		t.Fatal("Reads knows the wrong types")
+	}
+	if err := read.Check("int", "5"); err != nil {
+		t.Fatal(err)
+	}
+	if read.Check("int", "five") == nil || read.Check("uint", "1") == nil {
+		t.Fatal("Check accepted what it should reject")
 	}
 }
 #+end_src

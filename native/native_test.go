@@ -403,8 +403,8 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	}
 }
 
-// TestNewConnRefusesANilBoot checks a wiring mistake fails at construction.
-func TestNewConnRefusesANilBoot(t *testing.T) {
+// TestNewConnRejectsANilBoot checks a wiring mistake fails at construction.
+func TestNewConnRejectsANilBoot(t *testing.T) {
 	if _, err := native.NewConn(nil, &sink{}); err == nil {
 		t.Fatal("NewConn accepted a nil boot function")
 	}

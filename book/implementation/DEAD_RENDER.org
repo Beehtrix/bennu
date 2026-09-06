@@ -54,11 +54,11 @@ import "net/http"
 
 #+name: handler-go127
 #+begin_src go :tangle live/handler_go127.go :noweb inline yes
-// Handler serves a stateful live page at path, and returns the mux pattern to
-// register it under along with the handler itself: mux.Handle(app.Handler(...)).
-// The path identifies the page in its session tokens, so two pages cannot share
-// one. Mount runs on the GET, on the join, and on every reconnect, so it must be
-// safe to repeat.
+// Handler serves a stateful live page at path, and returns the mux
+// pattern to register it under along with the handler itself:
+// mux.Handle(app.Handler(...)). The path identifies the page in its
+// session tokens, so two pages cannot share one. Mount runs on the GET,
+// on the join, and on every reconnect, so it must be safe to repeat.
 <<app-handler>>
 	return newPageHandler(app, path,
 		func(lv Ctx, state any) Component { return page(lv, state.(*T)) },
@@ -95,18 +95,17 @@ import (
 #+name: handler-pre127
 #+begin_src go :tangle live/handler_pre127.go :noweb yes
 // Handler serves a stateful live page at path: page maps the state
-// struct to its live.Component, mount builds the state. The path identifies
-// the page in its session tokens, and its hash is the id of the container the
-// page renders into, so two pages cannot share one. Mount runs on the
-// HTTP GET, again on the WebSocket join, and again on every reconnect; tab
-// state lives only as long as the socket.
-//
-// This is the pre-go1.27 form: Go methods could not have type parameters before
-// 1.27, so page and mount are typed `any` here and validated by reflection when
-// the route is registered (a mispaired call panics at startup). page must be a
-// func(live.Ctx, *T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
-// 1.27+ this method is generic and the same call sites are checked by the
-// compiler instead.
+// struct to its live.Component, mount builds the state. The path
+// identifies the page in its session tokens, and its hash is the id of
+// the container the page renders into, so two pages cannot share one.
+// Mount runs on the HTTP GET, again on the WebSocket join, and again on
+// every reconnect; tab state lives only as long as the socket.  This is
+// the pre-go1.27 form: Go methods could not have type parameters before
+// 1.27, so page and mount are typed `any` here and validated by
+// reflection when the route is registered (a mispaired call panics at
+// startup). page must be a func(live.Ctx, *T) Component and mount a
+// func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
+// generic and the same call sites are checked by the compiler instead.
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	<<handler-runtime-checks>>
 	view := func(lv Ctx, state any) Component {
@@ -172,7 +171,7 @@ type other struct{}
 func page(live.Ctx, *state) live.Component { return live.Component{} }
 func mount(live.Ctx) (*state, error)       { return &state{}, nil }
 
-// Rows are the contract: what Handler takes, and what it refuses.
+// Rows are the contract: what Handler takes, and what it rejects.
 func TestHandlerArgumentShapes(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -229,9 +228,10 @@ import (
 
 #+name: new-page-handler
 #+begin_src go :tangle live/handler.go :noweb yes
-// newPageHandler is the actual handler implementation shared by the generic
-// (go1.27) and reflective (earlier) forms of App.Handler. The path identifies
-// the page in its session tokens, and its hash roots the ids it renders.
+// newPageHandler is the actual handler implementation shared by the
+// generic (go1.27) and reflective (earlier) forms of App.Handler. The
+// path identifies the page in its session tokens, and its hash roots
+// the ids it renders.
 func newPageHandler(
 	app App,
 	path string,
@@ -436,10 +436,10 @@ if err != nil {
 #+name: mount-page-helper
 #+caption: Mounting live page to obtain its initial state.
 #+begin_src go :tangle live/handler.go
-// mountPage mounts the page and returns the component for this run. Mount runs
-// on the GET, on the join, and on every reconnect, so it must be safe to call
-// twice. Use lv.Connected, which returns true if the WebSocket connection is
-// open, to tell a dead render from join.
+// mountPage mounts the page and returns the component for this run.
+// Mount runs on the GET, on the join, and on every reconnect, so it
+// must be safe to call twice. Use lv.Connected, which returns true if
+// the WebSocket connection is open, to tell a dead render from join.
 func mountPage(p *livePage, lv Ctx) (Component, error) {
 	state, err := p.mount(lv)
 	if err != nil {
@@ -514,9 +514,7 @@ import "net/http"
 
 #+name: live-page
 #+begin_src go :tangle live/page.go
-// livePage is what a route renders with: its route pattern, how to build
-// the page state, how to turn that state into markup, and what to keep
-// in the session.
+// livePage is a live page as Handler registered it.
 type livePage struct {
 	// path is the registered pattern; the join re-derives path values
 	// against it.
@@ -560,7 +558,8 @@ import (
 
 #+name: live-container
 #+begin_src go :tangle live/container.go :noweb yes
-// container wraps markup in a div, with the session token and the static token.
+// container wraps markup in a div, with the session token and the
+// static token.
 func container(id, session, static, inner string) string {
 	return fmt.Sprintf(
 		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
@@ -575,8 +574,8 @@ join, the events, the leave.
 
 #+name: page-id
 #+begin_src go :tangle live/container.go
-// pageID is the DOM id and channel topic for a page, derived from its path so
-// it is stable across builds and holds no slashes.
+// pageID is the DOM id and channel topic for a page, derived from its
+// path so it is stable across builds and holds no slashes.
 func pageID(path string) string {
 	sum := sha256.Sum256([]byte(path))
 	return "phx-" + hex.EncodeToString(sum[:4])

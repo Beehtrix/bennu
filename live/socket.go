@@ -18,7 +18,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// The handler for the path is provided by the =Socket= method of an =App=.
+// upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
 
 // Socket returns the WebSocket handler and the pattern to mount it under:
@@ -55,8 +55,8 @@ func (app App) Socket() (string, http.Handler) {
 			case f.Event == "phx_join":
 				claims, clientURL, err := joinClaims(app.signer, f.Topic, f.Payload)
 				if err != nil {
-					// an unanswerable join is the client's problem; the socket
-					// stays up and the reply says nothing
+					// an unanswerable join is the client's problem; the socket stays up
+					// and the reply says nothing
 					log.Println("join:", err)
 					if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
 						return
@@ -86,8 +86,8 @@ func (app App) Socket() (string, http.Handler) {
 	})
 }
 
-// wsWriter serializes frame writes onto one connection: gorilla allows a
-// single concurrent writer, and every page process writes through it.
+// wsWriter serializes frame writes onto one connection: gorilla allows
+// a single concurrent writer, and every page process writes through it.
 type wsWriter struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -119,10 +119,8 @@ func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
 	return p.view(lv, state).RenderTree(lv)
 }
 
-// joinClaims decodes a join payload: it verifies the tokens inside it,
-// checks that the topic and the static token belong to the session
-// token's page, and returns that token's payload beside the client's own
-// URL, which nothing has verified.
+// joinClaims verifies a join payload's tokens and returns the session's
+// claims beside the client's own URL, which nothing has verified.
 func joinClaims(
 	signer token.Signer,
 	topic string,

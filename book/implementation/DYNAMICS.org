@@ -21,18 +21,18 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/read"
 )
 #+end_src
 
 #+name: live-on
 #+begin_src go :tangle live/event.go
-// On returns the wire name of a handler method, for a phx-* attribute:
-// phx-click={ live.On(c.Inc) }. The name is the method's own, so renaming
-// the method renames the event.
+// On returns the event name of a handler method, for a phx-* attribute:
+// phx-click={ live.On(c.Inc) }. The name is the method's own, so
+// renaming the method renames the event.
 func On(f any) string {
 	v := reflect.ValueOf(f)
 	if v.Kind() != reflect.Func {

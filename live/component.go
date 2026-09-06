@@ -16,8 +16,8 @@ type Component struct {
 	renderTree func(ctx context.Context) (*tree.Tree, error)
 }
 
-// NewComponent builds a Component from its two rendering functions. Both are
-// required: a component without a tree cannot serve a join.
+// NewComponent builds a Component from its two rendering functions.
+// Both are required: a component without a tree cannot serve a join.
 func NewComponent(
 	renderHTML func(ctx context.Context, w io.Writer) error,
 	renderTree func(ctx context.Context) (*tree.Tree, error),
@@ -31,7 +31,8 @@ func NewComponent(
 	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
 }
 
-// MustComponent can be used to wrap a NewComponent call, to panic on error.
+// MustComponent can be used to wrap a NewComponent call, to panic on
+// error.
 func MustComponent(c Component, err error) Component {
 	if err != nil {
 		panic(err)
@@ -44,8 +45,8 @@ func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
 	return c.renderHTML(ctx, w)
 }
 
-// RenderTree generates the render tree from the markup; the join payload
-// sent over a WebSocket is built from it.
+// RenderTree generates the render tree from the markup; the join
+// payload sent over a WebSocket is built from it.
 func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
 	if c.renderTree == nil {
 		return nil, errors.New("component: no tree")

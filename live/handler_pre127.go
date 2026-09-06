@@ -11,18 +11,17 @@ import (
 )
 
 // Handler serves a stateful live page at path: page maps the state
-// struct to its live.Component, mount builds the state. The path identifies
-// the page in its session tokens, and its hash is the id of the container the
-// page renders into, so two pages cannot share one. Mount runs on the
-// HTTP GET, again on the WebSocket join, and again on every reconnect; tab
-// state lives only as long as the socket.
-//
-// This is the pre-go1.27 form: Go methods could not have type parameters before
-// 1.27, so page and mount are typed `any` here and validated by reflection when
-// the route is registered (a mispaired call panics at startup). page must be a
-// func(live.Ctx, *T) Component and mount a func(Ctx) (*T, error) for the same T. On Go
-// 1.27+ this method is generic and the same call sites are checked by the
-// compiler instead.
+// struct to its live.Component, mount builds the state. The path
+// identifies the page in its session tokens, and its hash is the id of
+// the container the page renders into, so two pages cannot share one.
+// Mount runs on the HTTP GET, again on the WebSocket join, and again on
+// every reconnect; tab state lives only as long as the socket.  This is
+// the pre-go1.27 form: Go methods could not have type parameters before
+// 1.27, so page and mount are typed `any` here and validated by
+// reflection when the route is registered (a mispaired call panics at
+// startup). page must be a func(live.Ctx, *T) Component and mount a
+// func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
+// generic and the same call sites are checked by the compiler instead.
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()

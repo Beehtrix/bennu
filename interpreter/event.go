@@ -9,11 +9,11 @@ import (
 	"strconv"
 )
 
-// Event is a browser event as the client sent it: the wire name of the
-// handler, and the values the element carried in its phx-value attributes.
+// Event is a browser event as the client sent it: the handler's name,
+// and the values the element carried in its phx-value attributes.
 type Event struct {
-	// Name is the wire name the client sent, the one live.On put into the
-	// statics.
+	// Name is the event's name, which live.On put into the statics and
+	// the client sent back.
 	Name string
 
 	values map[string]string

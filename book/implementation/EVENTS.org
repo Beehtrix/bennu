@@ -123,7 +123,7 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 }
 #+end_src
 
-The event carries the wire name and the values from the element's
+The event carries its name and the values from the element's
 =phx-value= attributes, as strings, which is how the client sends them. The
 values sit behind =Value=, so a handler reads them and nothing rewrites them.
 A form sends a string rather than an object, and such an event carries no
@@ -143,11 +143,11 @@ import (
 
 #+name: interp-event-type
 #+begin_src go :tangle interpreter/event.go
-// Event is a browser event as the client sent it: the wire name of the
-// handler, and the values the element carried in its phx-value attributes.
+// Event is a browser event as the client sent it: the handler's name,
+// and the values the element carried in its phx-value attributes.
 type Event struct {
-	// Name is the wire name the client sent, the one live.On put into the
-	// statics.
+	// Name is the event's name, which live.On put into the statics and
+	// the client sent back.
 	Name string
 
 	values map[string]string
@@ -216,9 +216,9 @@ func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
 }
 #+end_src
 
-The =dispatch= function is =On='s counterpart. =On= turns a method into its wire name
-at render; =dispatch= turns the wire name back into a method call on the state,
-through the event dispatch table livegen writes for the state type: a map from each wire
+The =dispatch= function is =On='s counterpart. =On= turns a method into an event name
+at render; =dispatch= turns the event's name back into a method call on the state,
+through the event dispatch table livegen writes for the state type: a map from each event
 name to a function that binds the event's values and
 calls the method. The table's entries are the template's own
 expressions, so a method the state does not have fails to compile, and so does
@@ -228,31 +228,37 @@ table lacks crashes the page's process, and so does a value that does not
 bind, and so does a state with no table at
 all, a page nobody ran livegen over.
 
-=Param= reads a value as the parameter's type. The generated entry calls
-it once per parameter, with the parameter's own name, and returns its error,
-which crashes the process, since no template writes a value of another type.
+=Param= reads a value as the parameter's type, through the =read= package of
+[[file:PKG.org::#read][Supporting packages]], which fixes the types a
+parameter can have. The generated entry calls it once per parameter, with the
+parameter's own name, and returns its error, which crashes the process, since
+no template writes a value of another type.
+
+=Arg= is =Param='s counterpart at a call site inside a =phx-value= attribute whose
+value is an expression. It returns its argument unchanged and acts as a type
+witness: livegen wraps the expression in =Arg= for the parameter's type, so an
+expression of another type is a compile error, reported at the template's line
+(see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]). The tree rendering function formats the value
+the way it formats every slot, and =Param= reads it back.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
-// Event is a browser event: the wire name of the handler, and the
-// values the element carried in its phx-value attributes. The interpreter
-// declares it, for the same reason it declares Ctx.
+// Event is a browser event, delivered to the handler it names. The
+// interpreter declares it, for the same reason it declares Ctx.
 type Event = interpreter.Event
 
-// DispatchTable is a state type's event dispatch table: each wire name in
-// the page's statics beside the function that binds the event's values
-// and calls the method. livegen writes one per state type, from the
-// template's live.On calls and the methods' signatures.
+// DispatchTable is a state type's event dispatch table, from event names
+// to handlers. livegen writes one per state type, from the template's
+// live.On calls and the methods' signatures.
 type DispatchTable map[string]func(lv Ctx, e Event) error
 
 // dispatcher is what a state type with a dispatch table satisfies.
 type dispatcher interface{ DispatchTable() DispatchTable }
 
-// dispatch looks the event's name up in the state's dispatch table and runs
-// the entry. A state without a table, a name the table lacks, or a value
-// that does not bind is an error.
+// dispatch looks the event's name up in the state's dispatch table and
+// runs the entry.
 func dispatch(lv Ctx, state any, e Event) error {
 	table, ok := state.(dispatcher)
 	if !ok {
@@ -265,39 +271,28 @@ func dispatch(lv Ctx, state any, e Event) error {
 	return handler(lv, e)
 }
 
-// Bindable is the set of types a handler parameter can take from an
-// event's values, which arrive as strings.
-type Bindable interface {
-	string | int | int64 | float64 | bool
-}
-
-// Param reads the event's value for a handler parameter as T. livegen calls it
-// from the dispatch table, once per parameter, with the parameter's name taken
-// from the key of the phx-value attribute.
-func Param[T Bindable](e Event, name string) (T, error) {
-	var v T
+// Param reads the event's value for a handler parameter as T, through
+// the read package. livegen calls it from the dispatch table, once per
+// parameter, with the parameter's name taken from the key of the phx-
+// value attribute.
+func Param[T read.Readable](e Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
-		return v, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
+		var none T
+		return none, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
 	}
-	var err error
-	switch p := any(&v).(type) {
-	case *string:
-		*p = s
-	case *int:
-		*p, err = strconv.Atoi(s)
-	case *int64:
-		*p, err = strconv.ParseInt(s, 10, 64)
-	case *float64:
-		*p, err = strconv.ParseFloat(s, 64)
-	case *bool:
-		*p, err = strconv.ParseBool(s)
-	}
+	v, err := read.FromString[T](s)
 	if err != nil {
 		return v, fmt.Errorf("live: event %s: %s: %w", e.Name, name, err)
 	}
 	return v, nil
 }
+
+// Arg is the compile-time witness of a phx-value expression type;
+// livegen wraps the expression in Arg for the parameter's type, in the
+// tree rendering function, so an expression of another type is a
+// compile error.
+func Arg[T read.Readable](v T) T { return v }
 #+end_src
 
 #+begin_src go :tangle live/join_test.go :exports none
@@ -515,6 +510,48 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 }
 #+end_src
 
+#+begin_src go :tangle live/event_test.go :exports none
+package live_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/read"
+)
+#+end_src
+
+TestParamReadsWhatTheTreeRenders checks each bindable type survives the round
+trip: formatted the way the tree formats a slot, sent back by the client as a
+string, and read by =Param=.
+
+#+name: TestParamReadsWhatTheTreeRenders
+#+begin_src go :tangle live/event_test.go :comments org
+// roundTrip formats v the way the tree formats a slot, and reads it back
+// as T, the way a dispatch table entry reads a value.
+func roundTrip[T read.Readable](t *testing.T, v T) {
+	t.Helper()
+	e := interpreter.NewEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	got, err := live.Param[T](e, "v")
+	if err != nil {
+		t.Fatalf("Param[%T] of %v: %v", v, v, err)
+	}
+	if got != v {
+		t.Fatalf("Param[%T] read %v, want %v", v, got, v)
+	}
+}
+
+func TestParamReadsWhatTheTreeRenders(t *testing.T) {
+	roundTrip(t, "a b")
+	roundTrip(t, -3)
+	roundTrip(t, int64(1)<<40)
+	roundTrip(t, 0.25)
+	roundTrip(t, true)
+}
+#+end_src
+
 As a reminder, here's the =On= function.
 
 #+caption: On function.
@@ -717,12 +754,12 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 }
 #+end_src
 
-TestCompareRefusesChangedStatics checks a diff of render trees with different
+TestCompareRejectsChangedStatics checks a diff of render trees with different
 statics is an error.
 
-#+name: TestCompareRefusesChangedStatics
+#+name: TestCompareRejectsChangedStatics
 #+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareRefusesChangedStatics(t *testing.T) {
+func TestCompareRejectsChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})

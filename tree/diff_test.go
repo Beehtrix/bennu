@@ -54,9 +54,9 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	}
 }
 
-// TestCompareRefusesChangedStatics checks a diff of render trees with different
+// TestCompareRejectsChangedStatics checks a diff of render trees with different
 // statics is an error.
-func TestCompareRefusesChangedStatics(t *testing.T) {
+func TestCompareRejectsChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})
