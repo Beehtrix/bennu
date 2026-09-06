@@ -16,9 +16,13 @@ import (
 type stateType struct{ gosrc.Type }
 
 // bindable reports whether a parameter of this type can be read out of an
-// event's values: the set live.Param accepts.
-func bindable(typ string) bool {
-	switch typ {
+// event's values: the set live.Param accepts, which are predeclared types
+// and so carry no package and no star.
+func bindable(typ gosrc.TypeRef) bool {
+	if typ.Pointer || typ.Pkg != "" {
+		return false
+	}
+	switch typ.Name {
 	case "string", "int", "int64", "float64", "bool":
 		return true
 	}
@@ -27,9 +31,9 @@ func bindable(typ string) bool {
 
 // parses reports whether a phx-value literal reads as the parameter's
 // type, the way live.Param will read it at click time.
-func parses(value, typ string) error {
+func parses(value string, typ gosrc.TypeRef) error {
 	var err error
-	switch typ {
+	switch typ.Name {
 	case "int":
 		_, err = strconv.Atoi(value)
 	case "int64":
@@ -52,19 +56,19 @@ func (s stateType) checkHandlerRef(r handlerRef, at sourceElement) error {
 	if !found {
 		return nil
 	}
-	if len(sig.Params) == 0 || sig.Params[0].Type != "live.Ctx" {
+	if len(sig.Params) == 0 || sig.Params[0].Type != ctxType {
 		return fmt.Errorf("%s: the first parameter must be lv live.Ctx", r.method)
 	}
 	for _, p := range sig.Params[1:] {
 		if !bindable(p.Type) {
-			return fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", r.method, p.Name, p.Type)
+			return fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", r.method, p.Name, p.Type.Text)
 		}
 		v, ok := at.values[p.Name]
 		if !ok {
 			return fmt.Errorf("<%s>: %s wants phx-value-%s", at.name, r.method, p.Name)
 		}
 		if err := parses(v, p.Type); err != nil {
-			return fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v, r.method, p.Type)
+			return fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v, r.method, p.Type.Text)
 		}
 	}
 	return nil

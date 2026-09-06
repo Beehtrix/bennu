@@ -101,7 +101,6 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
-	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -109,9 +108,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	goast "go/ast"
-	goparser "go/parser"
 
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
@@ -242,45 +238,22 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 			continue
 		}
 		src := "package p\n" + g.Expression.Value
-		imports, err := listImports(src)
+		imports, err := gosrc.ParseImports(src)
 		if err != nil {
 			return nil, err
 		}
 
-		for _, spec := range imports {
-			path, name, err := parseImport(spec)
-			if err != nil {
-				return nil, err
-			}
-			if path == treePkgPath {
+		for _, imp := range imports {
+			if imp.Path == treePkgPath {
 				continue
 			}
-			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\.`)
+			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name()) + `\.`)
 			if named.MatchString(body) {
-				paths = append(paths, path)
+				paths = append(paths, imp.Path)
 			}
 		}
 	}
 	return paths, nil
-}
-
-func parseImport(spec *goast.ImportSpec) (path string, name string, err error) {
-	path, err = strconv.Unquote(spec.Path.Value)
-	if err != nil {
-		return
-	}
-	if spec.Name != nil {
-		return path, spec.Name.Name, nil
-	}
-	return path, path[strings.LastIndex(path, "/")+1:], nil
-}
-
-func listImports(src string) ([]*goast.ImportSpec, error) {
-	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
-	if err != nil {
-		return nil, fmt.Errorf("imports: %w", err)
-	}
-	return f.Imports, nil
 }
 #+end_src
 
@@ -370,9 +343,13 @@ package generator
 
 import (
 	"fmt"
+	"path"
+	"reflect"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
 )
 #+end_src
 
@@ -421,18 +398,30 @@ if !ok {
 }
 templ.params = strings.TrimSuffix(templ.params, ")")
 if !leadsWithCtx(templ.params) {
-	return templ, fmt.Errorf("template %s: the first parameter must be lv live.Ctx", templ.name)
+	return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", templ.name)
 }
 #+end_src
 
 #+name: livegen-leads-with-ctx
 #+begin_src go :tangle generator/templ.go
-// leadsWithCtx reports whether a parameter list starts with lv live.Ctx,
+// ctxType is live.Ctx.
+var ctxType = gosrc.TypeRef{
+	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),
+	Pkg:  livePkgName,
+	Name: ctxTypeName,
+}
+
+var (
+	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
+)
+
+// leadsWithCtx reports whether a parameter list starts with a live.Ctx,
 // which every template's must: the tree rendering function takes the
 // template's parameters as its own, and the first is the live page's Ctx.
 func leadsWithCtx(params string) bool {
-	// TODO(bilus): We need to handle this better than requiring it's always "lv".
-	return params == "lv live.Ctx" || strings.HasPrefix(params, "lv live.Ctx,")
+	list, err := gosrc.ParseParams(params)
+	return err == nil && len(list) > 0 && list[0].Type == ctxType
 }
 #+end_src
 
@@ -749,7 +738,7 @@ func TestGenerate(t *testing.T) {
 		{"slot splits the statics", "templ p(lv live.Ctx) {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
 		{"parameters reach the signature", "templ p(lv live.Ctx, n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(lv live.Ctx, n int)`, ""},
 		{"the imports the signature names", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"github.com/bilus/live-templ/live"`, ""},
-		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be lv live.Ctx"},
+		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be live.Ctx"},
 		{"live.On folds into the statics", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
 		{"an expression that is not live.On", "templ p(lv live.Ctx) {\n\t<b x={ y }>hi</b>\n}", "", "want a live.On call"},
 		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
@@ -842,8 +831,9 @@ package generator
 
 import (
 	"fmt"
-	goast "go/ast"
-	goparser "go/parser"
+	"strings"
+
+	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
 
@@ -870,27 +860,15 @@ type handlerRef struct{ receiver, method string }
 // expression is an error, and the argument has to be a method of one of
 // the template's parameters, named directly.
 func handlerRefOf(expr string) (handlerRef, error) {
-	parsed, err := goparser.ParseExpr(expr)
-	if err != nil {
-		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
-	}
-	call, ok := parsed.(*goast.CallExpr)
-	if !ok || len(call.Args) != 1 {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
 	}
-	fn, ok := call.Fun.(*goast.SelectorExpr)
-	if !ok || fn.Sel.Name != "On" {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
-	}
-	handler, ok := call.Args[0].(*goast.SelectorExpr)
-	if !ok {
+	sel, err := gosrc.ParseSelector(call.Args[0])
+	if err != nil || len(sel.Path) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}
-	receiver, ok := handler.X.(*goast.Ident)
-	if !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
-	}
-	return handlerRef{receiver: receiver.Name, method: handler.Sel.Name}, nil
+	return handlerRef{receiver: sel.Path[0], method: sel.Sel}, nil
 }
 #+end_src
 
@@ -910,11 +888,12 @@ the same on every run.
 // template's state parameter, because the entries are the template's own
 // expressions.
 func generateDispatchTable(b *bytes.Buffer, params string, sources []sourceElement, pkg gosrc.Package) error {
-	recv, typeName, err := parseStateParam(params)
+	stateParam, err := parseStateParam(params)
 	if err != nil {
 		return err
 	}
-	found, known := pkg.Type(typeName)
+	recv := stateParam.Name
+	found, known := pkg.Type(stateParam.Type)
 	state := stateType{found}
 	seen := map[string]bool{}
 	var names []string
@@ -941,7 +920,7 @@ func generateDispatchTable(b *bytes.Buffer, params string, sources []sourceEleme
 	}
 	sort.Strings(names)
 	fmt.Fprintf(b, "// DispatchTable maps the event names in the statics to the functions that\n// bind their values and call their methods.\n")
-	fmt.Fprintf(b, "func (%s *%s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", recv, typeName)
+	fmt.Fprintf(b, "func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", recv, stateParam.Type.Text)
 	for _, n := range names {
 		sig, _ := state.Method(n)
 		generateDispatchEntry(b, recv, n, sig)
@@ -972,7 +951,7 @@ func generateDispatchEntry(b *bytes.Buffer, recv, method string, sig gosrc.Signa
 	for _, p := range sig.Params[min(1, len(sig.Params)):] {
 		local, errName := sc.fresh(p.Name), sc.fresh("err")
 		fmt.Fprintf(b, "\t\t\t%s, %s := live.Param[%s](%s, %q)\n\t\t\tif %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
-			local, errName, p.Type, event, p.Name, errName, errName)
+			local, errName, p.Type.Text, event, p.Name, errName, errName)
 		args = append(args, local)
 	}
 	fmt.Fprintf(b, "\t\t\t%s.%s(%s)\n\t\t\treturn nil\n\t\t},\n", recv, method, strings.Join(args, ", "))
@@ -1036,9 +1015,13 @@ says what that handler takes.
 #+name: livegen-checks
 #+begin_src go :tangle generator/state.go
 // bindable reports whether a parameter of this type can be read out of an
-// event's values: the set live.Param accepts.
-func bindable(typ string) bool {
-	switch typ {
+// event's values: the set live.Param accepts, which are predeclared types
+// and so carry no package and no star.
+func bindable(typ gosrc.TypeRef) bool {
+	if typ.Pointer || typ.Pkg != "" {
+		return false
+	}
+	switch typ.Name {
 	case "string", "int", "int64", "float64", "bool":
 		return true
 	}
@@ -1047,9 +1030,9 @@ func bindable(typ string) bool {
 
 // parses reports whether a phx-value literal reads as the parameter's
 // type, the way live.Param will read it at click time.
-func parses(value, typ string) error {
+func parses(value string, typ gosrc.TypeRef) error {
 	var err error
-	switch typ {
+	switch typ.Name {
 	case "int":
 		_, err = strconv.Atoi(value)
 	case "int64":
@@ -1072,19 +1055,19 @@ func (s stateType) checkHandlerRef(r handlerRef, at sourceElement) error {
 	if !found {
 		return nil
 	}
-	if len(sig.Params) == 0 || sig.Params[0].Type != "live.Ctx" {
+	if len(sig.Params) == 0 || sig.Params[0].Type != ctxType {
 		return fmt.Errorf("%s: the first parameter must be lv live.Ctx", r.method)
 	}
 	for _, p := range sig.Params[1:] {
 		if !bindable(p.Type) {
-			return fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", r.method, p.Name, p.Type)
+			return fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", r.method, p.Name, p.Type.Text)
 		}
 		v, ok := at.values[p.Name]
 		if !ok {
 			return fmt.Errorf("<%s>: %s wants phx-value-%s", at.name, r.method, p.Name)
 		}
 		if err := parses(v, p.Type); err != nil {
-			return fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v, r.method, p.Type)
+			return fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v, r.method, p.Type.Text)
 		}
 	}
 	return nil
@@ -1123,24 +1106,19 @@ func (s stateType) checkSourceElement(at sourceElement) error {
 // parseStateParam is the template's state parameter, the one after lv, a
 // pointer to a type in this package acting as a target for browser events. A
 // template with handlers and no such parameter has no target to dispatch to.
-func parseStateParam(params string) (name, typeName string, err error) {
-	parsed, err := goparser.ParseExpr("func(" + params + "){}")
+func parseStateParam(params string) (gosrc.Param, error) {
+	list, err := gosrc.ParseParams(params)
 	if err != nil {
-		return "", "", fmt.Errorf("parameters: %w", err)
+		return gosrc.Param{}, err
 	}
-	fields := parsed.(*goast.FuncLit).Type.Params.List
-	if len(fields) < 2 || len(fields[1].Names) != 1 {
-		return "", "", errors.New("handlers need a state parameter after lv")
+	if len(list) < 2 {
+		return gosrc.Param{}, errors.New("handlers need a state parameter after lv")
 	}
-	star, ok := fields[1].Type.(*goast.StarExpr)
-	if !ok {
-		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
+	state := list[1]
+	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
+		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
 	}
-	ident, ok := star.X.(*goast.Ident)
-	if !ok {
-		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
-	}
-	return fields[1].Names[0].Name, ident.Name, nil
+	return state, nil
 }
 #+end_src
 

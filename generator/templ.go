@@ -4,9 +4,13 @@ package generator
 
 import (
 	"fmt"
+	"path"
+	"reflect"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
 )
 
 type liveTempl struct {
@@ -25,7 +29,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	}
 	templ.params = strings.TrimSuffix(templ.params, ")")
 	if !leadsWithCtx(templ.params) {
-		return templ, fmt.Errorf("template %s: the first parameter must be lv live.Ctx", templ.name)
+		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", templ.name)
 	}
 	var m markupParser
 	if err := m.parse(t.Children, nil); err != nil {
@@ -36,12 +40,24 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	return templ, nil
 }
 
-// leadsWithCtx reports whether a parameter list starts with lv live.Ctx,
+// ctxType is live.Ctx.
+var ctxType = gosrc.TypeRef{
+	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),
+	Pkg:  livePkgName,
+	Name: ctxTypeName,
+}
+
+var (
+	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
+)
+
+// leadsWithCtx reports whether a parameter list starts with a live.Ctx,
 // which every template's must: the tree rendering function takes the
 // template's parameters as its own, and the first is the live page's Ctx.
 func leadsWithCtx(params string) bool {
-	// TODO(bilus): We need to handle this better than requiring it's always "lv".
-	return params == "lv live.Ctx" || strings.HasPrefix(params, "lv live.Ctx,")
+	list, err := gosrc.ParseParams(params)
+	return err == nil && len(list) > 0 && list[0].Type == ctxType
 }
 
 // markupParser parses template markup to collect its statics, the Go

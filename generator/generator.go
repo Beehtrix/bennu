@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
-	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,9 +17,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	goast "go/ast"
-	goparser "go/parser"
 
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
@@ -128,45 +124,22 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 			continue
 		}
 		src := "package p\n" + g.Expression.Value
-		imports, err := listImports(src)
+		imports, err := gosrc.ParseImports(src)
 		if err != nil {
 			return nil, err
 		}
 
-		for _, spec := range imports {
-			path, name, err := parseImport(spec)
-			if err != nil {
-				return nil, err
-			}
-			if path == treePkgPath {
+		for _, imp := range imports {
+			if imp.Path == treePkgPath {
 				continue
 			}
-			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\.`)
+			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name()) + `\.`)
 			if named.MatchString(body) {
-				paths = append(paths, path)
+				paths = append(paths, imp.Path)
 			}
 		}
 	}
 	return paths, nil
-}
-
-func parseImport(spec *goast.ImportSpec) (path string, name string, err error) {
-	path, err = strconv.Unquote(spec.Path.Value)
-	if err != nil {
-		return
-	}
-	if spec.Name != nil {
-		return path, spec.Name.Name, nil
-	}
-	return path, path[strings.LastIndex(path, "/")+1:], nil
-}
-
-func listImports(src string) ([]*goast.ImportSpec, error) {
-	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
-	if err != nil {
-		return nil, fmt.Errorf("imports: %w", err)
-	}
-	return f.Imports, nil
 }
 
 // generateForTemplate writes the template's tree rendering function, and
@@ -240,11 +213,12 @@ func writeAttrs(m *markupParser, e *parser.Element) (sourceElement, error) {
 // template's state parameter, because the entries are the template's own
 // expressions.
 func generateDispatchTable(b *bytes.Buffer, params string, sources []sourceElement, pkg gosrc.Package) error {
-	recv, typeName, err := parseStateParam(params)
+	stateParam, err := parseStateParam(params)
 	if err != nil {
 		return err
 	}
-	found, known := pkg.Type(typeName)
+	recv := stateParam.Name
+	found, known := pkg.Type(stateParam.Type)
 	state := stateType{found}
 	seen := map[string]bool{}
 	var names []string
@@ -271,7 +245,7 @@ func generateDispatchTable(b *bytes.Buffer, params string, sources []sourceEleme
 	}
 	sort.Strings(names)
 	fmt.Fprintf(b, "// DispatchTable maps the event names in the statics to the functions that\n// bind their values and call their methods.\n")
-	fmt.Fprintf(b, "func (%s *%s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", recv, typeName)
+	fmt.Fprintf(b, "func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", recv, stateParam.Type.Text)
 	for _, n := range names {
 		sig, _ := state.Method(n)
 		generateDispatchEntry(b, recv, n, sig)
@@ -295,7 +269,7 @@ func generateDispatchEntry(b *bytes.Buffer, recv, method string, sig gosrc.Signa
 	for _, p := range sig.Params[min(1, len(sig.Params)):] {
 		local, errName := sc.fresh(p.Name), sc.fresh("err")
 		fmt.Fprintf(b, "\t\t\t%s, %s := live.Param[%s](%s, %q)\n\t\t\tif %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
-			local, errName, p.Type, event, p.Name, errName, errName)
+			local, errName, p.Type.Text, event, p.Name, errName, errName)
 		args = append(args, local)
 	}
 	fmt.Fprintf(b, "\t\t\t%s.%s(%s)\n\t\t\treturn nil\n\t\t},\n", recv, method, strings.Join(args, ", "))
@@ -304,22 +278,17 @@ func generateDispatchEntry(b *bytes.Buffer, recv, method string, sig gosrc.Signa
 // parseStateParam is the template's state parameter, the one after lv, a
 // pointer to a type in this package acting as a target for browser events. A
 // template with handlers and no such parameter has no target to dispatch to.
-func parseStateParam(params string) (name, typeName string, err error) {
-	parsed, err := goparser.ParseExpr("func(" + params + "){}")
+func parseStateParam(params string) (gosrc.Param, error) {
+	list, err := gosrc.ParseParams(params)
 	if err != nil {
-		return "", "", fmt.Errorf("parameters: %w", err)
+		return gosrc.Param{}, err
 	}
-	fields := parsed.(*goast.FuncLit).Type.Params.List
-	if len(fields) < 2 || len(fields[1].Names) != 1 {
-		return "", "", errors.New("handlers need a state parameter after lv")
+	if len(list) < 2 {
+		return gosrc.Param{}, errors.New("handlers need a state parameter after lv")
 	}
-	star, ok := fields[1].Type.(*goast.StarExpr)
-	if !ok {
-		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
+	state := list[1]
+	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
+		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
 	}
-	ident, ok := star.X.(*goast.Ident)
-	if !ok {
-		return "", "", errors.New("the state parameter must be a pointer to a type of this package")
-	}
-	return fields[1].Names[0].Name, ident.Name, nil
+	return state, nil
 }

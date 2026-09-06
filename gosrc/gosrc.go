@@ -9,19 +9,54 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"strconv"
 	"strings"
 
 	goast "go/ast"
 	goparser "go/parser"
 )
 
+// TypeRef is a type expression.
+type TypeRef struct {
+	Text    string
+	Pointer bool
+	Pkg     string
+	Name    string
+}
+
+// ParseType parses a type expression, "*pkg.T".
+func ParseType(text string) (TypeRef, error) {
+	parsed, err := goparser.ParseExpr(text)
+	if err != nil {
+		return TypeRef{}, fmt.Errorf("%s: %w", text, err)
+	}
+	return typeRefOf(parsed), nil
+}
+
+func typeRefOf(expr goast.Expr) TypeRef {
+	ref := TypeRef{Text: types.ExprString(expr)}
+	if star, ok := expr.(*goast.StarExpr); ok {
+		ref.Pointer = true
+		expr = star.X
+	}
+	switch e := expr.(type) {
+	case *goast.Ident:
+		ref.Name = e.Name
+	case *goast.SelectorExpr:
+		if x, ok := e.X.(*goast.Ident); ok {
+			ref.Pkg, ref.Name = x.Name, e.Sel.Name
+		}
+	}
+	return ref
+}
+
 // Param is a function/method parameter.
-type Param struct{ Name, Type string }
+type Param struct {
+	Name string
+	Type TypeRef
+}
 
-func newParam(name, typ string) Param { return Param{Name: name, Type: typ} }
-
-// TypeName is the parameter's type without a leading pointer.
-func (p Param) TypeName() string { return strings.TrimPrefix(p.Type, "*") }
+func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
 
 // Signature contains information about a function's signature.
 type Signature struct {
@@ -40,10 +75,13 @@ type Package struct {
 
 func newPackage() Package { return Package{types: map[string]Type{}} }
 
-// Type reports the named type, and whether the package declares a type
-// of that name.
-func (p Package) Type(name string) (Type, bool) {
-	t, ok := p.types[name]
+// Type looks up the referenced type. A reference into another package finds
+// nothing.
+func (p Package) Type(ref TypeRef) (Type, bool) {
+	if ref.Pkg != "" || ref.Name == "" {
+		return Type{}, false
+	}
+	t, ok := p.types[ref.Name]
 	return t, ok
 }
 
@@ -83,16 +121,16 @@ func Parse(dir string) (Package, error) {
 				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
 					continue
 				}
-				recv := Param{Type: types.ExprString(fn.Recv.List[0].Type)}.TypeName()
-				if !token.IsIdentifier(recv) {
+				recv := typeRefOf(fn.Recv.List[0].Type)
+				if recv.Name == "" {
 					continue
 				}
-				t, ok := found.types[recv]
+				t, ok := found.types[recv.Name]
 				if !ok {
-					t = newType(recv)
+					t = newType(recv.Name)
 				}
 				t.addMethod(newSignature(fn.Name.Name, paramsOf(fn.Type)))
-				found.types[recv] = t
+				found.types[recv.Name] = t
 			}
 		}
 	}
@@ -114,10 +152,104 @@ func ParseParams(list string) ([]Param, error) {
 func paramsOf(fn *goast.FuncType) []Param {
 	var params []Param
 	for _, field := range fn.Params.List {
-		typ := types.ExprString(field.Type)
+		typ := typeRefOf(field.Type)
 		for _, name := range field.Names {
 			params = append(params, newParam(name.Name, typ))
 		}
 	}
 	return params
+}
+
+// Call is a call expression taken apart: the callee and the arguments,
+// each as the source writes it.
+type Call struct {
+	Fun  string
+	Args []string
+}
+
+// ParseCall reads a call expression written as text, "pkg.F(a, b)".
+func ParseCall(expr string) (Call, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return Call{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	call, ok := parsed.(*goast.CallExpr)
+	if !ok {
+		return Call{}, fmt.Errorf("%s: not a call", expr)
+	}
+	c := Call{Fun: types.ExprString(call.Fun)}
+	for _, arg := range call.Args {
+		c.Args = append(c.Args, types.ExprString(arg))
+	}
+	return c, nil
+}
+
+// Selector is a selector expression: the chain of names the operand is made of,
+// and the selected name. "c.Sub.Inc" yields the path c, Sub and the name Inc.
+type Selector struct {
+	Path []string
+	Sel  string
+}
+
+// ParseSelector parses a selector expression written as text. An operand that
+// is not a chain of names, a call or an index, is refused.
+func ParseSelector(expr string) (Selector, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return Selector{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	sel, ok := parsed.(*goast.SelectorExpr)
+	if !ok {
+		return Selector{}, fmt.Errorf("%s: not a selector", expr)
+	}
+	var path []string
+	for x := sel.X; ; {
+		switch e := x.(type) {
+		case *goast.Ident:
+			path = append([]string{e.Name}, path...)
+			return Selector{Path: path, Sel: sel.Sel.Name}, nil
+		case *goast.SelectorExpr:
+			path = append([]string{e.Sel.Name}, path...)
+			x = e.X
+		default:
+			return Selector{}, fmt.Errorf("%s: the operand is not a chain of names", expr)
+		}
+	}
+}
+
+// Import is an import declaration.
+type Import struct {
+	Path  string
+	Alias string
+}
+
+// Name is the identifier the importing file uses for the package: the
+// alias when there is one, else the last element of the path.
+func (i Import) Name() string {
+	if i.Alias != "" {
+		return i.Alias
+	}
+	return i.Path[strings.LastIndex(i.Path, "/")+1:]
+}
+
+// ParseImports parses the import declarations of a Go source, which needs
+// its package clause and nothing past the imports.
+func ParseImports(src string) ([]Import, error) {
+	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
+	if err != nil {
+		return nil, fmt.Errorf("imports: %w", err)
+	}
+	var imports []Import
+	for _, spec := range f.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return nil, fmt.Errorf("imports: %w", err)
+		}
+		imp := Import{Path: path}
+		if spec.Name != nil {
+			imp.Alias = spec.Name.Name
+		}
+		imports = append(imports, imp)
+	}
+	return imports, nil
 }

@@ -23,6 +23,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"strconv"
 	"strings"
 
 	goast "go/ast"
@@ -30,17 +31,105 @@ import (
 )
 #+end_src
 
-#+name: gosrc-param
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+package gosrc_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+TypeRef is a type expression.
+
+#+name: gosrc-type-ref
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type TypeRef struct {
+	Text    string
+	Pointer bool
+	Pkg     string
+	Name    string
+}
+#+end_src
+
+ParseType parses a type expression, "*pkg.T".
+
+#+name: gosrc-parse-type
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseType(text string) (TypeRef, error) {
+	parsed, err := goparser.ParseExpr(text)
+	if err != nil {
+		return TypeRef{}, fmt.Errorf("%s: %w", text, err)
+	}
+	return typeRefOf(parsed), nil
+}
+#+end_src
+
+#+name: gosrc-type-ref-of
 #+begin_src go :tangle gosrc/gosrc.go
-// Param is a function/method parameter.
-type Param struct{ Name, Type string }
+func typeRefOf(expr goast.Expr) TypeRef {
+	ref := TypeRef{Text: types.ExprString(expr)}
+	if star, ok := expr.(*goast.StarExpr); ok {
+		ref.Pointer = true
+		expr = star.X
+	}
+	switch e := expr.(type) {
+	case *goast.Ident:
+		ref.Name = e.Name
+	case *goast.SelectorExpr:
+		if x, ok := e.X.(*goast.Ident); ok {
+			ref.Pkg, ref.Name = x.Name, e.Sel.Name
+		}
+	}
+	return ref
+}
+#+end_src
 
-func newParam(name, typ string) Param { return Param{Name: name, Type: typ} }
+TestParseType takes five spellings apart: a pointer, a qualified name, a
+predeclared name, a slice and a generic instantiation.
 
-// TypeName is the parameter's type without a leading pointer.
-func (p Param) TypeName() string { return strings.TrimPrefix(p.Type, "*") }
+#+name: TestParseType
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseType(t *testing.T) {
+	tests := []struct {
+		text string
+		want gosrc.TypeRef
+	}{
+		{"*counter", gosrc.TypeRef{Text: "*counter", Pointer: true, Name: "counter"}},
+		{"live.Ctx", gosrc.TypeRef{Text: "live.Ctx", Pkg: "live", Name: "Ctx"}},
+		{"int", gosrc.TypeRef{Text: "int", Name: "int"}},
+		{"[]int", gosrc.TypeRef{Text: "[]int"}},
+		{"List[T]", gosrc.TypeRef{Text: "List[T]"}},
+	}
+	for _, tc := range tests {
+		got, err := gosrc.ParseType(tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("ParseType(%q) = %+v, want %+v", tc.text, got, tc.want)
+		}
+	}
+}
+#+end_src
 
-// Signature contains information about a function's signature.
+Param is a function/method parameter.
+
+#+name: gosrc-param
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Param struct {
+	Name string
+	Type TypeRef
+}
+
+func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: typ} }
+#+end_src
+
+Signature contains information about a function's signature.
+
+#+name: gosrc-signature
+#+begin_src go :tangle gosrc/gosrc.go :comments org
 type Signature struct {
 	name   string
 	Params []Param
@@ -51,36 +140,49 @@ func newSignature(name string, params []Param) Signature {
 }
 #+end_src
 
+Package contains information about a Go package.
+
 #+name: gosrc-package
-#+begin_src go :tangle gosrc/gosrc.go
-// Package contains information about a Go package.
+#+begin_src go :tangle gosrc/gosrc.go :comments org
 type Package struct {
 	types map[string]Type
 }
 
 func newPackage() Package { return Package{types: map[string]Type{}} }
+#+end_src
 
-// Type reports the named type, and whether the package declares a type
-// of that name.
-func (p Package) Type(name string) (Type, bool) {
-	t, ok := p.types[name]
+Type looks up the referenced type. A reference into another package finds
+nothing.
+
+#+name: gosrc-package-type
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (p Package) Type(ref TypeRef) (Type, bool) {
+	if ref.Pkg != "" || ref.Name == "" {
+		return Type{}, false
+	}
+	t, ok := p.types[ref.Name]
 	return t, ok
 }
 #+end_src
 
+Type is a named type with the methods declared on it, by either
+receiver form.
+
 #+name: gosrc-type
-#+begin_src go :tangle gosrc/gosrc.go
-// Type is a named type with the methods declared on it, by either
-// receiver form.
+#+begin_src go :tangle gosrc/gosrc.go :comments org
 type Type struct {
 	name    string
 	methods map[string]Signature
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+#+end_src
 
-// Method reports a method's signature, and whether the type declares the
-// method.
+Method reports a method's signature, and whether the type declares the
+method.
+
+#+name: gosrc-method
+#+begin_src go :tangle gosrc/gosrc.go :comments org
 func (t Type) Method(name string) (Signature, bool) {
 	sig, ok := t.methods[name]
 	return sig, ok
@@ -97,11 +199,12 @@ type without any methods is absent. A generic receiver is skipped. Build
 constraints are not applied, so a method in a file left out of the build is
 parsed too.
 
+Parse extracts information about a Go package from the source files in a
+directory. It skips test files. It ignores build tags, so it may include
+methods from files that are not built. It returns a [Package].
+
 #+name: gosrc-parse
-#+begin_src go :tangle gosrc/gosrc.go
-// Parse extracts information about a Go package from the source files in a
-// directory. It skips test files. It ignores build tags, so it may include
-// methods from files that are not built. It returns a [Package].
+#+begin_src go :tangle gosrc/gosrc.go :comments org
 func Parse(dir string) (Package, error) {
 	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
@@ -117,16 +220,16 @@ func Parse(dir string) (Package, error) {
 				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
 					continue
 				}
-				recv := Param{Type: types.ExprString(fn.Recv.List[0].Type)}.TypeName()
-				if !token.IsIdentifier(recv) {
+				recv := typeRefOf(fn.Recv.List[0].Type)
+				if recv.Name == "" {
 					continue
 				}
-				t, ok := found.types[recv]
+				t, ok := found.types[recv.Name]
 				if !ok {
-					t = newType(recv)
+					t = newType(recv.Name)
 				}
 				t.addMethod(newSignature(fn.Name.Name, paramsOf(fn.Type)))
-				found.types[recv] = t
+				found.types[recv.Name] = t
 			}
 		}
 	}
@@ -134,39 +237,9 @@ func Parse(dir string) (Package, error) {
 }
 #+end_src
 
-=ParseParams= reads a parameter list written as text, =a int, b string=, and yields
-the same =Param= values as =Parse=.
-
-#+name: gosrc-parse-params
-#+begin_src go :tangle gosrc/gosrc.go
-// ParseParams reads a parameter list written as text, "a int, b string",
-// the form a signature takes outside a Go file.
-func ParseParams(list string) ([]Param, error) {
-	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
-	if err != nil {
-		return nil, fmt.Errorf("parameters: %w", err)
-	}
-	return paramsOf(parsed.(*goast.FuncLit).Type), nil
-}
-
-// paramsOf lists a function type's parameters, one entry per name, with
-// the type printed the way the source writes it.
-func paramsOf(fn *goast.FuncType) []Param {
-	var params []Param
-	for _, field := range fn.Params.List {
-		typ := types.ExprString(field.Type)
-		for _, name := range field.Names {
-			params = append(params, newParam(name.Name, typ))
-		}
-	}
-	return params
-}
-#+end_src
-
-The tests read a fixture directory holding a type with a method on the pointer
+The fixture directory the parse test reads: a type with a method on the pointer
 and one on the value, a method in a test file, a generic receiver and a plain
-function. Only the first two reach the type. =ParseParams= gets its rows, and
-=TypeName= its two cases.
+function.
 
 #+begin_src go :tangle gosrc/testdata/pkg/state.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
@@ -196,24 +269,23 @@ package pkg
 func (t *Thermostat) TestOnly() {}
 #+end_src
 
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
-package gosrc_test
+TestParseRecordsMethodsByReceiverType reads the fixture directory: the method on
+the pointer and the one on the value reach the type, while the method in the
+test file, the generic receiver, the plain function and a reference into
+another package find nothing.
 
-import (
-	"testing"
-
-	"github.com/bilus/live-templ/gosrc"
-)
-#+end_src
-
-#+name: gosrc-tests
-#+begin_src go :tangle gosrc/gosrc_test.go
+#+name: TestParseRecordsMethodsByReceiverType
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, ok := pkg.Type("Thermostat")
+	thermostat, err := gosrc.ParseType("*Thermostat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, ok := pkg.Type(thermostat)
 	if !ok {
 		t.Fatal("Thermostat not found")
 	}
@@ -221,9 +293,8 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	if !ok {
 		t.Fatal("Set not found on Thermostat")
 	}
-	want := []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "degrees", Type: "int"}}
-	if len(set.Params) != len(want) || set.Params[0] != want[0] || set.Params[1] != want[1] {
-		t.Fatalf("Set has parameters %v, want %v", set.Params, want)
+	if len(set.Params) != 2 || set.Params[0].Name != "lv" || set.Params[0].Type.Text != "Ctx" || set.Params[1].Name != "degrees" || set.Params[1].Type.Text != "int" {
+		t.Fatalf("Set has parameters %v, want lv Ctx and degrees int", set.Params)
 	}
 	if _, ok := th.Method("Read"); !ok {
 		t.Fatal("Read, declared on the value receiver, not found on Thermostat")
@@ -231,37 +302,60 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	if _, ok := th.Method("TestOnly"); ok {
 		t.Fatal("a method from a test file was recorded")
 	}
-	if _, ok := pkg.Type("List"); ok {
-		t.Fatal("a generic receiver was recorded")
-	}
-	if _, ok := pkg.Type("helper"); ok {
-		t.Fatal("a function without a receiver was recorded as a type")
-	}
-	if _, ok := pkg.Type("Missing"); ok {
-		t.Fatal("an undeclared type was found")
+	for _, name := range []string{"List", "helper", "Missing", "other.Thermostat"} {
+		ref, err := gosrc.ParseType(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := pkg.Type(ref); ok {
+			t.Fatalf("%s was found: a generic receiver, a plain function, an undeclared type and another package's type stay out", name)
+		}
 	}
 }
+#+end_src
 
+=ParseParams= reads a parameter list written as text, =a int, b string=, and yields
+the same =Param= values as =Parse=.
+
+ParseParams reads a parameter list written as text, "a int, b string",
+the form a signature takes outside a Go file.
+
+#+name: gosrc-parse-params
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseParams(list string) ([]Param, error) {
+	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
+	if err != nil {
+		return nil, fmt.Errorf("parameters: %w", err)
+	}
+	return paramsOf(parsed.(*goast.FuncLit).Type), nil
+}
+#+end_src
+
+TestParseParams reads three lists, and refuses a parameter without a type.
+
+#+name: TestParseParams
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
 func TestParseParams(t *testing.T) {
 	tests := []struct {
-		list string
-		want []gosrc.Param
+		list  string
+		names []string
+		types []string
 	}{
-		{"lv Ctx, c *counter", []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "c", Type: "*counter"}}},
-		{"a, b int", []gosrc.Param{{Name: "a", Type: "int"}, {Name: "b", Type: "int"}}},
-		{"", nil},
+		{"lv Ctx, c *counter", []string{"lv", "c"}, []string{"Ctx", "*counter"}},
+		{"a, b int", []string{"a", "b"}, []string{"int", "int"}},
+		{"", nil, nil},
 	}
 	for _, tc := range tests {
 		got, err := gosrc.ParseParams(tc.list)
 		if err != nil {
 			t.Fatalf("ParseParams(%q): %v", tc.list, err)
 		}
-		if len(got) != len(tc.want) {
-			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+		if len(got) != len(tc.names) {
+			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.names)
 		}
 		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+			if got[i].Name != tc.names[i] || got[i].Type.Text != tc.types[i] {
+				t.Fatalf("ParseParams(%q) = %v, want %v %v", tc.list, got, tc.names, tc.types)
 			}
 		}
 	}
@@ -269,13 +363,233 @@ func TestParseParams(t *testing.T) {
 		t.Fatal("a parameter without a type was accepted")
 	}
 }
+#+end_src
 
-func TestTypeNameStripsThePointer(t *testing.T) {
-	if got := (gosrc.Param{Type: "*counter"}).TypeName(); got != "counter" {
-		t.Fatalf("TypeName of *counter = %q", got)
+paramsOf lists a function type's parameters, one entry per name, with
+the type printed the way the source writes it.
+
+#+name: gosrc-params-of
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func paramsOf(fn *goast.FuncType) []Param {
+	var params []Param
+	for _, field := range fn.Params.List {
+		typ := typeRefOf(field.Type)
+		for _, name := range field.Names {
+			params = append(params, newParam(name.Name, typ))
+		}
 	}
-	if got := (gosrc.Param{Type: "pkg.Ctx"}).TypeName(); got != "pkg.Ctx" {
-		t.Fatalf("TypeName of pkg.Ctx = %q", got)
+	return params
+}
+#+end_src
+
+Call is a call expression taken apart: the callee and the arguments,
+each as the source writes it.
+
+#+name: gosrc-call
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Call struct {
+	Fun  string
+	Args []string
+}
+#+end_src
+
+ParseCall reads a call expression written as text, "pkg.F(a, b)".
+
+#+name: gosrc-parse-call
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseCall(expr string) (Call, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return Call{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	call, ok := parsed.(*goast.CallExpr)
+	if !ok {
+		return Call{}, fmt.Errorf("%s: not a call", expr)
+	}
+	c := Call{Fun: types.ExprString(call.Fun)}
+	for _, arg := range call.Args {
+		c.Args = append(c.Args, types.ExprString(arg))
+	}
+	return c, nil
+}
+#+end_src
+
+TestParseCall takes a call apart, keeps an argument as written, and refuses a
+selector.
+
+#+name: TestParseCall
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseCall(t *testing.T) {
+	call, err := gosrc.ParseCall("live.On(c.Inc)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call.Fun != "live.On" || len(call.Args) != 1 || call.Args[0] != "c.Inc" {
+		t.Fatalf("ParseCall(live.On(c.Inc)) = %+v", call)
+	}
+	call, err = gosrc.ParseCall("f(a, b+1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(call.Args) != 2 || call.Args[1] != "b + 1" {
+		t.Fatalf("ParseCall(f(a, b+1)) = %+v, want the arguments as written", call)
+	}
+	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
+		t.Fatal("a selector was accepted as a call")
+	}
+}
+#+end_src
+
+Selector is a selector expression: the chain of names the operand is made of,
+and the selected name. "c.Sub.Inc" yields the path c, Sub and the name Inc.
+
+#+name: gosrc-selector
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Selector struct {
+	Path []string
+	Sel  string
+}
+#+end_src
+
+ParseSelector parses a selector expression written as text. An operand that
+is not a chain of names, a call or an index, is refused.
+
+#+name: gosrc-parse-selector
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseSelector(expr string) (Selector, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return Selector{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	sel, ok := parsed.(*goast.SelectorExpr)
+	if !ok {
+		return Selector{}, fmt.Errorf("%s: not a selector", expr)
+	}
+	var path []string
+	for x := sel.X; ; {
+		switch e := x.(type) {
+		case *goast.Ident:
+			path = append([]string{e.Name}, path...)
+			return Selector{Path: path, Sel: sel.Sel.Name}, nil
+		case *goast.SelectorExpr:
+			path = append([]string{e.Sel.Name}, path...)
+			x = e.X
+		default:
+			return Selector{}, fmt.Errorf("%s: the operand is not a chain of names", expr)
+		}
+	}
+}
+#+end_src
+
+TestParseSelector takes a selector apart, keeps a dotted operand as a path of
+names, and refuses an identifier and a call operand.
+
+#+name: TestParseSelector
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseSelector(t *testing.T) {
+	sel, err := gosrc.ParseSelector("c.Inc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sel.Path) != 1 || sel.Path[0] != "c" || sel.Sel != "Inc" {
+		t.Fatalf("ParseSelector(c.Inc) = %+v", sel)
+	}
+	sel, err = gosrc.ParseSelector("c.Sub.Inc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sel.Path) != 2 || sel.Path[0] != "c" || sel.Path[1] != "Sub" || sel.Sel != "Inc" {
+		t.Fatalf("ParseSelector(c.Sub.Inc) = %+v, want the path c, Sub", sel)
+	}
+	if _, err := gosrc.ParseSelector("inc"); err == nil {
+		t.Fatal("an identifier was accepted as a selector")
+	}
+	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
+		t.Fatal("a call operand was accepted")
+	}
+}
+#+end_src
+
+A file's head needs one more reader: the generated file has to import what
+the template's expressions name, so the import block is read as well.
+
+Import is an import declaration.
+
+#+name: gosrc-import
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Import struct {
+	Path  string
+	Alias string
+}
+#+end_src
+
+Name is the identifier the importing file uses for the package: the
+alias when there is one, else the last element of the path.
+
+#+name: gosrc-import-name
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (i Import) Name() string {
+	if i.Alias != "" {
+		return i.Alias
+	}
+	return i.Path[strings.LastIndex(i.Path, "/")+1:]
+}
+#+end_src
+
+ParseImports parses the import declarations of a Go source, which needs
+its package clause and nothing past the imports.
+
+#+name: gosrc-parse-imports
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseImports(src string) ([]Import, error) {
+	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
+	if err != nil {
+		return nil, fmt.Errorf("imports: %w", err)
+	}
+	var imports []Import
+	for _, spec := range f.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return nil, fmt.Errorf("imports: %w", err)
+		}
+		imp := Import{Path: path}
+		if spec.Name != nil {
+			imp.Alias = spec.Name.Name
+		}
+		imports = append(imports, imp)
+	}
+	return imports, nil
+}
+#+end_src
+
+TestParseImports reads a block with a plain path and two aliased ones, checks
+the name each import goes by, and refuses a source without a package clause.
+
+#+name: TestParseImports
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseImports(t *testing.T) {
+	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
+	imports, err := gosrc.ParseImports(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []gosrc.Import{{Path: "fmt"}, {Path: "github.com/a-h/templ/generator", Alias: "templgen"}, {Path: "github.com/a-h/templ/parser/v2", Alias: "parser"}}
+	if len(imports) != len(want) {
+		t.Fatalf("ParseImports = %v, want %v", imports, want)
+	}
+	for i := range want {
+		if imports[i] != want[i] {
+			t.Fatalf("ParseImports = %v, want %v", imports, want)
+		}
+	}
+	if got := imports[0].Name(); got != "fmt" {
+		t.Fatalf("Name of fmt = %q", got)
+	}
+	if got := imports[1].Name(); got != "templgen" {
+		t.Fatalf("Name of the aliased import = %q, want the alias", got)
+	}
+	if _, err := gosrc.ParseImports("import \"fmt\""); err == nil {
+		t.Fatal("a source without a package clause was accepted")
 	}
 }
 #+end_src

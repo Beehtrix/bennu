@@ -8,12 +8,44 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
+// TestParseType takes five spellings apart: a pointer, a qualified name, a
+// predeclared name, a slice and a generic instantiation.
+func TestParseType(t *testing.T) {
+	tests := []struct {
+		text string
+		want gosrc.TypeRef
+	}{
+		{"*counter", gosrc.TypeRef{Text: "*counter", Pointer: true, Name: "counter"}},
+		{"live.Ctx", gosrc.TypeRef{Text: "live.Ctx", Pkg: "live", Name: "Ctx"}},
+		{"int", gosrc.TypeRef{Text: "int", Name: "int"}},
+		{"[]int", gosrc.TypeRef{Text: "[]int"}},
+		{"List[T]", gosrc.TypeRef{Text: "List[T]"}},
+	}
+	for _, tc := range tests {
+		got, err := gosrc.ParseType(tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("ParseType(%q) = %+v, want %+v", tc.text, got, tc.want)
+		}
+	}
+}
+
+// TestParseRecordsMethodsByReceiverType reads the fixture directory: the method on
+// the pointer and the one on the value reach the type, while the method in the
+// test file, the generic receiver, the plain function and a reference into
+// another package find nothing.
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, ok := pkg.Type("Thermostat")
+	thermostat, err := gosrc.ParseType("*Thermostat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, ok := pkg.Type(thermostat)
 	if !ok {
 		t.Fatal("Thermostat not found")
 	}
@@ -21,9 +53,8 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	if !ok {
 		t.Fatal("Set not found on Thermostat")
 	}
-	want := []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "degrees", Type: "int"}}
-	if len(set.Params) != len(want) || set.Params[0] != want[0] || set.Params[1] != want[1] {
-		t.Fatalf("Set has parameters %v, want %v", set.Params, want)
+	if len(set.Params) != 2 || set.Params[0].Name != "lv" || set.Params[0].Type.Text != "Ctx" || set.Params[1].Name != "degrees" || set.Params[1].Type.Text != "int" {
+		t.Fatalf("Set has parameters %v, want lv Ctx and degrees int", set.Params)
 	}
 	if _, ok := th.Method("Read"); !ok {
 		t.Fatal("Read, declared on the value receiver, not found on Thermostat")
@@ -31,37 +62,39 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	if _, ok := th.Method("TestOnly"); ok {
 		t.Fatal("a method from a test file was recorded")
 	}
-	if _, ok := pkg.Type("List"); ok {
-		t.Fatal("a generic receiver was recorded")
-	}
-	if _, ok := pkg.Type("helper"); ok {
-		t.Fatal("a function without a receiver was recorded as a type")
-	}
-	if _, ok := pkg.Type("Missing"); ok {
-		t.Fatal("an undeclared type was found")
+	for _, name := range []string{"List", "helper", "Missing", "other.Thermostat"} {
+		ref, err := gosrc.ParseType(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := pkg.Type(ref); ok {
+			t.Fatalf("%s was found: a generic receiver, a plain function, an undeclared type and another package's type stay out", name)
+		}
 	}
 }
 
+// TestParseParams reads three lists, and refuses a parameter without a type.
 func TestParseParams(t *testing.T) {
 	tests := []struct {
-		list string
-		want []gosrc.Param
+		list  string
+		names []string
+		types []string
 	}{
-		{"lv Ctx, c *counter", []gosrc.Param{{Name: "lv", Type: "Ctx"}, {Name: "c", Type: "*counter"}}},
-		{"a, b int", []gosrc.Param{{Name: "a", Type: "int"}, {Name: "b", Type: "int"}}},
-		{"", nil},
+		{"lv Ctx, c *counter", []string{"lv", "c"}, []string{"Ctx", "*counter"}},
+		{"a, b int", []string{"a", "b"}, []string{"int", "int"}},
+		{"", nil, nil},
 	}
 	for _, tc := range tests {
 		got, err := gosrc.ParseParams(tc.list)
 		if err != nil {
 			t.Fatalf("ParseParams(%q): %v", tc.list, err)
 		}
-		if len(got) != len(tc.want) {
-			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+		if len(got) != len(tc.names) {
+			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.names)
 		}
 		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.want)
+			if got[i].Name != tc.names[i] || got[i].Type.Text != tc.types[i] {
+				t.Fatalf("ParseParams(%q) = %v, want %v %v", tc.list, got, tc.names, tc.types)
 			}
 		}
 	}
@@ -70,11 +103,77 @@ func TestParseParams(t *testing.T) {
 	}
 }
 
-func TestTypeNameStripsThePointer(t *testing.T) {
-	if got := (gosrc.Param{Type: "*counter"}).TypeName(); got != "counter" {
-		t.Fatalf("TypeName of *counter = %q", got)
+// TestParseCall takes a call apart, keeps an argument as written, and refuses a
+// selector.
+func TestParseCall(t *testing.T) {
+	call, err := gosrc.ParseCall("live.On(c.Inc)")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := (gosrc.Param{Type: "pkg.Ctx"}).TypeName(); got != "pkg.Ctx" {
-		t.Fatalf("TypeName of pkg.Ctx = %q", got)
+	if call.Fun != "live.On" || len(call.Args) != 1 || call.Args[0] != "c.Inc" {
+		t.Fatalf("ParseCall(live.On(c.Inc)) = %+v", call)
+	}
+	call, err = gosrc.ParseCall("f(a, b+1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(call.Args) != 2 || call.Args[1] != "b + 1" {
+		t.Fatalf("ParseCall(f(a, b+1)) = %+v, want the arguments as written", call)
+	}
+	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
+		t.Fatal("a selector was accepted as a call")
+	}
+}
+
+// TestParseSelector takes a selector apart, keeps a dotted operand as a path of
+// names, and refuses an identifier and a call operand.
+func TestParseSelector(t *testing.T) {
+	sel, err := gosrc.ParseSelector("c.Inc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sel.Path) != 1 || sel.Path[0] != "c" || sel.Sel != "Inc" {
+		t.Fatalf("ParseSelector(c.Inc) = %+v", sel)
+	}
+	sel, err = gosrc.ParseSelector("c.Sub.Inc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sel.Path) != 2 || sel.Path[0] != "c" || sel.Path[1] != "Sub" || sel.Sel != "Inc" {
+		t.Fatalf("ParseSelector(c.Sub.Inc) = %+v, want the path c, Sub", sel)
+	}
+	if _, err := gosrc.ParseSelector("inc"); err == nil {
+		t.Fatal("an identifier was accepted as a selector")
+	}
+	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
+		t.Fatal("a call operand was accepted")
+	}
+}
+
+// TestParseImports reads a block with a plain path and two aliased ones, checks
+// the name each import goes by, and refuses a source without a package clause.
+func TestParseImports(t *testing.T) {
+	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
+	imports, err := gosrc.ParseImports(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []gosrc.Import{{Path: "fmt"}, {Path: "github.com/a-h/templ/generator", Alias: "templgen"}, {Path: "github.com/a-h/templ/parser/v2", Alias: "parser"}}
+	if len(imports) != len(want) {
+		t.Fatalf("ParseImports = %v, want %v", imports, want)
+	}
+	for i := range want {
+		if imports[i] != want[i] {
+			t.Fatalf("ParseImports = %v, want %v", imports, want)
+		}
+	}
+	if got := imports[0].Name(); got != "fmt" {
+		t.Fatalf("Name of fmt = %q", got)
+	}
+	if got := imports[1].Name(); got != "templgen" {
+		t.Fatalf("Name of the aliased import = %q, want the alias", got)
+	}
+	if _, err := gosrc.ParseImports("import \"fmt\""); err == nil {
+		t.Fatal("a source without a package clause was accepted")
 	}
 }

@@ -4,8 +4,9 @@ package generator
 
 import (
 	"fmt"
-	goast "go/ast"
-	goparser "go/parser"
+	"strings"
+
+	"github.com/bilus/live-templ/gosrc"
 )
 
 // sourceElement is an element with live.On calls, the element the browser
@@ -25,25 +26,13 @@ type handlerRef struct{ receiver, method string }
 // expression is an error, and the argument has to be a method of one of
 // the template's parameters, named directly.
 func handlerRefOf(expr string) (handlerRef, error) {
-	parsed, err := goparser.ParseExpr(expr)
-	if err != nil {
-		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
-	}
-	call, ok := parsed.(*goast.CallExpr)
-	if !ok || len(call.Args) != 1 {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
 	}
-	fn, ok := call.Fun.(*goast.SelectorExpr)
-	if !ok || fn.Sel.Name != "On" {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
-	}
-	handler, ok := call.Args[0].(*goast.SelectorExpr)
-	if !ok {
+	sel, err := gosrc.ParseSelector(call.Args[0])
+	if err != nil || len(sel.Path) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}
-	receiver, ok := handler.X.(*goast.Ident)
-	if !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
-	}
-	return handlerRef{receiver: receiver.Name, method: handler.Sel.Name}, nil
+	return handlerRef{receiver: sel.Path[0], method: sel.Sel}, nil
 }

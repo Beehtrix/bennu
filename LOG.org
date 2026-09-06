@@ -122,4 +122,6 @@
   - Decided that if the handler method cannot be found, the event is not rejected by livegen; go compiler will reject the code if it's invalid.
   - Add two preset buttons using =phx-value= to thermostat example to set the temperature.
   - Decided that handler parameters follow =lv= as scalars, bound from =phx-value= attributes named after them.
+  - Decided that the first template parameter is checked by type alone, so its name is free.
 - I filled the welcome example's =WithSession= stub with a cookie read.
+- Extracted Go source parsing to the `gosrc` package.
