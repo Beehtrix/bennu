@@ -375,16 +375,17 @@ table, since typing the slots checks the template against its state type, as
 template is rejected there. A template without handlers has no argument slots
 and no table.
 
-=generateTreeFunc= writes that function. It writes each slot's expression from
-the template, through =markTemplateLine=, so a compile error in the expression
-points at the template line. An argument slot goes inside =live.Arg= for its
-parameter's type, and the compiler checks the type.
+=generateTreeFunc= writes that function, and each slot writes itself into it.
+A slot's expression comes from the template, through =markTemplateSource=, so a
+compile error in the expression points at the template line. An argument slot
+goes inside =live.Arg= for its parameter's type, and the compiler checks the
+type.
 
 #+name: generate-tree-func
 #+begin_src go :tangle generator/live.go
 // generateTreeFunc writes the tree rendering function.
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typeSlots(t, g.pkg)
+	slots, err := typedArgSlots(t, g.pkg)
 	if err != nil {
 		return err
 	}
@@ -392,15 +393,9 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	g.generate("func %s(%s) (*tree.Tree, error) {\n", renderTreeFuncName(t.name), paramList(t.params))
 	g.generate("\t%s := tree.New([]string{%s})\n", local, quoteAll(t.statics))
 	for i, s := range slots {
-		g.generate("\t%s.Set(%d, tree.Text(", local, i)
-		if s.typed() {
-			g.generate("live.Arg[%s](", s.typ.Text)
-		}
-		g.markTemplateSource(s.pos, func() { g.generate("%s", s.expr) })
-		if s.typed() {
-			g.generate(")")
-		}
-		g.generate("))\n")
+		g.generate("\t%s.Set(%d, ", local, i)
+		s.write(g)
+		g.generate(")\n")
 	}
 	g.generate("\treturn %s, nil\n}\n\n", local)
 	return nil
@@ -486,13 +481,9 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 }
 #+end_src
 
-A slot is an expression at a place in the template. The place goes into a
-line directive, so the compiler reports an error in the expression there. It
-also identifies the slot within its template, since no two expressions start
-at the same line and column, so a =phx-value= attribute keeps a copy of its
-slot and =typeSlots= matches the two by position. A slot that a handler takes
-as an argument gets the parameter's type attached there, on a copy: the parsed
-template stays as parsed.
+A slot is a dynamic slot in a rendering tree. Every kind of slot knows its
+corresponding fragment of the original template, and knows how to generate its
+Go code.
 
 #+begin_src go :tangle generator/slots.go :exports none
 package generator
@@ -507,26 +498,51 @@ import (
 
 #+name: livegen-slot
 #+begin_src go :tangle generator/slots.go
-// slot is a rendered expression at its place in the template.
-type slot struct {
-	expr string
-	pos  position
-	typ  gosrc.TypeRef
+// fragment is an expression copied from the template, at its position
+// there.
+type fragment struct {
+	text string
+	at   position
 }
 
-// newSlot is the slot for an expression at a templ parser position.
-func newSlot(expr string, at parser.Position) slot {
-	return slot{expr: expr, pos: positionOf(at)}
+func newFragment(text string, at parser.Position) fragment {
+	return fragment{text: text, at: positionOf(at)}
 }
 
-// withType is the slot as a handler's argument of the parameter's type.
-func (s slot) withType(typ gosrc.TypeRef) slot {
-	s.typ = typ
-	return s
+func (f fragment) source() fragment { return f }
+
+// slot is a dynamic of the tree: it writes itself into the tree rendering
+// function, and comes from a fragment of the template.
+type slot interface {
+	source() fragment
+	write(g *liveGenerator)
 }
 
-// typed reports whether the slot is a handler's argument.
-func (s slot) typed() bool { return s.typ.Name != "" }
+// textSlot renders an expression as text.
+type textSlot struct{ fragment }
+
+func newTextSlot(f fragment) textSlot { return textSlot{f} }
+
+func (s textSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate(")")
+}
+
+// argSlot renders a handler's argument inside live.Arg for the
+// parameter's type, so the compiler checks the type.
+type argSlot struct {
+	fragment
+	typ gosrc.TypeRef
+}
+
+func newArgSlot(f fragment, typ gosrc.TypeRef) argSlot { return argSlot{fragment: f, typ: typ} }
+
+func (s argSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(live.Arg[%s](", s.typ.Text)
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate("))")
+}
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
@@ -630,22 +646,20 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 As it parses the template markup, =parse= builds the current static via calls to
 =append=. When a dynamic slot is detected, it calls =openSlot= to store it with
 its position, and then collects the accumulated static, resetting =cur= before
-continuing parsing. =openSlot= returns the slot, and a =phx-value= expression
-keeps a copy, which the checks match by position. A call to =done= finalizes
-parsing and returns statics, slots, and source elements.
+continuing parsing. =openSlot= takes the slot the caller built, and a
+=phx-value= expression keeps its fragment, which the checks match by position.
+A call to =done= finalizes parsing and returns statics, slots, and source
+elements.
 
 #+name: livegen-markup-parser-methods
 #+begin_src go :tangle generator/templ.go
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 
-// openSlot opens a slot for the expression at a position and returns
-// it.
-func (mp *markupParser) openSlot(expr string, at parser.Position) slot {
+// openSlot closes the current static and adds the slot after it.
+func (mp *markupParser) openSlot(s slot) {
 	mp.statics = append(mp.statics, mp.cur.String())
 	mp.cur.Reset()
-	s := newSlot(expr, at)
 	mp.slots = append(mp.slots, s)
-	return s
 }
 
 // done closes the last static and returns the parse.
@@ -686,7 +700,7 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.openSlot(n.Expression.Value, n.Expression.Range.From)
+			mp.openSlot(newTextSlot(newFragment(n.Expression.Value, n.Expression.Range.From)))
 		case *parser.Whitespace:
 			continue
 		default:
@@ -762,7 +776,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 		case *parser.ExpressionAttribute:
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
 				mp.append(" " + a.Key.String() + `="`)
-				el.values[key] = phxExpression(mp.openSlot(a.Expression.Value, a.Expression.Range.From))
+				f := newFragment(a.Expression.Value, a.Expression.Range.From)
+				mp.openSlot(newTextSlot(f))
+				el.values[key] = phxExpression(f)
 				mp.append(`"`)
 				continue
 			}
@@ -1034,16 +1050,15 @@ func newSourceElement(name string) sourceElement {
 
 A =phx-value= attribute carries a literal or an expression. livegen reads a
 literal itself, and leaves an expression to the compiler, so it keeps the
-expression's slot, for the wrapping described in
+expression's fragment, for the wrapping described in
 [[#handler-parameters][Event handler parameters]].
 
 #+name: livegen-phx-value
 #+begin_src go :tangle generator/handler.go
-// phxValue is a phx-value attribute's value, a literal or an
-// expression.
+// phxValue is a phx-value attribute's value, a literal or an expression.
 type phxValue struct {
 	literal string
-	slot    slot
+	expr    fragment
 	dynamic bool
 }
 
@@ -1051,7 +1066,7 @@ type phxValue struct {
 func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 
 // phxExpression is a value written as an expression, which fills a slot.
-func phxExpression(s slot) phxValue { return phxValue{slot: s, dynamic: true} }
+func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 #+end_src
 
 A handler reference knows which the name of the method and the receiver, i.e. which template parameter to dispatch events to.
@@ -1354,9 +1369,11 @@ compile-time type safety.
 
 #+name: livegen-type-slots
 #+begin_src go :tangle generator/slots.go
-// typeSlots is the template's slots with a parameter type on each
-// argument slot.
-func typeSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
+// typedArgSlots is the template's slots, in tree order, with an argument slot
+// in the place of each that a handler takes as an argument. A slot fed to
+// parameters of two types is rejected. A slot at a bound position that is
+// not that phx-value expression is a generator bug, and a panic.
+func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 	arguments := map[position]valueBinding{}
 	if len(t.sources) > 0 {
 		bindings, err := collectValueBindings(t, pkg)
@@ -1367,18 +1384,23 @@ func typeSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 			if !b.value.dynamic {
 				continue
 			}
-			if prev, ok := arguments[b.value.slot.pos]; ok && prev.param.Type != b.param.Type {
-				return nil, fmt.Errorf("<%s phx-value-%s={ %s }>: %s wants %s, %s wants %s", b.element, b.param.Name, b.value.slot.expr, prev.method, prev.param.Type.Text, b.method, b.param.Type.Text)
+			if prev, ok := arguments[b.value.expr.at]; ok && prev.param.Type != b.param.Type {
+				return nil, fmt.Errorf("<%s phx-value-%s={ %s }>: %s wants %s, %s wants %s", b.element, b.param.Name, b.value.expr.text, prev.method, prev.param.Type.Text, b.method, b.param.Type.Text)
 			}
-			arguments[b.value.slot.pos] = b
+			arguments[b.value.expr.at] = b
 		}
 	}
 	slots := make([]slot, len(t.slots))
 	for i, s := range t.slots {
 		slots[i] = s
-		if b, ok := arguments[s.pos]; ok {
-			slots[i] = s.withType(b.param.Type)
+		b, ok := arguments[s.source().at]
+		if !ok {
+			continue
 		}
+		if b.value.expr != s.source() {
+			panic(fmt.Sprintf("livegen: the slot at %v is not the phx-value expression bound there", s.source().at))
+		}
+		slots[i] = newArgSlot(b.value.expr, b.param.Type)
 	}
 	return slots, nil
 }

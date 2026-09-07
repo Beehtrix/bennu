@@ -73,14 +73,11 @@ type markupParser struct {
 
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 
-// openSlot opens a slot for the expression at a position and returns
-// it.
-func (mp *markupParser) openSlot(expr string, at parser.Position) slot {
+// openSlot closes the current static and adds the slot after it.
+func (mp *markupParser) openSlot(s slot) {
 	mp.statics = append(mp.statics, mp.cur.String())
 	mp.cur.Reset()
-	s := newSlot(expr, at)
 	mp.slots = append(mp.slots, s)
-	return s
 }
 
 // done closes the last static and returns the parse.
@@ -116,7 +113,7 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.openSlot(n.Expression.Value, n.Expression.Range.From)
+			mp.openSlot(newTextSlot(newFragment(n.Expression.Value, n.Expression.Range.From)))
 		case *parser.Whitespace:
 			continue
 		default:
@@ -164,7 +161,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 		case *parser.ExpressionAttribute:
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
 				mp.append(" " + a.Key.String() + `="`)
-				el.values[key] = phxExpression(mp.openSlot(a.Expression.Value, a.Expression.Range.From))
+				f := newFragment(a.Expression.Value, a.Expression.Range.From)
+				mp.openSlot(newTextSlot(f))
+				el.values[key] = phxExpression(f)
 				mp.append(`"`)
 				continue
 			}

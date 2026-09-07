@@ -132,7 +132,7 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 
 // generateTreeFunc writes the tree rendering function.
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typeSlots(t, g.pkg)
+	slots, err := typedArgSlots(t, g.pkg)
 	if err != nil {
 		return err
 	}
@@ -140,15 +140,9 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	g.generate("func %s(%s) (*tree.Tree, error) {\n", renderTreeFuncName(t.name), paramList(t.params))
 	g.generate("\t%s := tree.New([]string{%s})\n", local, quoteAll(t.statics))
 	for i, s := range slots {
-		g.generate("\t%s.Set(%d, tree.Text(", local, i)
-		if s.typed() {
-			g.generate("live.Arg[%s](", s.typ.Text)
-		}
-		g.markTemplateSource(s.pos, func() { g.generate("%s", s.expr) })
-		if s.typed() {
-			g.generate(")")
-		}
-		g.generate("))\n")
+		g.generate("\t%s.Set(%d, ", local, i)
+		s.write(g)
+		g.generate(")\n")
 	}
 	g.generate("\treturn %s, nil\n}\n\n", local)
 	return nil

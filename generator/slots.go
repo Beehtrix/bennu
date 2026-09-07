@@ -9,26 +9,51 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// slot is a rendered expression at its place in the template.
-type slot struct {
-	expr string
-	pos  position
-	typ  gosrc.TypeRef
+// fragment is an expression copied from the template, at its position
+// there.
+type fragment struct {
+	text string
+	at   position
 }
 
-// newSlot is the slot for an expression at a templ parser position.
-func newSlot(expr string, at parser.Position) slot {
-	return slot{expr: expr, pos: positionOf(at)}
+func newFragment(text string, at parser.Position) fragment {
+	return fragment{text: text, at: positionOf(at)}
 }
 
-// withType is the slot as a handler's argument of the parameter's type.
-func (s slot) withType(typ gosrc.TypeRef) slot {
-	s.typ = typ
-	return s
+func (f fragment) source() fragment { return f }
+
+// slot is a dynamic of the tree: it writes itself into the tree rendering
+// function, and comes from a fragment of the template.
+type slot interface {
+	source() fragment
+	write(g *liveGenerator)
 }
 
-// typed reports whether the slot is a handler's argument.
-func (s slot) typed() bool { return s.typ.Name != "" }
+// textSlot renders an expression as text.
+type textSlot struct{ fragment }
+
+func newTextSlot(f fragment) textSlot { return textSlot{f} }
+
+func (s textSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate(")")
+}
+
+// argSlot renders a handler's argument inside live.Arg for the
+// parameter's type, so the compiler checks the type.
+type argSlot struct {
+	fragment
+	typ gosrc.TypeRef
+}
+
+func newArgSlot(f fragment, typ gosrc.TypeRef) argSlot { return argSlot{fragment: f, typ: typ} }
+
+func (s argSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(live.Arg[%s](", s.typ.Text)
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate("))")
+}
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
@@ -39,9 +64,11 @@ func positionOf(at parser.Position) position {
 	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
 }
 
-// typeSlots is the template's slots with a parameter type on each
-// argument slot.
-func typeSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
+// typedArgSlots is the template's slots, in tree order, with an argument slot
+// in the place of each that a handler takes as an argument. A slot fed to
+// parameters of two types is rejected. A slot at a bound position that is
+// not that phx-value expression is a generator bug, and a panic.
+func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 	arguments := map[position]valueBinding{}
 	if len(t.sources) > 0 {
 		bindings, err := collectValueBindings(t, pkg)
@@ -52,18 +79,23 @@ func typeSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 			if !b.value.dynamic {
 				continue
 			}
-			if prev, ok := arguments[b.value.slot.pos]; ok && prev.param.Type != b.param.Type {
-				return nil, fmt.Errorf("<%s phx-value-%s={ %s }>: %s wants %s, %s wants %s", b.element, b.param.Name, b.value.slot.expr, prev.method, prev.param.Type.Text, b.method, b.param.Type.Text)
+			if prev, ok := arguments[b.value.expr.at]; ok && prev.param.Type != b.param.Type {
+				return nil, fmt.Errorf("<%s phx-value-%s={ %s }>: %s wants %s, %s wants %s", b.element, b.param.Name, b.value.expr.text, prev.method, prev.param.Type.Text, b.method, b.param.Type.Text)
 			}
-			arguments[b.value.slot.pos] = b
+			arguments[b.value.expr.at] = b
 		}
 	}
 	slots := make([]slot, len(t.slots))
 	for i, s := range t.slots {
 		slots[i] = s
-		if b, ok := arguments[s.pos]; ok {
-			slots[i] = s.withType(b.param.Type)
+		b, ok := arguments[s.source().at]
+		if !ok {
+			continue
 		}
+		if b.value.expr != s.source() {
+			panic(fmt.Sprintf("livegen: the slot at %v is not the phx-value expression bound there", s.source().at))
+		}
+		slots[i] = newArgSlot(b.value.expr, b.param.Type)
 	}
 	return slots, nil
 }
