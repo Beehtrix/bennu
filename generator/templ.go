@@ -45,36 +45,6 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	return templ, nil
 }
 
-// slot is a rendered expression at its place in the template.
-type slot struct {
-	expr string
-	pos  position
-	typ  gosrc.TypeRef
-}
-
-// newSlot is the slot for an expression at a templ parser position.
-func newSlot(expr string, at parser.Position) slot {
-	return slot{expr: expr, pos: positionOf(at)}
-}
-
-// withType is the slot as a handler's argument of the parameter's type.
-func (s slot) withType(typ gosrc.TypeRef) slot {
-	s.typ = typ
-	return s
-}
-
-// typed reports whether the slot is a handler's argument.
-func (s slot) typed() bool { return s.typ.Name != "" }
-
-// position is a line and column in the template, counted from one.
-type position struct{ line, col int }
-
-// positionOf is the position of a templ parser position, which counts
-// from zero.
-func positionOf(at parser.Position) position {
-	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
-}
-
 // ctxType is live.Ctx.
 var ctxType = gosrc.TypeRef{
 	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),

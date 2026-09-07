@@ -494,8 +494,19 @@ slot and =typeSlots= matches the two by position. A slot that a handler takes
 as an argument gets the parameter's type attached there, on a copy: the parsed
 template stays as parsed.
 
+#+begin_src go :tangle generator/slots.go :exports none
+package generator
+
+import (
+	"fmt"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
 #+name: livegen-slot
-#+begin_src go :tangle generator/templ.go
+#+begin_src go :tangle generator/slots.go
 // slot is a rendered expression at its place in the template.
 type slot struct {
 	expr string
@@ -1194,16 +1205,6 @@ A handler's parameters after =lv= take their values from =phx-value= attributes
 named after them: =phx-value-degrees= fills =degrees=. Value bindings capture the
 relationship between the attribute and the method parameter it fills.
 
-
-#+begin_src go :tangle generator/slots.go :exports none
-package generator
-
-import (
-	"fmt"
-
-	"github.com/bilus/live-templ/gosrc"
-)
-#+end_src
 
 #+name: livegen-value-binding
 #+begin_src go :tangle generator/bindings.go

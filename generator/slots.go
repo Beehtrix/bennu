@@ -5,8 +5,39 @@ package generator
 import (
 	"fmt"
 
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 )
+
+// slot is a rendered expression at its place in the template.
+type slot struct {
+	expr string
+	pos  position
+	typ  gosrc.TypeRef
+}
+
+// newSlot is the slot for an expression at a templ parser position.
+func newSlot(expr string, at parser.Position) slot {
+	return slot{expr: expr, pos: positionOf(at)}
+}
+
+// withType is the slot as a handler's argument of the parameter's type.
+func (s slot) withType(typ gosrc.TypeRef) slot {
+	s.typ = typ
+	return s
+}
+
+// typed reports whether the slot is a handler's argument.
+func (s slot) typed() bool { return s.typ.Name != "" }
+
+// position is a line and column in the template, counted from one.
+type position struct{ line, col int }
+
+// positionOf is the position of a templ parser position, which counts
+// from zero.
+func positionOf(at parser.Position) position {
+	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
+}
 
 // typeSlots is the template's slots with a parameter type on each
 // argument slot.
