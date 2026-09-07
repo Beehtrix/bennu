@@ -130,7 +130,7 @@ func TestGenerate(t *testing.T) {
 		{"the imports the signature names", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"github.com/bilus/live-templ/live"`, ""},
 		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be live.Ctx"},
 		{"live.On folds into the statics", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
-		{"an expression that is not live.On", "templ p(lv live.Ctx) {\n\t<b x={ y }>hi</b>\n}", "", "want a live.On call"},
+		{"an event attribute that is not live.On", "templ p(lv live.Ctx) {\n\t<b phx-click={ y }>hi</b>\n}", "", "want a live.On call"},
 		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
@@ -139,6 +139,14 @@ func TestGenerate(t *testing.T) {
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv.Inc) }>hi</b>\n}", "", "want a method of c"},
 		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "need a state parameter"},
+		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
+		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
+		{"a boolean attribute comes and goes with its expression", "templ p(lv live.Ctx, b bool) {\n\t<input checked?={ b }/>\n}", `tree.If(b, " checked")`, ""},
+		{"a constant boolean attribute", "templ p(lv live.Ctx) {\n\t<input checked/>\n}", `"<input checked>"`, ""},
+		{"a script attribute", "templ p(lv live.Ctx, s string) {\n\t<b onclick={ s }>x</b>\n}", "", "not supported yet"},
+		{"the style attribute", "templ p(lv live.Ctx, s string) {\n\t<b style={ s }>x</b>\n}", "", "not supported yet"},
+		{"spread attributes", "templ p(lv live.Ctx, a templ.Attributes) {\n\t<b { a... }>x</b>\n}", "", "not supported yet"},
+		{"a conditional attribute", "templ p(lv live.Ctx, b bool) {\n\t<b if b { class=\"x\" }>x</b>\n}", "", "not supported yet"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

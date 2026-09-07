@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/read"
 )
@@ -22,6 +23,16 @@ func On(f any) string {
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
+}
+
+// URL is a URL attribute's value the way templ writes it: a SafeURL as it
+// is, any other string through templ's sanitizer.
+func URL[T ~string](s T) string {
+	u, err := templ.JoinURLErrs(s)
+	if err != nil {
+		panic(fmt.Sprintf("live: internal error: JoinURLErrs joins the errors it is given, none were given, and it returned %v", err))
+	}
+	return string(u)
 }
 
 // Event is a browser event, delivered to the handler it names. The

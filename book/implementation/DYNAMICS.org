@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/read"
 )
@@ -40,6 +41,23 @@ func On(f any) string {
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
 	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
+}
+#+end_src
+
+=URL= is a URL attribute's value the way templ writes it, for the tree to
+match templ's render: a =SafeURL= as it is, any other string through templ's
+sanitizer.
+
+#+name: live-url
+#+begin_src go :tangle live/event.go
+// URL is a URL attribute's value the way templ writes it: a SafeURL as it
+// is, any other string through templ's sanitizer.
+func URL[T ~string](s T) string {
+	u, err := templ.JoinURLErrs(s)
+	if err != nil {
+		panic(fmt.Sprintf("live: internal error: JoinURLErrs joins the errors it is given, none were given, and it returned %v", err))
+	}
+	return string(u)
 }
 #+end_src
 

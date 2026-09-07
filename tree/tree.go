@@ -35,6 +35,15 @@ func Text(v any) Dyn { return text(html.EscapeString(fmt.Sprint(v))) }
 // Raw is the slot for markup a caller escaped itself.
 func Raw(s string) Dyn { return text(s) }
 
+// If is the slot for a boolean attribute: s when the condition holds,
+// nothing otherwise.
+func If(cond bool, s string) Dyn {
+	if cond {
+		return text(s)
+	}
+	return text("")
+}
+
 type Tree struct {
 	Statics []string
 	Dyns    []Dyn

@@ -6,10 +6,22 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/read"
 )
+
+// TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ
+// does and passes a =SafeURL= through unchanged.
+func TestURLWritesWhatTemplWrites(t *testing.T) {
+	if got, want := live.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
+		t.Fatalf("URL sanitized to %q, templ to %q", got, want)
+	}
+	if got := live.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
+		t.Fatalf("URL rewrote a SafeURL to %q", got)
+	}
+}
 
 // TestParamReadsWhatTheTreeRenders checks each bindable type survives the round
 // trip: formatted the way the tree formats a slot, sent back by the client as a

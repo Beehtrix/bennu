@@ -128,4 +128,6 @@
 
 * 2026-09-06
 - *Added support for =phx-value= expressions.*
-- Extracted string reading into a =read= package: =Param= and livegen's literal check now share it.
+- Extracted converting strings into primitive types into a =read= package.
+- *Support for arbitrary expression in attributes.*
+  - Decided to reject script, style, spread and conditional attributes for now.

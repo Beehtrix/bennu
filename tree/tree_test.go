@@ -8,6 +8,21 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// TestIfIsTheStringOrNothing checks =If= renders its string when the condition
+// holds and nothing when it does not.
+func TestIfIsTheStringOrNothing(t *testing.T) {
+	on := tree.New([]string{"<input", ">"})
+	on.Set(0, tree.If(true, " checked"))
+	off := tree.New([]string{"<input", ">"})
+	off.Set(0, tree.If(false, " checked"))
+	if got := string(on.MarshalHTML()); got != "<input checked>" {
+		t.Fatalf("If(true) rendered %q", got)
+	}
+	if got := string(off.MarshalHTML()); got != "<input>" {
+		t.Fatalf("If(false) rendered %q", got)
+	}
+}
+
 // TestMarshalJSONKeepsMarkupRaw checks markup reaches the wire unescaped, as
 // Phoenix sends.
 func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {

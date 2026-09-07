@@ -147,8 +147,8 @@ func inlineOrText(n parser.Node) bool {
 	return false
 }
 
-// consumeAttrs consumes an element's attributes and returns it as a
-// source element.
+// consumeAttrs reads an element's attributes into the current static and
+// returns the element as a source element.
 func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 	el := newSourceElement(e.Name)
 	for _, a := range e.Attributes {
@@ -158,26 +158,62 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
 				el.values[key] = phxLiteral(a.Value)
 			}
+		case *parser.BoolConstantAttribute:
+			mp.append(" " + a.Key.String())
+		case *parser.BoolExpressionAttribute:
+			mp.openSlot(newBoolAttrSlot(newFragment(a.Expression.Value, a.Expression.Range.From), a.Key.String()))
 		case *parser.ExpressionAttribute:
-			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				mp.append(" " + a.Key.String() + `="`)
-				f := newFragment(a.Expression.Value, a.Expression.Range.From)
+			key := a.Key.String()
+			f := newFragment(a.Expression.Value, a.Expression.Range.From)
+			switch {
+			case strings.HasPrefix(key, "phx-value-"):
+				mp.append(" " + key + `="`)
 				mp.openSlot(newTextSlot(f))
-				el.values[key] = phxExpression(f)
 				mp.append(`"`)
-				continue
+				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+			case strings.HasPrefix(key, "phx-"):
+				ref, err := handlerRefOf(a.Expression.Value)
+				if err != nil {
+					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+				}
+				el.targets = append(el.targets, ref)
+				mp.append(" " + key + `="` + ref.method + `"`)
+			case isScriptAttribute(key) || key == "style":
+				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+			case isURLAttribute(e.Name, key):
+				mp.append(" " + key + `="`)
+				mp.openSlot(newURLSlot(f))
+				mp.append(`"`)
+			default:
+				mp.append(" " + key + `="`)
+				mp.openSlot(newTextSlot(f))
+				mp.append(`"`)
 			}
-			ref, err := handlerRefOf(a.Expression.Value)
-			if err != nil {
-				return el, fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
-			}
-			el.targets = append(el.targets, ref)
-			mp.append(" " + a.Key.String() + `="` + ref.method + `"`)
 		default:
 			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	return el, nil
+}
+
+// isScriptAttribute reports whether templ renders the attribute's
+// expression as a script, by the same rule templ uses.
+func isScriptAttribute(name string) bool {
+	return strings.HasPrefix(name, "on") || strings.HasPrefix(name, "hx-on:")
+}
+
+// isURLAttribute reports whether templ sanitizes the attribute as a URL:
+// href on a link, action on a form, data on an object.
+func isURLAttribute(element, name string) bool {
+	switch element {
+	case "a", "link":
+		return name == "href"
+	case "form":
+		return name == "action"
+	case "object":
+		return name == "data"
+	}
+	return false
 }
 
 // stateParam is the template's state parameter, the one after lv.

@@ -544,6 +544,34 @@ func (s argSlot) write(g *liveGenerator) {
 	g.generate("))")
 }
 
+// urlSlot renders a URL attribute's value through templ's sanitizer.
+type urlSlot struct{ fragment }
+
+func newURLSlot(f fragment) urlSlot { return urlSlot{f} }
+
+func (s urlSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(live.URL(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate("))")
+}
+
+// boolAttrSlot renders a boolean attribute, present when its expression
+// holds.
+type boolAttrSlot struct {
+	fragment
+	name string
+}
+
+func newBoolAttrSlot(f fragment, name string) boolAttrSlot {
+	return boolAttrSlot{fragment: f, name: name}
+}
+
+func (s boolAttrSlot) write(g *liveGenerator) {
+	g.generate("tree.If(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate(", %q)", " "+s.name)
+}
+
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
 
@@ -752,18 +780,71 @@ A constant attribute is markup like any other, so it joins the static. The same
 applies to =phx-value= attribute with a constant value but in addition
 about it in that regard.
 
-A =phx-value= attribute with an expression opens a slot between the attribute's
-quotes, so the value renders like any other dynamic, and the element records
-the slot for the check described later. {{{missing(An expression in any other
-attribute is rejected for now.)}}}
+An attribute with an expression opens a slot between the attribute's quotes,
+so the value renders like any other dynamic. templ renders most such values as
+escaped text, and =tree.Text= matches that. Two kinds get a slot of their own.
+A URL attribute, =href= on a link, =action= on a form or =data= on an object,
+goes through templ's sanitizer, so the tree writes it through =live.URL=. A
+boolean attribute, =checked?={ done }=, appears when its expression holds, so
+the tree writes it through =tree.If=. A =phx-value= expression is a text slot
+too, and the element records its fragment for the check described later.
+{{{missing(Script attributes\, the style attribute\, spread attributes and
+conditional attributes are rejected for now.)}}}
+
+A small template uses every kind, and its test checks the tree stitches to the
+bytes templ renders, sanitized URL and absent attribute included.
+
+#+caption: e2e/support/attrs.templ
+#+begin_src go :tangle e2e/support/attrs.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ attrsPage(lv live.Ctx, class, href string, checked bool) {
+	<a class={ class } href={ href }>x</a>
+	<input checked?={ checked } disabled/>
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/attrs_test.go :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+#+name: TestAttrsTreeMatchesRender
+#+begin_src go :tangle e2e/support/attrs_test.go :comments org
+func TestAttrsTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	for _, checked := range []bool{true, false} {
+		var b strings.Builder
+		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked).Render(lv, &b); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := attrsPageTree(lv, "a b", "javascript:alert(1)", checked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tr.MarshalHTML(); string(got) != b.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+		}
+	}
+}
+#+end_src
 
 An attribute with an event handler is also accumulated as a static, rather than
 resolved dynamically.
 
 #+name: livegen-consume-attrs
 #+begin_src go :tangle generator/templ.go
-// consumeAttrs consumes an element's attributes and returns it as a
-// source element.
+// consumeAttrs reads an element's attributes into the current static and
+// returns the element as a source element.
 func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 	el := newSourceElement(e.Name)
 	for _, a := range e.Attributes {
@@ -773,26 +854,62 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
 				el.values[key] = phxLiteral(a.Value)
 			}
+		case *parser.BoolConstantAttribute:
+			mp.append(" " + a.Key.String())
+		case *parser.BoolExpressionAttribute:
+			mp.openSlot(newBoolAttrSlot(newFragment(a.Expression.Value, a.Expression.Range.From), a.Key.String()))
 		case *parser.ExpressionAttribute:
-			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				mp.append(" " + a.Key.String() + `="`)
-				f := newFragment(a.Expression.Value, a.Expression.Range.From)
+			key := a.Key.String()
+			f := newFragment(a.Expression.Value, a.Expression.Range.From)
+			switch {
+			case strings.HasPrefix(key, "phx-value-"):
+				mp.append(" " + key + `="`)
 				mp.openSlot(newTextSlot(f))
-				el.values[key] = phxExpression(f)
 				mp.append(`"`)
-				continue
+				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+			case strings.HasPrefix(key, "phx-"):
+				ref, err := handlerRefOf(a.Expression.Value)
+				if err != nil {
+					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+				}
+				el.targets = append(el.targets, ref)
+				mp.append(" " + key + `="` + ref.method + `"`)
+			case isScriptAttribute(key) || key == "style":
+				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+			case isURLAttribute(e.Name, key):
+				mp.append(" " + key + `="`)
+				mp.openSlot(newURLSlot(f))
+				mp.append(`"`)
+			default:
+				mp.append(" " + key + `="`)
+				mp.openSlot(newTextSlot(f))
+				mp.append(`"`)
 			}
-			ref, err := handlerRefOf(a.Expression.Value)
-			if err != nil {
-				return el, fmt.Errorf("<%s> %s: %w", e.Name, a.Key.String(), err)
-			}
-			el.targets = append(el.targets, ref)
-			mp.append(" " + a.Key.String() + `="` + ref.method + `"`)
 		default:
 			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	return el, nil
+}
+
+// isScriptAttribute reports whether templ renders the attribute's
+// expression as a script, by the same rule templ uses.
+func isScriptAttribute(name string) bool {
+	return strings.HasPrefix(name, "on") || strings.HasPrefix(name, "hx-on:")
+}
+
+// isURLAttribute reports whether templ sanitizes the attribute as a URL:
+// href on a link, action on a form, data on an object.
+func isURLAttribute(element, name string) bool {
+	switch element {
+	case "a", "link":
+		return name == "href"
+	case "form":
+		return name == "action"
+	case "object":
+		return name == "data"
+	}
+	return false
 }
 #+end_src
 
@@ -937,7 +1054,7 @@ func TestGenerate(t *testing.T) {
 		{"the imports the signature names", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"github.com/bilus/live-templ/live"`, ""},
 		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be live.Ctx"},
 		{"live.On folds into the statics", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
-		{"an expression that is not live.On", "templ p(lv live.Ctx) {\n\t<b x={ y }>hi</b>\n}", "", "want a live.On call"},
+		{"an event attribute that is not live.On", "templ p(lv live.Ctx) {\n\t<b phx-click={ y }>hi</b>\n}", "", "want a live.On call"},
 		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
 		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
@@ -946,6 +1063,14 @@ func TestGenerate(t *testing.T) {
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv.Inc) }>hi</b>\n}", "", "want a method of c"},
 		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "need a state parameter"},
+		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
+		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
+		{"a boolean attribute comes and goes with its expression", "templ p(lv live.Ctx, b bool) {\n\t<input checked?={ b }/>\n}", `tree.If(b, " checked")`, ""},
+		{"a constant boolean attribute", "templ p(lv live.Ctx) {\n\t<input checked/>\n}", `"<input checked>"`, ""},
+		{"a script attribute", "templ p(lv live.Ctx, s string) {\n\t<b onclick={ s }>x</b>\n}", "", "not supported yet"},
+		{"the style attribute", "templ p(lv live.Ctx, s string) {\n\t<b style={ s }>x</b>\n}", "", "not supported yet"},
+		{"spread attributes", "templ p(lv live.Ctx, a templ.Attributes) {\n\t<b { a... }>x</b>\n}", "", "not supported yet"},
+		{"a conditional attribute", "templ p(lv live.Ctx, b bool) {\n\t<b if b { class=\"x\" }>x</b>\n}", "", "not supported yet"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

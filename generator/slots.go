@@ -55,6 +55,34 @@ func (s argSlot) write(g *liveGenerator) {
 	g.generate("))")
 }
 
+// urlSlot renders a URL attribute's value through templ's sanitizer.
+type urlSlot struct{ fragment }
+
+func newURLSlot(f fragment) urlSlot { return urlSlot{f} }
+
+func (s urlSlot) write(g *liveGenerator) {
+	g.generate("tree.Text(live.URL(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate("))")
+}
+
+// boolAttrSlot renders a boolean attribute, present when its expression
+// holds.
+type boolAttrSlot struct {
+	fragment
+	name string
+}
+
+func newBoolAttrSlot(f fragment, name string) boolAttrSlot {
+	return boolAttrSlot{fragment: f, name: name}
+}
+
+func (s boolAttrSlot) write(g *liveGenerator) {
+	g.generate("tree.If(")
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate(", %q)", " "+s.name)
+}
+
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
 

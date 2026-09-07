@@ -1,0 +1,10 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ attrsPage(lv live.Ctx, class, href string, checked bool) {
+	<a class={ class } href={ href }>x</a>
+	<input checked?={ checked } disabled/>
+}
