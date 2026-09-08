@@ -51,6 +51,25 @@ func TestUnsetSlotMarshalsEmpty(t *testing.T) {
 	}
 }
 
+// TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
+// and nests under the slot's index on the wire.
+func TestTreeInASlotNestsOnTheWire(t *testing.T) {
+	inner := tree.New([]string{"<b>", "</b>"})
+	inner.Set(0, tree.Text("hi"))
+	outer := tree.New([]string{"<p>", "</p>"})
+	outer.Set(0, inner)
+	if got, want := string(outer.MarshalHTML()), "<p><b>hi</b></p>"; got != want {
+		t.Errorf("MarshalHTML gave %q, want %q", got, want)
+	}
+	wire, err := outer.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"hi"}}`; string(wire) != want {
+		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
+	}
+}
+
 // TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
 func TestMarshalAgreeWithHTML(t *testing.T) {
 	tests := []struct {

@@ -916,7 +916,10 @@ merges them into its cached tree, restitches the string, and patches the DOM:
 So the statics cost one send, and a dynamic costs another on every change. In
 the full protocol a slot can hold more than a string: a keyed list, a component
 reference, or a nested tree with its own statics, the shape of an if/else
-branch. The Tree here holds strings in its slots.
+branch. The Tree here holds strings, and trees: when a template calls another,
+the called template's tree fills a slot of the caller's, and the wire nests it
+under the slot's index with its own statics, so the client caches those once
+too.
 
 Note: the dead render and the tree the server sends over the socket must be
 identical.
@@ -949,12 +952,18 @@ type Dyn interface {
 	// HTML is the slot's contribution to the stitched markup, escaped
 	// already.
 	HTML() string
+	// wire writes the slot's wire form.
+	wire(b *bytes.Buffer) error
+	// compare is the slot's change from old, or nil for the same value.
+	compare(old Dyn) (change, error)
 }
 
 // text is a slot holding escaped markup.
 type text string
 
 func (t text) HTML() string { return string(t) }
+
+func (t text) wire(b *bytes.Buffer) error { return encRaw(b, string(t)) }
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
@@ -985,18 +994,23 @@ func New(statics []string) *Tree {
 // Set assigns dynamic slot i.
 func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
 
-// slot is slot i's markup, or "" for a slot nothing filled.
-func (t *Tree) slot(i int) string {
-	if t.Dyns[i] == nil {
-		return ""
+// HTML is the tree's stitched markup.
+func (t *Tree) HTML() string { return string(t.MarshalHTML()) }
+
+// filled is a slot's value, with empty text for a slot nothing filled.
+func filled(d Dyn) Dyn {
+	if d == nil {
+		return text("")
 	}
-	return t.Dyns[i].HTML()
+	return d
 }
 #+end_src
 
-A slot's value is a =Dyn=. Today one kind fills one, the escaped text of a
-template's expression, and the interface is what lets the other kinds arrive
-without changing every signature that passes a slot around.
+A slot's value is a =Dyn=: the escaped text of a template's expression, or a
+tree, when a template calls another. The interface has two unexported methods,
+so every kind of value lives in this package. Each kind writes its own wire
+form, and each kind compares itself with an older value for the differ in the
+events chapter.
 
 A =Dyn= is escaped before it reaches a slot, and =Text= is what escapes it.
 templ pairs its own two calls, one to render the expression and one to escape
@@ -1019,7 +1033,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(t.slot(i))
+			b.WriteString(filled(t.Dyns[i]).HTML())
 		}
 	}
 	return []byte(b.String())
@@ -1034,13 +1048,13 @@ their markup exactly as Phoenix sends it.
 #+begin_src go :tangle tree/tree.go :comments org
 func (t *Tree) MarshalJSON() ([]byte, error) {
 	var b bytes.Buffer
-	if err := t.encode(&b); err != nil {
+	if err := t.wire(&b); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
 }
 
-func (t *Tree) encode(b *bytes.Buffer) error {
+func (t *Tree) wire(b *bytes.Buffer) error {
 	b.WriteString(`{"s":`)
 	if err := encRaw(b, t.Statics); err != nil {
 		return err
@@ -1049,7 +1063,7 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, t.slot(i)); err != nil {
+		if err := filled(t.Dyns[i]).wire(b); err != nil {
 			return err
 		}
 	}
@@ -1069,7 +1083,9 @@ func encRaw(b *bytes.Buffer, v any) error {
 #+end_src
 
 The tree's wire shape is the statics under an "s" key and each dynamic value
-under its slot index. The statics hold raw markup, and Phoenix sends that
+under its slot index, and a tree in a slot writes its own rendered map there,
+so a nested tree has the same wire shape as the page's tree. The statics hold
+raw markup, and Phoenix sends that
 markup unescaped. encoding/json escapes angle brackets by default, and any JSON
 parser restores them again, so the escape is semantically harmless, but the
 bytes are not the same. The encoder turns the escaping off.
@@ -1138,6 +1154,29 @@ func TestUnsetSlotMarshalsEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := `{"s":["<p>","</p>"],"0":""}`; string(wire) != want {
+		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
+	}
+}
+#+end_src
+
+TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
+and nests under the slot's index on the wire.
+
+#+name: TestTreeInASlotNestsOnTheWire
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestTreeInASlotNestsOnTheWire(t *testing.T) {
+	inner := tree.New([]string{"<b>", "</b>"})
+	inner.Set(0, tree.Text("hi"))
+	outer := tree.New([]string{"<p>", "</p>"})
+	outer.Set(0, inner)
+	if got, want := string(outer.MarshalHTML()), "<p><b>hi</b></p>"; got != want {
+		t.Errorf("MarshalHTML gave %q, want %q", got, want)
+	}
+	wire, err := outer.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"hi"}}`; string(wire) != want {
 		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
 	}
 }

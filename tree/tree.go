@@ -21,12 +21,18 @@ type Dyn interface {
 	// HTML is the slot's contribution to the stitched markup, escaped
 	// already.
 	HTML() string
+	// wire writes the slot's wire form.
+	wire(b *bytes.Buffer) error
+	// compare is the slot's change from old, or nil for the same value.
+	compare(old Dyn) (change, error)
 }
 
 // text is a slot holding escaped markup.
 type text string
 
 func (t text) HTML() string { return string(t) }
+
+func (t text) wire(b *bytes.Buffer) error { return encRaw(b, string(t)) }
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
@@ -57,12 +63,15 @@ func New(statics []string) *Tree {
 // Set assigns dynamic slot i.
 func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
 
-// slot is slot i's markup, or "" for a slot nothing filled.
-func (t *Tree) slot(i int) string {
-	if t.Dyns[i] == nil {
-		return ""
+// HTML is the tree's stitched markup.
+func (t *Tree) HTML() string { return string(t.MarshalHTML()) }
+
+// filled is a slot's value, with empty text for a slot nothing filled.
+func filled(d Dyn) Dyn {
+	if d == nil {
+		return text("")
 	}
-	return t.Dyns[i].HTML()
+	return d
 }
 
 // MarshalHTML interleaves the statics with the dynamic values into HTML. The
@@ -73,7 +82,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(t.slot(i))
+			b.WriteString(filled(t.Dyns[i]).HTML())
 		}
 	}
 	return []byte(b.String())
@@ -84,13 +93,13 @@ func (t *Tree) MarshalHTML() []byte {
 // their markup exactly as Phoenix sends it.
 func (t *Tree) MarshalJSON() ([]byte, error) {
 	var b bytes.Buffer
-	if err := t.encode(&b); err != nil {
+	if err := t.wire(&b); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
 }
 
-func (t *Tree) encode(b *bytes.Buffer) error {
+func (t *Tree) wire(b *bytes.Buffer) error {
 	b.WriteString(`{"s":`)
 	if err := encRaw(b, t.Statics); err != nil {
 		return err
@@ -99,7 +108,7 @@ func (t *Tree) encode(b *bytes.Buffer) error {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := encRaw(b, t.slot(i)); err != nil {
+		if err := filled(t.Dyns[i]).wire(b); err != nil {
 			return err
 		}
 	}

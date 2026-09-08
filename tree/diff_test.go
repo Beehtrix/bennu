@@ -66,3 +66,41 @@ func TestCompareRejectsChangedStatics(t *testing.T) {
 		t.Fatal("Compare accepted changed statics")
 	}
 }
+
+// TestCompareNestsATreesDiff checks a changed slot inside a nested tree arrives
+// under the outer slot's index, and an unchanged nested tree is absent.
+func TestCompareNestsATreesDiff(t *testing.T) {
+	page := func(left, right string) *tree.Tree {
+		p := tree.New([]string{"<p>", "", "</p>"})
+		for i, n := range []string{left, right} {
+			c := tree.New([]string{"<b>", "</b>"})
+			c.Set(0, tree.Raw(n))
+			p.Set(i, c)
+		}
+		return p
+	}
+	d, err := tree.Compare(page("1", "2"), page("1", "3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"1":{"0":"3"}}`; string(got) != want {
+		t.Fatalf("diff encoded %s, want %s", got, want)
+	}
+}
+
+// TestCompareRejectsChangedStaticsInATree checks a nested tree's statics are
+// held to the same rule as the page's.
+func TestCompareRejectsChangedStaticsInATree(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.New([]string{"<b></b>"}))
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, tree.New([]string{"<i></i>"}))
+
+	if _, err := tree.Compare(old, next); err == nil {
+		t.Fatal("Compare accepted changed statics in a nested tree")
+	}
+}
