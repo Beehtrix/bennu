@@ -224,14 +224,10 @@ builds embedded in the binary.
 :PROPERTIES:
 :CUSTOM_ID: parameters-and-session
 :END:
-XXX: This live.Ctx description is too detailed and it repeats in several places now. Put this information in a single location and link to that chapter from here. This is an overview. It's ok to give examples to make the idea of Ctx concrete, e.g. "... a =live.Ctx= containing information about the current live page's process (e.g. session, whether socket connection is open, etc.). Find out more ..."
-
-The mount closure receives one argument, a =live.Ctx=. It contains a
-=context.Context=, the page's =URL=, a =PathValue= method reading the route's
-wildcards, and a
-=Connected()= method reporting whether this mount run has a live socket. It
-returns =false= on the dead render (i.e. initial static render), =true= on WebSocket
-join and reconnect.
+The mount closure receives a =live.Ctx=: what the live page's process knows,
+such as the page's URL, the values its route matched, the session, and whether
+a WebSocket is open. The big picture chapter describes it in full, around
+[[live-ctx][the Ctx type]]. Two parts of it matter here.
 
 =PathValue= reads the route's wildcards, and =URL= holds the query string. For
 example, let's say you the live page is mounted like so:

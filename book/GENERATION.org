@@ -27,7 +27,19 @@ templ helloPage(lv live.Ctx) {
 =hello_templ.go=, identical to the output of its own command, and =hello_live.go=
 containing the tree rendering function.
 
-XXX: Show templ output
+#+caption: e2e/support/hello_templ.go, written by templ, with its boilerplate elided
+#+begin_src go :tangle no
+func helloPage(lv live.Ctx) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		// ...
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<h1>Hello, world!</h1>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+#+end_src
 
 #+caption: e2e/support/hello_live.go, written by livegen
 #+begin_src go :tangle no
@@ -364,7 +376,7 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 It first parses the template into a =liveTempl=. We will talk in detail about how
 that works later on.
 
-XXX: Add caption
+#+caption: parseLiveTemplate turns one templ template into a liveTempl.
 #+begin_src :tangle no :noweb yes inline
 <<livegen-parse-live-template>>
 #+end_src
@@ -913,7 +925,7 @@ func isURLAttribute(element, name string) bool {
 }
 #+end_src
 
-You may have noticed that the function returns =sourceElement=. What is that? We cover that in XXX: add link.
+You may have noticed that the function returns =sourceElement=. What is that? We cover that in [[#dispatch-table][The event dispatch table]].
 
 #+begin_src go :tangle generator/generator_test.go :exports none
 package generator_test
@@ -1106,6 +1118,9 @@ func TestGenerate(t *testing.T) {
 #+end_src
 
 ** The event dispatch table
+:PROPERTIES:
+:CUSTOM_ID: dispatch-table
+:END:
 
 A click sends the name of the target as a string, and the server has to turn
 that name back into a method call on the page's state. livegen generates the
@@ -1140,10 +1155,12 @@ runtime.
 
 Let's look at the counter template again:
 
-XXX: Insert via noweb yes inline with <<..>>
+#+begin_src :tangle no :noweb yes inline
+<<counter-templ>>
+#+end_src
 
-The state parameter in the counter example is XXX: so it's valid to use its
-event handler methods, =Dec= and =Inc=.
+The state parameter in the counter example is =c *counter=, so it's valid to
+use its event handler methods, =Dec= and =Inc=.
 
 As the generator processes a template, it collects the HTML elements containing
 =phx-= event handlers, called "source elements".

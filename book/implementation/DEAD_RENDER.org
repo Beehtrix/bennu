@@ -535,7 +535,9 @@ session claims stored in the HTML, and includes it in the =join= message; the
 engine's registry resolves it on the way back. The Page state chapter defines
 the engine.
 
-XXX: We're jumping ahead of ourselves, but livePage satisfies the =interpreter.Page= interface, ... finish.
+=livePage= also satisfies =interpreter.Page=, the interface the page state
+chapter defines: =Mount=, =View= and =HandleEvent=, which the live page's
+process calls after the join. The dead render needs only the render.
 
 ** The container
 

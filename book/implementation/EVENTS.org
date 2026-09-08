@@ -31,7 +31,14 @@ method on the server, and back.
 
 The + button renders with =phx-click= set to trigger =Inc=.
 
-XXX: Show the relevant HTML code (noweb inline it using <<...>>).
+#+caption: Click event handlers.
+#+begin_src html :tangle no
+<div id="counter">
+  <span class="count">0</span>
+  <button phx-click="Dec">-</button>
+  <button phx-click="Inc">+</button>
+</div>
+#+end_src
 
 A click makes the client send an event frame on the page's topic, and the reply
 comes back under the same =ref=.
