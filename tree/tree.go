@@ -14,8 +14,7 @@ import (
 )
 
 // Tree holds the results of rendering a template: the statics and the dynamic
-// values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
-// string: the value templ already escaped, ready to concatenate.
+// values in the slots between them.
 // Dyn is a slot's value.
 type Dyn interface {
 	// HTML is the slot's contribution to the stitched markup, escaped
@@ -55,24 +54,26 @@ type Tree struct {
 	Dyns    []Dyn
 }
 
-// New creates a new [Tree] with len(statics)-1 empty dynamic slots.
+// New creates a new [Tree] with len(statics)-1 dynamic slots, each
+// holding empty text.
 func New(statics []string) *Tree {
-	return &Tree{Statics: statics, Dyns: make([]Dyn, len(statics)-1)}
+	dyns := make([]Dyn, len(statics)-1)
+	for i := range dyns {
+		dyns[i] = text("")
+	}
+	return &Tree{Statics: statics, Dyns: dyns}
 }
 
-// Set assigns dynamic slot i.
-func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
+// Set assigns dynamic slot i. A slot's value is never nil.
+func (t *Tree) Set(i int, v Dyn) {
+	if v == nil {
+		panic("tree: Set: a slot's value cannot be nil")
+	}
+	t.Dyns[i] = v
+}
 
 // HTML is the tree's stitched markup.
 func (t *Tree) HTML() string { return string(t.MarshalHTML()) }
-
-// filled is a slot's value, with empty text for a slot nothing filled.
-func filled(d Dyn) Dyn {
-	if d == nil {
-		return text("")
-	}
-	return d
-}
 
 // MarshalHTML interleaves the statics with the dynamic values into HTML. The
 // output is identical to what the template engine renders for the same component
@@ -82,7 +83,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(filled(t.Dyns[i]).HTML())
+			b.WriteString(t.Dyns[i].HTML())
 		}
 	}
 	return []byte(b.String())
@@ -108,7 +109,7 @@ func (t *Tree) wire(b *bytes.Buffer) error {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := filled(t.Dyns[i]).wire(b); err != nil {
+		if err := t.Dyns[i].wire(b); err != nil {
 			return err
 		}
 	}

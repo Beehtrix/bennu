@@ -817,7 +817,7 @@ func Compare(old, new *Tree) (Diff, error) {
 	}
 	d := Diff{slots: map[int]change{}}
 	for i, dyn := range new.Dyns {
-		c, err := filled(dyn).compare(filled(old.Dyns[i]))
+		c, err := dyn.compare(old.Dyns[i])
 		if err != nil {
 			return zeroDiff, err
 		}

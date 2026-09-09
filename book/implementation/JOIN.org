@@ -942,8 +942,7 @@ import (
 #+end_src
 
 Tree holds the results of rendering a template: the statics and the dynamic
-values in the slots between them. A slot holds a =Dyn=, and a =Dyn= is a
-string: the value templ already escaped, ready to concatenate.
+values in the slots between them.
 
 #+name: tree-struct
 #+begin_src go :tangle tree/tree.go :comments org
@@ -986,41 +985,41 @@ type Tree struct {
 	Dyns    []Dyn
 }
 
-// New creates a new [Tree] with len(statics)-1 empty dynamic slots.
+// New creates a new [Tree] with len(statics)-1 dynamic slots, each
+// holding empty text.
 func New(statics []string) *Tree {
-	return &Tree{Statics: statics, Dyns: make([]Dyn, len(statics)-1)}
+	dyns := make([]Dyn, len(statics)-1)
+	for i := range dyns {
+		dyns[i] = text("")
+	}
+	return &Tree{Statics: statics, Dyns: dyns}
 }
 
-// Set assigns dynamic slot i.
-func (t *Tree) Set(i int, v Dyn) { t.Dyns[i] = v }
+// Set assigns dynamic slot i. A slot's value is never nil.
+func (t *Tree) Set(i int, v Dyn) {
+	if v == nil {
+		panic("tree: Set: a slot's value cannot be nil")
+	}
+	t.Dyns[i] = v
+}
 
 // HTML is the tree's stitched markup.
 func (t *Tree) HTML() string { return string(t.MarshalHTML()) }
-
-// filled is a slot's value, with empty text for a slot nothing filled.
-func filled(d Dyn) Dyn {
-	if d == nil {
-		return text("")
-	}
-	return d
-}
 #+end_src
 
-A slot's value is a =Dyn=: the escaped text of a template's expression, or a
-tree, when a template calls another. The interface has two unexported methods,
-so every kind of value lives in this package. Each kind writes its own wire
-form, and each kind compares itself with an older value for the differ in the
-events chapter.
+A slot's value is a =Dyn=: the escaped text of a template's expression, or a tree,
+when a template calls another. Each kind knows how to write its own wire form,
+and compareitself with an older value for the differ. See Events chapter. XXX: Link to the chapter
 
-A =Dyn= is escaped before it reaches a slot, and =Text= is what escapes it.
+The =Dyn= interface has unexported methods, so it's "sealed" in that every kind of
+value lives in this package.
+
 templ pairs its own two calls, one to render the expression and one to escape
-the result, so =Text= makes the same pair, and the two agree on every value
-rather than only on the ones that need no escaping.
-
-The tree stores dynamic values pre-escaped, in Go's html.EscapeString style,
-exactly as templ's writer emits them; statics pass through verbatim. Neither
-marshaler knows anything about escaping: both concatenate and encode the input
-without touching it.
+the result, so =Text= follows the same algorithm, to ensure the output is the
+same. The tree stores dynamic values pre-escaped, in Go's html.EscapeString
+style, exactly as templ's writer emits them; statics pass through verbatim.
+Neither marshaler knows anything about escaping; both concatenate and encode the
+input as is.
 
 MarshalHTML interleaves the statics with the dynamic values into HTML. The
 output is identical to what the template engine renders for the same component
@@ -1033,7 +1032,7 @@ func (t *Tree) MarshalHTML() []byte {
 	for i, s := range t.Statics {
 		b.WriteString(s)
 		if i < len(t.Dyns) {
-			b.WriteString(filled(t.Dyns[i]).HTML())
+			b.WriteString(t.Dyns[i].HTML())
 		}
 	}
 	return []byte(b.String())
@@ -1063,7 +1062,7 @@ func (t *Tree) wire(b *bytes.Buffer) error {
 		b.WriteString(`,"`)
 		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`":`)
-		if err := filled(t.Dyns[i]).wire(b); err != nil {
+		if err := t.Dyns[i].wire(b); err != nil {
 			return err
 		}
 	}
@@ -1084,11 +1083,13 @@ func encRaw(b *bytes.Buffer, v any) error {
 
 The tree's wire shape is the statics under an "s" key and each dynamic value
 under its slot index, and a tree in a slot writes its own rendered map there,
-so a nested tree has the same wire shape as the page's tree. The statics hold
-raw markup, and Phoenix sends that
-markup unescaped. encoding/json escapes angle brackets by default, and any JSON
-parser restores them again, so the escape is semantically harmless, but the
-bytes are not the same. The encoder turns the escaping off.
+recursively.
+
+XXX: Phoenix vs live-templ quote just like in WELCOME.org
+The statics hold raw markup, and Phoenix sends that markup
+unescaped. encoding/json escapes angle brackets by default, and any JSON parser
+restores them again, so the escape is semantically harmless, but the bytes are
+not the same. The encoder turns the escaping off.
 
 #+begin_src go :tangle tree/tree_test.go :exports none
 package tree_test
@@ -1136,9 +1137,10 @@ func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
 }
 #+end_src
 
-=tree.New= opens a slot per gap in the statics, and nothing fills it until a
-=Set= call does. A marshaler reaching an unfilled slot writes nothing there,
-which is what a template with no value for that expression renders.
+=tree.New= opens a slot per gap in the statics, and each holds empty text until
+a =Set= call fills it, so a slot nothing set renders as nothing. A slot's value
+is never nil, since =Set= panics on nil, and the marshalers and the differ read
+a slot's value without a check.
 
 TestUnsetSlotMarshalsEmpty checks a slot nothing filled contributes nothing.
 
@@ -1156,6 +1158,20 @@ func TestUnsetSlotMarshalsEmpty(t *testing.T) {
 	if want := `{"s":["<p>","</p>"],"0":""}`; string(wire) != want {
 		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
 	}
+}
+#+end_src
+
+TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
+
+#+name: TestSetRejectsNil
+#+begin_src go :tangle tree/tree_test.go :comments org
+func TestSetRejectsNil(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Set accepted nil")
+		}
+	}()
+	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
 }
 #+end_src
 

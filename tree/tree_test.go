@@ -51,6 +51,16 @@ func TestUnsetSlotMarshalsEmpty(t *testing.T) {
 	}
 }
 
+// TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
+func TestSetRejectsNil(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Set accepted nil")
+		}
+	}()
+	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
+}
+
 // TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
 // and nests under the slot's index on the wire.
 func TestTreeInASlotNestsOnTheWire(t *testing.T) {
