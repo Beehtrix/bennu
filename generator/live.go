@@ -182,7 +182,7 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 		return err
 	}
 	typ, _ := g.pkg.Type(state.Type) // zero when the scan did not see it
-	g.generate("// DispatchTable maps the event names in the statics to the functions that\n// bind their values and call their methods.\n")
+	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
 	for _, h := range collectHandlerBindings(t, typ) {
 		g.generateDispatchEntry(state.Name, h)

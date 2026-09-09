@@ -37,13 +37,17 @@ func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true
 // handlerRef is the method and receiver named in a live.On call.
 type handlerRef struct{ receiver, method string }
 
-// handlerRefOf reads the handler out of a live.On call.
-func handlerRefOf(expr string) (handlerRef, error) {
+// handlerRefOf reads the handler out of a live.On call with the
+// template's ctx.
+func handlerRefOf(expr, ctx string) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 1 {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 2 {
+		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, ctx)
 	}
-	sel, err := gosrc.ParseSelector(call.Args[0])
+	if strings.TrimSpace(call.Args[0]) != ctx {
+		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	}
+	sel, err := gosrc.ParseSelector(call.Args[1])
 	if err != nil || len(sel.Path) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}

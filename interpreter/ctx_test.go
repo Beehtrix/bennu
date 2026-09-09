@@ -29,3 +29,27 @@ func TestPathValue(t *testing.T) {
 		}
 	}
 }
+
+// TestWithIDJoinsTheIDs checks a nested ctx's id is the ids joined by slashes,
+// the page's is empty, and =WithID= leaves its receiver as it was.
+func TestWithIDJoinsTheIDs(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	left := page.WithID("Left")
+	if got := left.WithID("Inner").ID(); got != "Left/Inner" {
+		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
+	}
+	if page.ID() != "" || left.ID() != "Left" {
+		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
+	}
+}
+
+// TestWithIDRejectsASeparator checks an id with a slash panics, since the event
+// name could not be split back.
+func TestWithIDRejectsASeparator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WithID accepted an id with a slash")
+		}
+	}()
+	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
+}

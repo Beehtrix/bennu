@@ -6,7 +6,7 @@ import "github.com/bilus/live-templ/live"
 
 templ thermostatPage(lv live.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
-	<button phx-click={ live.On(t.IncTemperature) }>+</button>
-	<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="68">68</button>
-	<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="72">72</button>
+	<button phx-click={ live.On(lv, t.IncTemperature) }>+</button>
+	<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+	<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
 }

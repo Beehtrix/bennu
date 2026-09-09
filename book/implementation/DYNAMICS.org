@@ -11,8 +11,9 @@ buttons. A click has to reach the right method, so =phx-click= holds a name and
 the server recognises it when the event arrives. Both ends have to agree on that
 string.
 
-The method's own name is the string. =live.On= takes the handler and returns its
-name, so a typo becomes a compile-time error.
+The method's own name is the string, behind the id of the instance the ctx
+renders, which is empty for a page. =live.On= takes the ctx and the handler and
+returns the name, so a typo becomes a compile-time error.
 
 #+begin_src go :tangle live/event.go :exports none
 package live
@@ -32,15 +33,25 @@ import (
 #+name: live-on
 #+begin_src go :tangle live/event.go
 // On returns the event name of a handler method, for a phx-* attribute:
-// phx-click={ live.On(c.Inc) }. The name is the method's own, so
-// renaming the method renames the event.
-func On(f any) string {
+// phx-click={ live.On(lv, c.Inc) }. The name is the method's own, behind
+// the id of the instance lv renders.
+func On(lv Ctx, f any) string {
 	v := reflect.ValueOf(f)
 	if v.Kind() != reflect.Func {
 		panic(fmt.Sprintf("live: On wants a method, got %T", f))
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
-	return strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
+	method := strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
+	return eventName(lv.ID(), method)
+}
+
+// eventName is the method's name behind the instance's id and a colon,
+// or the name alone for the page.
+func eventName(id, method string) string {
+	if id == "" {
+		return method
+	}
+	return id + ":" + method
 }
 #+end_src
 
@@ -61,8 +72,65 @@ func URL[T ~string](s T) string {
 }
 #+end_src
 
-{{{missing(Nothing tells two instances of one component type apart. Every
-receiver shares one wrapper and the receiver never reaches On.)}}}
+A page can hold two instances of one component type, a board with a counter on
+each side, and both would answer to =Inc=. The ctx tells them apart. A nested
+instance renders with a ctx that =WithID= derived, whose id names the
+instance's place on the page, =Left= for the board's left counter, and =On=
+puts that id before the method's name, =Left:Inc=. The page's own ctx has an
+empty id, so its names are bare, as in the counter. An instance nested in a
+nested instance has the ids joined by slashes, =Left/Inner=, so an id holds
+neither a slash nor a colon. {{{missing(livegen derives the ctx at every
+component call in a template\, in the generation chapter.)}}}
+
+#+name: ctx-with-id
+#+begin_src go :tangle interpreter/ctx.go
+// WithID is the ctx of a nested instance, with id behind the receiver's.
+func (c Ctx) WithID(id string) Ctx {
+	if strings.ContainsAny(id, "/:") {
+		panic(fmt.Sprintf("live: WithID(%q): an id cannot contain a slash or a colon", id))
+	}
+	if c.id != "" {
+		id = c.id + "/" + id
+	}
+	c.id = id
+	return c
+}
+
+// ID is the instance's place on the page, empty for the page itself.
+func (c Ctx) ID() string { return c.id }
+#+end_src
+
+TestWithIDJoinsTheIDs checks a nested ctx's id is the ids joined by slashes,
+the page's is empty, and =WithID= leaves its receiver as it was.
+
+#+name: TestWithIDJoinsTheIDs
+#+begin_src go :tangle interpreter/ctx_test.go :comments org
+func TestWithIDJoinsTheIDs(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	left := page.WithID("Left")
+	if got := left.WithID("Inner").ID(); got != "Left/Inner" {
+		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
+	}
+	if page.ID() != "" || left.ID() != "Left" {
+		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
+	}
+}
+#+end_src
+
+TestWithIDRejectsASeparator checks an id with a slash panics, since the event
+name could not be split back.
+
+#+name: TestWithIDRejectsASeparator
+#+begin_src go :tangle interpreter/ctx_test.go :comments org
+func TestWithIDRejectsASeparator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WithID accepted an id with a slash")
+		}
+	}()
+	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
+}
+#+end_src
 
 #+name: counter-templ
 #+begin_src go :tangle e2e/support/counter.templ
@@ -75,8 +143,8 @@ import (
 templ counterPage(lv live.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ live.On(c.Dec) }>-</button>
-		<button phx-click={ live.On(c.Inc) }>+</button>
+		<button phx-click={ live.On(lv, c.Dec) }>-</button>
+		<button phx-click={ live.On(lv, c.Inc) }>+</button>
 	</div>
 }
 #+end_src
@@ -130,7 +198,7 @@ handling chapter walks its whole path to the method and back.
 At count zero the join reply contains:
 
 #+begin_example
-{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"Dec\">-</button> <button phx-click=\"Inc\">+</button></div>"], "0": "0"}
+{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"], "0": "0", "1": "Dec", "2": "Inc"}
 #+end_example
 
 The unit test renders the page both ways and compares bytes. The browser
@@ -195,7 +263,7 @@ func TestCounterHandlers(t *testing.T) {
 #+end_src
 
 The spec[fn:counter-join] drives the quiet join with a real dynamic: the
-client receives two statics and one dynamic value, stitches them, and must
+client receives four statics and three dynamic values, stitches them, and must
 arrive at exactly the DOM the dead render produced. The observer is the same
 instrumentation the hello spec plants, and zero recorded mutations is the
 pass.
@@ -208,7 +276,7 @@ const { syncLV } = require('../utils');
 // The same observer as the hello spec: it attaches on
 // DOMContentLoaded and records everything the join changes beyond
 // the container's own attributes.
-test('counter: one dynamic slot joins quietly', async ({ page }) => {
+test('counter: the dynamic slots join quietly', async ({ page }) => {
   await page.addInitScript(() => {
     window.__mutations = [];
     document.addEventListener('DOMContentLoaded', () => {

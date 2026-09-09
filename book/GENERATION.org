@@ -653,7 +653,7 @@ and collecting the source elements (the elements with event handlers).
 
 #+name: parse-template-body
 #+begin_src go :tangle no
-var m markupParser
+m := newMarkupParser(templ.params[0].Name)
 if err := m.parse(t.Children, nil); err != nil {
 	return templ, fmt.Errorf("template %s: %w", templ.name, err)
 }
@@ -667,11 +667,16 @@ The generator uses a =markupParser= for that.
 // markupParser parses template markup into statics, slots and source
 // elements.
 type markupParser struct {
+	// ctx is the name of the template's ctx parameter.
+	ctx     string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
+
+// newMarkupParser is a parser for a template whose ctx parameter is ctx.
+func newMarkupParser(ctx string) markupParser { return markupParser{ctx: ctx} }
 #+end_src
 
 To start parsing, you call the =parse= method. We will go through its code in a
@@ -880,12 +885,14 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 				mp.append(`"`)
 				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
-				ref, err := handlerRefOf(a.Expression.Value)
+				ref, err := handlerRefOf(a.Expression.Value, mp.ctx)
 				if err != nil {
 					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
 				el.targets = append(el.targets, ref)
-				mp.append(" " + key + `="` + ref.method + `"`)
+				mp.append(" " + key + `="`)
+				mp.openSlot(newTextSlot(f))
+				mp.append(`"`)
 			case isScriptAttribute(key) || key == "style":
 				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):
@@ -1065,16 +1072,20 @@ func TestGenerate(t *testing.T) {
 		{"parameters reach the signature", "templ p(lv live.Ctx, n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(lv live.Ctx, n int)`, ""},
 		{"the imports the signature names", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"github.com/bilus/live-templ/live"`, ""},
 		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be live.Ctx"},
-		{"live.On folds into the statics", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"<b phx-click=\"Inc\">hi</b>"`, ""},
-		{"an event attribute that is not live.On", "templ p(lv live.Ctx) {\n\t<b phx-click={ y }>hi</b>\n}", "", "want a live.On call"},
-		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
-		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On call"},
-		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(inc) }>hi</b>\n}", "", "want a method"},
-		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
-		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>a</b><b phx-click={ live.On(c.Dec) }>b</b><b phx-click={ live.On(c.Inc) }>c</b>\n}", "\"Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"Inc\": func(", ""},
-		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv.Inc) }>hi</b>\n}", "", "want a method of c"},
-		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
-		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "need a state parameter"},
+		{"live.On opens a slot for the event name", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"", "\">hi</b>"})`, ""},
+		{"the event name slot calls On with the template's ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `tree.Text(live.On(lv, c.Inc))`, ""},
+		{"the ctx by another name", "templ p(l live.Ctx, c *C) {\n\t<b phx-click={ live.On(l, c.Inc) }>hi</b>\n}", `tree.Text(live.On(l, c.Inc))`, ""},
+		{"On without the ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
+		{"On with another ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(other, c.Inc) }>hi</b>\n}", "", "the template's ctx"},
+		{"an event attribute that is not live.On", "templ p(lv live.Ctx) {\n\t<b phx-click={ y }>hi</b>\n}", "", "want a live.On(lv, method) call"},
+		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(lv, c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
+		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
+		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, inc) }>hi</b>\n}", "", "want a method"},
+		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
+		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"Inc\": func(", ""},
+		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, lv.Inc) }>hi</b>\n}", "", "want a method of c"},
+		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
+		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", "", "need a state parameter"},
 		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
 		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
 		{"a boolean attribute comes and goes with its expression", "templ p(lv live.Ctx, b bool) {\n\t<input checked?={ b }/>\n}", `tree.If(b, " checked")`, ""},
@@ -1130,7 +1141,7 @@ two handlers, so its state gets this method beside the tree rendering function:
 #+name: counter-event-table-example
 #+caption: The counter's dispatch table, as livegen writes it into e2e/support/counter_live.go
 #+begin_src go :tangle no
-// DispatchTable maps the event names in the statics to the functions that
+// DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
 func (c *counter) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
@@ -1146,7 +1157,7 @@ func (c *counter) DispatchTable() live.DispatchTable {
 }
 #+end_src
 
-Every entry comes from the event expression; for example, =live.On(c.Dec)= is
+Every entry comes from the event expression; for example, =live.On(lv, c.Dec)= is
 translated to the ="Dec"= entry above. The generator rejects =live.On= call on
 anything but methods on the state parameter passed to the template, a type in
 the same package in the template. If it cannot find the corresponding method in
@@ -1211,20 +1222,28 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 #+end_src
 
-A handler reference knows which the name of the method and the receiver, i.e. which template parameter to dispatch events to.
+A handler reference holds the receiver and the method a =live.On= call names,
+so livegen knows which template parameter the event goes to. The call's first
+argument must be the template's own ctx, since the tree rendering function
+passes that ctx along, and the attribute's value is a slot rather than a
+static, because the instance's id is a render-time value.
 
 #+name: livegen-handler-ref
 #+begin_src go :tangle generator/handler.go
 // handlerRef is the method and receiver named in a live.On call.
 type handlerRef struct{ receiver, method string }
 
-// handlerRefOf reads the handler out of a live.On call.
-func handlerRefOf(expr string) (handlerRef, error) {
+// handlerRefOf reads the handler out of a live.On call with the
+// template's ctx.
+func handlerRefOf(expr, ctx string) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 1 {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On call", expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".On") || len(call.Args) != 2 {
+		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, ctx)
 	}
-	sel, err := gosrc.ParseSelector(call.Args[0])
+	if strings.TrimSpace(call.Args[0]) != ctx {
+		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	}
+	sel, err := gosrc.ParseSelector(call.Args[1])
 	if err != nil || len(sel.Path) != 1 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
 	}
@@ -1311,7 +1330,7 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 		return err
 	}
 	typ, _ := g.pkg.Type(state.Type) // zero when the scan did not see it
-	g.generate("// DispatchTable maps the event names in the statics to the functions that\n// bind their values and call their methods.\n")
+	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
 	for _, h := range collectHandlerBindings(t, typ) {
 		g.generateDispatchEntry(state.Name, h)
@@ -1467,7 +1486,7 @@ func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]val
 	var list []valueBinding
 	for _, r := range at.targets {
 		if r.receiver != recv {
-			return nil, fmt.Errorf("live.On(%s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
+			return nil, fmt.Errorf("live.On(lv, %s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
 		}
 		sig, found := typ.Method(r.method)
 		if !found {
@@ -1682,23 +1701,23 @@ func TestParameters(t *testing.T) {
 		want     string
 		rejects  string
 	}{
-		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
-		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
-		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
-		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
-		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-keyup={ live.On(c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
-		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", `"Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
-		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
-		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
-		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
-		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
-		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
-		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
-		{"an expression opens a slot inside the attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"Add\" phx-value-n=\"", "\">hi</b>"})`, ""},
-		{"an expression gets a witness for the parameter's type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.Text(live.Arg[int](/*line `, ""},
-		{"the directives return to the generated file", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ c.N }>hi</b>\n}", `c.N/*line `, ""},
-		{"an expression is left to the compiler", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-value-n={ \"five\" }>hi</b>\n}", `live.Arg[int](`, ""},
-		{"one expression for two handlers of different types", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, n string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Add) } phx-keyup={ live.On(c.Key) } phx-value-n={ c.N }>hi</b>\n}", "", "Add wants int, Key wants string"},
+		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
+		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(lv, c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
+		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
+		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
+		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `"Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
+		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
+		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
+		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
+		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
+		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
+		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
+		{"an expression opens a slot inside the attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})`, ""},
+		{"an expression gets a witness for the parameter's type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.Text(live.Arg[int](/*line `, ""},
+		{"the directives return to the generated file", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `c.N/*line `, ""},
+		{"an expression is left to the compiler", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ \"five\" }>hi</b>\n}", `live.Arg[int](`, ""},
+		{"one expression for two handlers of different types", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, n string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b>\n}", "", "Add wants int, Key wants string"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1764,7 +1783,7 @@ package fixture
 import "github.com/bilus/live-templ/live"
 
 templ p(lv live.Ctx, t *T) {
-	<button phx-click={ live.On(t.Reset) }>reset</button>
+	<button phx-click={ live.On(lv, t.Reset) }>reset</button>
 }
 #+end_src
 
@@ -1789,7 +1808,7 @@ package fixture
 import "github.com/bilus/live-templ/live"
 
 templ p(lv live.Ctx, t *T) {
-	<button phx-click={ live.On(t.Missing) }>go</button>
+	<button phx-click={ live.On(lv, t.Missing) }>go</button>
 }
 #+end_src
 
@@ -1815,8 +1834,8 @@ package fixture
 import "github.com/bilus/live-templ/live"
 
 templ p(lv live.Ctx, t *T) {
-	<button phx-click={ live.On(t.Pick) } phx-value-n={ t.Name }>go</button>
-	<button phx-click={ live.On(t.Missing) }>go</button>
+	<button phx-click={ live.On(lv, t.Pick) } phx-value-n={ t.Name }>go</button>
+	<button phx-click={ live.On(lv, t.Missing) }>go</button>
 }
 #+end_src
 
@@ -1836,8 +1855,9 @@ func (t *T) Pick(lv live.Ctx, n int) {}
 TestCompileContract compiles the fixtures and matches the compiler's messages:
 too many arguments for the promoted method without =lv=, an undefined method
 for the one the state lacks, and for the mismatch, a string where an int is
-wanted, reported at the template's line and column, followed by the undefined
-method at its line in the generated file.
+wanted, reported at the template's line and column. The undefined method is
+reported there too, since the event name slot names it, and again at its line
+in the dispatch table.
 
 #+name: TestCompileContract
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -1911,7 +1931,7 @@ func TestCompileContract(t *testing.T) {
 	}{
 		{"promoted", []string{"too many arguments in call to t.Reset"}},
 		{"missing", []string{"t.Missing undefined"}},
-		{"mismatch", []string{"p.templ:8:54: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]", "p_live.go:21:6: t.Missing undefined"}},
+		{"mismatch", []string{"p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]", "p.templ:9:36: t.Missing undefined", "p_live.go:23:6: t.Missing undefined"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.fixture, func(t *testing.T) {

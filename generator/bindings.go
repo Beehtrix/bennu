@@ -134,7 +134,7 @@ func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]val
 	var list []valueBinding
 	for _, r := range at.targets {
 		if r.receiver != recv {
-			return nil, fmt.Errorf("live.On(%s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
+			return nil, fmt.Errorf("live.On(lv, %s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
 		}
 		sig, found := typ.Method(r.method)
 		if !found {

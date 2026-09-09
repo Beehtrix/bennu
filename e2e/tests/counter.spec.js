@@ -6,7 +6,7 @@ const { syncLV } = require('../utils');
 // The same observer as the hello spec: it attaches on
 // DOMContentLoaded and records everything the join changes beyond
 // the container's own attributes.
-test('counter: one dynamic slot joins quietly', async ({ page }) => {
+test('counter: the dynamic slots join quietly', async ({ page }) => {
   await page.addInitScript(() => {
     window.__mutations = [];
     document.addEventListener('DOMContentLoaded', () => {

@@ -5,5 +5,5 @@ package fixture
 import "github.com/bilus/live-templ/live"
 
 templ p(lv live.Ctx, t *T) {
-	<button phx-click={ live.On(t.Missing) }>go</button>
+	<button phx-click={ live.On(lv, t.Missing) }>go</button>
 }

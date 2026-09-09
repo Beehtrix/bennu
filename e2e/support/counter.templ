@@ -9,7 +9,7 @@ import (
 templ counterPage(lv live.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ live.On(c.Dec) }>-</button>
-		<button phx-click={ live.On(c.Inc) }>+</button>
+		<button phx-click={ live.On(lv, c.Dec) }>-</button>
+		<button phx-click={ live.On(lv, c.Inc) }>+</button>
 	</div>
 }

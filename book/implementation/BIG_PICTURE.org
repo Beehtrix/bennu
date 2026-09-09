@@ -134,14 +134,16 @@ type Ctx = interpreter.Ctx
 #+end_src
 
 The interpreter's =Ctx= carries the context, the page's URL, its path values,
-and the session. =WithSession=, in the dead render chapter, registers the read
-that fills the session.
+the session, and the id of the instance it renders. =WithSession=, in the dead
+render chapter, registers the read that fills the session, and =WithID=, in the
+dynamics chapter, derives a nested instance's ctx.
 
 #+begin_src go :tangle interpreter/ctx.go :exports none
 package interpreter
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -165,6 +167,9 @@ type Ctx struct {
 	session map[string]string
 
 	connected bool
+
+	// id is the instance's ids from WithID, joined by slashes.
+	id string
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -182,7 +187,7 @@ func (c Ctx) Session(key string) string { return c.session[key] }
 // the dead render passes its request's URL and the session it read, and the
 // interpreter passes the same URL it gets through the join message.
 func NewCtx(
-    ctx context.Context,
+	ctx context.Context,
 	pattern string,
 	u *url.URL,
 	session map[string]string,

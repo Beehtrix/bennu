@@ -8,12 +8,15 @@ import (
 )
 
 func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"IncTemperature\">+</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"68\">68</button> <button phx-click=\"SetTemperature\" phx-value-degrees=\"72\">72</button>"})
+	t_g1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"", "\">+</button> <button phx-click=\"", "\" phx-value-degrees=\"68\">68</button> <button phx-click=\"", "\" phx-value-degrees=\"72\">72</button>"})
 	t_g1.Set(0, tree.Text(/*line examples/thermostat/thermostat.templ:8:28*/t.Temperature/*line examples/thermostat/thermostat_live.go:12:141*/))
+	t_g1.Set(1, tree.Text(/*line examples/thermostat/thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line examples/thermostat/thermostat_live.go:13:157*/))
+	t_g1.Set(2, tree.Text(/*line examples/thermostat/thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:14:158*/))
+	t_g1.Set(3, tree.Text(/*line examples/thermostat/thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:15:158*/))
 	return t_g1, nil
 }
 
-// DispatchTable maps the event names in the statics to the functions that
+// DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
 func (t *Thermostat) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{

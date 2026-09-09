@@ -36,7 +36,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	if !leadsWithCtx(templ.params) {
 		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", name)
 	}
-	var m markupParser
+	m := newMarkupParser(templ.params[0].Name)
 	if err := m.parse(t.Children, nil); err != nil {
 		return templ, fmt.Errorf("template %s: %w", templ.name, err)
 	}
@@ -65,11 +65,16 @@ func leadsWithCtx(params []gosrc.Param) bool {
 // markupParser parses template markup into statics, slots and source
 // elements.
 type markupParser struct {
+	// ctx is the name of the template's ctx parameter.
+	ctx     string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
+
+// newMarkupParser is a parser for a template whose ctx parameter is ctx.
+func newMarkupParser(ctx string) markupParser { return markupParser{ctx: ctx} }
 
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 
@@ -172,12 +177,14 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 				mp.append(`"`)
 				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
-				ref, err := handlerRefOf(a.Expression.Value)
+				ref, err := handlerRefOf(a.Expression.Value, mp.ctx)
 				if err != nil {
 					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
 				el.targets = append(el.targets, ref)
-				mp.append(" " + key + `="` + ref.method + `"`)
+				mp.append(" " + key + `="`)
+				mp.openSlot(newTextSlot(f))
+				mp.append(`"`)
 			case isScriptAttribute(key) || key == "style":
 				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):

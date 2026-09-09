@@ -29,8 +29,17 @@ definition links to its own entry.
   and never updated over the socket.
 - <<term-session>> session :: the map of strings produced from the dead render's session.
 - <<term-dispatch-table>> event dispatch table :: the map livegen writes for a
-  state type, from each wire event name to the function that binds the
-  event's values and calls the handler method.
+  state type, from each [[term-event-name][event name]] to the function that
+  binds the event's values and calls the handler method.
+- <<term-instance>> instance :: one [[term-component][component]] in one place
+  on a [[term-page][page]]. Two instances of one type differ by their
+  [[term-instance-id][ids]].
+- <<term-instance-id>> instance id :: an [[term-instance][instance]]'s place on
+  the page: the ids =WithID= gave it at each nesting, joined by slashes. The
+  page's own id is empty.
+- <<term-event-name>> event name :: the string a =phx-*= attribute holds: the
+  handler method's name behind the [[term-instance-id][instance id]] and a
+  colon, or the method's name alone on the page itself.
 - <<term-session-token>> session token :: the signed payload naming the page,
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].

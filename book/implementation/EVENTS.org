@@ -250,6 +250,14 @@ the way it formats every slot, and =Param= reads it back.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
+An event name with an id, =Left:Inc=, names an instance nested in the page's
+state. =dispatch= walks the ids from the page's state to that instance through
+=Child=, the method livegen writes for a state whose template calls other
+templates, and looks the method up in that instance's own table. A table
+belongs to one type and holds bare names. The handler runs with the instance's
+ctx, whose id is the event's. {{{missing(livegen writes =Child= in the
+generation chapter.)}}}
+
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
 // Event is a browser event, delivered to the handler it names. The
@@ -264,18 +272,41 @@ type DispatchTable map[string]func(lv Ctx, e Event) error
 // dispatcher is what a state type with a dispatch table satisfies.
 type dispatcher interface{ DispatchTable() DispatchTable }
 
-// dispatch looks the event's name up in the state's dispatch table and
-// runs the entry.
+// parent is a state with nested instances, reached by id through Child.
+type parent interface{ Child(id string) (any, bool) }
+
+// dispatch walks the event's ids to the instance it names, then looks
+// the method up in that instance's dispatch table and runs the entry.
 func dispatch(lv Ctx, state any, e Event) error {
+	ids, method := splitEventName(e.Name)
+	for _, id := range ids {
+		p, ok := state.(parent)
+		if !ok {
+			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
+		}
+		if state, ok = p.Child(id); !ok {
+			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
+		}
+		lv = lv.WithID(id)
+	}
 	table, ok := state.(dispatcher)
 	if !ok {
 		return fmt.Errorf("live: %T has no dispatch table: run livegen", state)
 	}
-	handler, ok := table.DispatchTable()[e.Name]
+	handler, ok := table.DispatchTable()[method]
 	if !ok {
-		return fmt.Errorf("live: no handler %q on %T", e.Name, state)
+		return fmt.Errorf("live: no handler %q on %T", method, state)
 	}
 	return handler(lv, e)
+}
+
+// splitEventName is an event name's ids and method.
+func splitEventName(name string) ([]string, string) {
+	id, method, ok := strings.Cut(name, ":")
+	if !ok {
+		return nil, name
+	}
+	return strings.Split(id, "/"), method
 }
 
 // Param reads the event's value for a handler parameter as T, through
@@ -417,6 +448,107 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
 		t.Fatalf("an unlisted name answered %s, want phx_error", got)
+	}
+}
+#+end_src
+
+An event name with an id reaches the instance it names, and the handler gets
+that instance's ctx. The board is a page state with two nested instances, and
+=Child= is what livegen writes for it.
+
+#+name: board-fixture
+#+begin_src go :tangle live/join_test.go
+// pinger is a nested instance's state, with one handler that records
+// the id it ran under.
+type pinger struct{ ran chan string }
+
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+
+func (p *pinger) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+		p.Ping(lv)
+		return nil
+	}}
+}
+
+// board is a page state with two nested instances, and the Child method
+// livegen would write for it.
+type board struct{ Left, Right pinger }
+
+func (b *board) Child(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+
+func boardPage(live.Ctx, *board) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+#+end_src
+
+TestEventReachesANestedInstance checks =Right:Ping= runs the right instance's
+handler, with a ctx whose id is =Right=.
+
+#+name: TestEventReachesANestedInstance
+#+begin_src go :tangle live/join_test.go :comments org
+func TestEventReachesANestedInstance(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
+		return &board{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+#+end_src
+
+TestAnIDNamingNoInstanceCrashes checks an id the state does not nest crashes
+the process, like a name the table lacks.
+
+#+name: TestAnIDNamingNoInstanceCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
+		return &board{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
 	}
 }
 #+end_src

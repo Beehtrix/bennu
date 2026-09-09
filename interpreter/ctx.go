@@ -4,6 +4,7 @@ package interpreter
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -24,6 +25,9 @@ type Ctx struct {
 	session map[string]string
 
 	connected bool
+
+	// id is the instance's ids from WithID, joined by slashes.
+	id string
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -41,7 +45,7 @@ func (c Ctx) Session(key string) string { return c.session[key] }
 // the dead render passes its request's URL and the session it read, and the
 // interpreter passes the same URL it gets through the join message.
 func NewCtx(
-    ctx context.Context,
+	ctx context.Context,
 	pattern string,
 	u *url.URL,
 	session map[string]string,
@@ -79,3 +83,18 @@ func matchPath(pattern, path string) map[string]string {
 	}
 	return values
 }
+
+// WithID is the ctx of a nested instance, with id behind the receiver's.
+func (c Ctx) WithID(id string) Ctx {
+	if strings.ContainsAny(id, "/:") {
+		panic(fmt.Sprintf("live: WithID(%q): an id cannot contain a slash or a colon", id))
+	}
+	if c.id != "" {
+		id = c.id + "/" + id
+	}
+	c.id = id
+	return c
+}
+
+// ID is the instance's place on the page, empty for the page itself.
+func (c Ctx) ID() string { return c.id }

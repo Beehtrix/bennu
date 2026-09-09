@@ -361,7 +361,7 @@ example, to react to a click on a button, you would render the element:
 
 #+name: thermostat-click
 #+begin_src templ
-<button phx-click={ live.On(t.IncTemperature) }>+</button>
+<button phx-click={ live.On(lv, t.IncTemperature) }>+</button>
 #+end_src
 
 Then on the server, the click is handled by the referenced method.
@@ -373,8 +373,9 @@ func (t *Thermostat) IncTemperature(lv live.Ctx) {
 }
 #+end_src
 
-A template names its own state's handlers and nothing else: =live.On= takes a
-method of =t= here, not of a value inside =t= and not of =lv=. livegen rejects
+A template names its own state's handlers and nothing else: =live.On= takes the
+template's =lv= and a method of =t= here, not of a value inside =t= and not of
+=lv=. livegen rejects
 anything else when it generates the file, and a method whose parameters livegen could not read
 fails to compile in the generated file.
 
@@ -384,8 +385,8 @@ in attributes named after them, =phx-value-degrees= for a parameter called
 
 #+name: thermostat-preset
 #+begin_src templ
-<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="68">68</button>
-<button phx-click={ live.On(t.SetTemperature) } phx-value-degrees="72">72</button>
+<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
 #+end_src
 
 Both name one method, which takes the degrees as an =int=:

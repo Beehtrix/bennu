@@ -580,6 +580,92 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 	}
 }
 
+// pinger is a nested instance's state, with one handler that records
+// the id it ran under.
+type pinger struct{ ran chan string }
+
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+
+func (p *pinger) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+		p.Ping(lv)
+		return nil
+	}}
+}
+
+// board is a page state with two nested instances, and the Child method
+// livegen would write for it.
+type board struct{ Left, Right pinger }
+
+func (b *board) Child(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+
+func boardPage(live.Ctx, *board) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+
+// TestEventReachesANestedInstance checks =Right:Ping= runs the right instance's
+// handler, with a ctx whose id is =Right=.
+func TestEventReachesANestedInstance(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
+		return &board{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+
+// TestAnIDNamingNoInstanceCrashes checks an id the state does not nest crashes
+// the process, like a name the table lacks.
+func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
+		return &board{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
+	}
+}
+
 // setter is a page state with one handler that takes a parameter, and
 // the table livegen would write for it.
 type setter struct {
