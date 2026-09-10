@@ -30,8 +30,6 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-// TestEventCrashesOnChangedStatics checks a render that changes the statics kills
-// the process instead of sending a diff the client cannot stitch into the page.
 func TestEventCrashesOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
 	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {

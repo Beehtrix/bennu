@@ -22,6 +22,7 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
+	inliner   dispatchInliner // lists what a page's table gets for its nested instances
 	buf       bytes.Buffer
 	origins   []origin // the template fragments under way, innermost last
 }
@@ -48,6 +49,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 	if g.pkg, err = gosrc.Parse(filepath.Dir(g.templPath)); err != nil {
 		return nil, err
 	}
+	g.inliner = newDispatchInliner(g.pkg)
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)
 		if !ok {
@@ -114,8 +116,8 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	return paths, nil
 }
 
-// generateTemplateCode writes a template's tree rendering function and
-// its dispatch table.
+// generateTemplateCode writes a template's tree rendering function, its
+// dispatch table and its DispatchTarget method.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	templ, err := parseLiveTemplate(t)
 	if err != nil {
@@ -127,6 +129,9 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err := g.generateDispatchTable(templ); err != nil {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
+	if err := g.generateDispatchTarget(templ); err != nil {
+		return fmt.Errorf("template %s: %w", templ.name, err)
+	}
 	return nil
 }
 
@@ -136,13 +141,12 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	if err != nil {
 		return err
 	}
-	local := newScope().fresh("t")
+	sc := newScope()
+	local := sc.fresh("t")
 	g.generate("func %s(%s) (*tree.Tree, error) {\n", renderTreeFuncName(t.name), paramList(t.params))
 	g.generate("\t%s := tree.New([]string{%s})\n", local, quoteAll(t.statics))
 	for i, s := range slots {
-		g.generate("\t%s.Set(%d, ", local, i)
-		s.write(g)
-		g.generate(")\n")
+		s.set(g, sc, local, i)
 	}
 	g.generate("\treturn %s, nil\n}\n\n", local)
 	return nil
@@ -174,7 +178,8 @@ func renderTreeFuncName(templateName string) string {
 
 // generateDispatchTable writes the state type's event dispatch table.
 func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
-	if len(t.sources) == 0 {
+	inlined := g.inliner.entries(t)
+	if len(t.sources) == 0 && len(inlined) == 0 {
 		return nil
 	}
 	state, err := t.stateParam()
@@ -185,21 +190,25 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
 	for _, h := range collectHandlerBindings(t, typ) {
-		g.generateDispatchEntry(state.Name, h)
+		g.generateDispatchEntry(h.method, nil, state.Name, h)
+	}
+	for _, in := range inlined {
+		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
 	}
 	g.generate("\t}\n}\n\n")
 	return nil
 }
 
-// generateDispatchEntry writes the table's entry for one handler.
-func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
+// generateDispatchEntry writes the table's entry for one handler, on the
+// receiver or on the nested instance the steps lead to.
+func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv string, h handlerBinding) {
 	sc := newScope()
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 {
 		event = sc.fresh("e")
 	}
-	g.generate("\t\t%q: func(lv live.Ctx, %s live.Event) error {\n", h.method, event)
+	g.generate("\t\t%q: func(lv live.Ctx, %s live.Event) error {\n", name, event)
 	args := []string{"lv"}
 	for _, p := range params {
 		local, errName := sc.fresh(p.Name), sc.fresh("err")
@@ -207,7 +216,19 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 			local, errName, p.Type.Text, event, p.Name, errName, errName)
 		args = append(args, local)
 	}
-	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n\t\t},\n", recv, h.method, strings.Join(args, ", "))
+	for i, s := range steps {
+		if i > 0 {
+			g.generate("\t\t\t{\n")
+		}
+		g.generate("\t\t\t%s := %s\n", s.param, s.state)
+		args[0] += fmt.Sprintf(".WithID(%q)", s.id)
+		recv = s.param
+	}
+	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
+	for range max(len(steps)-1, 0) {
+		g.generate("\t\t\t}\n")
+	}
+	g.generate("\t\t},\n")
 }
 
 // origin is a template fragment under way: where it starts, and where
@@ -286,4 +307,24 @@ func placeDirectives(src []byte, livePath string) []byte {
 		text = head + directive + tail
 	}
 	return []byte(text)
+}
+
+// generateDispatchTarget writes the state's DispatchTarget method, from
+// the template's component calls.
+func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
+	calls := componentSlots(t.slots)
+	if len(calls) == 0 {
+		return nil
+	}
+	state, err := t.stateParam()
+	if err != nil {
+		return err
+	}
+	g.generate("// DispatchTarget is the nested instance an id names, for the dispatch walk.\n")
+	g.generate("func (%s %s) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n", state.Name, state.Type.Text)
+	for _, c := range calls {
+		g.generate("\tcase %q:\n\t\treturn %s, true\n", c.id, c.state)
+	}
+	g.generate("\t}\n\treturn nil, false\n}\n\n")
+	return nil
 }

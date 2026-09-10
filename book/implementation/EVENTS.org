@@ -130,12 +130,12 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 }
 #+end_src
 
-The event carries its name and the values from the element's
-=phx-value= attributes, as strings, which is how the client sends them. The
-values sit behind =Value=, so a handler reads them and nothing rewrites them.
-A form sends a string rather than an object, and such an event carries no
-values. {{{missing(Form fields reach the handler through the same event once
-form binding lands.)}}}
+The event carries its name and the values from the element's =phx-value=
+attributes, as strings, which is how the client sends them. The values sit
+behind =Value=, so a handler reads them and nothing rewrites them. A form sends a
+string rather than an object, and such an event carries no values.
+{{{missing(Form fields reach the handler through the same event once form
+binding lands.)}}}
 
 #+begin_src go :tangle interpreter/event.go :exports none
 package interpreter
@@ -225,15 +225,13 @@ func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
 
 The =dispatch= function is =On='s counterpart. =On= turns a method into an event name
 at render; =dispatch= turns the event's name back into a method call on the state,
-through the event dispatch table livegen writes for the state type: a map from each event
-name to a function that binds the event's values and
-calls the method. The table's entries are the template's own
-expressions, so a method the state does not have fails to compile, and so does
-one whose parameters differ from
-what livegen read. A name the client sends that the
-table lacks crashes the page's process, and so does a value that does not
-bind, and so does a state with no table at
-all, a page nobody ran livegen over.
+through the event dispatch table livegen writes for the state type: a map from
+each event name to a function that binds the event's values and calls the
+method. The table's entries are the template's own expressions, so a method the
+state does not have fails to compile, and so does one whose parameters differ
+from what livegen read. A name the client sends that the table lacks crashes the
+page's process, and so does a value that does not bind, and so does a state with
+no table at all, a page nobody ran livegen over.
 
 =Param= reads a value as the parameter's type, through the =read= package of
 [[file:PKG.org::#read][Supporting packages]], which fixes the types a
@@ -250,13 +248,13 @@ the way it formats every slot, and =Param= reads it back.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
-An event name with an id, =Left:Inc=, names an instance nested in the page's
-state. =dispatch= walks the ids from the page's state to that instance through
-=Child=, the method livegen writes for a state whose template calls other
-templates, and looks the method up in that instance's own table. A table
-belongs to one type and holds bare names. The handler runs with the instance's
-ctx, whose id is the event's. {{{missing(livegen writes =Child= in the
-generation chapter.)}}}
+An event name may carry the id of a nested instance, =Left:Inc=. When livegen
+could read the instance's template, the page's table holds an entry under that
+full name, and =dispatch= runs it at once. Otherwise =dispatchNested= walks the ids
+to the instance. [[#dynamic-dispatch][Dispatch to nested components]] explains
+how events reach nested components, and
+[[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]] how livegen
+writes a nested instance's entries into the page's table.
 
 #+name: live-dispatch
 #+begin_src go :tangle live/event.go
@@ -272,41 +270,23 @@ type DispatchTable map[string]func(lv Ctx, e Event) error
 // dispatcher is what a state type with a dispatch table satisfies.
 type dispatcher interface{ DispatchTable() DispatchTable }
 
-// parent is a state with nested instances, reached by id through Child.
-type parent interface{ Child(id string) (any, bool) }
-
-// dispatch walks the event's ids to the instance it names, then looks
-// the method up in that instance's dispatch table and runs the entry.
+// dispatch runs the entry the event's name has in the page's table, or
+// the handler of the nested instance the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
-	ids, method := splitEventName(e.Name)
-	for _, id := range ids {
-		p, ok := state.(parent)
-		if !ok {
-			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
-		}
-		if state, ok = p.Child(id); !ok {
-			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
-		}
-		lv = lv.WithID(id)
+	if handler, ok := entry(state, e.Name); ok {
+		return handler(lv, e)
 	}
-	table, ok := state.(dispatcher)
-	if !ok {
-		return fmt.Errorf("live: %T has no dispatch table: run livegen", state)
-	}
-	handler, ok := table.DispatchTable()[method]
-	if !ok {
-		return fmt.Errorf("live: no handler %q on %T", method, state)
-	}
-	return handler(lv, e)
+	return dispatchNested(lv, state, e)
 }
 
-// splitEventName is an event name's ids and method.
-func splitEventName(name string) ([]string, string) {
-	id, method, ok := strings.Cut(name, ":")
+// entry is the state's dispatch table entry under name, when it has one.
+func entry(state any, name string) (func(Ctx, Event) error, bool) {
+	table, ok := state.(dispatcher)
 	if !ok {
-		return nil, name
+		return nil, false
 	}
-	return strings.Split(id, "/"), method
+	handler, ok := table.DispatchTable()[name]
+	return handler, ok
 }
 
 // Param reads the event's value for a handler parameter as T, through
@@ -452,109 +432,8 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 }
 #+end_src
 
-An event name with an id reaches the instance it names, and the handler gets
-that instance's ctx. The board is a page state with two nested instances, and
-=Child= is what livegen writes for it.
-
-#+name: board-fixture
-#+begin_src go :tangle live/join_test.go
-// pinger is a nested instance's state, with one handler that records
-// the id it ran under.
-type pinger struct{ ran chan string }
-
-func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
-
-func (p *pinger) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
-		p.Ping(lv)
-		return nil
-	}}
-}
-
-// board is a page state with two nested instances, and the Child method
-// livegen would write for it.
-type board struct{ Left, Right pinger }
-
-func (b *board) Child(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	return nil, false
-}
-
-func boardPage(live.Ctx, *board) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
-}
-#+end_src
-
-TestEventReachesANestedInstance checks =Right:Ping= runs the right instance's
-handler, with a ctx whose id is =Right=.
-
-#+name: TestEventReachesANestedInstance
-#+begin_src go :tangle live/join_test.go :comments org
-func TestEventReachesANestedInstance(t *testing.T) {
-	ran := make(chan string, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
-		return &board{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-ran; got != "Right" {
-		t.Fatalf("the handler ran under id %q, want Right", got)
-	}
-}
-#+end_src
-
-TestAnIDNamingNoInstanceCrashes checks an id the state does not nest crashes
-the process, like a name the table lacks.
-
-#+name: TestAnIDNamingNoInstanceCrashes
-#+begin_src go :tangle live/join_test.go :comments org
-func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
-		return &board{}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
-	}
-}
-#+end_src
-
-The setter is a state with one handler that takes a parameter, beside the
-table livegen would write for it.
+The setter is a state with a handler that takes a parameter in addition to live
+context.
 
 #+name: setter-fixture
 #+begin_src go :tangle live/join_test.go
@@ -591,8 +470,8 @@ func setterPage(live.Ctx, *setter) live.Component {
 }
 #+end_src
 
-TestHandlerReceivesItsParameters checks the value a click carries reaches the
-handler as its parameter, converted to the parameter's type.
+TestHandlerReceivesItsParameters verifies the value an event carries reaches the
+handler as its parameter, and is converted to the parameter's type.
 
 #+name: TestHandlerReceivesItsParameters
 #+begin_src go :tangle live/join_test.go :comments org
@@ -710,13 +589,13 @@ func TestParamReadsWhatTheTreeRenders(t *testing.T) {
 As a reminder, here's the =On= function.
 
 #+caption: On function.
-#+begin_src :tangle no :noweb yes inline
+#+begin_src go :tangle no :noweb yes inline
 <<live-on>>
 #+end_src
 
-A page whose statics change between renders is a bug in the template, and
-the interpreter treats it as one. The test drives the interpreter directly,
-because the crash happens before any frame reaches a connection.
+A page whose statics change between renders is a bug in the template, and the
+test below ensures that the interpreter detects it, and crashes the live page's
+process.
 
 #+begin_src go :tangle interpreter/interpreter_test.go :exports none
 package interpreter_test
@@ -748,13 +627,7 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	t.Set(0, tree.Raw("x"))
 	return t, nil
 }
-#+end_src
 
-TestEventCrashesOnChangedStatics checks a render that changes the statics kills
-the process instead of sending a diff the client cannot stitch into the page.
-
-#+name: TestEventCrashesOnChangedStatics
-#+begin_src go :tangle interpreter/interpreter_test.go :comments org
 func TestEventCrashesOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
 	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
@@ -770,7 +643,271 @@ func TestEventCrashesOnChangedStatics(t *testing.T) {
 	}
 }
 #+end_src
+** Dispatch to nested components
+:PROPERTIES:
+:CUSTOM_ID: dynamic-dispatch
+:END:
 
+The counter has one state and one table, so an event is a lookup in that
+table. How could an event reach a nested component?
+
+A live template calls another template with a ctx and a state:
+=@cellPanel(lv.WithID("Left"), &b.Left)= in
+[[file:GENERATION.org::#nested-components][Nested components]].
+
+=WithID=, from
+[[file:implementation/DYNAMICS.org::#dynamics][the dynamics chapter]],
+derives the nested instance's ctx, and the call renders the instance under
+that id. The page's own id is empty.
+
+=live.On= returns the instance's id, a colon and the handler's name, so the
+button of the cell holds =Left:Inc=. The client sends that name with the
+click.
+
+The interpreter stores one state, the page's, and passes it to =dispatch= for
+every event, even an event of a nested instance. Before =dispatch= can call
+=Inc= on the cell, it has to get the cell's state out of the board's state.
+
+livegen writes a method named =DispatchTarget= on the state type of every
+template with component calls, whether the template is the page's or a nested
+instance's.
+
+=DispatchTarget= takes an id and returns the state of the nested instance
+under that id.
+
+=dispatch=, above, first looks the event's full name up in the page's own
+table, as it did for the counter. When the lookup does not find an entry,
+=dispatch= passes the event to =dispatchNested=, which walks the ids of the
+name through =DispatchTarget=, a call per id, and then runs the handler
+through the instance's own table.
+
+The page's table can also hold an entry under a full name such as =Left:Inc=.
+The board of the e2e tests has two such entries, so the walk does not run for
+a click on that board. livegen writes them when it can read the callee's
+template, in [[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]].
+
+*** The dispatch target
+
+=DispatchTarget(id string) (any, bool)= returns the state of the nested
+instance named by =id= and true, or nil and false for any other id.
+
+The return type is =any= because the instances of a page have different types.
+
+The method has a case per component call of the template, and each case
+returns the state argument as the template wrote it, =&b.Left=. For a page
+with the one call above, livegen writes this:
+
+#+caption: A page state's DispatchTarget for one nested instance
+#+begin_src go :tangle no
+// DispatchTarget is the nested instance an id names, for the dispatch walk.
+func (b *board) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	}
+	return nil, false
+}
+#+end_src
+
+The walk therefore gets the same value as the tree rendering function passes
+to the cell.
+
+*** The walk
+
+=entry=, from the event handling chapter, fails on the page's state when that
+state does not have a table or when the table lacks the name. Then =dispatch=
+calls =dispatchNested=.
+
+=dispatchNested= splits the name with =splitEventName=: at the first colon
+into an id part and the method, then the id part at the slashes into ids.
+The ids of nested instances join with slashes, =Left/Inner=, so the split
+gives an id per nesting level.
+
+For each id =dispatchNested= asserts that the current state satisfies
+=parent=, the interface with =DispatchTarget=, calls the method for the next
+state, and derives the ctx with =WithID(id)=. After the last id the ctx has
+the instance's own id, so the handler runs under the id that =On= put into
+the name at render.
+
+=entry= then looks the method up in the instance's own table, whose keys are
+bare method names, =Inc=.
+
+The keys are bare because livegen wrote that table from the instance's own
+template, in [[file:GENERATION.org::#dispatch-table][The event dispatch table]].
+
+A state without =DispatchTarget= ends the walk with an error, and so does an
+id without a case in the method. So does an instance whose table lacks the
+method, or which does not have a table at all.
+
+livegen writes the method, its cases, the table and its entries, so the error
+for a missing handler, below, tells the developer to run livegen.
+
+A name without a colon gives an empty id list. =dispatchNested= then skips
+the loop, and =entry= fails on the page's state as it already did in
+=dispatch=, with the missing-handler error.
+
+An error from =dispatch= has the same effect as a handler error: the
+interpreter crashes the live page process, and the client rejoins the page.
+
+#+name: dispatch-walk
+#+begin_src go :tangle live/event.go
+// parent is a state with nested instances, reached by id through
+// DispatchTarget.
+type parent interface{ DispatchTarget(id string) (any, bool) }
+
+// dispatchNested walks the event's ids to the instance they name, then
+// runs its entry for the method.
+func dispatchNested(lv Ctx, state any, e Event) error {
+	ids, method := splitEventName(e.Name)
+	for _, id := range ids {
+		p, ok := state.(parent)
+		if !ok {
+			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
+		}
+		if state, ok = p.DispatchTarget(id); !ok {
+			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
+		}
+		lv = lv.WithID(id)
+	}
+	handler, ok := entry(state, method)
+	if !ok {
+		return fmt.Errorf("live: no handler %q on %T: run livegen", method, state)
+	}
+	return handler(lv, e)
+}
+
+// splitEventName is an event name's ids and method.
+func splitEventName(name string) ([]string, string) {
+	id, method, ok := strings.Cut(name, ":")
+	if !ok {
+		return nil, name
+	}
+	return strings.Split(id, "/"), method
+}
+#+end_src
+
+*** Two instances of one type
+
+What if the page renders the cell twice? The board of the e2e tests has a cell
+of the type =cell= on each side, and its two calls differ in the id alone,
+=Left= and =Right=. The ids reach the two buttons through =WithID= and
+=On=, as =Left:Inc= and =Right:Inc=, and =DispatchTarget= gets a case per id,
+so the id alone selects the field. Two instances of one type on a page once
+crossed wires, since =On= knew only the method.
+
+*** Tests
+
+The tests of the live package run without the generator, so
+TestEventReachesANestedInstance and TestAnIDNamingNoInstanceCrashes use
+hand-written types, distinct from the e2e board.
+
+=pinger= is an instance state whose handler records the id of its ctx. Its
+table is hand-written, as livegen would write it.
+
+=pingBoard= is a page state with two pingers, and its =DispatchTarget= method
+is hand-written, as livegen would write it. It does not have a table, so every
+event goes through the walk. =pingBoardPage= renders it as a fixed paragraph.
+
+#+name: board-fixture
+#+begin_src go :tangle live/join_test.go
+// pinger is a nested instance's state, with one handler that records
+// the id it ran under.
+type pinger struct{ ran chan string }
+
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+
+func (p *pinger) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+		p.Ping(lv)
+		return nil
+	}}
+}
+
+// pingBoard is a page state with two nested instances, and the
+// DispatchTarget method livegen would write for it.
+type pingBoard struct{ Left, Right pinger }
+
+func (b *pingBoard) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+
+func pingBoardPage(live.Ctx, *pingBoard) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+#+end_src
+
+TestEventReachesANestedInstance checks that =Right:Ping= runs a handler under
+a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
+walk could run the handler under the page's ctx, whose id is empty, and the
+handler would not have the id of its own instance.
+
+#+name: TestEventReachesANestedInstance
+#+begin_src go :tangle live/join_test.go :comments org
+func TestEventReachesANestedInstance(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+#+end_src
+
+TestAnIDNamingNoInstanceCrashes checks that =Middle:Ping= gets =phx_error=,
+like a name missing from the table, so the client rejoins the page. Without
+it the walk could ignore a wrong id, against the rule of the event handling
+chapter that an unhandled name crashes the process.
+
+#+name: TestAnIDNamingNoInstanceCrashes
+#+begin_src go :tangle live/join_test.go :comments org
+func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
+	}
+}
+#+end_src
 ** The differ
 
 A click changes the count on the server; the page shows it only after a

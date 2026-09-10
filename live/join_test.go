@@ -580,92 +580,6 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 	}
 }
 
-// pinger is a nested instance's state, with one handler that records
-// the id it ran under.
-type pinger struct{ ran chan string }
-
-func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
-
-func (p *pinger) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
-		p.Ping(lv)
-		return nil
-	}}
-}
-
-// board is a page state with two nested instances, and the Child method
-// livegen would write for it.
-type board struct{ Left, Right pinger }
-
-func (b *board) Child(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	return nil, false
-}
-
-func boardPage(live.Ctx, *board) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
-}
-
-// TestEventReachesANestedInstance checks =Right:Ping= runs the right instance's
-// handler, with a ctx whose id is =Right=.
-func TestEventReachesANestedInstance(t *testing.T) {
-	ran := make(chan string, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
-		return &board{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-ran; got != "Right" {
-		t.Fatalf("the handler ran under id %q, want Right", got)
-	}
-}
-
-// TestAnIDNamingNoInstanceCrashes checks an id the state does not nest crashes
-// the process, like a name the table lacks.
-func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", boardPage, func(live.Ctx) (*board, error) {
-		return &board{}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
-	}
-}
-
 // setter is a page state with one handler that takes a parameter, and
 // the table livegen would write for it.
 type setter struct {
@@ -698,8 +612,8 @@ func setterPage(live.Ctx, *setter) live.Component {
 	}))
 }
 
-// TestHandlerReceivesItsParameters checks the value a click carries reaches the
-// handler as its parameter, converted to the parameter's type.
+// TestHandlerReceivesItsParameters verifies the value an event carries reaches the
+// handler as its parameter, and is converted to the parameter's type.
 func TestHandlerReceivesItsParameters(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
@@ -745,6 +659,96 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
 		t.Fatalf("a value that does not bind answered %s, want phx_error", got)
+	}
+}
+
+// pinger is a nested instance's state, with one handler that records
+// the id it ran under.
+type pinger struct{ ran chan string }
+
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+
+func (p *pinger) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+		p.Ping(lv)
+		return nil
+	}}
+}
+
+// pingBoard is a page state with two nested instances, and the
+// DispatchTarget method livegen would write for it.
+type pingBoard struct{ Left, Right pinger }
+
+func (b *pingBoard) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+
+func pingBoardPage(live.Ctx, *pingBoard) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+
+// TestEventReachesANestedInstance checks that =Right:Ping= runs a handler under
+// a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
+// walk could run the handler under the page's ctx, whose id is empty, and the
+// handler would not have the id of its own instance.
+func TestEventReachesANestedInstance(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+
+// TestAnIDNamingNoInstanceCrashes checks that =Middle:Ping= gets =phx_error=,
+// like a name missing from the table, so the client rejoins the page. Without
+// it the walk could ignore a wrong id, against the rule of the event handling
+// chapter that an unhandled name crashes the process.
+func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
 	}
 }
 
@@ -877,5 +881,57 @@ func TestUnknownEventCrashesTheProcess(t *testing.T) {
 	}
 	if string(frame[3]) != `"phx_error"` {
 		t.Fatalf("unknown event answered %s, want phx_error", frame[3])
+	}
+}
+
+// inlinedBoard is a page state whose table holds an entry for a nested
+// instance under the prefixed name, as livegen inlines it, and no
+// DispatchTarget.
+type inlinedBoard struct{ Right pinger }
+
+func (b *inlinedBoard) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"Right:Ping": func(lv live.Ctx, _ live.Event) error {
+		p := &b.Right
+		p.Ping(lv.WithID("Right"))
+		return nil
+	}}
+}
+
+func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+
+// TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
+// an entry in the page's table runs there, with the instance's ctx, and that
+// the page does not need =DispatchTarget= for it. Without it =dispatch= could
+// walk before its lookup of the full name, and the inlined entry would be dead
+// code.
+func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", inlinedBoardPage, func(live.Ctx) (*inlinedBoard, error) {
+		return &inlinedBoard{Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
 	}
 }

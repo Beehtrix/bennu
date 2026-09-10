@@ -151,6 +151,17 @@ func TestGenerate(t *testing.T) {
 		{"the style attribute", "templ p(lv live.Ctx, s string) {\n\t<b style={ s }>x</b>\n}", "", "not supported yet"},
 		{"spread attributes", "templ p(lv live.Ctx, a templ.Attributes) {\n\t<b { a... }>x</b>\n}", "", "not supported yet"},
 		{"a conditional attribute", "templ p(lv live.Ctx, b bool) {\n\t<b if b { class=\"x\" }>x</b>\n}", "", "not supported yet"},
+		{"a component call nests the callee's tree", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "child_g1, err_g1 := childTree(lv.WithID(\"Left\"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)", ""},
+		{"a component call passes its other arguments along", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left, \"title\")</div>\n}", "childTree(lv.WithID(\"Left\"), &b.Left, \"title\")", ""},
+		{"the DispatchTarget method", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Right\"), &b.Right)</div>\n}", "func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase \"Left\":\n\t\treturn &b.Left, true\n\tcase \"Right\":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}", ""},
+		{"an inlined entry for a callee in the file", "templ child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))\n\t\t\treturn nil\n\t\t},", ""},
+		{"a component call without WithID", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "", "want lv.WithID"},
+		{"an id from an expression", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(b.Name), &b.Left)</div>\n}", "", "literal id"},
+		{"an id with a slash", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"a/b\"), &b.Left)</div>\n}", "", "slash"},
+		{"the same id twice", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Left\"), &b.Right)</div>\n}", "", "used twice"},
+		{"a component call without a state", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"))</div>\n}", "", "the state"},
+		{"a component call with children", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left) { <b>x</b> }</div>\n}", "", "not supported yet"},
+		{"a component from another package", "templ p(lv live.Ctx, b *B) {\n\t<div>@ui.child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "", "this package"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -222,6 +233,7 @@ func TestParameters(t *testing.T) {
 		{"an expression opens a slot inside the attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})`, ""},
 		{"an expression gets a witness for the parameter's type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.Text(live.Arg[int](/*line `, ""},
 		{"the directives return to the generated file", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `c.N/*line `, ""},
+		{"a component call's arguments carry directives", add, "templ p(lv live.Ctx, c *C) {\n\t<div>@child(lv.WithID(\"Left\"), &c.Left)</div>\n}", `p.templ:6:14*/lv.WithID("Left"), &c.Left/*line `, ""},
 		{"an expression is left to the compiler", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ \"five\" }>hi</b>\n}", `live.Arg[int](`, ""},
 		{"one expression for two handlers of different types", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, n string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b>\n}", "", "Add wants int, Key wants string"},
 	}
@@ -241,6 +253,69 @@ func TestParameters(t *testing.T) {
 				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
 			}
 		})
+	}
+}
+
+// TestInliningReachesASiblingFile checks that a callee in another file of the
+// directory gets its handlers inlined into the page's table. Without it livegen
+// could read only the page's own file.
+func TestInliningReachesASiblingFile(t *testing.T) {
+	dir := t.TempDir()
+	child := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "child.templ"), []byte(child), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\"Left:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))"; !strings.Contains(out, want) {
+		t.Fatalf("livegen wrote %s, want %s", out, want)
+	}
+}
+
+// TestInliningNestsTwoLevels checks that an instance inside an instance gets its
+// entry under both ids, with the second step in a block of its own. Without it
+// livegen could leave out a second level, or write an entry that does not
+// compile when the two templates name their state parameters alike.
+func TestInliningNestsTwoLevels(t *testing.T) {
+	out, err := livegen(t, "templ leaf(lv live.Ctx, c *L) {\n\t<b phx-click={ live.On(lv, c.Open) }>x</b>\n}\n\ntempl mid(lv live.Ctx, c *M) {\n\t<div>@leaf(lv.WithID(\"Inner\"), &c.Inner)</div>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@mid(lv.WithID(\"Left\"), &b.Left)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\"Left/Inner:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\t{\n\t\t\t\tc := &c.Inner\n\t\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\t\treturn nil\n\t\t\t}\n\t\t},"
+	if !strings.Contains(out, want) {
+		t.Fatalf("livegen wrote %s, want %s", out, want)
+	}
+}
+
+// TestInliningStopsAtAnUnknownCallee checks that a page with a callee missing
+// from the package does not get a table, and gets =DispatchTarget= for the
+// walk. Without it such a page could get an empty table, or lack the method for
+// the walk.
+func TestInliningStopsAtAnUnknownCallee(t *testing.T) {
+	out, err := livegen(t, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "DispatchTable()") {
+		t.Fatalf("livegen wrote a table for a page without reachable handlers:\n%s", out)
+	}
+	if !strings.Contains(out, "DispatchTarget(id string)") {
+		t.Fatalf("livegen wrote no DispatchTarget:\n%s", out)
+	}
+}
+
+// TestInliningStopsAtACycle checks that a template that calls itself does not
+// get an inlined entry, and gets =DispatchTarget=. Without it the recursion in
+// =entries= would run without end.
+func TestInliningStopsAtACycle(t *testing.T) {
+	out, err := livegen(t, "templ node(lv live.Ctx, n *N) {\n\t<div><b phx-click={ live.On(lv, n.Open) }>x</b>@node(lv.WithID(\"Child\"), n.Child)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Child:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
+		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
 	}
 }
 

@@ -57,41 +57,23 @@ type DispatchTable map[string]func(lv Ctx, e Event) error
 // dispatcher is what a state type with a dispatch table satisfies.
 type dispatcher interface{ DispatchTable() DispatchTable }
 
-// parent is a state with nested instances, reached by id through Child.
-type parent interface{ Child(id string) (any, bool) }
-
-// dispatch walks the event's ids to the instance it names, then looks
-// the method up in that instance's dispatch table and runs the entry.
+// dispatch runs the entry the event's name has in the page's table, or
+// the handler of the nested instance the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
-	ids, method := splitEventName(e.Name)
-	for _, id := range ids {
-		p, ok := state.(parent)
-		if !ok {
-			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
-		}
-		if state, ok = p.Child(id); !ok {
-			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
-		}
-		lv = lv.WithID(id)
+	if handler, ok := entry(state, e.Name); ok {
+		return handler(lv, e)
 	}
-	table, ok := state.(dispatcher)
-	if !ok {
-		return fmt.Errorf("live: %T has no dispatch table: run livegen", state)
-	}
-	handler, ok := table.DispatchTable()[method]
-	if !ok {
-		return fmt.Errorf("live: no handler %q on %T", method, state)
-	}
-	return handler(lv, e)
+	return dispatchNested(lv, state, e)
 }
 
-// splitEventName is an event name's ids and method.
-func splitEventName(name string) ([]string, string) {
-	id, method, ok := strings.Cut(name, ":")
+// entry is the state's dispatch table entry under name, when it has one.
+func entry(state any, name string) (func(Ctx, Event) error, bool) {
+	table, ok := state.(dispatcher)
 	if !ok {
-		return nil, name
+		return nil, false
 	}
-	return strings.Split(id, "/"), method
+	handler, ok := table.DispatchTable()[name]
+	return handler, ok
 }
 
 // Param reads the event's value for a handler parameter as T, through
@@ -116,3 +98,37 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 // tree rendering function, so an expression of another type is a
 // compile error.
 func Arg[T read.Readable](v T) T { return v }
+
+// parent is a state with nested instances, reached by id through
+// DispatchTarget.
+type parent interface{ DispatchTarget(id string) (any, bool) }
+
+// dispatchNested walks the event's ids to the instance they name, then
+// runs its entry for the method.
+func dispatchNested(lv Ctx, state any, e Event) error {
+	ids, method := splitEventName(e.Name)
+	for _, id := range ids {
+		p, ok := state.(parent)
+		if !ok {
+			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
+		}
+		if state, ok = p.DispatchTarget(id); !ok {
+			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
+		}
+		lv = lv.WithID(id)
+	}
+	handler, ok := entry(state, method)
+	if !ok {
+		return fmt.Errorf("live: no handler %q on %T: run livegen", method, state)
+	}
+	return handler(lv, e)
+}
+
+// splitEventName is an event name's ids and method.
+func splitEventName(name string) ([]string, string) {
+	id, method, ok := strings.Cut(name, ":")
+	if !ok {
+		return nil, name
+	}
+	return strings.Split(id, "/"), method
+}

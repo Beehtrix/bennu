@@ -20,19 +20,36 @@ func newFragment(text string, at parser.Position) fragment {
 	return fragment{text: text, at: positionOf(at)}
 }
 
+// fragmentOf is a parsed expression's fragment.
+func fragmentOf(e parser.Expression) fragment {
+	return newFragment(e.Value, e.Range.From)
+}
+
 func (f fragment) source() fragment { return f }
 
-// slot is a dynamic of the tree: it writes itself into the tree rendering
-// function, and comes from a fragment of the template.
+// slot is a dynamic of the tree: it writes the statement that sets it in
+// the tree rendering function, and comes from a fragment of the template.
 type slot interface {
 	source() fragment
-	write(g *liveGenerator)
+	set(g *liveGenerator, sc *gensym, tree string, i int)
+}
+
+// value is a slot whose Go expression writes itself.
+type value interface{ write(g *liveGenerator) }
+
+// setValue writes the statement that sets slot i to a value.
+func setValue(g *liveGenerator, tree string, i int, v value) {
+	g.generate("\t%s.Set(%d, ", tree, i)
+	v.write(g)
+	g.generate(")\n")
 }
 
 // textSlot renders an expression as text.
 type textSlot struct{ fragment }
 
 func newTextSlot(f fragment) textSlot { return textSlot{f} }
+
+func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
 func (s textSlot) write(g *liveGenerator) {
 	g.generate("tree.Text(")
@@ -49,6 +66,8 @@ type argSlot struct {
 
 func newArgSlot(f fragment, typ gosrc.TypeRef) argSlot { return argSlot{fragment: f, typ: typ} }
 
+func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+
 func (s argSlot) write(g *liveGenerator) {
 	g.generate("tree.Text(live.Arg[%s](", s.typ.Text)
 	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
@@ -59,6 +78,8 @@ func (s argSlot) write(g *liveGenerator) {
 type urlSlot struct{ fragment }
 
 func newURLSlot(f fragment) urlSlot { return urlSlot{f} }
+
+func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
 func (s urlSlot) write(g *liveGenerator) {
 	g.generate("tree.Text(live.URL(")
@@ -76,6 +97,8 @@ type boolAttrSlot struct {
 func newBoolAttrSlot(f fragment, name string) boolAttrSlot {
 	return boolAttrSlot{fragment: f, name: name}
 }
+
+func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	g.generate("tree.If(")
@@ -126,4 +149,35 @@ func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 		slots[i] = newArgSlot(b.value.expr, b.param.Type)
 	}
 	return slots, nil
+}
+
+// componentSlot renders another template's tree in the slot, and names
+// the instance.
+type componentSlot struct {
+	fragment
+	callee string
+	id     string
+	state  string
+}
+
+func newComponentSlot(callee, id, state string, args fragment) componentSlot {
+	return componentSlot{fragment: args, callee: callee, id: id, state: state}
+}
+
+func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
+	child, errName := sc.fresh("child"), sc.fresh("err")
+	g.generate("\t%s, %s := %s(", child, errName, renderTreeFuncName(s.callee))
+	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
+	g.generate(")\n\tif %s != nil {\n\t\treturn nil, %s\n\t}\n\t%s.Set(%d, %s)\n", errName, errName, tree, i, child)
+}
+
+// componentSlots is the template's component calls, in tree order.
+func componentSlots(slots []slot) []componentSlot {
+	var calls []componentSlot
+	for _, s := range slots {
+		if c, ok := s.(componentSlot); ok {
+			calls = append(calls, c)
+		}
+	}
+	return calls
 }

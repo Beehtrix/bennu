@@ -118,7 +118,11 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.openSlot(newTextSlot(newFragment(n.Expression.Value, n.Expression.Range.From)))
+			mp.openSlot(newTextSlot(fragmentOf(n.Expression)))
+		case *parser.TemplElementExpression:
+			if err := mp.consumeComponentCall(n); err != nil {
+				return err
+			}
 		case *parser.Whitespace:
 			continue
 		default:
@@ -166,15 +170,13 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
 		case *parser.BoolExpressionAttribute:
-			mp.openSlot(newBoolAttrSlot(newFragment(a.Expression.Value, a.Expression.Range.From), a.Key.String()))
+			mp.openSlot(newBoolAttrSlot(fragmentOf(a.Expression), a.Key.String()))
 		case *parser.ExpressionAttribute:
 			key := a.Key.String()
-			f := newFragment(a.Expression.Value, a.Expression.Range.From)
+			f := fragmentOf(a.Expression)
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
-				mp.append(" " + key + `="`)
-				mp.openSlot(newTextSlot(f))
-				mp.append(`"`)
+				mp.openAttrSlot(key, newTextSlot(f))
 				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				ref, err := handlerRefOf(a.Expression.Value, mp.ctx)
@@ -182,25 +184,26 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
 				el.targets = append(el.targets, ref)
-				mp.append(" " + key + `="`)
-				mp.openSlot(newTextSlot(f))
-				mp.append(`"`)
+				mp.openAttrSlot(key, newTextSlot(f))
 			case isScriptAttribute(key) || key == "style":
 				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):
-				mp.append(" " + key + `="`)
-				mp.openSlot(newURLSlot(f))
-				mp.append(`"`)
+				mp.openAttrSlot(key, newURLSlot(f))
 			default:
-				mp.append(" " + key + `="`)
-				mp.openSlot(newTextSlot(f))
-				mp.append(`"`)
+				mp.openAttrSlot(key, newTextSlot(f))
 			}
 		default:
 			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	return el, nil
+}
+
+// openAttrSlot writes an attribute whose value is a slot, inside its quotes.
+func (mp *markupParser) openAttrSlot(key string, s slot) {
+	mp.append(" " + key + `="`)
+	mp.openSlot(s)
+	mp.append(`"`)
 }
 
 // isScriptAttribute reports whether templ renders the attribute's
@@ -226,7 +229,7 @@ func isURLAttribute(element, name string) bool {
 // stateParam is the template's state parameter, the one after lv.
 func (t liveTempl) stateParam() (gosrc.Param, error) {
 	if len(t.params) < 2 {
-		return gosrc.Param{}, errors.New("handlers need a state parameter after lv")
+		return gosrc.Param{}, errors.New("handlers and component calls need a state parameter after lv")
 	}
 	state := t.params[1]
 	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {

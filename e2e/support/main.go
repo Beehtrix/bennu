@@ -14,6 +14,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", helloComponent, mountHello))
 	mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
+	mux.Handle(app.Handler("/board", boardComponent, mountBoard))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
 	log.Println("fixture server on http://127.0.0.1:4004")

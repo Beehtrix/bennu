@@ -40,6 +40,13 @@ definition links to its own entry.
 - <<term-event-name>> event name :: the string a =phx-*= attribute holds: the
   handler method's name behind the [[term-instance-id][instance id]] and a
   colon, or the method's name alone on the page itself.
+- <<term-dispatch-target>> dispatch target :: the nested
+  [[term-instance][instance]] an id names, which the generated
+  =DispatchTarget= method returns for the walk.
+- <<term-inlined-entry>> inlined entry :: an entry of a page's
+  [[term-dispatch-table][dispatch table]] for a nested instance's handler,
+  under the full [[term-event-name][event name]], written when livegen can
+  read the instance's template.
 - <<term-session-token>> session token :: the signed payload naming the page,
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].

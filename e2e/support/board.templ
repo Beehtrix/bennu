@@ -1,0 +1,21 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ cellPanel(lv live.Ctx, c *cell) {
+	<span class="count">{ c.Count }</span>
+	<button phx-click={ live.On(lv, c.Inc) }>+</button>
+}
+
+templ boardPage(lv live.Ctx, b *board) {
+	<div id="board">
+		<div id="left">
+			@cellPanel(lv.WithID("Left"), &b.Left)
+		</div>
+		<div id="right">
+			@cellPanel(lv.WithID("Right"), &b.Right)
+		</div>
+	</div>
+}

@@ -1,4 +1,7 @@
 * Server state, dynamics, and event handlers
+:PROPERTIES:
+:CUSTOM_ID: dynamics
+:END:
 
 ** The counter
 
@@ -79,8 +82,9 @@ instance's place on the page, =Left= for the board's left counter, and =On=
 puts that id before the method's name, =Left:Inc=. The page's own ctx has an
 empty id, so its names are bare, as in the counter. An instance nested in a
 nested instance has the ids joined by slashes, =Left/Inner=, so an id holds
-neither a slash nor a colon. {{{missing(livegen derives the ctx at every
-component call in a template\, in the generation chapter.)}}}
+neither a slash nor a colon. livegen derives the ctx at every component call
+in a template, as [[file:GENERATION.org::#nested-components][Nested components]]
+shows.
 
 #+name: ctx-with-id
 #+begin_src go :tangle interpreter/ctx.go

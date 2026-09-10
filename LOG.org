@@ -134,3 +134,7 @@
 
 * 2026-09-08
 - *Nested rendering trees and diffs*
+
+* 2026-09-09
+- *Nested components with instance ids*
+  - Decided to inline a nested instance's handlers if possible.

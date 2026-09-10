@@ -71,12 +71,15 @@ func newSignature(name string, params []Param) Signature {
 	return Signature{name: name, Params: params}
 }
 
-// Package contains information about a Go package.
+// Package contains information about a Go package, and the directory it was
+// parsed from, so a reader of the package's other files needs no second path.
 type Package struct {
+	// Path is the directory the package was parsed from.
+	Path  string
 	types map[string]Type
 }
 
-func newPackage() Package { return Package{types: map[string]Type{}} }
+func newPackage(path string) Package { return Package{Path: path, types: map[string]Type{}} }
 
 // Type looks up the referenced type. A reference into another package finds
 // nothing.
@@ -116,7 +119,7 @@ func Parse(dir string) (Package, error) {
 	if err != nil {
 		return Package{}, fmt.Errorf("gosrc: %w", err)
 	}
-	found := newPackage()
+	found := newPackage(dir)
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
 			for _, decl := range file.Decls {
