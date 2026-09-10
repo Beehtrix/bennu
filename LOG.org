@@ -136,8 +136,9 @@
 - *Nested rendering trees and diffs*
 
 * 2026-09-09
-- *Nested components with instance ids*
-  - Decided to inline a nested instance's handlers if possible.
+- Decided to inline a nested instance's handlers if possible.
 
 * 2026-09-10
+- *Nested components with instance ids*
 - The interpreter owns its crashes and =Handle= recovers a panic.
+- The tree becomes just data with visitors, and the Phoenix wire format goes to the =wire= package

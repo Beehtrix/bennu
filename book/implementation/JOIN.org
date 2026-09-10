@@ -155,10 +155,10 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
@@ -215,7 +215,7 @@ for {
 	if err != nil {
 		return
 	}
-	var f channel.Frame
+	var f wire.Frame
 	if err := json.Unmarshal(data, &f); err != nil {
 		log.Printf("bad frame: %v", err)
 		return
@@ -226,7 +226,7 @@ for {
 #+name: handle-heartbeat
 #+begin_src go :lit-hide yes
 case f.Topic == "phoenix":
-if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
         return
 }
 #+end_src
@@ -258,7 +258,7 @@ sock := &wsWriter{conn: conn}
 			// an unanswerable join is the client's problem; the socket stays up
 			// and the reply says nothing
 			log.Println("join:", err)
-			if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 				return
 			}
 			continue
@@ -271,7 +271,7 @@ sock := &wsWriter{conn: conn}
 
 	case f.Event == "phx_leave":
 		procs.CloseSession(f.Topic)
-		if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+		if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 			return
 		}
     <<handle-user-event>>
@@ -295,7 +295,7 @@ type wsWriter struct {
 }
 
 // WriteFrame encodes f and writes it as one text message.
-func (w *wsWriter) WriteFrame(f channel.Frame) error {
+func (w *wsWriter) WriteFrame(f wire.Frame) error {
 	out, err := json.Marshal(f)
 	if err != nil {
 		return err
@@ -695,13 +695,15 @@ Note: The heartbeat is a hard deadline: the client sends one every thirty
 seconds on topic =phoenix=, and if the server does not answer "ok" with an empty
 response, the client closes the socket and opens a new one.
 
-Package =channel= defines the Phoenix Channels v2 support: five element JSON
-arrays of =join_ref=, =ref=, =topic=, =event=, and =payload=.
+Package =wire= is what Phoenix's client reads and writes. This section is the
+Phoenix Channels v2 support: five element JSON arrays of =join_ref=, =ref=,
+=topic=, =event=, and =payload=. [[#tree-wire][The tree on the wire]] adds
+the payloads inside them.
 
-#+begin_src go :tangle channel/frame.go :exports none
-// Package channel defines the Phoenix Channels v2 support: five element JSON
-// arrays of join_ref, ref, topic, event, and payload.
-package channel
+#+begin_src go :tangle wire/frame.go :exports none
+// Package wire is what Phoenix's client reads and writes: frames, and the
+// rendered tree and diff inside them.
+package wire
 
 import (
 	"encoding/json"
@@ -712,7 +714,7 @@ import (
 Frame is a single socket message. An empty ref is null on the wire: a heartbeat
 has no join_ref, and a server push also no =ref=.
 
-#+begin_src go :tangle channel/frame.go :comments org
+#+begin_src go :tangle wire/frame.go :comments org
 type Frame struct {
 	JoinRef string
 	Ref     string
@@ -728,7 +730,7 @@ decoding it, produces the original frame.
 
 UnmarshalJSON fills the named fields from the JSON array.
 
-#+begin_src go :tangle channel/frame.go :comments org :noweb yes
+#+begin_src go :tangle wire/frame.go :comments org :noweb yes
 func (f *Frame) UnmarshalJSON(b []byte) error {
 	<<frame-decode>>
 }
@@ -737,7 +739,7 @@ func (f *Frame) UnmarshalJSON(b []byte) error {
 MarshalJSON encodes the frame as a JSON array: empty refs become nulls, and a
 nil payload becomes the empty object.
 
-#+begin_src go :tangle channel/frame.go :comments org :noweb yes
+#+begin_src go :tangle wire/frame.go :comments org :noweb yes
 func (f Frame) MarshalJSON() ([]byte, error) {
 	<<frame-encode>>
 }
@@ -782,21 +784,21 @@ if f.Payload == nil {
 return json.Marshal(parts)
 #+end_src
 
-#+begin_src go :tangle channel/frame_test.go :exports none
-package channel_test
+#+begin_src go :tangle wire/frame_test.go :exports none
+package wire_test
 
 import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
 TestFrameRoundTrip checks decode then encode returns the original bytes.
 
 #+name: TestFrameRoundTrip
-#+begin_src go :tangle channel/frame_test.go :comments org
+#+begin_src go :tangle wire/frame_test.go :comments org
 func TestFrameRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string
@@ -809,7 +811,7 @@ func TestFrameRoundTrip(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var f channel.Frame
+			var f wire.Frame
 			if err := json.Unmarshal([]byte(tc.wire), &f); err != nil {
 				t.Fatal(err)
 			}
@@ -828,7 +830,7 @@ func TestFrameRoundTrip(t *testing.T) {
 Reply wraps a raw response payload in the ok phx_reply envelope, echoing the
 refs and topic of the frame.
 
-#+begin_src go :tangle channel/frame.go :comments org
+#+begin_src go :tangle wire/frame.go :comments org
 func Reply(f Frame, response json.RawMessage) Frame {
 	return Frame{
 		JoinRef: f.JoinRef,
@@ -843,16 +845,16 @@ func Reply(f Frame, response json.RawMessage) Frame {
 TestHeartbeatRoundTrip checks an empty join_ref stays null on the wire.
 
 #+name: TestHeartbeatRoundTrip
-#+begin_src go :tangle channel/frame_test.go :comments org
+#+begin_src go :tangle wire/frame_test.go :comments org
 func TestHeartbeatRoundTrip(t *testing.T) {
-	var f channel.Frame
+	var f wire.Frame
 	if err := json.Unmarshal([]byte(`[null,"12","phoenix","heartbeat",{}]`), &f); err != nil {
 		t.Fatal(err)
 	}
 	if f.JoinRef != "" || f.Ref != "12" || f.Topic != "phoenix" || f.Event != "heartbeat" {
 		t.Fatalf("decoded %+v", f)
 	}
-	out, err := json.Marshal(channel.Reply(f, json.RawMessage(`{}`)))
+	out, err := json.Marshal(wire.Reply(f, json.RawMessage(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -866,9 +868,9 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 TestServerPushHasNullRef checks a push is not marked as a reply.
 
 #+name: TestServerPushHasNullRef
-#+begin_src go :tangle channel/frame_test.go :comments org
+#+begin_src go :tangle wire/frame_test.go :comments org
 func TestServerPushHasNullRef(t *testing.T) {
-	f := channel.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
+	f := wire.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
 		Payload: json.RawMessage(`{"0":"1"}`)}
 	out, err := json.Marshal(f)
 	if err != nil {
@@ -932,12 +934,8 @@ rendering a template to a tree.
 package tree
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"html"
-	"strconv"
-	"strings"
 )
 #+end_src
 
@@ -946,38 +944,40 @@ values in the slots between them.
 
 #+name: tree-struct
 #+begin_src go :tangle tree/tree.go :comments org
-// Dyn is a slot's value.
+// Dyn is a slot's value: Markup, or a nested Tree.
 type Dyn interface {
-	// HTML is the slot's contribution to the stitched markup, escaped
-	// already.
-	HTML() string
-	// wire writes the slot's wire form.
-	wire(b *bytes.Buffer) error
-	// compare is the slot's change from old, or nil for the same value.
-	compare(old Dyn) (change, error)
+	// Accept calls the visitor's method for the value's kind.
+	Accept(v visitor)
+	dyn()
 }
 
-// text is a slot holding escaped markup.
-type text string
+// visitor has a method per kind of slot value.
+type visitor interface {
+	VisitMarkup(m Markup)
+	VisitTree(t *Tree)
+}
 
-func (t text) HTML() string { return string(t) }
+// Markup is a slot holding escaped markup.
+type Markup string
 
-func (t text) wire(b *bytes.Buffer) error { return encRaw(b, string(t)) }
+func (m Markup) Accept(v visitor) { v.VisitMarkup(m) }
+
+func (Markup) dyn() {}
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
-func Text(v any) Dyn { return text(html.EscapeString(fmt.Sprint(v))) }
+func Text(v any) Markup { return Markup(html.EscapeString(fmt.Sprint(v))) }
 
 // Raw is the slot for markup a caller escaped itself.
-func Raw(s string) Dyn { return text(s) }
+func Raw(s string) Markup { return Markup(s) }
 
 // If is the slot for a boolean attribute: s when the condition holds,
 // nothing otherwise.
-func If(cond bool, s string) Dyn {
+func If(cond bool, s string) Markup {
 	if cond {
-		return text(s)
+		return Markup(s)
 	}
-	return text("")
+	return ""
 }
 
 type Tree struct {
@@ -986,11 +986,11 @@ type Tree struct {
 }
 
 // New creates a new [Tree] with len(statics)-1 dynamic slots, each
-// holding empty text.
+// holding empty markup.
 func New(statics []string) *Tree {
 	dyns := make([]Dyn, len(statics)-1)
 	for i := range dyns {
-		dyns[i] = text("")
+		dyns[i] = Markup("")
 	}
 	return &Tree{Statics: statics, Dyns: dyns}
 }
@@ -1003,93 +1003,65 @@ func (t *Tree) Set(i int, v Dyn) {
 	t.Dyns[i] = v
 }
 
-// HTML is the tree's stitched markup.
-func (t *Tree) HTML() string { return string(t.MarshalHTML()) }
+func (t *Tree) Accept(v visitor) { v.VisitTree(t) }
+
+func (*Tree) dyn() {}
 #+end_src
 
-A slot's value is a =Dyn=: the escaped text of a template's expression, or a tree,
-when a template calls another. Each kind knows how to write its own wire form,
-and compareitself with an older value for the differ. See Events chapter. XXX: Link to the chapter
+A slot's value is a =Dyn=: =Markup=, the escaped text of a template's
+expression, or a tree, when a template calls another. =Dyn= is a sum type
+with a visitor. Each kind accepts a visitor and calls the method for its
+kind, so a reader of a tree handles every kind, or fails to compile when a
+new kind arrives: the stitcher below, the wire encoder of
+[[#tree-wire][The tree on the wire]], and the differ of
+[[file:implementation/EVENTS.org::#event-handling][the event handling chapter]].
+The tree itself knows nothing of the wire or the diff.
 
-The =Dyn= interface has unexported methods, so it's "sealed" in that every kind of
-value lives in this package.
+The =Dyn= interface has an unexported method as well, so it's "sealed" in
+that every kind of value lives in this package.
 
 templ pairs its own two calls, one to render the expression and one to escape
 the result, so =Text= follows the same algorithm, to ensure the output is the
 same. The tree stores dynamic values pre-escaped, in Go's html.EscapeString
 style, exactly as templ's writer emits them; statics pass through verbatim.
-Neither marshaler knows anything about escaping; both concatenate and encode the
-input as is.
+Neither the stitcher nor the wire encoder knows anything about escaping; both
+write the input as is.
 
 MarshalHTML interleaves the statics with the dynamic values into HTML. The
 output is identical to what the template engine renders for the same component
-and state (the dead render).
+and state (the dead render). The stitcher is the first visitor: markup goes
+out as it is, and a nested tree stitches inline.
+
+#+begin_src go :tangle tree/html.go :exports none
+package tree
+
+import "strings"
+#+end_src
 
 #+name: tree-marshalhtml
-#+begin_src go :tangle tree/tree.go :comments org
+#+begin_src go :tangle tree/html.go :comments org
 func (t *Tree) MarshalHTML() []byte {
 	var b strings.Builder
-	for i, s := range t.Statics {
-		b.WriteString(s)
-		if i < len(t.Dyns) {
-			b.WriteString(t.Dyns[i].HTML())
-		}
-	}
+	newStitcher(&b).VisitTree(t)
 	return []byte(b.String())
 }
-#+end_src
 
-MarshalJSON returns the join payload sent over a WebSocket connection.
-Encoding/json's HTML escaping is turned off; the statics and dynamics keep
-their markup exactly as Phoenix sends it.
+// stitcher is the visitor writing a tree's markup, nested trees inline.
+type stitcher struct{ b *strings.Builder }
 
-#+name: tree-marshaljson
-#+begin_src go :tangle tree/tree.go :comments org
-func (t *Tree) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	if err := t.wire(&b); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
-}
+func newStitcher(b *strings.Builder) stitcher { return stitcher{b: b} }
 
-func (t *Tree) wire(b *bytes.Buffer) error {
-	b.WriteString(`{"s":`)
-	if err := encRaw(b, t.Statics); err != nil {
-		return err
-	}
-	for i := range t.Dyns {
-		b.WriteString(`,"`)
-		b.WriteString(strconv.Itoa(i))
-		b.WriteString(`":`)
-		if err := t.Dyns[i].wire(b); err != nil {
-			return err
+func (s stitcher) VisitMarkup(m Markup) { s.b.WriteString(string(m)) }
+
+func (s stitcher) VisitTree(t *Tree) {
+	for i, static := range t.Statics {
+		s.b.WriteString(static)
+		if i < len(t.Dyns) {
+			t.Dyns[i].Accept(s)
 		}
 	}
-	b.WriteByte('}')
-	return nil
-}
-
-func encRaw(b *bytes.Buffer, v any) error {
-	enc := json.NewEncoder(b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return err
-	}
-	b.Truncate(b.Len() - 1) // drop Encode's trailing newline
-	return nil
 }
 #+end_src
-
-The tree's wire shape is the statics under an "s" key and each dynamic value
-under its slot index, and a tree in a slot writes its own rendered map there,
-recursively.
-
-XXX: Phoenix vs live-templ quote just like in WELCOME.org
-The statics hold raw markup, and Phoenix sends that markup
-unescaped. encoding/json escapes angle brackets by default, and any JSON parser
-restores them again, so the escape is semantically harmless, but the bytes are
-not the same. The encoder turns the escaping off.
 
 #+begin_src go :tangle tree/tree_test.go :exports none
 package tree_test
@@ -1120,46 +1092,10 @@ func TestIfIsTheStringOrNothing(t *testing.T) {
 }
 #+end_src
 
-TestMarshalJSONKeepsMarkupRaw checks markup reaches the wire unescaped, as
-Phoenix sends.
-
-#+name: TestMarshalJSONKeepsMarkupRaw
-#+begin_src go :tangle tree/tree_test.go :comments org
-func TestMarshalJSONKeepsMarkupRaw(t *testing.T) {
-	got, err := tree.New([]string{"<div>hi</div>"}).MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"s":["<div>hi</div>"]}`
-	if string(got) != want {
-		t.Fatalf("got %s, want %s", got, want)
-	}
-}
-#+end_src
-
-=tree.New= opens a slot per gap in the statics, and each holds empty text until
-a =Set= call fills it, so a slot nothing set renders as nothing. A slot's value
-is never nil, since =Set= panics on nil, and the marshalers and the differ read
-a slot's value without a check.
-
-TestUnsetSlotMarshalsEmpty checks a slot nothing filled contributes nothing.
-
-#+name: TestUnsetSlotMarshalsEmpty
-#+begin_src go :tangle tree/tree_test.go :comments org
-func TestUnsetSlotMarshalsEmpty(t *testing.T) {
-	tr := tree.New([]string{"<p>", "</p>"})
-	if got := string(tr.MarshalHTML()); got != "<p></p>" {
-		t.Errorf("MarshalHTML gave %q, want %q", got, "<p></p>")
-	}
-	wire, err := tr.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"s":["<p>","</p>"],"0":""}`; string(wire) != want {
-		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
-	}
-}
-#+end_src
+=tree.New= opens a slot per gap in the statics, and each holds empty markup
+until a =Set= call fills it, so a slot nothing set renders as nothing. A
+slot's value is never nil, since =Set= panics on nil, and the visitors read a
+slot's value without a check.
 
 TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
 
@@ -1172,29 +1108,6 @@ func TestSetRejectsNil(t *testing.T) {
 		}
 	}()
 	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
-}
-#+end_src
-
-TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
-and nests under the slot's index on the wire.
-
-#+name: TestTreeInASlotNestsOnTheWire
-#+begin_src go :tangle tree/tree_test.go :comments org
-func TestTreeInASlotNestsOnTheWire(t *testing.T) {
-	inner := tree.New([]string{"<b>", "</b>"})
-	inner.Set(0, tree.Text("hi"))
-	outer := tree.New([]string{"<p>", "</p>"})
-	outer.Set(0, inner)
-	if got, want := string(outer.MarshalHTML()), "<p><b>hi</b></p>"; got != want {
-		t.Errorf("MarshalHTML gave %q, want %q", got, want)
-	}
-	wire, err := outer.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"hi"}}`; string(wire) != want {
-		t.Errorf("MarshalJSON gave %s, want %s", wire, want)
-	}
 }
 #+end_src
 
@@ -1218,7 +1131,7 @@ func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want, got := templ.EscapeString(joined), tree.Text(v).HTML(); got != want {
+	if want, got := templ.EscapeString(joined), string(tree.Text(v)); got != want {
 		t.Errorf("Text(%v) = %q, templ writes %q", v, got, want)
 	}
 }
@@ -1237,6 +1150,86 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 }
 #+end_src
 
+** The tree on the wire
+:PROPERTIES:
+:CUSTOM_ID: tree-wire
+:END:
+
+The tree knows nothing of the wire. Package wire writes it the way Phoenix's
+client reads it: the rendered map, the statics under an "s" key and each
+dynamic value under its slot index, and a tree in a slot as its own rendered
+map under the index, recursively. The encoder is a visitor over the tree's
+kinds, with a buffer and the first error it met.
+
+XXX: Phoenix vs live-templ quote just like in WELCOME.org
+The statics hold raw markup, and Phoenix sends that markup
+unescaped. encoding/json escapes angle brackets by default, and any JSON parser
+restores them again, so the escape is semantically harmless, but the bytes are
+not the same. The encoder turns the escaping off.
+
+#+begin_src go :tangle wire/wire.go :exports none
+package wire
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: wire-rendered
+#+begin_src go :tangle wire/wire.go
+// Rendered writes a tree as the client's rendered map: the statics under
+// "s" and each slot under its index, a nested tree as its own map.
+func Rendered(t *tree.Tree) ([]byte, error) {
+	var b bytes.Buffer
+	e := newEncoder(&b)
+	e.VisitTree(t)
+	return b.Bytes(), e.err
+}
+
+// encoder is the visitor writing JSON, keeping the first error.
+type encoder struct {
+	b   *bytes.Buffer
+	err error
+}
+
+func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b} }
+
+func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
+
+func (e *encoder) VisitTree(t *tree.Tree) {
+	e.b.WriteString(`{"s":`)
+	e.raw(t.Statics)
+	for i, d := range t.Dyns {
+		e.b.WriteString(`,"`)
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d.Accept(e)
+	}
+	e.b.WriteByte('}')
+}
+
+// raw encodes v with encoding/json's HTML escaping off, so markup keeps
+// its bytes.
+func (e *encoder) raw(v any) {
+	if e.err != nil {
+		return
+	}
+	enc := json.NewEncoder(e.b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		e.err = err
+		return
+	}
+	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
+}
+#+end_src
+
 The tree does not fill the payload slot by itself. In a join reply the payload
 is the status envelope, its response field is {"rendered": <tree>,
 "liveview_version": ...}, and the tree is the value under rendered. The captured
@@ -1247,11 +1240,83 @@ frames in The join chapter show the nesting verbatim.
 #+caption: A captured statics-only payload: the tree inside the reply envelope.
 [[file:book/diagrams/treewire.svg]]
 
-TestMarshalAgreeWithHTML checks both marshalers agree, or the join mutates.
+#+begin_src go :tangle wire/wire_test.go :exports none
+package wire_test
 
-#+name: TestMarshalAgreeWithHTML
-#+begin_src go :tangle tree/tree_test.go :comments org
-func TestMarshalAgreeWithHTML(t *testing.T) {
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+TestRenderedKeepsMarkupRaw checks markup reaches the wire unescaped, as
+Phoenix sends.
+
+#+name: TestRenderedKeepsMarkupRaw
+#+begin_src go :tangle wire/wire_test.go :comments org
+func TestRenderedKeepsMarkupRaw(t *testing.T) {
+	got, err := wire.Rendered(tree.New([]string{"<div>hi</div>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<div>hi</div>"]}`
+	if string(got) != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+#+end_src
+
+TestUnsetSlotRendersEmpty checks a slot nothing filled contributes nothing,
+in the markup and on the wire.
+
+#+name: TestUnsetSlotRendersEmpty
+#+begin_src go :tangle wire/wire_test.go :comments org
+func TestUnsetSlotRendersEmpty(t *testing.T) {
+	tr := tree.New([]string{"<p>", "</p>"})
+	if got := string(tr.MarshalHTML()); got != "<p></p>" {
+		t.Errorf("MarshalHTML gave %q, want %q", got, "<p></p>")
+	}
+	rendered, err := wire.Rendered(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":""}`; string(rendered) != want {
+		t.Errorf("Rendered gave %s, want %s", rendered, want)
+	}
+}
+#+end_src
+
+TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
+and nests under the slot's index on the wire.
+
+#+name: TestTreeInASlotNestsOnTheWire
+#+begin_src go :tangle wire/wire_test.go :comments org
+func TestTreeInASlotNestsOnTheWire(t *testing.T) {
+	inner := tree.New([]string{"<b>", "</b>"})
+	inner.Set(0, tree.Text("hi"))
+	outer := tree.New([]string{"<p>", "</p>"})
+	outer.Set(0, inner)
+	if got, want := string(outer.MarshalHTML()), "<p><b>hi</b></p>"; got != want {
+		t.Errorf("MarshalHTML gave %q, want %q", got, want)
+	}
+	rendered, err := wire.Rendered(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"hi"}}`; string(rendered) != want {
+		t.Errorf("Rendered gave %s, want %s", rendered, want)
+	}
+}
+#+end_src
+
+TestRenderedAgreesWithHTML checks the wire and the markup agree, or the join
+mutates.
+
+#+name: TestRenderedAgreesWithHTML
+#+begin_src go :tangle wire/wire_test.go :comments org
+func TestRenderedAgreesWithHTML(t *testing.T) {
 	tests := []struct {
 		name    string
 		statics []string
@@ -1276,12 +1341,12 @@ func TestMarshalAgreeWithHTML(t *testing.T) {
 			if string(html) != tc.html {
 				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
 			}
-			wire, err := tr.MarshalJSON()
+			rendered, err := wire.Rendered(tr)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(wire) != tc.wire {
-				t.Errorf("MarshalJSON: got %s, want %s", wire, tc.wire)
+			if string(rendered) != tc.wire {
+				t.Errorf("Rendered: got %s, want %s", rendered, tc.wire)
 			}
 		})
 	}

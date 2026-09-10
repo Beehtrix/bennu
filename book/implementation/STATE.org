@@ -90,9 +90,9 @@ import (
 	"net/url"
 	"runtime/debug"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -144,7 +144,7 @@ func New(p Page) *Interpreter {
 // Handle consumes one message and returns the frames to write, plus
 // whether the process is now dead: crashed, or closed. A panic outside
 // join and event crashes the process too.
-func (s *Interpreter) Handle(m message.Msg) (out []channel.Frame, ended bool) {
+func (s *Interpreter) Handle(m message.Msg) (out []wire.Frame, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
@@ -178,10 +178,10 @@ client's last tree, and that tree lives here.
 #+name: interp-join
 #+begin_src go :tangle interpreter/interpreter.go
 // join runs the connected mount and replies {rendered, liveview_version}.
-func (s *Interpreter) join(j message.Join) []channel.Frame {
+func (s *Interpreter) join(j message.Join) []wire.Frame {
 	s.joinRef = j.JoinRef
-	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
-	var out []channel.Frame
+	f := wire.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
+	var out []wire.Frame
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -201,11 +201,11 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 			return err
 		}
 		s.tree = t
-		wire, err := t.MarshalJSON()
+		payload, err := wire.Rendered(t)
 		if err != nil {
 			return err
 		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, wire, liveviewVersion)))
+		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, payload, liveviewVersion)))
 		return nil
 	})
 	if err != nil {
@@ -291,10 +291,10 @@ with backoff, a fresh mount, and a full reload if crashes persist.
 #+begin_src go :tangle interpreter/interpreter.go
 // crash logs the reason, cancels the process's context, and pushes
 // phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
+func (s *Interpreter) crash(topic, during string, err error) []wire.Frame {
 	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
 	s.cancel()
-	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+	return []wire.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -482,16 +482,16 @@ import (
 	"log"
 	"sync"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/wire"
 )
 
 // Socket is what native needs from the connection's owner: a single
 // serialized writer for frames. It stays on the connection's node; only
 // messages and frames cross nodes.
 type Socket interface {
-	WriteFrame(channel.Frame) error
+	WriteFrame(wire.Frame) error
 }
 #+end_src
 
@@ -657,11 +657,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
@@ -761,11 +761,11 @@ func registry(id string, ps ...*page) native.BootFn {
 // sink captures written frames; err makes every write fail.
 type sink struct {
 	mu     sync.Mutex
-	frames []channel.Frame
+	frames []wire.Frame
 	err    error
 }
 
-func (w *sink) WriteFrame(f channel.Frame) error {
+func (w *sink) WriteFrame(f wire.Frame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err != nil {
@@ -775,10 +775,10 @@ func (w *sink) WriteFrame(f channel.Frame) error {
 	return nil
 }
 
-func (w *sink) written() []channel.Frame {
+func (w *sink) written() []wire.Frame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return append([]channel.Frame(nil), w.frames...)
+	return append([]wire.Frame(nil), w.frames...)
 }
 
 func newConn(t *testing.T, boot native.BootFn, s native.Socket) *native.Conn {

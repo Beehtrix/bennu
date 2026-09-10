@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 
 // page is a scripted interpreter.Page: it records its joins and the Ctx
@@ -109,11 +109,11 @@ func registry(id string, ps ...*page) native.BootFn {
 // sink captures written frames; err makes every write fail.
 type sink struct {
 	mu     sync.Mutex
-	frames []channel.Frame
+	frames []wire.Frame
 	err    error
 }
 
-func (w *sink) WriteFrame(f channel.Frame) error {
+func (w *sink) WriteFrame(f wire.Frame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err != nil {
@@ -123,10 +123,10 @@ func (w *sink) WriteFrame(f channel.Frame) error {
 	return nil
 }
 
-func (w *sink) written() []channel.Frame {
+func (w *sink) written() []wire.Frame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return append([]channel.Frame(nil), w.frames...)
+	return append([]wire.Frame(nil), w.frames...)
 }
 
 func newConn(t *testing.T, boot native.BootFn, s native.Socket) *native.Conn {

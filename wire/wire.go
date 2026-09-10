@@ -1,0 +1,84 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package wire
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/bilus/live-templ/tree"
+)
+
+// Rendered writes a tree as the client's rendered map: the statics under
+// "s" and each slot under its index, a nested tree as its own map.
+func Rendered(t *tree.Tree) ([]byte, error) {
+	var b bytes.Buffer
+	e := newEncoder(&b)
+	e.VisitTree(t)
+	return b.Bytes(), e.err
+}
+
+// encoder is the visitor writing JSON, keeping the first error.
+type encoder struct {
+	b   *bytes.Buffer
+	err error
+}
+
+func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b} }
+
+func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
+
+func (e *encoder) VisitTree(t *tree.Tree) {
+	e.b.WriteString(`{"s":`)
+	e.raw(t.Statics)
+	for i, d := range t.Dyns {
+		e.b.WriteString(`,"`)
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d.Accept(e)
+	}
+	e.b.WriteByte('}')
+}
+
+// raw encodes v with encoding/json's HTML escaping off, so markup keeps
+// its bytes.
+func (e *encoder) raw(v any) {
+	if e.err != nil {
+		return
+	}
+	enc := json.NewEncoder(e.b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		e.err = err
+		return
+	}
+	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
+}
+
+// Diff writes the changed slots with their markup raw, a nested tree's
+// diff under its slot's index.
+func Diff(d tree.Diff) ([]byte, error) {
+	var b bytes.Buffer
+	e := newEncoder(&b)
+	e.VisitDiff(d)
+	return b.Bytes(), e.err
+}
+
+func (e *encoder) VisitValue(d tree.Dyn) { d.Accept(e) }
+
+func (e *encoder) VisitDiff(d tree.Diff) {
+	e.b.WriteByte('{')
+	for n, i := range slices.Sorted(maps.Keys(d)) {
+		if n > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d[i].AcceptChange(e)
+	}
+	e.b.WriteByte('}')
+}

@@ -15,7 +15,7 @@ func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want, got := templ.EscapeString(joined), tree.Text(v).HTML(); got != want {
+	if want, got := templ.EscapeString(joined), string(tree.Text(v)); got != want {
 		t.Errorf("Text(%v) = %q, templ writes %q", v, got, want)
 	}
 }

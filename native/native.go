@@ -9,16 +9,16 @@ import (
 	"log"
 	"sync"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/wire"
 )
 
 // Socket is what native needs from the connection's owner: a single
 // serialized writer for frames. It stays on the connection's node; only
 // messages and frames cross nodes.
 type Socket interface {
-	WriteFrame(channel.Frame) error
+	WriteFrame(wire.Frame) error
 }
 
 // mailboxSize bounds one process's buffered messages.

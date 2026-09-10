@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"runtime/debug"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -53,7 +53,7 @@ func New(p Page) *Interpreter {
 // Handle consumes one message and returns the frames to write, plus
 // whether the process is now dead: crashed, or closed. A panic outside
 // join and event crashes the process too.
-func (s *Interpreter) Handle(m message.Msg) (out []channel.Frame, ended bool) {
+func (s *Interpreter) Handle(m message.Msg) (out []wire.Frame, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
@@ -75,10 +75,10 @@ func (s *Interpreter) Handle(m message.Msg) (out []channel.Frame, ended bool) {
 }
 
 // join runs the connected mount and replies {rendered, liveview_version}.
-func (s *Interpreter) join(j message.Join) []channel.Frame {
+func (s *Interpreter) join(j message.Join) []wire.Frame {
 	s.joinRef = j.JoinRef
-	f := channel.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
-	var out []channel.Frame
+	f := wire.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
+	var out []wire.Frame
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -98,11 +98,11 @@ func (s *Interpreter) join(j message.Join) []channel.Frame {
 			return err
 		}
 		s.tree = t
-		wire, err := t.MarshalJSON()
+		payload, err := wire.Rendered(t)
 		if err != nil {
 			return err
 		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, wire, liveviewVersion)))
+		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, payload, liveviewVersion)))
 		return nil
 	})
 	if err != nil {
@@ -127,10 +127,10 @@ func checkClientURL(token *url.URL, client string) error {
 
 // crash logs the reason, cancels the process's context, and pushes
 // phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []channel.Frame {
+func (s *Interpreter) crash(topic, during string, err error) []wire.Frame {
 	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
 	s.cancel()
-	return []channel.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+	return []wire.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -153,9 +153,9 @@ func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 
 // event runs the handler the event names and answers with the slots whose
 // values changed.
-func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
-	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	var out []channel.Frame
+func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
+	f := wire.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+	var out []wire.Frame
 	err := guard(func() error {
 		e, err := decodeEvent(m.Payload)
 		if err != nil {
@@ -175,11 +175,11 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 			return err
 		}
 		s.tree = next
-		wire, err := d.MarshalJSON()
+		payload, err := wire.Diff(d)
 		if err != nil {
 			return err
 		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, wire)))
+		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, payload)))
 		return nil
 	})
 	if err != nil {

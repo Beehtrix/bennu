@@ -3,85 +3,87 @@
 package tree
 
 import (
-	"bytes"
 	"errors"
-	"maps"
 	"slices"
-	"strconv"
 )
 
 // Diff holds the dynamic slots that changed between two renders of one
 // page, by slot index.
-type Diff struct {
-	slots map[int]change
+type Diff map[int]Change
+
+// Change is a diff's value for a slot: the slot's new value, or a nested
+// tree's own diff.
+type Change interface {
+	// AcceptChange calls the visitor's method for the change's kind.
+	AcceptChange(v changeVisitor)
+	change()
 }
 
-// change is a diff's value for a slot.
-type change interface{ wire(b *bytes.Buffer) error }
+// changeVisitor has a method per kind of change.
+type changeVisitor interface {
+	VisitValue(d Dyn)
+	VisitDiff(d Diff)
+}
 
-var zeroDiff Diff
+func (m Markup) AcceptChange(v changeVisitor) { v.VisitValue(m) }
+
+func (Markup) change() {}
+
+func (t *Tree) AcceptChange(v changeVisitor) { v.VisitValue(t) }
+
+func (*Tree) change() {}
+
+func (d Diff) AcceptChange(v changeVisitor) { v.VisitDiff(d) }
+
+func (Diff) change() {}
 
 // Compare returns the slots whose values changed from old to new. Both
 // trees must have the same statics, nested trees included.
 func Compare(old, new *Tree) (Diff, error) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return zeroDiff, errors.New("tree: statics changed between renders")
+		return nil, errors.New("tree: statics changed between renders")
 	}
-	d := Diff{slots: map[int]change{}}
+	d := Diff{}
 	for i, dyn := range new.Dyns {
-		c, err := dyn.compare(old.Dyns[i])
-		if err != nil {
-			return zeroDiff, err
+		c := newComparer(old.Dyns[i])
+		dyn.Accept(c)
+		if c.err != nil {
+			return nil, c.err
 		}
-		if c != nil {
-			d.slots[i] = c
+		if c.change != nil {
+			d[i] = c.change
 		}
 	}
 	return d, nil
 }
 
-func (t text) compare(old Dyn) (change, error) {
-	if old == t {
-		return nil, nil
-	}
-	return t, nil
+// comparer is the visitor finding a new value's change since old.
+type comparer struct {
+	old    Dyn
+	change Change
+	err    error
 }
 
-func (t *Tree) compare(old Dyn) (change, error) {
-	oldTree, ok := old.(*Tree)
+func newComparer(old Dyn) *comparer { return &comparer{old: old} }
+
+func (c *comparer) VisitMarkup(m Markup) {
+	if c.old != m {
+		c.change = m
+	}
+}
+
+func (c *comparer) VisitTree(t *Tree) {
+	oldTree, ok := c.old.(*Tree)
 	if !ok {
-		return t, nil
+		c.change = t
+		return
 	}
 	sub, err := Compare(oldTree, t)
-	if err != nil || len(sub.slots) == 0 {
-		return nil, err
+	if err != nil {
+		c.err = err
+		return
 	}
-	return sub, nil
-}
-
-// MarshalJSON writes the changed slots with their markup raw, the way
-// the join payload writes dynamics.
-func (d Diff) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	if err := d.wire(&b); err != nil {
-		return nil, err
+	if len(sub) > 0 {
+		c.change = sub
 	}
-	return b.Bytes(), nil
-}
-
-func (d Diff) wire(b *bytes.Buffer) error {
-	b.WriteByte('{')
-	for n, i := range slices.Sorted(maps.Keys(d.slots)) {
-		if n > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteByte('"')
-		b.WriteString(strconv.Itoa(i))
-		b.WriteString(`":`)
-		if err := d.slots[i].wire(b); err != nil {
-			return err
-		}
-	}
-	b.WriteByte('}')
-	return nil
 }

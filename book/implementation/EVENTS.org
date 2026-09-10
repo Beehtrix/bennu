@@ -94,9 +94,9 @@ reaches no handler, and the client rejoins. livetempl does the same.
 #+begin_src go :tangle interpreter/interpreter.go
 // event runs the handler the event names and answers with the slots whose
 // values changed.
-func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
-	f := channel.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	var out []channel.Frame
+func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
+	f := wire.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
+	var out []wire.Frame
 	err := guard(func() error {
 		e, err := decodeEvent(m.Payload)
 		if err != nil {
@@ -116,11 +116,11 @@ func (s *Interpreter) event(m message.ClientEvent) []channel.Frame {
 			return err
 		}
 		s.tree = next
-		wire, err := d.MarshalJSON()
+		payload, err := wire.Diff(d)
 		if err != nil {
 			return err
 		}
-		out = append(out, channel.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, wire)))
+		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, payload)))
 		return nil
 	})
 	if err != nil {
@@ -919,105 +919,136 @@ the counter after one +, that is one slot: ={"0": "1"}=.
 package tree
 
 import (
-	"bytes"
 	"errors"
-	"maps"
 	"slices"
-	"strconv"
 )
 #+end_src
 
-Compare walks the dynamics by index and asks each slot's value for its change
-since the older render. Text is its own change when it differs. A tree
-compares itself with the older tree through Compare, so a nested tree's diff is
-that tree's own, and left out when no slot in it changed, so a nested template
-with the same render costs nothing on the wire.
+Compare walks the dynamics by index and visits each new value with the older
+one in hand. Markup is its own change when it differs. A tree compares itself
+with the older tree through Compare, so a nested tree's diff is that tree's
+own, and left out when no slot in it changed, so a nested template with the
+same render costs nothing on the wire. A diff's value for a slot is a
+=Change=, a sum type like =Dyn=: the slot's new value, sent whole, or a nested
+diff, and a change visitor reads one kind at a time.
 
 #+name: tree-compare
 #+begin_src go :tangle tree/diff.go
 // Diff holds the dynamic slots that changed between two renders of one
 // page, by slot index.
-type Diff struct {
-	slots map[int]change
+type Diff map[int]Change
+
+// Change is a diff's value for a slot: the slot's new value, or a nested
+// tree's own diff.
+type Change interface {
+	// AcceptChange calls the visitor's method for the change's kind.
+	AcceptChange(v changeVisitor)
+	change()
 }
 
-// change is a diff's value for a slot.
-type change interface{ wire(b *bytes.Buffer) error }
+// changeVisitor has a method per kind of change.
+type changeVisitor interface {
+	VisitValue(d Dyn)
+	VisitDiff(d Diff)
+}
 
-var zeroDiff Diff
+func (m Markup) AcceptChange(v changeVisitor) { v.VisitValue(m) }
+
+func (Markup) change() {}
+
+func (t *Tree) AcceptChange(v changeVisitor) { v.VisitValue(t) }
+
+func (*Tree) change() {}
+
+func (d Diff) AcceptChange(v changeVisitor) { v.VisitDiff(d) }
+
+func (Diff) change() {}
 
 // Compare returns the slots whose values changed from old to new. Both
 // trees must have the same statics, nested trees included.
 func Compare(old, new *Tree) (Diff, error) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return zeroDiff, errors.New("tree: statics changed between renders")
+		return nil, errors.New("tree: statics changed between renders")
 	}
-	d := Diff{slots: map[int]change{}}
+	d := Diff{}
 	for i, dyn := range new.Dyns {
-		c, err := dyn.compare(old.Dyns[i])
-		if err != nil {
-			return zeroDiff, err
+		c := newComparer(old.Dyns[i])
+		dyn.Accept(c)
+		if c.err != nil {
+			return nil, c.err
 		}
-		if c != nil {
-			d.slots[i] = c
+		if c.change != nil {
+			d[i] = c.change
 		}
 	}
 	return d, nil
 }
 
-func (t text) compare(old Dyn) (change, error) {
-	if old == t {
-		return nil, nil
-	}
-	return t, nil
+// comparer is the visitor finding a new value's change since old.
+type comparer struct {
+	old    Dyn
+	change Change
+	err    error
 }
 
-func (t *Tree) compare(old Dyn) (change, error) {
-	oldTree, ok := old.(*Tree)
+func newComparer(old Dyn) *comparer { return &comparer{old: old} }
+
+func (c *comparer) VisitMarkup(m Markup) {
+	if c.old != m {
+		c.change = m
+	}
+}
+
+func (c *comparer) VisitTree(t *Tree) {
+	oldTree, ok := c.old.(*Tree)
 	if !ok {
-		return t, nil
+		c.change = t
+		return
 	}
 	sub, err := Compare(oldTree, t)
-	if err != nil || len(sub.slots) == 0 {
-		return nil, err
+	if err != nil {
+		c.err = err
+		return
 	}
-	return sub, nil
+	if len(sub) > 0 {
+		c.change = sub
+	}
 }
 #+end_src
 
-The encoding mirrors the join payload's dynamics: keys are slot indexes, values
-keep their markup raw, and the keys come out sorted, so the same diff always
-encodes to the same bytes (map's key order is non-deterministic). A nested
-tree's diff encodes under its slot's index the same way, where the join payload
-put the tree itself.
+The wire writes a diff the way it writes the join payload's dynamics: keys are
+slot indexes, values keep their markup raw, and the keys come out sorted, so
+the same diff always encodes to the same bytes (map's key order is
+non-deterministic). A nested tree's diff encodes under its slot's index the
+same way, where the join payload put the tree itself. The encoder of
+[[file:implementation/JOIN.org::#tree-wire][The tree on the wire]] is the
+change visitor too.
 
-#+name: tree-diff-marshal
-#+begin_src go :tangle tree/diff.go
-// MarshalJSON writes the changed slots with their markup raw, the way
-// the join payload writes dynamics.
-func (d Diff) MarshalJSON() ([]byte, error) {
+#+name: wire-diff
+#+begin_src go :tangle wire/wire.go
+// Diff writes the changed slots with their markup raw, a nested tree's
+// diff under its slot's index.
+func Diff(d tree.Diff) ([]byte, error) {
 	var b bytes.Buffer
-	if err := d.wire(&b); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	e := newEncoder(&b)
+	e.VisitDiff(d)
+	return b.Bytes(), e.err
 }
 
-func (d Diff) wire(b *bytes.Buffer) error {
-	b.WriteByte('{')
-	for n, i := range slices.Sorted(maps.Keys(d.slots)) {
+func (e *encoder) VisitValue(d tree.Dyn) { d.Accept(e) }
+
+func (e *encoder) VisitDiff(d tree.Diff) {
+	e.b.WriteByte('{')
+	for n, i := range slices.Sorted(maps.Keys(d)) {
 		if n > 0 {
-			b.WriteByte(',')
+			e.b.WriteByte(',')
 		}
-		b.WriteByte('"')
-		b.WriteString(strconv.Itoa(i))
-		b.WriteString(`":`)
-		if err := d.slots[i].wire(b); err != nil {
-			return err
-		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d[i].AcceptChange(e)
 	}
-	b.WriteByte('}')
-	return nil
+	e.b.WriteByte('}')
 }
 #+end_src
 
@@ -1029,60 +1060,6 @@ import (
 
 	"github.com/bilus/live-templ/tree"
 )
-#+end_src
-
-TestCompareEncodesOnlyChangedSlots checks a diff holds the changed slots
-alone, raw and in index order.
-
-#+name: TestCompareEncodesOnlyChangedSlots
-#+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
-	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	old.Set(0, tree.Raw("1"))
-	old.Set(1, tree.Raw("same"))
-	old.Set(2, tree.Raw("z"))
-	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
-	next.Set(0, tree.Raw("<b>2</b>"))
-	next.Set(1, tree.Raw("same"))
-	next.Set(2, tree.Raw("zz"))
-
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := d.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"0":"<b>2</b>","2":"zz"}`; string(got) != want {
-		t.Fatalf("diff encoded %s, want %s", got, want)
-	}
-}
-#+end_src
-
-TestCompareEqualTreesEncodeEmpty checks the diff of identical render trees
-encodes as the empty object.
-
-#+name: TestCompareEqualTreesEncodeEmpty
-#+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
-	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, tree.Raw("1"))
-	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, tree.Raw("1"))
-
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := d.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "{}" {
-		t.Fatalf("equal trees encoded %s, want {}", got)
-	}
-}
 #+end_src
 
 TestCompareRejectsChangedStatics checks a diff of render trees with different
@@ -1102,11 +1079,93 @@ func TestCompareRejectsChangedStatics(t *testing.T) {
 }
 #+end_src
 
+TestCompareRejectsChangedStaticsInATree checks a nested tree's statics are
+held to the same rule as the page's.
+
+#+name: TestCompareRejectsChangedStaticsInATree
+#+begin_src go :tangle tree/diff_test.go :comments org
+func TestCompareRejectsChangedStaticsInATree(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.New([]string{"<b></b>"}))
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, tree.New([]string{"<i></i>"}))
+
+	if _, err := tree.Compare(old, next); err == nil {
+		t.Fatal("Compare accepted changed statics in a nested tree")
+	}
+}
+#+end_src
+
+#+begin_src go :tangle wire/diff_test.go :exports none
+package wire_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+TestCompareEncodesOnlyChangedSlots checks a diff holds the changed slots
+alone, raw and in index order.
+
+#+name: TestCompareEncodesOnlyChangedSlots
+#+begin_src go :tangle wire/diff_test.go :comments org
+func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	old.Set(0, tree.Raw("1"))
+	old.Set(1, tree.Raw("same"))
+	old.Set(2, tree.Raw("z"))
+	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	next.Set(0, tree.Raw("<b>2</b>"))
+	next.Set(1, tree.Raw("same"))
+	next.Set(2, tree.Raw("zz"))
+
+	d, err := tree.Compare(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wire.Diff(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":"<b>2</b>","2":"zz"}`; string(got) != want {
+		t.Fatalf("diff encoded %s, want %s", got, want)
+	}
+}
+#+end_src
+
+TestCompareEqualTreesEncodeEmpty checks the diff of identical render trees
+encodes as the empty object.
+
+#+name: TestCompareEqualTreesEncodeEmpty
+#+begin_src go :tangle wire/diff_test.go :comments org
+func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.Raw("1"))
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, tree.Raw("1"))
+
+	d, err := tree.Compare(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wire.Diff(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "{}" {
+		t.Fatalf("equal trees encoded %s, want {}", got)
+	}
+}
+#+end_src
+
 TestCompareNestsATreesDiff checks a changed slot inside a nested tree arrives
 under the outer slot's index, and an unchanged nested tree is absent.
 
 #+name: TestCompareNestsATreesDiff
-#+begin_src go :tangle tree/diff_test.go :comments org
+#+begin_src go :tangle wire/diff_test.go :comments org
 func TestCompareNestsATreesDiff(t *testing.T) {
 	page := func(left, right string) *tree.Tree {
 		p := tree.New([]string{"<p>", "", "</p>"})
@@ -1121,29 +1180,12 @@ func TestCompareNestsATreesDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := d.MarshalJSON()
+	got, err := wire.Diff(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := `{"1":{"0":"3"}}`; string(got) != want {
 		t.Fatalf("diff encoded %s, want %s", got, want)
-	}
-}
-#+end_src
-
-TestCompareRejectsChangedStaticsInATree checks a nested tree's statics are
-held to the same rule as the page's.
-
-#+name: TestCompareRejectsChangedStaticsInATree
-#+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareRejectsChangedStaticsInATree(t *testing.T) {
-	old := tree.New([]string{"<p>", "</p>"})
-	old.Set(0, tree.New([]string{"<b></b>"}))
-	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, tree.New([]string{"<i></i>"}))
-
-	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted changed statics in a nested tree")
 	}
 }
 #+end_src

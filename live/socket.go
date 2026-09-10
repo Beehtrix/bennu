@@ -12,10 +12,10 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/channel"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 
 // upgrader turns a request into a WebSocket connection.
@@ -46,7 +46,7 @@ func (app App) Socket() (string, http.Handler) {
 			if err != nil {
 				return
 			}
-			var f channel.Frame
+			var f wire.Frame
 			if err := json.Unmarshal(data, &f); err != nil {
 				log.Printf("bad frame: %v", err)
 				return
@@ -58,7 +58,7 @@ func (app App) Socket() (string, http.Handler) {
 					// an unanswerable join is the client's problem; the socket stays up
 					// and the reply says nothing
 					log.Println("join:", err)
-					if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+					if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 						return
 					}
 					continue
@@ -68,13 +68,13 @@ func (app App) Socket() (string, http.Handler) {
 					PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 				})
 			case f.Topic == "phoenix":
-			if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 			        return
 			}
 		
 			case f.Event == "phx_leave":
 				procs.CloseSession(f.Topic)
-				if err := sock.WriteFrame(channel.Reply(f, empty)); err != nil {
+				if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 					return
 				}
 		    default:
@@ -94,7 +94,7 @@ type wsWriter struct {
 }
 
 // WriteFrame encodes f and writes it as one text message.
-func (w *wsWriter) WriteFrame(f channel.Frame) error {
+func (w *wsWriter) WriteFrame(f wire.Frame) error {
 	out, err := json.Marshal(f)
 	if err != nil {
 		return err

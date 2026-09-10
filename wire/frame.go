@@ -1,8 +1,8 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package channel defines the Phoenix Channels v2 support: five element JSON
-// arrays of join_ref, ref, topic, event, and payload.
-package channel
+// Package wire is what Phoenix's client reads and writes: frames, and the
+// rendered tree and diff inside them.
+package wire
 
 import (
 	"encoding/json"

@@ -1,12 +1,12 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package channel_test
+package wire_test
 
 import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/channel"
+	"github.com/bilus/live-templ/wire"
 )
 
 // TestFrameRoundTrip checks decode then encode returns the original bytes.
@@ -22,7 +22,7 @@ func TestFrameRoundTrip(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var f channel.Frame
+			var f wire.Frame
 			if err := json.Unmarshal([]byte(tc.wire), &f); err != nil {
 				t.Fatal(err)
 			}
@@ -39,14 +39,14 @@ func TestFrameRoundTrip(t *testing.T) {
 
 // TestHeartbeatRoundTrip checks an empty join_ref stays null on the wire.
 func TestHeartbeatRoundTrip(t *testing.T) {
-	var f channel.Frame
+	var f wire.Frame
 	if err := json.Unmarshal([]byte(`[null,"12","phoenix","heartbeat",{}]`), &f); err != nil {
 		t.Fatal(err)
 	}
 	if f.JoinRef != "" || f.Ref != "12" || f.Topic != "phoenix" || f.Event != "heartbeat" {
 		t.Fatalf("decoded %+v", f)
 	}
-	out, err := json.Marshal(channel.Reply(f, json.RawMessage(`{}`)))
+	out, err := json.Marshal(wire.Reply(f, json.RawMessage(`{}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 
 // TestServerPushHasNullRef checks a push is not marked as a reply.
 func TestServerPushHasNullRef(t *testing.T) {
-	f := channel.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
+	f := wire.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
 		Payload: json.RawMessage(`{"0":"1"}`)}
 	out, err := json.Marshal(f)
 	if err != nil {
