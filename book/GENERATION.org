@@ -1981,7 +1981,20 @@ with the template's name in the error when the template does not have the
 parameter.
 
 The receiver is the state parameter under its own name and type. Each case
-quotes the id and copies the state argument.
+quotes the id and copies the state argument. For the one call above, livegen
+writes this:
+
+#+caption: A page state's DispatchTarget for one nested instance
+#+begin_src go :tangle no
+// DispatchTarget is the nested instance an id names, for the dispatch walk.
+func (b *board) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	}
+	return nil, false
+}
+#+end_src
 
 #+name: livegen-generate-dispatch-target
 #+begin_src go :tangle generator/live.go
@@ -2323,6 +2336,48 @@ them.
 
 *** Writing an entry
 
+An entry without steps is the page's own handler, as the counter's table has
+it: the receiver is the page's state, and the ctx goes to the method as it
+came.
+
+#+caption: The counter's entry for Inc, without steps
+#+begin_src go :tangle no
+		"Inc": func(lv live.Ctx, _ live.Event) error {
+			c.Inc(lv)
+			return nil
+		},
+#+end_src
+
+The same handler on a nested instance gets one step. The step declares the
+instance under the callee's own parameter name, and the call goes to that
+local, with the ctx for the id:
+
+#+caption: The board's entry for the left cell's Inc, with one step
+#+begin_src go :tangle no
+		"Left:Inc": func(lv live.Ctx, _ live.Event) error {
+			c := &b.Left
+			c.Inc(lv.WithID("Left"))
+			return nil
+		},
+#+end_src
+
+Without that entry the same click goes through the walk. =dispatch=, from the
+event handling chapter, misses the full name in the board's table and hands
+the event to =dispatchNested=, which reaches the cell through
+=DispatchTarget= and runs =Inc= from the cell's own table.
+
+#+caption: dispatch, from the event handling chapter
+#+begin_src go :tangle no
+// dispatch runs the entry the event's name has in the page's table, or
+// the handler of the nested instance the name leads to.
+func dispatch(lv Ctx, state any, e Event) error {
+	if handler, ok := entry(state, e.Name); ok {
+		return handler(lv, e)
+	}
+	return dispatchNested(lv, state, e)
+}
+#+end_src
+
 =generateDispatchEntry= writes both kinds of entry, with empty steps for the
 page's own handlers. It reads the handler's parameters from the event first.
 Then, per step, it declares the step's state under the step's parameter
@@ -2605,6 +2660,173 @@ func TestInliningStopsAtACycle(t *testing.T) {
 		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
 	}
 }
+#+end_src
+
+Those two tests show the generator's side of a callee it cannot read. The
+walk page of the e2e tests shows the runtime's side with generated code: its
+one call names =handPanel=, a component written by hand in a Go file, so
+=packageTemplates= never sees a template for it, the page's table gets no
+entry, and a click walks through the generated =DispatchTarget= to the
+hand's own table.
+
+#+name: walk-templ
+#+begin_src go :tangle e2e/support/walk.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ walkPage(lv live.Ctx, w *walk) {
+	<div id="walk">
+		@handPanel(lv.WithID("Hand"), &w.Hand)
+	</div>
+}
+#+end_src
+
+The hand's component renders its own tree's markup, so the dead render and
+the tree agree by construction, and its table and tree rendering function
+are written as livegen would write them.
+
+#+name: walk-state
+#+begin_src go :tangle e2e/support/walk.go
+package main
+
+import (
+	"context"
+	"io"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// hand is a nested instance's state whose component is written by hand,
+// so livegen inlines nothing for it.
+type hand struct {
+	Count int
+}
+
+func (h *hand) Inc(lv live.Ctx) { h.Count++ }
+
+// DispatchTable is written by hand, as livegen would write it.
+func (h *hand) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"Inc": func(lv live.Ctx, _ live.Event) error {
+			h.Inc(lv)
+			return nil
+		},
+	}
+}
+
+// handPanelTree is the tree rendering function livegen would write.
+func handPanelTree(lv live.Ctx, h *hand) (*tree.Tree, error) {
+	t := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
+	t.Set(0, tree.Text(h.Count))
+	t.Set(1, tree.Text(live.On(lv, h.Inc)))
+	return t, nil
+}
+
+// handPanel renders the tree's markup.
+func handPanel(lv live.Ctx, h *hand) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		t, err := handPanelTree(lv, h)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(t.MarshalHTML())
+		return err
+	})
+}
+
+// walk is the page state: the hand under the id Hand.
+type walk struct {
+	Hand hand
+}
+
+func mountWalk(live.Ctx) (*walk, error) {
+	return &walk{}, nil
+}
+
+func walkComponent(lv live.Ctx, w *walk) live.Component {
+	return live.MustComponent(live.NewComponent(
+		walkPage(lv, w).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return walkPageTree(lv, w)
+		},
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/walk_test.go :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/live"
+)
+#+end_src
+
+TestWalkPageHasNoTable checks the generated page state has =DispatchTarget=
+and no table, so an event to the hand walks.
+
+#+name: TestWalkPageHasNoTable
+#+begin_src go :tangle e2e/support/walk_test.go :comments org
+func TestWalkPageHasNoTable(t *testing.T) {
+	var state any = &walk{}
+	if _, ok := state.(interface{ DispatchTable() live.DispatchTable }); ok {
+		t.Fatal("the walk page has a table, so nothing walks")
+	}
+	if _, ok := state.(interface{ DispatchTarget(string) (any, bool) }); !ok {
+		t.Fatal("the walk page has no DispatchTarget")
+	}
+}
+#+end_src
+
+TestWalkTreeMatchesRender checks the page's tree stitches to templ's render,
+with the hand's markup inside.
+
+#+name: TestWalkTreeMatchesRender
+#+begin_src go :tangle e2e/support/walk_test.go :comments org
+func TestWalkTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/walk", &url.URL{Path: "/walk"}, nil, false)
+	w := &walk{Hand: hand{Count: 3}}
+	var b strings.Builder
+	if err := walkPage(lv, w).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := walkPageTree(lv, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+}
+#+end_src
+
+The spec clicks the hand's button and checks the count moves, which only the
+walk can do here.
+
+#+name: walk-spec
+#+begin_src js :tangle e2e/tests/walk.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The hand's component is written by hand, so livegen inlined nothing and
+// the click reaches the hand through the generated DispatchTarget.
+test('walk: a click reaches a nested instance through the walk', async ({ page }) => {
+  const resp = await page.goto('/walk');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand:Inc');
+  await page.click('#walk button');
+  await syncLV(page);
+  await expect(page.locator('#walk .count')).toHaveText('1');
+});
 #+end_src
 
 =inlinedBoard=, a page state of the live package's tests, has a table with

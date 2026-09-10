@@ -1,0 +1,11 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ walkPage(lv live.Ctx, w *walk) {
+	<div id="walk">
+		@handPanel(lv.WithID("Hand"), &w.Hand)
+	</div>
+}

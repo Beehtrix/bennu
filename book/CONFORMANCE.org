@@ -138,6 +138,7 @@ Here are the live pages used for tests:
 mux.Handle(app.Handler("/hello", helloComponent, mountHello))
 mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
 mux.Handle(app.Handler("/board", boardComponent, mountBoard))
+mux.Handle(app.Handler("/walk", walkComponent, mountWalk))
 #+end_src
 
 Additionally, every livetempl server needs these routes. The first one
