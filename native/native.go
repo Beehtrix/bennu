@@ -61,13 +61,14 @@ type topicWorker struct {
 
 // startTopic starts one topic's process: the mailbox, and the goroutine
 // that drains it through the interpreter and writes the frames out.
-func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
+func (c *Conn) startTopic(sess *interpreter.Interpreter) *topicWorker {
 	w := &topicWorker{sess: sess, mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
 		defer sess.Close()
 		for m := range w.mbox {
-			for _, f := range handle(sess, m, topic) {
+			frames, _ := sess.Handle(m)
+			for _, f := range frames {
 				if err := c.sock.WriteFrame(f); err != nil {
 					return // connection gone
 				}
@@ -84,7 +85,7 @@ func (c *Conn) Spawn(j message.Join) {
 		log.Printf("native: spawn %s: %v", j.Topic, err)
 		return
 	}
-	w := c.startTopic(j.Topic, sess)
+	w := c.startTopic(sess)
 	c.mu.Lock()
 	// rejoin replaces the crashed or stale process
 	c.deleteTopic(j.Topic)
@@ -133,17 +134,4 @@ func (c *Conn) Close() {
 	for t := range c.topics {
 		c.deleteTopic(t)
 	}
-}
-
-// handle runs one message through the interpreter and contains a panic
-// as a phx_error frame on the topic.
-func handle(s *interpreter.Interpreter, m message.Msg, topic string) (out []channel.Frame) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("native: process %s panicked: %v", topic, r)
-			out = []channel.Frame{{Topic: topic, Event: "phx_error"}}
-		}
-	}()
-	out, _ = s.Handle(m)
-	return out
 }

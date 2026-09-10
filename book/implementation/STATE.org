@@ -110,9 +110,12 @@ const liveviewVersion = "1.2.8"
 
 The interpreter stores its page, its own context, which ends with the process,
 the =Ctx= it builds at the join over that context, the state from the mount, the tree last
-sent to the client, and the =join_ref= for its crash frames. Dead is the context's state: crashed or
+sent to the client, and the =join_ref= and the topic for its crash frames. Dead is the context's state: crashed or
 closed, the context is cancelled. The engine handles incoming messages
-serially, so the interpreter does not need locks.
+serially, so the interpreter does not need locks. =Handle= recovers a panic
+from the interpreter's own code, outside the join and the event, and crashes
+the process with the topic it remembers from the join, so the frame carries
+the join ref and the next message finds the process dead.
 
 #+name: interp-type
 #+begin_src go :tangle interpreter/interpreter.go
@@ -129,6 +132,7 @@ type Interpreter struct {
 	state   any
 	tree    *tree.Tree
 	joinRef string
+	topic   string
 }
 
 // New creates a new [Interpreter].
@@ -138,13 +142,20 @@ func New(p Page) *Interpreter {
 }
 
 // Handle consumes one message and returns the frames to write, plus
-// whether the process is now dead: crashed, or closed.
-func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
+// whether the process is now dead: crashed, or closed. A panic outside
+// join and event crashes the process too.
+func (s *Interpreter) Handle(m message.Msg) (out []channel.Frame, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			out, ended = s.crash(s.topic, "message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
+		}
+	}()
 	switch m := m.(type) {
 	case message.Join:
+		s.topic = m.Topic
 		return s.join(m), s.dead()
 	case message.ClientEvent:
 		return s.event(m), s.dead()
@@ -537,13 +548,14 @@ process's context ends with its goroutine, whatever ended that.
 #+begin_src go :tangle native/native.go
 // startTopic starts one topic's process: the mailbox, and the goroutine
 // that drains it through the interpreter and writes the frames out.
-func (c *Conn) startTopic(topic string, sess *interpreter.Interpreter) *topicWorker {
+func (c *Conn) startTopic(sess *interpreter.Interpreter) *topicWorker {
 	w := &topicWorker{sess: sess, mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
 		defer sess.Close()
 		for m := range w.mbox {
-			for _, f := range handle(sess, m, topic) {
+			frames, _ := sess.Handle(m)
+			for _, f := range frames {
 				if err := c.sock.WriteFrame(f); err != nil {
 					return // connection gone
 				}
@@ -560,7 +572,7 @@ func (c *Conn) Spawn(j message.Join) {
 		log.Printf("native: spawn %s: %v", j.Topic, err)
 		return
 	}
-	w := c.startTopic(j.Topic, sess)
+	w := c.startTopic(sess)
 	c.mu.Lock()
 	// rejoin replaces the crashed or stale process
 	c.deleteTopic(j.Topic)
@@ -628,25 +640,8 @@ func (c *Conn) Close() {
 }
 #+end_src
 
-The interpreter recovers from its own panics, but the topic's worker still does its own
-recovery. It recovers from the panic and answers with a crash frame: a =phx_error=
-on the topic, which tells the client to rejoin.
-
-#+name: native-handle
-#+begin_src go :tangle native/native.go
-// handle runs one message through the interpreter and contains a panic
-// as a phx_error frame on the topic.
-func handle(s *interpreter.Interpreter, m message.Msg, topic string) (out []channel.Frame) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("native: process %s panicked: %v", topic, r)
-			out = []channel.Frame{{Topic: topic, Event: "phx_error"}}
-		}
-	}()
-	out, _ = s.Handle(m)
-	return out
-}
-#+end_src
+The interpreter contains its own panics, so the worker writes what =Handle=
+returns and nothing else.
 
 ** Tests
 

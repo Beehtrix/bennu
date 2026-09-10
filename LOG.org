@@ -138,3 +138,6 @@
 * 2026-09-09
 - *Nested components with instance ids*
   - Decided to inline a nested instance's handlers if possible.
+
+* 2026-09-10
+- The interpreter owns its crashes and =Handle= recovers a panic.

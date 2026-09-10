@@ -41,6 +41,7 @@ type Interpreter struct {
 	state   any
 	tree    *tree.Tree
 	joinRef string
+	topic   string
 }
 
 // New creates a new [Interpreter].
@@ -50,13 +51,20 @@ func New(p Page) *Interpreter {
 }
 
 // Handle consumes one message and returns the frames to write, plus
-// whether the process is now dead: crashed, or closed.
-func (s *Interpreter) Handle(m message.Msg) ([]channel.Frame, bool) {
+// whether the process is now dead: crashed, or closed. A panic outside
+// join and event crashes the process too.
+func (s *Interpreter) Handle(m message.Msg) (out []channel.Frame, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			out, ended = s.crash(s.topic, "message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
+		}
+	}()
 	switch m := m.(type) {
 	case message.Join:
+		s.topic = m.Topic
 		return s.join(m), s.dead()
 	case message.ClientEvent:
 		return s.event(m), s.dead()
