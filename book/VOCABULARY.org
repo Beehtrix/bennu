@@ -51,21 +51,53 @@ definition links to its own entry.
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].
 - <<term-static-token>> static token :: the signed payload in =data-phx-static=,
-  echoed back the the [[term-join][join]].
+  echoed back at the [[term-join][join]].
 - <<term-join>> join :: the exchange that opens a
-  [[term-component][component]]'s channel. Its reply contains the
-  [[term-render-tree][render tree]].
+  [[term-component][component]]'s [[term-channel][channel]]. Its reply contains
+  the [[term-render-tree][render tree]].
+- <<term-channel>> channel :: one conversation on the socket, in Phoenix
+  Channels v2. A page has one, and the socket carries as many as the tab has
+  pages.
 - <<term-frame>> frame :: one message on the socket: the five-slot JSON
-  array.
+  array. Frames stay on the connection's side, and the process exchanges
+  [[term-message][messages]] instead.
 - <<term-ref>> ref :: the identifier the client puts on a message so
   it can match the reply to the request.
 - <<term-join-ref>> join_ref :: the ref of the [[term-join][join]] that opened a
-  channel. Later [[term-frame][frames]] on that channel repeat it, which is
-  how both ends tell one channel from another.
-- <<term-topic>> topic :: the channel named in a [[term-frame][frame]].
+  [[term-channel][channel]]. Later [[term-frame][frames]] on that channel
+  repeat it, which is how both ends tell one channel from another.
+- <<term-topic>> topic :: the [[term-channel][channel]] named in a
+  [[term-frame][frame]].
 - <<term-heartbeat>> heartbeat :: the client's thirty-second keepalive on
   [[term-topic][topic]] phoenix.
 - <<term-diff>> diff :: a payload with only the changed
-  [[term-dynamics][dynamics]].
+  [[term-dynamics][dynamics]]. It is what a [[term-morph][morph]] becomes on
+  the wire.
 - <<term-patch>> patch :: the client's DOM update after a
   [[term-diff][diff]]: merge, restitch, apply.
+- <<term-process>> process :: the goroutine, or the actor, that holds one open
+  [[term-page][page]]'s state. It handles one [[term-message][message]] at a
+  time, so the state needs no lock, and it ends when the tab leaves or a
+  crash kills it.
+- <<term-message>> message :: what a [[term-page][page]]'s
+  [[term-process][process]] receives: a
+  join or a client event, plain data, with the [[term-frame][frame]]'s ids
+  around it. A process reads messages and writes
+  [[term-effect][effects]], never frames, so it can run in another goroutine or
+  on another machine.
+- <<term-effect>> effect :: what a [[term-message][message]] produced in the
+  process. There are three: a [[term-render][render]], a
+  [[term-morph][morph]], and a crash, which ends the process and tells the
+  client to rejoin.
+- <<term-render>> render :: the effect carrying the whole
+  [[term-render-tree][render tree]], which the [[term-join][join]] replies
+  with.
+- <<term-morph>> morph :: the effect carrying the
+  [[term-dynamics][dynamics]] an event changed, which the client applies as a
+  [[term-patch][patch]].
+- <<term-reply>> reply :: a process's [[term-effect][effects]] under the ids of
+  the message they answer. The connection's side turns one into
+  [[term-frame][frames]].
+- <<term-translation>> translation :: turning [[term-frame][frames]] into
+  [[term-message][messages]] and [[term-reply][replies]] back into frames. It
+  happens where the socket is, and nowhere else.

@@ -58,8 +58,8 @@ func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
 }
 #+end_src
 
-Every template takes =the live page's =Ctx=, as the first parameter, and then any
-additional parameters after that. There are none in this particular example.
+Every template declares the live page's =Ctx= as its first parameter, and any
+other parameters after it. There are none in this particular example.
 
 Inside the generated function, one static string contains the whole template
 HTML, because =helloPage= has no dynamic parts.

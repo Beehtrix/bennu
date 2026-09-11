@@ -1,8 +1,8 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package message defines the messages between a connection and a live
-// page's process, in both directions. They are plain data, with no closures
-// and no interfaces to live types.
+// Package message defines the messages between a connection and a live page's
+// process. They are plain data, with no closures and no interfaces to live
+// types.
 package message
 
 import (
@@ -46,8 +46,7 @@ type Join struct {
 	Session   map[string]string
 }
 
-// ClientEvent represents a browser event: the handler's name, and the values
-// the element carried in its phx-value attributes.
+// ClientEvent represents a browser event.
 type ClientEvent struct {
 	// Name is the event's name, which live.On put into the statics and
 	// the client sent back.
