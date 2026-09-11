@@ -72,16 +72,18 @@ The interpreter processes messages in the order they arrive, one at a time, in
 the page's own concurrent process. Two clicks on the same counter therefore run
 their handlers one after the other, and the state doesn't need a mutex.
 
-Notice that the message sends payload as raw bytes for the interpreter to decode.
+The read loop decodes the frame's payload into the event's name and values,
+through the translation of [[file:implementation/STATE.org::#translation][Frames and messages]], so the process is decoupled from
+the wire format.
 
 ** The interpreter runs the handler
 
-An event names its handler in the payload. The interpreter decodes the field,
-hands the state and the name to the page, and stores the state that comes back.
-Then it renders that state, compares the fresh tree against the one last
-sent to the client, and answers with the diff. The new tree becomes the
-baseline for the next event. A decode failure, an unknown name, or
-a handler error crashes the page process (not the entire server, mind you:).
+An event names its handler. The interpreter hands the state and the event to
+the page, and stores the state that comes back. Then it renders that state,
+compares the fresh tree against the one last sent to the client, and replies
+with the diff, which the socket's side writes as the reply frame. The new tree
+becomes the baseline for the next event. An unknown name or a handler error
+crashes the page process (not the entire server, mind you:).
 Changed statics crash it too: the client stitches against the statics it
 cached at join, so a diff built on different ones would corrupt the page.
 
@@ -92,17 +94,11 @@ reaches no handler, and the client rejoins. livetempl does the same.
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go
-// event runs the handler the event names and answers with the slots whose
-// values changed.
-func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
-	f := wire.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	var out []wire.Frame
+// event runs the handler the event names and replies with the changed slots.
+func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
+	var effects []message.Effect
 	err := guard(func() error {
-		e, err := decodeEvent(m.Payload)
-		if err != nil {
-			return err
-		}
-		state, err := s.page.HandleEvent(s.lv, s.state, e)
+		state, err := s.page.HandleEvent(s.lv, s.state, m)
 		if err != nil {
 			return err
 		}
@@ -116,17 +112,13 @@ func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
 			return err
 		}
 		s.tree = next
-		payload, err := wire.Diff(d)
-		if err != nil {
-			return err
-		}
-		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, payload)))
+		effects = append(effects, message.NewMorph(d))
 		return nil
 	})
 	if err != nil {
-		return s.crash(m.Topic, "event", err)
+		return s.crash("event", err)
 	}
-	return out
+	return effects
 }
 #+end_src
 
@@ -137,77 +129,9 @@ string rather than an object, and such an event carries no values.
 {{{missing(Form fields reach the handler through the same event once form
 binding lands.)}}}
 
-#+begin_src go :tangle interpreter/event.go :exports none
-package interpreter
-
-import (
-	"encoding/json"
-	"fmt"
-	"maps"
-	"strconv"
-)
-#+end_src
-
-#+name: interp-event-type
-#+begin_src go :tangle interpreter/event.go
-// Event is a browser event as the client sent it: the handler's name,
-// and the values the element carried in its phx-value attributes.
-type Event struct {
-	// Name is the event's name, which live.On put into the statics and
-	// the client sent back.
-	Name string
-
-	values map[string]string
-}
-
-// NewEvent builds an event by hand, for a test that drives a handler
-// without a client.
-func NewEvent(name string, values map[string]string) Event {
-	return Event{Name: name, values: maps.Clone(values)}
-}
-
-// Value returns the named value and whether the client sent it.
-func (e Event) Value(key string) (string, bool) {
-	v, ok := e.values[key]
-	return v, ok
-}
-
-// decodeEvent reads an event frame's payload: the name under "event", and
-// the phx-value attributes as the object under "value". The client sends
-// attribute values as strings; a number or a boolean, which a JavaScript
-// hook can push, is kept as the text it was written as. A value that is
-// not an object carries nothing, which is what a form sends.
-func decodeEvent(payload []byte) (Event, error) {
-	var body struct {
-		Event string          `json:"event"`
-		Value json.RawMessage `json:"value"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return Event{}, fmt.Errorf("event payload: %w", err)
-	}
-	e := Event{Name: body.Event, values: map[string]string{}}
-	if len(body.Value) == 0 || body.Value[0] != '{' {
-		return e, nil
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(body.Value, &raw); err != nil {
-		return Event{}, fmt.Errorf("event value: %w", err)
-	}
-	for k, v := range raw {
-		switch v := v.(type) {
-		case string:
-			e.values[k] = v
-		case float64:
-			e.values[k] = strconv.FormatFloat(v, 'f', -1, 64)
-		case bool:
-			e.values[k] = strconv.FormatBool(v)
-		default:
-			e.values[k] = fmt.Sprint(v)
-		}
-	}
-	return e, nil
-}
-#+end_src
+=ClientEvent=, from [[file:implementation/STATE.org#page-state][the page state chapter]],
+is the event the handler gets, and the interpreter passes the message's
+payload to the page unchanged.
 
 ** From the name to the method
 
@@ -260,7 +184,7 @@ writes a nested instance's entries into the page's table.
 #+begin_src go :tangle live/event.go
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = interpreter.Event
+type Event = message.ClientEvent
 
 // DispatchTable is a state type's event dispatch table, from event names
 // to handlers. livegen writes one per state type, from the template's
@@ -536,8 +460,8 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/read"
 )
 #+end_src
@@ -567,7 +491,7 @@ string, and read by =Param=.
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	e := interpreter.NewEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	e := message.NewClientEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
 	got, err := live.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)
@@ -613,7 +537,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
 	return state, nil
 }
 
@@ -630,16 +554,16 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 
 func TestEventCrashesOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	out, dead := s.Handle(message.ClientEvent{Topic: "t", Payload: []byte(`{"event":"E"}`)})
+	effects, dead := s.Handle(message.ClientEvent{Name: "E"})
 	if !dead {
 		t.Fatal("changed statics left the process alive")
 	}
-	if len(out) != 1 || out[0].Event != "phx_error" {
-		t.Fatalf("wrote %+v, want one phx_error", out)
+	if !crashed(effects) {
+		t.Fatalf("replied %+v, want a crash", effects)
 	}
 }
 #+end_src

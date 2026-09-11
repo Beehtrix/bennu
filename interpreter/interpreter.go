@@ -13,7 +13,6 @@ import (
 
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -23,10 +22,8 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, e Event) (any, error)
+	HandleEvent(lv Ctx, state any, e message.ClientEvent) (any, error)
 }
-
-const liveviewVersion = "1.2.8"
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
 // one message at a time; a dead interpreter ignores everything.
@@ -37,11 +34,9 @@ type Interpreter struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// lv is built at the join over ctx and reused by every event.
-	lv      Ctx
-	state   any
-	tree    *tree.Tree
-	joinRef string
-	topic   string
+	lv    Ctx
+	state any
+	tree  *tree.Tree
 }
 
 // New creates a new [Interpreter].
@@ -50,21 +45,19 @@ func New(p Page) *Interpreter {
 	return &Interpreter{page: p, ctx: ctx, cancel: cancel}
 }
 
-// Handle consumes one message and returns the frames to write, plus
-// whether the process is now dead: crashed, or closed. A panic outside
-// join and event crashes the process too.
-func (s *Interpreter) Handle(m message.Msg) (out []wire.Frame, ended bool) {
+// Handle runs one message and returns its effects and whether the process
+// is dead.
+func (s *Interpreter) Handle(m message.Msg) (effects []message.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			out, ended = s.crash(s.topic, "message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
+			effects, ended = s.crash("message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
 		}
 	}()
 	switch m := m.(type) {
 	case message.Join:
-		s.topic = m.Topic
 		return s.join(m), s.dead()
 	case message.ClientEvent:
 		return s.event(m), s.dead()
@@ -74,11 +67,9 @@ func (s *Interpreter) Handle(m message.Msg) (out []wire.Frame, ended bool) {
 	}
 }
 
-// join runs the connected mount and replies {rendered, liveview_version}.
-func (s *Interpreter) join(j message.Join) []wire.Frame {
-	s.joinRef = j.JoinRef
-	f := wire.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
-	var out []wire.Frame
+// join runs the connected mount and replies with the rendered tree.
+func (s *Interpreter) join(j message.Join) []message.Effect {
+	var effects []message.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -98,17 +89,13 @@ func (s *Interpreter) join(j message.Join) []wire.Frame {
 			return err
 		}
 		s.tree = t
-		payload, err := wire.Rendered(t)
-		if err != nil {
-			return err
-		}
-		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, payload, liveviewVersion)))
+		effects = append(effects, message.NewRender(t))
 		return nil
 	})
 	if err != nil {
-		return s.crash(j.Topic, "join", err)
+		return s.crash("join", err)
 	}
-	return out
+	return effects
 }
 
 // checkClientURL compares the URL the client joined with against the
@@ -125,12 +112,12 @@ func checkClientURL(token *url.URL, client string) error {
 	return nil
 }
 
-// crash logs the reason, cancels the process's context, and pushes
-// phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []wire.Frame {
-	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
+// crash logs the reason, cancels the process's context, and replies with
+// a Crash.
+func (s *Interpreter) crash(during string, err error) []message.Effect {
+	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	return []wire.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+	return []message.Effect{message.Crash{}}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -151,17 +138,11 @@ func (s *Interpreter) Close() { s.cancel() }
 // dead reports whether the process has ended, by a crash or by Close.
 func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 
-// event runs the handler the event names and answers with the slots whose
-// values changed.
-func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
-	f := wire.Frame{JoinRef: m.JoinRef, Ref: m.Ref, Topic: m.Topic, Event: "event", Payload: m.Payload}
-	var out []wire.Frame
+// event runs the handler the event names and replies with the changed slots.
+func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
+	var effects []message.Effect
 	err := guard(func() error {
-		e, err := decodeEvent(m.Payload)
-		if err != nil {
-			return err
-		}
-		state, err := s.page.HandleEvent(s.lv, s.state, e)
+		state, err := s.page.HandleEvent(s.lv, s.state, m)
 		if err != nil {
 			return err
 		}
@@ -175,15 +156,11 @@ func (s *Interpreter) event(m message.ClientEvent) []wire.Frame {
 			return err
 		}
 		s.tree = next
-		payload, err := wire.Diff(d)
-		if err != nil {
-			return err
-		}
-		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"diff":%s}`, payload)))
+		effects = append(effects, message.NewMorph(d))
 		return nil
 	})
 	if err != nil {
-		return s.crash(m.Topic, "event", err)
+		return s.crash("event", err)
 	}
-	return out
+	return effects
 }

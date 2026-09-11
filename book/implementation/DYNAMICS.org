@@ -28,7 +28,7 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/read"
 )
 #+end_src
@@ -219,6 +219,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 #+end_src
 
@@ -257,7 +258,7 @@ func TestCounterHandlers(t *testing.T) {
 	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["Inc"](lv, interpreter.Event{}); err != nil {
+	if err := table["Inc"](lv, message.ClientEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

@@ -196,19 +196,26 @@ render tree.
 The read loop routes frames and doesn't interpret them. A heartbeat on
 topic =phoenix= gets the empty ok reply inline. A =phx_join= frame has its
 token verified first: on failure the loop logs and answers with the empty
-reply, and otherwise it hands the join to =Spawn=, which starts the topic's
+reply, and otherwise it passes the join to =Spawn=, which starts the topic's
 process, and the process answers the join. A =phx_leave= closes that process
-and gets the empty reply. Every other frame travels to its topic's process as
-a client event. The Page state chapter defines the processes, the engine
-behind =Spawn=, and the interpreter behind every reply.
+and gets the empty reply. The read loop decodes every other frame into a
+client event and delivers it to its topic's process.
+
+The processes communicate using messages, without knowing anything about the
+wire format. Their replies come back through the connection's outbox, and
+=writeReplies=, a goroutine on the socket's side, translates each into frames
+and writes them. The Page state chapter defines the processes, the engine
+behind =Spawn=, the interpreter behind every reply, and the translation both
+ways.
 
 #+name: begin-read-event-loop
 #+begin_src go :lit-hide yes
-procs, err := app.engine.NewConn(sock)
+procs, err := app.engine.NewConn()
 if err != nil {
 	log.Fatalf("internal error: cannot create conn: %v", err)
 }
 defer procs.Close()
+go writeReplies(sock, procs.Replies())
 empty := json.RawMessage(`{}`)
 for {
 	_, data, err := conn.ReadMessage()
@@ -234,9 +241,17 @@ if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 #+name: handle-user-event
 #+begin_src go :lit-hide yes
 default:
-    procs.Deliver(f.Topic, message.ClientEvent{
-        Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
-    })
+	m, err := wire.Event(f)
+	if err != nil {
+		// a payload the process could not use crashes it, as a handler error would
+		log.Printf("event on %s: %v", f.Topic, err)
+		procs.CloseSession(f.Topic)
+		if err := sock.WriteFrame(wire.Crashed(f.Topic, f.JoinRef)); err != nil {
+			return
+		}
+		continue
+	}
+	procs.Deliver(m)
 #+end_src
 
 #+name: app-socket
@@ -263,10 +278,9 @@ sock := &wsWriter{conn: conn}
 			}
 			continue
 		}
-		procs.Spawn(message.Join{
-			Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
+		procs.Spawn(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
 			PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
-		})
+		}))
 	<<handle-heartbeat>>
 
 	case f.Event == "phx_leave":
@@ -280,15 +294,17 @@ sock := &wsWriter{conn: conn}
 #+end_src
 
 Gorilla allows one concurrent writer per connection, and its documentation
-makes the application responsible for enforcing that. This connection has
-several writers: each topic's process emits frames, and the read loop answers
-heartbeats. =wsWriter= wraps the connection with a mutex, so every frame goes
-out whole, one at a time.
+makes the application responsible for enforcing that. This connection has two
+writers: the pump that writes the processes' replies, and the read loop, which
+answers heartbeats and leaves. Both run on the socket's side of
+[[file:implementation/STATE.org::#translation][Frames and messages]], whether
+a process is a goroutine or a remote actor. =wsWriter= wraps the connection
+with a mutex, so every frame goes out whole, one at a time.
 
 #+name: ws-writer
 #+begin_src go :tangle live/socket.go
 // wsWriter serializes frame writes onto one connection: gorilla allows
-// a single concurrent writer, and every page process writes through it.
+// a single concurrent writer, and the pump and the read loop share it.
 type wsWriter struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -303,6 +319,23 @@ func (w *wsWriter) WriteFrame(f wire.Frame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.conn.WriteMessage(websocket.TextMessage, out)
+}
+
+// writeReplies writes each reply's frames until the replies end or a
+// write fails.
+func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
+	for r := range replies {
+		frames, err := wire.Frames(r)
+		if err != nil {
+			log.Printf("reply on %s: %v", r.Topic, err)
+			return
+		}
+		for _, f := range frames {
+			if err := sock.WriteFrame(f); err != nil {
+				return
+			}
+		}
+	}
 }
 #+end_src
 

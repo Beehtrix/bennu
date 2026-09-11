@@ -15,7 +15,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
 	return state, nil
 }
 
@@ -32,15 +32,15 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 
 func TestEventCrashesOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	out, dead := s.Handle(message.ClientEvent{Topic: "t", Payload: []byte(`{"event":"E"}`)})
+	effects, dead := s.Handle(message.ClientEvent{Name: "E"})
 	if !dead {
 		t.Fatal("changed statics left the process alive")
 	}
-	if len(out) != 1 || out[0].Event != "phx_error" {
-		t.Fatalf("wrote %+v, want one phx_error", out)
+	if !crashed(effects) {
+		t.Fatalf("replied %+v, want a crash", effects)
 	}
 }

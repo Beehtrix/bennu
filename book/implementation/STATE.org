@@ -18,20 +18,46 @@ implementation has to hide behind interfaces.)}}}
 
 ** The messages
 
-Messages are sent between processes. For example, a join asks the page's
-process to mount and render by sending a message, instead of making a direct
-method call. {{{missing(This indirection allows distributing the server across
-the network.)}}}
+The connection and the page's process exchange messages. For example, when the
+client joins, the connection sends the process a =Join= and the process replies
+with the rendered tree. The frames, the wire format, stay on the socket's side,
+in [[#translation][Frames and messages]]. A message is plain data, to allow the process to run in
+another goroutine or ever a different machine.
 
 #+name: message-vocabulary
 #+begin_src go :tangle message/message.go
-// Package message defines the messages a live page's process receives. They
-// are plain data: strings and bytes, no closures, no interfaces to live types.
+// Package message defines the messages between a connection and a live page's
+// process. They are plain data, with no closures and no interfaces to live
+// types.
 package message
 
-// Msg is a message to a live page's process. The set below is the whole
-// protocol between the socket and the interpreter.
+import (
+	"maps"
+
+	"github.com/bilus/live-templ/tree"
+)
+
+// Msg represents what a live page's process acts on. The set below defines
+// the whole protocol.
 type Msg interface{ isMsg() }
+
+// Message is a Msg with the ids of the frame that carried it.
+type Message struct {
+	Msg
+	Topic   string
+	JoinRef string
+	Ref     string
+}
+
+// NewMessage addresses a payload with a frame's ids.
+func NewMessage(topic, joinRef, ref string, m Msg) Message {
+	return Message{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+}
+
+// Reply pairs the process's effects with this message's ids.
+func (m Message) Reply(effects []Effect) Reply {
+	return newReply(m.Topic, m.JoinRef, m.Ref, effects)
+}
 
 // Join asks the interpreter to run its connected mount and reply with the
 // rendered tree. PageID names the page in the node-local registry; it came
@@ -40,39 +66,342 @@ type Msg interface{ isMsg() }
 // own, unsigned, and the interpreter checks it against URL before anything
 // runs. Session is the dead render's session map, out of the same token.
 type Join struct {
-	Topic     string
-	JoinRef   string
-	Ref       string
 	PageID    string
 	URL       string
 	ClientURL string
 	Session   map[string]string
 }
 
-// ClientEvent represents a browser event frame's payload, undecoded: decoding
-// happens in the interpreter.
+// ClientEvent represents a browser event.
 type ClientEvent struct {
-	Topic   string
-	JoinRef string
-	Ref     string
-	Payload []byte
+	// Name is the event's name, which live.On put into the statics and
+	// the client sent back.
+	Name string
+
+	values map[string]string
+}
+
+// NewClientEvent copies the values, so a handler cannot write into them.
+func NewClientEvent(name string, values map[string]string) ClientEvent {
+	return ClientEvent{Name: name, values: maps.Clone(values)}
+}
+
+// Value returns the named value and whether the client sent it.
+func (e ClientEvent) Value(key string) (string, bool) {
+	v, ok := e.values[key]
+	return v, ok
 }
 
 func (Join) isMsg()        {}
 func (ClientEvent) isMsg() {}
 #+end_src
 
+The process replies with messages as well. A join renders the page's tree, an
+event morphs the page with the slots it changed, and a failure crashes the
+process. Each of these effects is signaled through types which satisfy the =message.Effect= interface, forming a sum type with a visitor.
+
+#+name: message-effects
+#+begin_src go :tangle message/message.go
+// Effect is what a message produced in the process.
+type Effect interface {
+	// Accept calls the visitor's method for the effect's kind.
+	Accept(v effectVisitor)
+	isEffect()
+}
+
+// effectVisitor has a method per kind of effect.
+type effectVisitor interface {
+	VisitRender(r Render)
+	VisitMorph(m Morph)
+	VisitCrash(c Crash)
+}
+
+// Render is the page's tree, a join's effect.
+type Render struct{ Tree *tree.Tree }
+
+// Morph is the slots an event changed.
+type Morph struct{ Slots tree.Diff }
+
+// Crash is the process's end.
+type Crash struct{}
+
+func NewRender(t *tree.Tree) Render { return Render{Tree: t} }
+
+func NewMorph(d tree.Diff) Morph { return Morph{Slots: d} }
+
+func (r Render) Accept(v effectVisitor) { v.VisitRender(r) }
+
+func (m Morph) Accept(v effectVisitor) { v.VisitMorph(m) }
+
+func (c Crash) Accept(v effectVisitor) { v.VisitCrash(c) }
+
+func (Render) isEffect() {}
+func (Morph) isEffect()  {}
+func (Crash) isEffect()  {}
+
+// Reply is a process's effects under the ids of the message they answer.
+type Reply struct {
+	Topic   string
+	JoinRef string
+	Ref     string
+	Effects []Effect
+}
+
+func newReply(topic, joinRef, ref string, effects []Effect) Reply {
+	return Reply{Topic: topic, JoinRef: joinRef, Ref: ref, Effects: effects}
+}
+#+end_src
+
+** Frames and messages
+:PROPERTIES:
+:CUSTOM_ID: translation
+:END:
+
+The socket belongs to the HTTP server's process, and only the server's socket
+side writes to it. The page's process may run in another goroutine or in an
+actor on another machine, so the two sides exchange messages, and the client's
+frames never leave the socket's side. That boundary is the principle behind
+this design. The interpreter and the engine speak =Join=,
+=ClientEvent= and the outputs. The socket's side speaks frames. Package
+=wire= translates between them in both directions, at the socket, and it is
+the one place where you will find a Phoenix event name, a reply envelope or
+the client's version.
+
+On the way in, the read loop of the join chapter builds a =Join= from the
+verified token, and =Event= reads an event frame's payload into a
+=ClientEvent=: the handler's name under "event", and the phx-value attributes
+as the object under "value". The client sends attribute values as strings. A
+JavaScript hook can push a number or a boolean instead, and =Event= keeps the
+JSON text of such a value. A form sends a string where the object would be,
+and =Event= does not read values from it.
+
+#+begin_src go :tangle wire/translate.go :exports none
+package wire
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/bilus/live-templ/message"
+)
+#+end_src
+
+#+name: wire-event
+#+begin_src go :tangle wire/translate.go
+// Event reads an event frame into the message its topic's process gets.
+func Event(f Frame) (message.Message, error) {
+	var body struct {
+		Event string          `json:"event"`
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(f.Payload, &body); err != nil {
+		return message.Message{}, fmt.Errorf("event payload: %w", err)
+	}
+	values := map[string]string{}
+	if len(body.Value) > 0 && body.Value[0] == '{' {
+		var raw map[string]any
+		if err := json.Unmarshal(body.Value, &raw); err != nil {
+			return message.Message{}, fmt.Errorf("event value: %w", err)
+		}
+		for k, v := range raw {
+			values[k] = valueText(v)
+		}
+	}
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewClientEvent(body.Event, values)), nil
+}
+
+// valueText is a JSON value as the text it was written as.
+func valueText(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(v)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+#+end_src
+
+On the way out, =Frames= turns a reply into the client's frames, through one
+=translator= that visits every effect and collects the frames. A =Render=
+becomes the join's =phx_reply=, whose response carries the tree under
+"rendered" beside the LiveView version, which the client compares with its
+own. A =Morph= becomes an event's =phx_reply=,
+with the changed slots under "diff". A =Crash= becomes =phx_error= on the
+topic with the join ref and a null ref, and the client rejoins when it reads
+one. The version constant is declared here, next to the reply format that
+uses it.
+
+#+name: wire-frames
+#+begin_src go :tangle wire/translate.go
+// liveviewVersion is the client version the join reply names.
+const liveviewVersion = "1.2.8"
+
+// Frames turns a process's reply into the frames to write, in order.
+func Frames(r message.Reply) ([]Frame, error) {
+	t := newTranslator(Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic})
+	for _, e := range r.Effects {
+		e.Accept(t)
+	}
+	return t.frames, t.err
+}
+
+// Crashed is the phx_error frame that makes the client rejoin.
+func Crashed(topic, joinRef string) Frame {
+	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
+}
+
+// translator is the visitor collecting a reply's frames, keeping the
+// first error.
+type translator struct {
+	request Frame
+	frames  []Frame
+	err     error
+}
+
+func newTranslator(request Frame) *translator { return &translator{request: request} }
+
+// add appends a frame, unless an earlier output failed.
+func (t *translator) add(f Frame) {
+	if t.err == nil {
+		t.frames = append(t.frames, f)
+	}
+}
+
+func (t *translator) VisitRender(r message.Render) {
+	rendered, err := Rendered(r.Tree)
+	if err != nil {
+		t.err = err
+		return
+	}
+	t.add(Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
+}
+
+func (t *translator) VisitMorph(m message.Morph) {
+	diff, err := Diff(m.Slots)
+	if err != nil {
+		t.err = err
+		return
+	}
+	t.add(Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
+}
+
+func (t *translator) VisitCrash(message.Crash) {
+	t.add(Crashed(t.request.Topic, t.request.JoinRef))
+}
+#+end_src
+
+#+begin_src go :tangle wire/translate_test.go :exports none
+package wire_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+TestEventReadsTheNameAndValues checks an event frame's payload becomes the
+handler's name and its values as text, a form's string value carries nothing,
+and a payload that is not JSON is an error.
+
+#+name: TestEventReadsTheNameAndValues
+#+begin_src go :tangle wire/translate_test.go :comments org
+func TestEventReadsTheNameAndValues(t *testing.T) {
+	click := wire.Frame{JoinRef: "4", Ref: "12", Topic: "lv:x", Event: "event",
+		Payload: json.RawMessage(`{"type":"click","event":"Inc","value":{"n":5,"on":true,"s":"x"}}`)}
+	m, err := wire.Event(click)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := m.Msg.(message.ClientEvent)
+	if !ok || m.Topic != "lv:x" || m.JoinRef != "4" || m.Ref != "12" || e.Name != "Inc" {
+		t.Fatalf("read %+v", m)
+	}
+	for key, want := range map[string]string{"n": "5", "on": "true", "s": "x"} {
+		if got, sent := e.Value(key); !sent || got != want {
+			t.Fatalf("value %s = %q, %v; want %q", key, got, sent, want)
+		}
+	}
+	form := wire.Frame{Payload: json.RawMessage(`{"event":"save","value":"a=1"}`)}
+	m, err = wire.Event(form)
+	if e, ok := m.Msg.(message.ClientEvent); err != nil || !ok || e.Name != "save" {
+		t.Fatalf("a form event read as %+v, %v", m, err)
+	}
+	if _, sent := m.Msg.(message.ClientEvent).Value("a"); sent {
+		t.Fatal("a form event carried values")
+	}
+	if _, err := wire.Event(wire.Frame{Payload: json.RawMessage(`nope`)}); err == nil {
+		t.Fatal("a payload that is not JSON passed")
+	}
+}
+#+end_src
+
+TestFramesTranslateEachEffect checks a render becomes the join's reply with
+the client's version, a morph an event's reply, and a crash the error frame
+with a null ref.
+
+#+name: TestFramesTranslateEachEffect
+#+begin_src go :tangle wire/translate_test.go :comments org
+func TestFramesTranslateEachEffect(t *testing.T) {
+	join := message.NewMessage("lv:x", "4", "4", message.Join{})
+	frames, err := wire.Frames(join.Reply([]message.Effect{message.NewRender(tree.New([]string{"<h1>hi</h1>"}))}))
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("the join's reply gave %v, %v", frames, err)
+	}
+	f := frames[0]
+	if f.Event != "phx_reply" || f.JoinRef != "4" || f.Ref != "4" || f.Topic != "lv:x" {
+		t.Fatalf("join reply envelope %+v", f)
+	}
+	if want := `{"status":"ok","response":{"rendered":{"s":["<h1>hi</h1>"]},"liveview_version":"1.2.8"}}`; string(f.Payload) != want {
+		t.Fatalf("join reply %s, want %s", f.Payload, want)
+	}
+
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.Raw("0"))
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, tree.Raw("1"))
+	d, err := tree.Compare(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	click := message.NewMessage("lv:x", "4", "12", message.ClientEvent{})
+	frames, err = wire.Frames(click.Reply([]message.Effect{message.NewMorph(d)}))
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("the event's reply gave %v, %v", frames, err)
+	}
+	if want := `{"status":"ok","response":{"diff":{"0":"1"}}}`; frames[0].Ref != "12" || string(frames[0].Payload) != want {
+		t.Fatalf("event reply %+v, want %s under ref 12", frames[0], want)
+	}
+
+	frames, err = wire.Frames(click.Reply([]message.Effect{message.Crash{}}))
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("the crash gave %v, %v", frames, err)
+	}
+	if f := frames[0]; f.Event != "phx_error" || f.JoinRef != "4" || f.Ref != "" || f.Topic != "lv:x" {
+		t.Fatalf("crash frame %+v, want phx_error with join ref 4 and a null ref", f)
+	}
+}
+#+end_src
+
 ** The interpreter
 
 An interpreter is the behavior of the process handling the state of a single
-browser tab with a loaded live page. It evaluates incoming message against the
-page it was built over and returns the frames to write. It doesn't have a direct
-access to WebSocket connections, and that lets the concurrent interpreter
-processes run both locally and across a cluster of machines.
+browser tab with a loaded live page. It evaluates an incoming message against
+its page and returns its effects: the rendered tree, the changed slots, or a
+crash. It knows nothing about WebSocket connections or wire formats, so
+interpreter processes can run locally or across a cluster of machines.
 
 The engine runs concurrent processes (actors). It owns the mailbox,
-serializes the message handling, and writes each frame back to the socket
-connection.
+serializes the message handling, and passes each reply back to the
+connection, where the socket's side writes the frames.
 
 The page itself is stateless: one value serves every process on its
 route, and each process's state lives with its interpreter.
@@ -92,7 +421,6 @@ import (
 
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
 )
 
 // Page is a live page definition, stateless and shared by every process
@@ -102,20 +430,18 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, e Event) (any, error)
+	HandleEvent(lv Ctx, state any, e message.ClientEvent) (any, error)
 }
-
-const liveviewVersion = "1.2.8"
 #+end_src
 
 The interpreter stores its page, its own context, which ends with the process,
-the =Ctx= it builds at the join over that context, the state from the mount, the tree last
-sent to the client, and the =join_ref= and the topic for its crash frames. Dead is the context's state: crashed or
+the =Ctx= it builds at the join over that context, the state from the mount,
+and the tree last sent to the client. Dead is the context's state: crashed or
 closed, the context is cancelled. The engine handles incoming messages
 serially, so the interpreter does not need locks. =Handle= recovers a panic
 from the interpreter's own code, outside the join and the event, and crashes
-the process with the topic it remembers from the join, so the frame carries
-the join ref and the next message finds the process dead.
+the process, so the reply is a =Crash= and the next message finds the process
+dead.
 
 #+name: interp-type
 #+begin_src go :tangle interpreter/interpreter.go
@@ -128,11 +454,9 @@ type Interpreter struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// lv is built at the join over ctx and reused by every event.
-	lv      Ctx
-	state   any
-	tree    *tree.Tree
-	joinRef string
-	topic   string
+	lv    Ctx
+	state any
+	tree  *tree.Tree
 }
 
 // New creates a new [Interpreter].
@@ -141,21 +465,19 @@ func New(p Page) *Interpreter {
 	return &Interpreter{page: p, ctx: ctx, cancel: cancel}
 }
 
-// Handle consumes one message and returns the frames to write, plus
-// whether the process is now dead: crashed, or closed. A panic outside
-// join and event crashes the process too.
-func (s *Interpreter) Handle(m message.Msg) (out []wire.Frame, ended bool) {
+// Handle runs one message and returns its effects and whether the process
+// is dead.
+func (s *Interpreter) Handle(m message.Msg) (effects []message.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			out, ended = s.crash(s.topic, "message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
+			effects, ended = s.crash("message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
 		}
 	}()
 	switch m := m.(type) {
 	case message.Join:
-		s.topic = m.Topic
 		return s.join(m), s.dead()
 	case message.ClientEvent:
 		return s.event(m), s.dead()
@@ -177,11 +499,9 @@ client's last tree, and that tree lives here.
 
 #+name: interp-join
 #+begin_src go :tangle interpreter/interpreter.go
-// join runs the connected mount and replies {rendered, liveview_version}.
-func (s *Interpreter) join(j message.Join) []wire.Frame {
-	s.joinRef = j.JoinRef
-	f := wire.Frame{JoinRef: j.JoinRef, Ref: j.Ref, Topic: j.Topic, Event: "phx_join"}
-	var out []wire.Frame
+// join runs the connected mount and replies with the rendered tree.
+func (s *Interpreter) join(j message.Join) []message.Effect {
+	var effects []message.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -201,17 +521,13 @@ func (s *Interpreter) join(j message.Join) []wire.Frame {
 			return err
 		}
 		s.tree = t
-		payload, err := wire.Rendered(t)
-		if err != nil {
-			return err
-		}
-		out = append(out, wire.Reply(f, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, payload, liveviewVersion)))
+		effects = append(effects, message.NewRender(t))
 		return nil
 	})
 	if err != nil {
-		return s.crash(j.Topic, "join", err)
+		return s.crash("join", err)
 	}
-	return out
+	return effects
 }
 #+end_src
 
@@ -267,12 +583,12 @@ func TestJoinChecksTheClientURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		s := interpreter.New(&lifetimePage{})
-		frames, dead := s.Handle(message.Join{Topic: "t", URL: tc.token, ClientURL: tc.client})
+		effects, dead := s.Handle(message.Join{URL: tc.token, ClientURL: tc.client})
 		if got := !dead; got != tc.ok {
 			t.Errorf("join with token %q and client %q accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
 		}
-		if !tc.ok && (len(frames) != 1 || frames[0].Event != "phx_error") {
-			t.Errorf("join with token %q and client %q answered %+v, want one phx_error", tc.token, tc.client, frames)
+		if !tc.ok && !crashed(effects) {
+			t.Errorf("join with token %q and client %q replied %+v, want a crash", tc.token, tc.client, effects)
 		}
 	}
 }
@@ -282,19 +598,19 @@ The interpreter's =event= method answers browser events; the event handling
 chapter walks it beside the dispatch that serves it.
 
 Errors and panics converge on one crash path. The guard turns a panic into an
-error with its stack, and handles it: logs the reason, pushes =phx_error= on the
-topic with the =join_ref= set and a null =ref=, and cancels the process's
-context, which is what dead means. The client rejoins
+error with its stack, and =crash= handles it: logs the reason, replies with a
+=Crash=, which the socket's side writes as =phx_error= on the topic, and
+cancels the process's context, which is what dead means. The client rejoins
 with backoff, a fresh mount, and a full reload if crashes persist.
 
 #+name: interp-crash
 #+begin_src go :tangle interpreter/interpreter.go
-// crash logs the reason, cancels the process's context, and pushes
-// phx_error on the topic.
-func (s *Interpreter) crash(topic, during string, err error) []wire.Frame {
-	log.Printf("interpreter: %s on %s crashed the process: %v", during, topic, err)
+// crash logs the reason, cancels the process's context, and replies with
+// a Crash.
+func (s *Interpreter) crash(during string, err error) []message.Effect {
+	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	return []wire.Frame{{JoinRef: s.joinRef, Topic: topic, Event: "phx_error"}}
+	return []message.Effect{message.Crash{}}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -347,8 +663,17 @@ func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
 	return state, errors.New("scripted failure")
+}
+
+// crashed reports whether effects is the one Crash a dead process replies with.
+func crashed(effects []message.Effect) bool {
+	if len(effects) != 1 {
+		return false
+	}
+	_, ok := effects[0].(message.Crash)
+	return ok
 }
 #+end_src
 
@@ -360,7 +685,7 @@ that the interpreter ignores what comes after.
 func TestCloseCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	if _, dead := s.Handle(message.Join{Topic: "t"}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join crashed")
 	}
 	if p.lv.Err() != nil {
@@ -370,7 +695,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(message.ClientEvent{Topic: "t"}); !dead {
+	if _, dead := s.Handle(message.ClientEvent{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -383,10 +708,10 @@ TestCrashCancelsTheCtx checks a crash ends the Ctx too.
 func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	s.Handle(message.Join{Topic: "t"})
-	frames, dead := s.Handle(message.ClientEvent{Topic: "t", Payload: []byte(`{"event":"x"}`)})
-	if !dead || len(frames) != 1 || frames[0].Event != "phx_error" {
-		t.Fatalf("a failing handler answered %+v, dead=%v; want one phx_error and dead", frames, dead)
+	s.Handle(message.Join{})
+	effects, dead := s.Handle(message.ClientEvent{Name: "x"})
+	if !dead || !crashed(effects) {
+		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}
 	if p.lv.Err() == nil {
 		t.Fatal("the crash left the Ctx running")
@@ -449,8 +774,8 @@ interpreter without holding the registry itself.
 #+name: engine-conn
 #+begin_src go :tangle engine/engine.go
 // NewConn binds one client connection to this engine's processes.
-func (e *Engine) NewConn(s native.Socket) (*native.Conn, error) {
-	return native.NewConn(e.boot, s)
+func (e *Engine) NewConn() (*native.Conn, error) {
+	return native.NewConn(e.boot)
 }
 
 // boot resolves a verified page id into a fresh interpreter over the
@@ -469,12 +794,17 @@ func (e *Engine) boot(id string) (*interpreter.Interpreter, error) {
 ** Native processes
 
 The =native= package implements the engine's processes with goroutines and
-channels.
+channels. It moves messages and nothing else. The read loop sends a =Message=
+to a process's mailbox, the process sends its =Reply= to the connection's outbox,
+and the socket's side of [[#translation][Frames and messages]] reads the
+outbox. The package does not reference frames, so the same design works for
+actors on other machines, where the outbox becomes a message to the
+connection's actor.
 
 #+name: native-package
 #+begin_src go :tangle native/native.go :exports none
-// Package native runs each page's interpreter in its own goroutine, fed by a
-// buffered mailbox.
+// Package native runs each page's interpreter in a goroutine, replying
+// through an outbox.
 package native
 
 import (
@@ -484,101 +814,127 @@ import (
 
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/wire"
 )
-
-// Socket is what native needs from the connection's owner: a single
-// serialized writer for frames. It stays on the connection's node; only
-// messages and frames cross nodes.
-type Socket interface {
-	WriteFrame(wire.Frame) error
-}
 #+end_src
 
 =NewConn= binds a connection to the engine's =boot=, and a =Conn= holds one
 =topicWorker= per joined topic, each holding its interpreter, so closing a
-topic can end the process from the read loop.
+topic can end the process from the read loop. =Replies= exposes the outbox to
+the socket's side, which drains it.
 
 #+name: native-types
 #+begin_src go :tangle native/native.go
 // mailboxSize bounds one process's buffered messages.
 const mailboxSize = 64
 
+// outboxSize bounds the replies waiting for the connection to write them.
+const outboxSize = 64
+
 // BootFn turns a verified page id into a fresh interpreter for one
 // process. The engine supplies it and resolves ids against its registry.
 type BootFn func(pageID string) (*interpreter.Interpreter, error)
 
 // NewConn binds one client connection to the processes started by boot.
-// A nil boot or socket is a wiring bug, reported as an error.
-func NewConn(boot BootFn, s Socket) (*Conn, error) {
+// A nil boot is a wiring bug, reported as an error.
+func NewConn(boot BootFn) (*Conn, error) {
 	if boot == nil {
 		return nil, errors.New("native: boot must not be nil")
 	}
-	if s == nil {
-		return nil, errors.New("native: socket must not be nil")
-	}
-	return &Conn{boot: boot, sock: s, topics: map[string]*topicWorker{}}, nil
+	return &Conn{
+		boot:    boot,
+		replies: make(chan message.Reply, outboxSize),
+		done:    make(chan struct{}),
+		topics:  map[string]*topicWorker{},
+	}, nil
 }
 
-// Conn is a client connection's set of processes. Frames from them go
-// through the writer given to NewConn, in emission order per process.
+// Conn is a client connection's set of processes, replying through one
+// outbox.
 type Conn struct {
-	boot BootFn
-	sock Socket
+	boot    BootFn
+	replies chan message.Reply
+	done    chan struct{} // closed by Close
+	closing sync.Once
+	workers sync.WaitGroup
 
 	mu     sync.Mutex
 	topics map[string]*topicWorker
 }
 
-// topicWorker is a topic's process with a mailbox and the goroutine that
-// drains it, delivery order in, frames out, one message at a time. It
-// keeps the interpreter so that closing the topic can end the process.
+// Replies is the connection's inbox, what its processes replied.
+func (c *Conn) Replies() <-chan message.Reply { return c.replies }
+
+// topicWorker is a topic's process, a goroutine draining a mailbox.
 type topicWorker struct {
 	sess *interpreter.Interpreter
-	mbox chan message.Msg
+	mbox chan message.Message
 	done chan struct{}
 }
 #+end_src
 
 Spawn resolves the page against the node's registry, starts its process,
 replaces any process already at the topic, and delivers the join. The
-process's context ends with its goroutine, whatever ended that.
+process's context ends with its goroutine, whatever ended that. The worker
+replies with the result of =Handle=, paired with the message's ids.
 
 #+name: native-spawn
 #+begin_src go :tangle native/native.go
-// startTopic starts one topic's process: the mailbox, and the goroutine
-// that drains it through the interpreter and writes the frames out.
+// startTopic starts a topic's process, a goroutine draining its mailbox.
 func (c *Conn) startTopic(sess *interpreter.Interpreter) *topicWorker {
-	w := &topicWorker{sess: sess, mbox: make(chan message.Msg, mailboxSize), done: make(chan struct{})}
+	w := &topicWorker{sess: sess, mbox: make(chan message.Message, mailboxSize), done: make(chan struct{})}
+	c.workers.Add(1)
 	go func() {
+		defer c.workers.Done()
 		defer close(w.done)
 		defer sess.Close()
 		for m := range w.mbox {
-			frames, _ := sess.Handle(m)
-			for _, f := range frames {
-				if err := c.sock.WriteFrame(f); err != nil {
-					return // connection gone
-				}
+			effects, _ := sess.Handle(m.Msg)
+			if len(effects) == 0 {
+				continue
+			}
+			if !c.reply(m.Reply(effects)) {
+				return
 			}
 		}
 	}()
 	return w
 }
 
-// Spawn starts the topic's process and delivers the join to it.
-func (c *Conn) Spawn(j message.Join) {
+// reply queues a reply, false when the outbox is full and Close has run.
+func (c *Conn) reply(r message.Reply) bool {
+	select {
+	case c.replies <- r:
+		return true
+	default:
+	}
+	select {
+	case c.replies <- r:
+		return true
+	case <-c.done:
+		return false
+	}
+}
+
+// Spawn starts the topic's process and delivers the join to it. A
+// message that is not a join is a wiring bug, logged and dropped.
+func (c *Conn) Spawn(m message.Message) {
+	j, ok := m.Msg.(message.Join)
+	if !ok {
+		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
+		return
+	}
 	sess, err := c.boot(j.PageID)
 	if err != nil {
-		log.Printf("native: spawn %s: %v", j.Topic, err)
+		log.Printf("native: spawn %s: %v", m.Topic, err)
 		return
 	}
 	w := c.startTopic(sess)
 	c.mu.Lock()
 	// rejoin replaces the crashed or stale process
-	c.deleteTopic(j.Topic)
-	c.topics[j.Topic] = w
+	c.deleteTopic(m.Topic)
+	c.topics[m.Topic] = w
 	c.mu.Unlock()
-	w.mbox <- j
+	w.mbox <- m
 }
 #+end_src
 
@@ -587,11 +943,11 @@ because blocking would let one busy topic stall the whole connection.
 
 #+name: native-deliver
 #+begin_src go :tangle native/native.go
-// Deliver enqueues m for topic's process, or drops it: unknown topic, a
-// closed process, or a full mailbox.
-func (c *Conn) Deliver(topic string, m message.Msg) {
+// Deliver enqueues m for its topic's process, or drops it: unknown topic,
+// a closed process, or a full mailbox.
+func (c *Conn) Deliver(m message.Message) {
 	c.mu.Lock()
-	w, ok := c.topics[topic]
+	w, ok := c.topics[m.Topic]
 	c.mu.Unlock()
 	if !ok {
 		return
@@ -599,7 +955,7 @@ func (c *Conn) Deliver(topic string, m message.Msg) {
 	select {
 	case w.mbox <- m:
 	default:
-		log.Printf("native: mailbox full on %s, dropping %T", topic, m)
+		log.Printf("native: mailbox full on %s, dropping %T", m.Topic, m.Msg)
 	}
 }
 #+end_src
@@ -609,7 +965,10 @@ leaves a topic and Close at connection teardown, and either call may race a
 Deliver from the read loop, so both take the lock that guards the topic
 map. Deleting a topic closes its interpreter before its mailbox, from the
 read loop's goroutine, which is the point: a handler blocked in I/O sees its
-context end without waiting for the worker.
+context end without waiting for the worker. Close ends the outbox as well.
+It releases any worker waiting on a full outbox, waits for the workers to
+stop, and closes the replies channel, so the socket's side reads a closed
+channel.
 
 #+name: native-close
 #+begin_src go :tangle native/native.go
@@ -630,18 +989,24 @@ func (c *Conn) CloseSession(topic string) {
 	c.deleteTopic(topic)
 }
 
-// Close discards every process of this connection.
+// Close discards every process of this connection and ends the replies.
+// Closing twice is harmless.
 func (c *Conn) Close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for t := range c.topics {
-		c.deleteTopic(t)
-	}
+	c.closing.Do(func() {
+		c.mu.Lock()
+		for t := range c.topics {
+			c.deleteTopic(t)
+		}
+		c.mu.Unlock()
+		close(c.done)
+		c.workers.Wait()
+		close(c.replies)
+	})
 }
 #+end_src
 
-The interpreter contains its own panics, so the worker writes what =Handle=
-returns and nothing else.
+The interpreter recovers its own panics, so the worker replies with the
+result of =Handle= and nothing else.
 
 ** Tests
 
@@ -651,7 +1016,6 @@ package native_test
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -661,7 +1025,6 @@ import (
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
@@ -710,7 +1073,7 @@ func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -737,8 +1100,21 @@ func (p *page) mountCtx() interpreter.Ctx {
 }
 #+end_src
 
+In the tests, =collect= replaces the socket's pump: it drains a connection's
+replies into an inbox, and the tests read the replies there.
+
 #+name: native-test-helpers
 #+begin_src go :tangle native/native_test.go
+// joinOf addresses a join the way the socket does.
+func joinOf(topic, joinRef, ref string, j message.Join) message.Message {
+	return message.NewMessage(topic, joinRef, ref, j)
+}
+
+// eventOf addresses a client event on topic, without refs.
+func eventOf(topic, name string) message.Message {
+	return message.NewMessage(topic, "", "", message.ClientEvent{Name: name})
+}
+
 // registry builds a boot function over a map, handing out one interpreter
 // per boot call so a rejoin gets a fresh one.
 func registry(id string, ps ...*page) native.BootFn {
@@ -758,36 +1134,39 @@ func registry(id string, ps ...*page) native.BootFn {
 	}
 }
 
-// sink captures written frames; err makes every write fail.
-type sink struct {
-	mu     sync.Mutex
-	frames []wire.Frame
-	err    error
+// inbox collects a connection's replies as they arrive.
+type inbox struct {
+	mu      sync.Mutex
+	replies []message.Reply
 }
 
-func (w *sink) WriteFrame(f wire.Frame) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.err != nil {
-		return w.err
-	}
-	w.frames = append(w.frames, f)
-	return nil
+// collect drains the connection's replies into an inbox, as the socket's
+// side does.
+func collect(c *native.Conn) *inbox {
+	in := &inbox{}
+	go func() {
+		for r := range c.Replies() {
+			in.mu.Lock()
+			in.replies = append(in.replies, r)
+			in.mu.Unlock()
+		}
+	}()
+	return in
 }
 
-func (w *sink) written() []wire.Frame {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]wire.Frame(nil), w.frames...)
+func (in *inbox) got() []message.Reply {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return append([]message.Reply(nil), in.replies...)
 }
 
-func newConn(t *testing.T, boot native.BootFn, s native.Socket) *native.Conn {
+func newConn(t *testing.T, boot native.BootFn) (*native.Conn, *inbox) {
 	t.Helper()
-	c, err := native.NewConn(boot, s)
+	c, err := native.NewConn(boot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return c, collect(c)
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -809,27 +1188,23 @@ has no locks.
 #+name: TestOneProcessRepliesInDeliveryOrder
 #+begin_src go :tangle native/native_test.go :comments org
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
-	w := &sink{}
-	c := newConn(t, registry("p", &page{}), w)
+	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", JoinRef: "1", Ref: "1", PageID: "p"})
+	c.Spawn(joinOf("t", "1", "1", message.Join{PageID: "p"}))
 	const n = 50
 	for i := range n {
-		c.Deliver("t", message.ClientEvent{
-			Topic: "t", JoinRef: "1", Ref: strconv.Itoa(100 + i),
-			Payload: []byte(`{"event":"e"}`),
-		})
+		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), message.ClientEvent{Name: "e"}))
 	}
 
-	waitFor(t, "all replies", func() bool { return len(w.written()) == n+1 })
-	got := w.written()
-	if got[0].Ref != "1" || !strings.Contains(string(got[0].Payload), `"rendered"`) {
-		t.Fatalf("first frame is not the join reply: %+v", got[0])
+	waitFor(t, "all replies", func() bool { return len(in.got()) == n+1 })
+	got := in.got()
+	if _, ok := got[0].Effects[0].(message.Render); !ok || got[0].Ref != "1" {
+		t.Fatalf("first reply is not the join's: %+v", got[0])
 	}
-	for i, f := range got[1:] {
-		if f.Event != "phx_reply" || f.Ref != strconv.Itoa(100+i) {
-			t.Fatalf("reply %d out of order: %+v", i, f)
+	for i, r := range got[1:] {
+		if _, ok := r.Effects[0].(message.Morph); !ok || r.Ref != strconv.Itoa(100+i) {
+			t.Fatalf("reply %d out of order: %+v", i, r)
 		}
 	}
 }
@@ -842,15 +1217,15 @@ connection.
 #+begin_src go :tangle native/native_test.go :comments org
 func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
-	c := newConn(t, registry("p", p), &sink{})
+	c, _ := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
 	go func() {
-		c.Deliver("t", message.ClientEvent{Topic: "t"})
+		c.Deliver(eventOf("t", ""))
 		close(returned)
 	}()
 	select {
@@ -867,18 +1242,17 @@ TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
 #+name: TestDeliverAfterCloseSessionDrops
 #+begin_src go :tangle native/native_test.go :comments org
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
-	w := &sink{}
-	c := newConn(t, registry("p", &page{}), w)
+	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
-	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
-	c.Deliver("t", message.ClientEvent{Topic: "t"})
+	c.Deliver(eventOf("t", ""))
 	time.Sleep(50 * time.Millisecond)
-	if got := len(w.written()); got != 1 {
-		t.Fatalf("%d frames, want the join reply alone", got)
+	if got := len(in.got()); got != 1 {
+		t.Fatalf("%d replies, want the join's alone", got)
 	}
 }
 #+end_src
@@ -888,60 +1262,83 @@ TestCloseIsIdempotent checks calling Close multiple time is acceptable.
 #+name: TestCloseIsIdempotent
 #+begin_src go :tangle native/native_test.go :comments org
 func TestCloseIsIdempotent(t *testing.T) {
-	c := newConn(t, registry("p"), &sink{})
+	c, _ := newConn(t, registry("p"))
 
 	c.Close()
 	c.Close()
 }
 #+end_src
 
-TestCrashedMountEmitsPhxErrorAndGoesDead checks a crash tells the client to
-rejoin.
+TestCloseEndsTheReplies checks Close closes the outbox once the processes
+have stopped, so the socket's side sees the end of the replies.
 
-#+name: TestCrashedMountEmitsPhxErrorAndGoesDead
+#+name: TestCloseEndsTheReplies
 #+begin_src go :tangle native/native_test.go :comments org
-func TestCrashedMountEmitsPhxErrorAndGoesDead(t *testing.T) {
-	w := &sink{}
-	c := newConn(t, registry("p", &page{panics: true}), w)
-	defer c.Close()
-
-	c.Spawn(message.Join{Topic: "t", JoinRef: "7", Ref: "7", PageID: "p"})
-	waitFor(t, "the phx_error frame", func() bool { return len(w.written()) == 1 })
-	f := w.written()[0]
-	if f.Event != "phx_error" || f.Topic != "t" || f.JoinRef != "7" || f.Ref != "" {
-		t.Fatalf("wrote %+v, want phx_error with join_ref 7 and a null ref", f)
+func TestCloseEndsTheReplies(t *testing.T) {
+	c, err := native.NewConn(registry("p", &page{}))
+	if err != nil {
+		t.Fatal(err)
 	}
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Close()
 
-	c.Deliver("t", message.ClientEvent{Topic: "t"})
-	time.Sleep(50 * time.Millisecond)
-	if got := len(w.written()); got != 1 {
-		t.Fatalf("a dead process answered: %d frames", got)
-	}
-}
-#+end_src
-
-TestJoinRepliesWithRenderedTree checks the join reply is compatible with the
-Phoenix protocol.
-
-#+name: TestJoinRepliesWithRenderedTree
-#+begin_src go :tangle native/native_test.go :comments org
-func TestJoinRepliesWithRenderedTree(t *testing.T) {
-	w := &sink{}
-	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
-	c := newConn(t, registry("p", p), w)
-	defer c.Close()
-
-	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
-	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
-	f := w.written()[0]
-	body := string(f.Payload)
-	if f.Event != "phx_reply" || f.JoinRef != "4" || f.Ref != "4" {
-		t.Fatalf("reply envelope wrong: %+v", f)
-	}
-	for _, want := range []string{`"rendered"`, `<h1>hi</h1>`, `"liveview_version":"1.2.8"`, `"status":"ok"`} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("payload %s misses %s", body, want)
+	ended := make(chan struct{})
+	go func() {
+		for range c.Replies() {
 		}
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(time.Second):
+		t.Fatal("Close left the replies open")
+	}
+}
+#+end_src
+
+TestCrashedMountRepliesWithACrashAndGoesDead checks a crash tells the client
+to rejoin, and nothing replies after it.
+
+#+name: TestCrashedMountRepliesWithACrashAndGoesDead
+#+begin_src go :tangle native/native_test.go :comments org
+func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
+	c, in := newConn(t, registry("p", &page{panics: true}))
+	defer c.Close()
+
+	c.Spawn(joinOf("t", "7", "7", message.Join{PageID: "p"}))
+	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
+	r := in.got()[0]
+	if _, ok := r.Effects[0].(message.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
+		t.Fatalf("replied %+v, want a crash on t with join ref 7", r)
+	}
+
+	c.Deliver(eventOf("t", ""))
+	time.Sleep(50 * time.Millisecond)
+	if got := len(in.got()); got != 1 {
+		t.Fatalf("a dead process replied: %d replies", got)
+	}
+}
+#+end_src
+
+TestJoinRepliesWithTheRenderedTree checks the join's reply carries the
+page's tree with the join's ids.
+
+#+name: TestJoinRepliesWithTheRenderedTree
+#+begin_src go :tangle native/native_test.go :comments org
+func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
+	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
+	c, in := newConn(t, registry("p", p))
+	defer c.Close()
+
+	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
+	r := in.got()[0]
+	rendered, ok := r.Effects[0].(message.Render)
+	if !ok || r.JoinRef != "4" || r.Ref != "4" {
+		t.Fatalf("replied %+v, want the rendered tree under join ref 4 and ref 4", r)
+	}
+	if got := string(rendered.Tree.MarshalHTML()); got != "<h1>hi</h1>" {
+		t.Fatalf("rendered %q", got)
 	}
 	if p.joins() != 1 || p.urls[0] != "http://x/hello" {
 		t.Fatalf("page joined %d times with %v", p.joins(), p.urls)
@@ -956,20 +1353,19 @@ reply comes out.
 #+name: TestLeaveUnblocksAHandler
 #+begin_src go :tangle native/native_test.go :comments org
 func TestLeaveUnblocksAHandler(t *testing.T) {
-	w := &sink{}
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
-	c := newConn(t, registry("p", p), w)
+	c, in := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
-	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
-	c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "4", Ref: "5", Payload: []byte(`{"event":"x"}`)})
+	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
+	c.Deliver(message.NewMessage("t", "4", "5", message.ClientEvent{Name: "x"}))
 	<-p.entered
 	if p.mountCtx().Err() != nil {
 		t.Fatal("the Ctx ended before the leave")
 	}
 	c.CloseSession("t")
-	waitFor(t, "the handler to return", func() bool { return len(w.written()) == 2 })
+	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
 }
 #+end_src
 
@@ -978,16 +1374,15 @@ TestCloseUnblocksAHandler checks connection teardown does the same.
 #+name: TestCloseUnblocksAHandler
 #+begin_src go :tangle native/native_test.go :comments org
 func TestCloseUnblocksAHandler(t *testing.T) {
-	w := &sink{}
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
-	c := newConn(t, registry("p", p), w)
+	c, in := newConn(t, registry("p", p))
 
-	c.Spawn(message.Join{Topic: "t", JoinRef: "4", Ref: "4", PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"})
-	waitFor(t, "the join reply", func() bool { return len(w.written()) == 1 })
-	c.Deliver("t", message.ClientEvent{Topic: "t", JoinRef: "4", Ref: "5", Payload: []byte(`{"event":"x"}`)})
+	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
+	c.Deliver(message.NewMessage("t", "4", "5", message.ClientEvent{Name: "x"}))
 	<-p.entered
 	c.Close()
-	waitFor(t, "the handler to return", func() bool { return len(w.written()) == 2 })
+	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
 }
 #+end_src
 
@@ -997,19 +1392,18 @@ TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.
 #+begin_src go :tangle native/native_test.go :comments org
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	p1, p2 := &page{}, &page{}
-	w := &sink{}
-	c := newConn(t, registry("p", p1, p2), w)
+	c, in := newConn(t, registry("p", p1, p2))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
 		t.Fatalf("the replaced process's page joined %d times", p1.joins())
 	}
-	waitFor(t, "both replies", func() bool { return len(w.written()) == 2 })
+	waitFor(t, "both replies", func() bool { return len(in.got()) == 2 })
 }
 #+end_src
 
@@ -1018,10 +1412,10 @@ TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
 #+name: TestDeliverToUnknownTopicDrops
 #+begin_src go :tangle native/native_test.go :comments org
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
-	c := newConn(t, registry("p"), &sink{})
+	c, _ := newConn(t, registry("p"))
 	defer c.Close()
 
-	c.Deliver("nowhere", message.ClientEvent{Topic: "nowhere"})
+	c.Deliver(eventOf("nowhere", ""))
 }
 #+end_src
 
@@ -1030,46 +1424,16 @@ TestSpawnUnknownPageCreatesNothing checks an unknown page id doesn't spawn anyth
 #+name: TestSpawnUnknownPageCreatesNothing
 #+begin_src go :tangle native/native_test.go :comments org
 func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
-	w := &sink{}
-	c := newConn(t, registry("p", &page{}), w)
+	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", PageID: "missing"})
-	c.Deliver("t", message.ClientEvent{Topic: "t"})
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "missing"}))
+	c.Deliver(eventOf("t", ""))
 	time.Sleep(50 * time.Millisecond)
-	if got := len(w.written()); got != 0 {
-		t.Fatalf("%d frames for an unknown page", got)
+	if got := len(in.got()); got != 0 {
+		t.Fatalf("%d replies for an unknown page", got)
 	}
 }
-#+end_src
-
-TestWriteErrorStopsTheWorker checks work stops when the connection dies.
-
-#+name: TestWriteErrorStopsTheWorker
-#+begin_src go :tangle native/native_test.go :comments org
-func TestWriteErrorStopsTheWorker(t *testing.T) {
-	p := &page{}
-	w := &sink{err: errWriteFailed}
-	c := newConn(t, registry("p", p), w)
-	defer c.Close()
-
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
-	waitFor(t, "the join handled", func() bool { return p.joins() == 1 })
-
-	c.Deliver("t", message.ClientEvent{Topic: "t"})
-	time.Sleep(50 * time.Millisecond)
-	if got := len(w.written()); got != 0 {
-		t.Fatalf("%d frames written through a failing writer", got)
-	}
-}
-#+end_src
-
-#+begin_src go :tangle native/native_test.go
-var errWriteFailed = errFixed("write failed")
-
-type errFixed string
-
-func (e errFixed) Error() string { return string(e) }
 #+end_src
 
 TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
@@ -1079,20 +1443,16 @@ connection.
 #+begin_src go :tangle native/native_test.go :comments org
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
-	w := &sink{}
-	c := newConn(t, registry("p", p), w)
+	c, in := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(message.Join{Topic: "t", PageID: "p"})
+	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver("t", message.ClientEvent{
-				Topic: "t", Ref: strconv.Itoa(i),
-				Payload: []byte(`{"event":"e"}`),
-			})
+			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), message.ClientEvent{Name: "e"}))
 		}
 		close(done)
 	}()
@@ -1102,10 +1462,10 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 		t.Fatal("Deliver blocked on a full mailbox")
 	}
 	close(p.gate)
-	waitFor(t, "the buffered replies", func() bool { return len(w.written()) == 65 })
+	waitFor(t, "the buffered replies", func() bool { return len(in.got()) == 65 })
 	time.Sleep(50 * time.Millisecond)
-	if got := len(w.written()); got != 65 {
-		t.Fatalf("%d frames, want the join reply plus a full mailbox of 64", got)
+	if got := len(in.got()); got != 65 {
+		t.Fatalf("%d replies, want the join's plus a full mailbox of 64", got)
 	}
 }
 #+end_src
@@ -1115,7 +1475,7 @@ TestNewConnRejectsANilBoot checks a wiring mistake fails at construction.
 #+name: TestNewConnRejectsANilBoot
 #+begin_src go :tangle native/native_test.go :comments org
 func TestNewConnRejectsANilBoot(t *testing.T) {
-	if _, err := native.NewConn(nil, &sink{}); err == nil {
+	if _, err := native.NewConn(nil); err == nil {
 		t.Fatal("NewConn accepted a nil boot function")
 	}
 }

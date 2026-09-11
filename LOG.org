@@ -142,3 +142,4 @@
 - *Nested components with instance ids*
 - The interpreter owns its crashes and =Handle= recovers a panic.
 - The tree becomes just data with visitors, and the Phoenix wire format goes to the =wire= package
+- *Processes are decoupled from wire format*

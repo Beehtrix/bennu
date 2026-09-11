@@ -26,12 +26,12 @@ func TestJoinChecksTheClientURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		s := interpreter.New(&lifetimePage{})
-		frames, dead := s.Handle(message.Join{Topic: "t", URL: tc.token, ClientURL: tc.client})
+		effects, dead := s.Handle(message.Join{URL: tc.token, ClientURL: tc.client})
 		if got := !dead; got != tc.ok {
 			t.Errorf("join with token %q and client %q accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
 		}
-		if !tc.ok && (len(frames) != 1 || frames[0].Event != "phx_error") {
-			t.Errorf("join with token %q and client %q answered %+v, want one phx_error", tc.token, tc.client, frames)
+		if !tc.ok && !crashed(effects) {
+			t.Errorf("join with token %q and client %q replied %+v, want a crash", tc.token, tc.client, effects)
 		}
 	}
 }

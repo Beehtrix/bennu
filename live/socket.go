@@ -35,11 +35,12 @@ func (app App) Socket() (string, http.Handler) {
 		}
 		defer conn.Close()
 		sock := &wsWriter{conn: conn}
-		procs, err := app.engine.NewConn(sock)
+		procs, err := app.engine.NewConn()
 		if err != nil {
 			log.Fatalf("internal error: cannot create conn: %v", err)
 		}
 		defer procs.Close()
+		go writeReplies(sock, procs.Replies())
 		empty := json.RawMessage(`{}`)
 		for {
 			_, data, err := conn.ReadMessage()
@@ -63,10 +64,9 @@ func (app App) Socket() (string, http.Handler) {
 					}
 					continue
 				}
-				procs.Spawn(message.Join{
-					Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref,
+				procs.Spawn(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
 					PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
-				})
+				}))
 			case f.Topic == "phoenix":
 			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 			        return
@@ -78,16 +78,24 @@ func (app App) Socket() (string, http.Handler) {
 					return
 				}
 		    default:
-		        procs.Deliver(f.Topic, message.ClientEvent{
-		            Topic: f.Topic, JoinRef: f.JoinRef, Ref: f.Ref, Payload: f.Payload,
-		        })
+		    	m, err := wire.Event(f)
+		    	if err != nil {
+		    		// a payload the process could not use crashes it, as a handler error would
+		    		log.Printf("event on %s: %v", f.Topic, err)
+		    		procs.CloseSession(f.Topic)
+		    		if err := sock.WriteFrame(wire.Crashed(f.Topic, f.JoinRef)); err != nil {
+		    			return
+		    		}
+		    		continue
+		    	}
+		    	procs.Deliver(m)
 			}
 		}
 	})
 }
 
 // wsWriter serializes frame writes onto one connection: gorilla allows
-// a single concurrent writer, and every page process writes through it.
+// a single concurrent writer, and the pump and the read loop share it.
 type wsWriter struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -102,6 +110,23 @@ func (w *wsWriter) WriteFrame(f wire.Frame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.conn.WriteMessage(websocket.TextMessage, out)
+}
+
+// writeReplies writes each reply's frames until the replies end or a
+// write fails.
+func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
+	for r := range replies {
+		frames, err := wire.Frames(r)
+		if err != nil {
+			log.Printf("reply on %s: %v", r.Topic, err)
+			return
+		}
+		for _, f := range frames {
+			if err := sock.WriteFrame(f); err != nil {
+				return
+			}
+		}
+	}
 }
 
 // Mount builds the page state over the interpreter's connected Ctx.

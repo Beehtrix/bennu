@@ -39,8 +39,8 @@ func (e *Engine) Register(id string, p interpreter.Page) {
 }
 
 // NewConn binds one client connection to this engine's processes.
-func (e *Engine) NewConn(s native.Socket) (*native.Conn, error) {
-	return native.NewConn(e.boot, s)
+func (e *Engine) NewConn() (*native.Conn, error) {
+	return native.NewConn(e.boot)
 }
 
 // boot resolves a verified page id into a fresh interpreter over the
