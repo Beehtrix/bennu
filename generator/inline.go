@@ -51,8 +51,8 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry
-	var expand func(t liveTempl, prefix string, steps []navStep, chain []string)
-	expand = func(t liveTempl, prefix string, steps []navStep, chain []string) {
+	var expand func(t liveTempl, ids string, steps []navStep, chain []string)
+	expand = func(t liveTempl, ids string, steps []navStep, chain []string) {
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates[c.callee]
 			if !ok || slices.Contains(chain, c.callee) {
@@ -63,16 +63,28 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 				continue
 			}
 			typ, _ := in.pkg.Type(state.Type) // zero when the scan did not see it
-			id := prefix + c.id
+			inner := ids
+			if c.id != "" {
+				inner = joinSegments(ids, c.id)
+			}
+			name := joinSegments(inner, state.Type.Name)
 			next := append(slices.Clone(steps), newNavStep(state.Name, c.state, c.id))
 			for _, h := range collectHandlerBindings(callee, typ) {
-				list = append(list, newInlinedEntry(id+":"+h.method, next, h))
+				list = append(list, newInlinedEntry(name+":"+h.method, next, h))
 			}
-			expand(callee, id+"/", next, append(slices.Clone(chain), c.callee))
+			expand(callee, inner, next, append(slices.Clone(chain), c.callee))
 		}
 	}
 	expand(t, "", nil, []string{t.name})
 	return list
+}
+
+// joinSegments joins an event name's segments with a slash.
+func joinSegments(ids, segment string) string {
+	if ids == "" {
+		return segment
+	}
+	return ids + "/" + segment
 }
 
 // packageTemplates is the package's live templates, by name.

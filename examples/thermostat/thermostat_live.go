@@ -20,11 +20,11 @@ func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
 // bind their values and call their methods.
 func (t *Thermostat) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"IncTemperature": func(lv live.Ctx, _ live.Event) error {
+		"Thermostat:IncTemperature": func(lv live.Ctx, _ live.Event) error {
 			t.IncTemperature(lv)
 			return nil
 		},
-		"SetTemperature": func(lv live.Ctx, e_g1 live.Event) error {
+		"Thermostat:SetTemperature": func(lv live.Ctx, e_g1 live.Event) error {
 			degrees_g1, err_g1 := live.Param[int](e_g1, "degrees")
 			if err_g1 != nil {
 				return err_g1

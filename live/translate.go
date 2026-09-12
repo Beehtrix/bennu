@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/wire"
@@ -17,17 +18,34 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	var body struct {
 		Event string          `json:"event"`
 		Value json.RawMessage `json:"value"`
+		Meta  map[string]any  `json:"meta"`
 	}
 	if err := json.Unmarshal(f.Payload, &body); err != nil {
 		return message.Message{}, fmt.Errorf("event payload: %w", err)
 	}
 	values := map[string]string{}
-	if len(body.Value) > 0 && body.Value[0] == '{' {
+	switch {
+	case len(body.Value) > 0 && body.Value[0] == '{':
 		var raw map[string]any
 		if err := json.Unmarshal(body.Value, &raw); err != nil {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
 		for k, v := range raw {
+			values[k] = valueText(v)
+		}
+	case len(body.Value) > 0 && body.Value[0] == '"':
+		var encoded string
+		if err := json.Unmarshal(body.Value, &encoded); err != nil {
+			return message.Message{}, fmt.Errorf("event value: %w", err)
+		}
+		sent, err := form.Values(encoded)
+		if err != nil {
+			return message.Message{}, err
+		}
+		values = sent
+	}
+	for k, v := range body.Meta {
+		if _, sent := values[k]; !sent {
 			values[k] = valueText(v)
 		}
 	}

@@ -139,7 +139,7 @@ func TestGenerate(t *testing.T) {
 		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
 		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, inc) }>hi</b>\n}", "", "want a method"},
 		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
-		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"Inc\": func(", ""},
+		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"C:Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"C:Inc\": func(", ""},
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, lv.Inc) }>hi</b>\n}", "", "want a method of c"},
 		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", "", "need a state parameter"},
@@ -154,8 +154,11 @@ func TestGenerate(t *testing.T) {
 		{"a component call nests the callee's tree", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "child_g1, err_g1 := childTree(lv.WithID(\"Left\"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)", ""},
 		{"a component call passes its other arguments along", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left, \"title\")</div>\n}", "childTree(lv.WithID(\"Left\"), &b.Left, \"title\")", ""},
 		{"the DispatchTarget method", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Right\"), &b.Right)</div>\n}", "func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase \"Left\":\n\t\treturn &b.Left, true\n\tcase \"Right\":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}", ""},
-		{"an inlined entry for a callee in the file", "templ child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))\n\t\t\treturn nil\n\t\t},", ""},
-		{"a component call without WithID", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "", "want lv.WithID"},
+		{"an inlined entry for a callee in the file", "templ child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))\n\t\t\treturn nil\n\t\t},", ""},
+		{"a component call without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "child_g1, err_g1 := childTree(lv, &b.Left)", ""},
+		{"an unreadable callee without WithID", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "", "name the instance with lv.WithID"},
+		{"a callee's type named by a call without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "case \"C\":\n\t\treturn &b.Left, true", ""},
+		{"two instances of one type without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div>\n}", "", "two instances of C"},
 		{"an id from an expression", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(b.Name), &b.Left)</div>\n}", "", "literal id"},
 		{"an id with a slash", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"a/b\"), &b.Left)</div>\n}", "", "slash"},
 		{"the same id twice", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Left\"), &b.Right)</div>\n}", "", "used twice"},
@@ -223,7 +226,7 @@ func TestParameters(t *testing.T) {
 		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(lv, c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
 		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
 		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
-		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `"Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
+		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `"C:Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
 		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
 		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
 		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
@@ -269,7 +272,7 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "\"Left:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))"; !strings.Contains(out, want) {
+	if want := "\"Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))"; !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}
 }
@@ -283,7 +286,7 @@ func TestInliningNestsTwoLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\"Left/Inner:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\t{\n\t\t\t\tc := &c.Inner\n\t\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\t\treturn nil\n\t\t\t}\n\t\t},"
+	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\t{\n\t\t\t\tc := &c.Inner\n\t\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\t\treturn nil\n\t\t\t}\n\t\t},"
 	if !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}
@@ -314,7 +317,7 @@ func TestInliningStopsAtACycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "Child:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
+	if strings.Contains(out, "Child/N:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
 		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
 	}
 }

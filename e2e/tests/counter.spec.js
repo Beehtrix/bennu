@@ -27,6 +27,6 @@ test('counter: the dynamic slots join quietly', async ({ page }) => {
 
   expect(await page.evaluate(() => window.__mutations)).toEqual([]);
   await expect(page.locator('#counter .count')).toHaveText('0');
-  await expect(page.locator('#counter button[phx-click="Dec"]')).toHaveText('-');
-  await expect(page.locator('#counter button[phx-click="Inc"]')).toHaveText('+');
+  await expect(page.locator('#counter button[phx-click="counter:Dec"]')).toHaveText('-');
+  await expect(page.locator('#counter button[phx-click="counter:Inc"]')).toHaveText('+');
 });

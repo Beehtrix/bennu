@@ -13,7 +13,7 @@ test('thermostat: the welcome example goes live and counts up', async ({ page })
   await expect(page.locator('body')).toContainText('Current temperature: 70');
 
   await syncLV(page);
-  await page.click('button[phx-click="IncTemperature"]');
+  await page.click('button[phx-click="Thermostat:IncTemperature"]');
   await syncLV(page);
 
   await expect(page.locator('body')).toContainText('Current temperature: 71');

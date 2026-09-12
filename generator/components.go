@@ -40,7 +40,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
 	for _, prev := range componentSlots(mp.slots) {
-		if prev.id == id {
+		if id != "" && prev.id == id {
 			return fmt.Errorf("@%s: the id %q is used twice", expr, id)
 		}
 	}
@@ -52,8 +52,12 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// componentID reads the literal id out of ctx.WithID("id").
+// componentID reads the literal id out of ctx.WithID("id"), or "" for the
+// ctx alone.
 func componentID(arg, ctx string) (string, error) {
+	if strings.TrimSpace(arg) == ctx {
+		return "", nil
+	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != ctx+".WithID" || len(call.Args) != 1 {
 		return "", fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)

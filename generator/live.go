@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -190,7 +191,7 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
 	for _, h := range collectHandlerBindings(t, typ) {
-		g.generateDispatchEntry(h.method, nil, state.Name, h)
+		g.generateDispatchEntry(state.Type.Name+":"+h.method, nil, state.Name, h)
 	}
 	for _, in := range inlined {
 		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
@@ -221,7 +222,9 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 			g.generate("\t\t\t{\n")
 		}
 		g.generate("\t\t\t%s := %s\n", s.param, s.state)
-		args[0] += fmt.Sprintf(".WithID(%q)", s.id)
+		if s.id != "" {
+			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
+		}
 		recv = s.param
 	}
 	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
@@ -320,11 +323,37 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 	if err != nil {
 		return err
 	}
+	names := make([]string, len(calls))
+	for i, c := range calls {
+		if names[i], err = g.targetName(c); err != nil {
+			return err
+		}
+		if slices.Contains(names[:i], names[i]) {
+			return fmt.Errorf("@%s: two instances of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
+		}
+	}
 	g.generate("// DispatchTarget is the nested instance an id names, for the dispatch walk.\n")
 	g.generate("func (%s %s) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n", state.Name, state.Type.Text)
-	for _, c := range calls {
-		g.generate("\tcase %q:\n\t\treturn %s, true\n", c.id, c.state)
+	for i, c := range calls {
+		g.generate("\tcase %q:\n\t\treturn %s, true\n", names[i], c.state)
 	}
 	g.generate("\t}\n\treturn nil, false\n}\n\n")
 	return nil
+}
+
+// targetName is the segment naming a call's instance: its id, or its
+// state's type.
+func (g *liveGenerator) targetName(c componentSlot) (string, error) {
+	if c.id != "" {
+		return c.id, nil
+	}
+	callee, ok := g.inliner.templates[c.callee]
+	if !ok {
+		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the instance with lv.WithID", c.callee, c.callee)
+	}
+	state, err := callee.stateParam()
+	if err != nil {
+		return "", fmt.Errorf("@%s: %w", c.callee, err)
+	}
+	return state.Type.Name, nil
 }

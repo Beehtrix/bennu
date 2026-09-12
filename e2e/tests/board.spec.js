@@ -10,7 +10,7 @@ test('board: a click reaches the instance it names', async ({ page }) => {
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await expect(page.locator('#right button')).toHaveAttribute('phx-click', 'Right:Inc');
+  await expect(page.locator('#right button')).toHaveAttribute('phx-click', 'Right/cell:Inc');
   await page.click('#right button');
   await syncLV(page);
   await expect(page.locator('#right .count')).toHaveText('1');

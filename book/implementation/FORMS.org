@@ -1,0 +1,354 @@
+* Forms
+:PROPERTIES:
+:CUSTOM_ID: forms
+:END:
+
+To handle events such as clicks, the server uses =phx-value= attributes to pass
+additional arguments to the handler.
+
+Forms are slightly more complicated. First, the client encodes the input fields,
+and the server decodes them, and puts them into the field of the state struct
+that contains all form fields.
+
+XXX: Example of a struct.
+
+As the user types, toggles checkboxes, etc., the client will file =phx-change= to
+make the server invoke the handler it points to. To handle form submission, the
+client triggers the handler in =phx-submit=.
+
+#+caption: A form and its two bindings.
+#+begin_src go :tangle no
+templ signupPage(lv live.Ctx, s *signup) {
+	<form for={ s.form } phx-change={ s.form.Validate(lv) } phx-submit={ s.Save(lv) }>
+		<input name="email"/>
+		<button type="submit">Sign up</button>
+	</form>
+}
+#+end_src
+
+That's the happy path. What happens when the server cannot decode a field? For
+example, let's say the user types "foo" into an int field?
+
+The =phx-change= handler still gets called, but a call to the =Parsed= method on the
+form struct will return =false=. You can call the =Malformed= method, passing it a
+field name, to see whether the server was unable to decode this particular
+field.
+
+XXX: Example of validation using Parsed and Malformed.
+
+
+** The form event's payload
+
+Here's what the client sends to the server, when a form is submitted or changed.
+
+#+begin_example
+["4","12","lv:phx-abc","event",{"type":"form","event":"Save",
+  "value":"name=Ada&email=ada%40example.com&_unused_age=","meta":{"_target":"email"}}]
+#+end_example
+
+There can be fields in the query string that don't refer to any input fields.
+The client adds =_unused_<name>=, with an empty value, for every input the user
+has not edited, which Phoenix reads to decide whether to display a field's
+message. A page can also render its own hidden inputs, usually a CSRF token.
+Both start with =_=. The decoder keeps every key, the form reads the markers
+for =Used=, and no struct tag names a hidden input, so the fill ignores it. For
+a repeated name the decoder takes the first value, which covers every input
+except checkbox groups and multiple selects.
+
+=meta= holds the event's data from outside the form's inputs (see
+[[file:implementation/STATE.org::#translation][Frames and messages]]). A =phx-value-id= attribute on the =<form>= element
+adds the key =id= with the attribute's value. On a change, =_target= names the
+changed input. The translation merges =meta= into the event's values. For a key
+in both, the event keeps the value from the query string.
+
+#+begin_src go :tangle form/values.go :exports none
+// Package form contains types and helpers for handling web forms.
+package form
+
+import (
+	"fmt"
+	"net/url"
+)
+#+end_src
+
+#+name: form-values
+#+begin_src go :tangle form/values.go
+// Values reads a form event's payload into its keys' first values.
+func Values(encoded string) (map[string]string, error) {
+	form, err := url.ParseQuery(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("event form value: %w", err)
+	}
+	values := make(map[string]string, len(form))
+	for name, texts := range form {
+		if len(texts) > 0 {
+			values[name] = texts[0]
+		}
+	}
+	return values, nil
+}
+
+// UnusedKey is the key the client sends for an input nobody has used.
+func UnusedKey(name string) string { return "_unused_" + name }
+#+end_src
+
+** The state of a form
+
+A form struct must embed =Form= and map struct fields to input elements using struct tags, containing inputs' names.
+
+#+caption: A form struct.
+#+begin_src go :tangle no
+type Profile struct {
+	form.Form
+	Name  string `form:"name"`
+	Email string `form:"email"`
+	Age   int    `form:"age"`
+}
+#+end_src
+
+
+The tag is the input's name, and Go code uses that same name, the methods below
+included: =Text("email")= reads the input that =form:"email"= binds to the =Email=
+field.
+
+#+begin_src go :tangle form/form.go :exports none
+package form
+#+end_src
+
+#+name: form-form
+#+begin_src go :tangle form/form.go
+// Form is the state of one form, embedded in the form state struct.
+type Form struct {
+	texts     map[string]string
+	errs      map[string]string
+	malformed map[string]bool
+	unused    map[string]bool
+	dirty     bool
+}
+
+// NewForm seeds a form with the values for inputs to render.
+func NewForm(texts map[string]string) Form {
+	return Form{texts: texts, errs: map[string]string{}}
+}
+
+// Filled is a helper used to populate the form after a submission.
+func Filled(texts, errs map[string]string, unused map[string]bool) Form {
+	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: true}
+	for name := range errs {
+		f.malformed[name] = true
+	}
+	return f
+}
+
+// Text is the input's text, for its value attribute.
+func (f Form) Text(name string) string { return f.texts[name] }
+
+// Error is the message for the input, empty when it has none.
+func (f Form) Error(name string) string { return f.errs[name] }
+
+// Blank reports whether the input was sent empty.
+func (f Form) Blank(name string) bool {
+	text, sent := f.texts[name]
+	return sent && text == ""
+}
+
+// Dirty reports whether the browser has submitted this form.
+func (f Form) Dirty() bool { return f.dirty }
+
+// Used reports whether the client counts the input as used.
+func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+
+// Parsed reports whether every field parsed.
+func (f Form) Parsed() bool { return len(f.malformed) == 0 }
+
+// Malformed reports whether the input's text did not parse.
+func (f Form) Malformed(name string) bool { return f.malformed[name] }
+
+// Valid reports whether the form has no error messages.
+func (f Form) Valid() bool { return len(f.errs) == 0 }
+
+// AddError records a message for the input.
+func (f *Form) AddError(name, msg string) {
+	if f.errs == nil {
+		f.errs = map[string]string{}
+	}
+	f.errs[name] = msg
+}
+#+end_src
+
+#+begin_src go :tangle form/form_test.go :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+#+end_src
+
+TestAZeroFormRendersEmpty checks a zero form has no text, no error messages and
+no submission.
+
+#+name: TestAZeroFormRendersEmpty
+#+begin_src go :tangle form/form_test.go :comments org
+func TestAZeroFormRendersEmpty(t *testing.T) {
+	var f form.Form
+	if f.Text("email") != "" || f.Error("email") != "" {
+		t.Fatalf("a zero form gave %q and %q", f.Text("email"), f.Error("email"))
+	}
+	if f.Dirty() || !f.Valid() || !f.Parsed() {
+		t.Fatalf("a zero form is dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	}
+}
+#+end_src
+
+TestASeededFormIsNotDirty checks seeded text renders and seeding leaves the form
+clean.
+
+#+name: TestASeededFormIsNotDirty
+#+begin_src go :tangle form/form_test.go :comments org
+func TestASeededFormIsNotDirty(t *testing.T) {
+	f := form.NewForm(map[string]string{"email": "ada@example.com"})
+	if got := f.Text("email"); got != "ada@example.com" {
+		t.Fatalf("seeded text is %q", got)
+	}
+	if f.Dirty() {
+		t.Fatal("seeding made the form dirty")
+	}
+}
+#+end_src
+
+TestAFilledFormKeepsWhatTheUserTyped checks a submission keeps the typed text
+and marks bad fields.
+
+#+name: TestAFilledFormKeepsWhatTheUserTyped
+#+begin_src go :tangle form/form_test.go :comments org
+func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
+	f := form.Filled(
+		map[string]string{"name": "Ada", "age": "12a"},
+		map[string]string{"age": "must be a whole number"},
+		nil,
+	)
+	if got := f.Text("age"); got != "12a" {
+		t.Fatalf("the text is %q, want what was typed", got)
+	}
+	if !f.Dirty() || f.Valid() || f.Parsed() {
+		t.Fatalf("filled form: dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	}
+	if !f.Malformed("age") || f.Malformed("name") {
+		t.Fatalf("malformed: age=%v name=%v", f.Malformed("age"), f.Malformed("name"))
+	}
+	if got := f.Error("age"); got != "must be a whole number" {
+		t.Fatalf("the message is %q", got)
+	}
+}
+#+end_src
+
+TestAddedErrorsLeaveTheFormParsed checks a handler's message leaves every field
+parsed.
+
+#+name: TestAddedErrorsLeaveTheFormParsed
+#+begin_src go :tangle form/form_test.go :comments org
+func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
+	f := form.Filled(map[string]string{"email": "ada@example.com"}, map[string]string{}, nil)
+	f.AddError("email", "is already registered")
+	if f.Valid() {
+		t.Fatal("an added message left the form valid")
+	}
+	if !f.Parsed() || f.Malformed("email") {
+		t.Fatal("an added message marked the field as malformed")
+	}
+}
+#+end_src
+
+TestBlankIsSubmittedAndEmpty checks blank means sent and empty, not missing.
+
+#+name: TestBlankIsSubmittedAndEmpty
+#+begin_src go :tangle form/form_test.go :comments org
+func TestBlankIsSubmittedAndEmpty(t *testing.T) {
+	f := form.Filled(map[string]string{"name": ""}, map[string]string{}, nil)
+	if !f.Blank("name") {
+		t.Fatal("an empty field is not blank")
+	}
+	if f.Blank("email") {
+		t.Fatal("a field nobody sent is blank")
+	}
+}
+#+end_src
+
+TestUsedReadsTheUnusedMarkers checks an input marked unused is not used, and
+the rest are.
+
+#+name: TestUsedReadsTheUnusedMarkers
+#+begin_src go :tangle form/form_test.go :comments org
+func TestUsedReadsTheUnusedMarkers(t *testing.T) {
+	f := form.Filled(map[string]string{"name": "Ada", "age": ""}, map[string]string{}, map[string]bool{"age": true})
+	if !f.Used("name") || f.Used("age") {
+		t.Fatalf("used: name=%v age=%v", f.Used("name"), f.Used("age"))
+	}
+	var zero form.Form
+	if zero.Used("name") {
+		t.Fatal("an input of a form nobody submitted is used")
+	}
+}
+#+end_src
+
+#+begin_src go :tangle form/values_test.go :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+#+end_src
+
+TestValuesKeepsTheFirstValueOfEachKey checks the decoder keeps markers and
+hidden inputs.
+
+#+name: TestValuesKeepsTheFirstValueOfEachKey
+#+begin_src go :tangle form/values_test.go :comments org
+func TestValuesKeepsTheFirstValueOfEachKey(t *testing.T) {
+	values, err := form.Values("name=Ada&name=Bob&_unused_age=&_csrf_token=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["name"] != "Ada" || values["_csrf_token"] != "x" {
+		t.Fatalf("values %v", values)
+	}
+	if _, marked := values[form.UnusedKey("age")]; !marked {
+		t.Fatalf("the unused marker is missing from %v", values)
+	}
+}
+#+end_src
+
+TestAPhxValueOnTheFormReachesTheHandler checks that a phx-value attribute on the
+=<form>= element reaches the handler.
+
+#+name: TestAPhxValueOnTheFormReachesTheHandler
+#+begin_src go :tangle live/join_test.go :comments org
+func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: set}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"","meta":{"n":"7","_target":"n"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src

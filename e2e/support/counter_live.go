@@ -19,11 +19,11 @@ func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 // bind their values and call their methods.
 func (c *counter) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"Dec": func(lv live.Ctx, _ live.Event) error {
+		"counter:Dec": func(lv live.Ctx, _ live.Event) error {
 			c.Dec(lv)
 			return nil
 		},
-		"Inc": func(lv live.Ctx, _ live.Event) error {
+		"counter:Inc": func(lv live.Ctx, _ live.Event) error {
 			c.Inc(lv)
 			return nil
 		},

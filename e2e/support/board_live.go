@@ -18,7 +18,7 @@ func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
 // bind their values and call their methods.
 func (c *cell) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"Inc": func(lv live.Ctx, _ live.Event) error {
+		"cell:Inc": func(lv live.Ctx, _ live.Event) error {
 			c.Inc(lv)
 			return nil
 		},
@@ -44,12 +44,12 @@ func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
 // bind their values and call their methods.
 func (b *board) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"Left:Inc": func(lv live.Ctx, _ live.Event) error {
+		"Left/cell:Inc": func(lv live.Ctx, _ live.Event) error {
 			c := &b.Left
 			c.Inc(lv.WithID("Left"))
 			return nil
 		},
-		"Right:Inc": func(lv live.Ctx, _ live.Event) error {
+		"Right/cell:Inc": func(lv live.Ctx, _ live.Event) error {
 			c := &b.Right
 			c.Inc(lv.WithID("Right"))
 			return nil

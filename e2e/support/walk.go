@@ -22,7 +22,7 @@ func (h *hand) Inc(lv live.Ctx) { h.Count++ }
 // DispatchTable is written by hand, as livegen would write it.
 func (h *hand) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"Inc": func(lv live.Ctx, _ live.Event) error {
+		"hand:Inc": func(lv live.Ctx, _ live.Event) error {
 			h.Inc(lv)
 			return nil
 		},

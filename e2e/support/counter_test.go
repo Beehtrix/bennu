@@ -35,10 +35,10 @@ func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
 	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
 	table := c.DispatchTable()
-	if len(table) != 2 || table["Inc"] == nil || table["Dec"] == nil {
+	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["Inc"](lv, interpreter.ClientEvent{}); err != nil {
+	if err := table["counter:Inc"](lv, interpreter.ClientEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

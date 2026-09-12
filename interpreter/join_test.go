@@ -8,8 +8,8 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// TestJoinChecksTheClientURL pins the comparison through a join: path and query must match, the
-// fragment does not count, and a URL that does not parse is a mismatch.
+// TestJoinChecksTheClientURL checks a join compares the path and query string with
+// the token's.
 func TestJoinChecksTheClientURL(t *testing.T) {
 	tests := []struct {
 		token, client string

@@ -13,26 +13,42 @@ import (
 	"github.com/bilus/live-templ/read"
 )
 
-// On returns the event name of a handler method, for a phx-* attribute:
-// phx-click={ live.On(lv, c.Inc) }. The name is the method's own, behind
-// the id of the instance lv renders.
+// On returns a handler method's event name, for a phx-* attribute.
 func On(lv Ctx, f any) string {
 	v := reflect.ValueOf(f)
 	if v.Kind() != reflect.Func {
 		panic(fmt.Sprintf("live: On wants a method, got %T", f))
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
-	method := strings.TrimSuffix(full[strings.LastIndexByte(full, '.')+1:], "-fm")
-	return eventName(lv.ID(), method)
+	name, ok := strings.CutSuffix(full, "-fm")
+	if !ok {
+		panic(fmt.Sprintf("live: On wants a method value, got the function %s", full))
+	}
+	dot := strings.LastIndexByte(name, '.')
+	return segment(lv.ID(), receiverType(name[:dot])) + ":" + name[dot+1:]
 }
 
-// eventName is the method's name behind the instance's id and a colon,
-// or the name alone for the page.
-func eventName(id, method string) string {
-	if id == "" {
-		return method
+// For returns a form field's identity, for a form's for attribute.
+func For[T any](lv Ctx, v T) string {
+	t := reflect.TypeFor[T]()
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
 	}
-	return id + ":" + method
+	return segment(lv.ID(), t.Name())
+}
+
+// receiverType is a receiver's type name without its package or pointer.
+func receiverType(recv string) string {
+	recv = recv[strings.LastIndexByte(recv, '.')+1:]
+	return strings.TrimSuffix(strings.TrimPrefix(recv, "(*"), ")")
+}
+
+// segment is a type name behind the instance's id.
+func segment(id, typ string) string {
+	if id == "" {
+		return typ
+	}
+	return id + "/" + typ
 }
 
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it
@@ -103,32 +119,54 @@ func Arg[T read.Readable](v T) T { return v }
 // DispatchTarget.
 type parent interface{ DispatchTarget(id string) (any, bool) }
 
-// dispatchNested walks the event's ids to the instance they name, then
-// runs its entry for the method.
+// dispatchNested walks an event name's segments to its receiver and runs
+// the entry.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	ids, method := splitEventName(e.Name)
-	for _, id := range ids {
-		p, ok := state.(parent)
-		if !ok {
-			return fmt.Errorf("live: event %s: %T has no nested instances", e.Name, state)
-		}
-		if state, ok = p.DispatchTarget(id); !ok {
-			return fmt.Errorf("live: event %s: no instance %q in %T", e.Name, id, p)
-		}
-		lv = lv.WithID(id)
-	}
-	handler, ok := entry(state, method)
+	ids, typ, method, ok := splitEventName(e.Name)
 	if !ok {
-		return fmt.Errorf("live: no handler %q on %T: run livegen", method, state)
+		return fmt.Errorf("live: event %q: want Type:Method", e.Name)
+	}
+	for _, id := range ids {
+		next, err := target(state, id, e.Name)
+		if err != nil {
+			return err
+		}
+		state, lv = next, lv.WithID(id)
+	}
+	key := typ + ":" + method
+	if handler, ok := entry(state, key); ok {
+		return handler(lv, e)
+	}
+	field, err := target(state, typ, e.Name)
+	if err != nil {
+		return err
+	}
+	handler, ok := entry(field, key)
+	if !ok {
+		return fmt.Errorf("live: no handler %q on %T: run livegen", key, field)
 	}
 	return handler(lv, e)
 }
 
-// splitEventName is an event name's ids and method.
-func splitEventName(name string) ([]string, string) {
-	id, method, ok := strings.Cut(name, ":")
+// target is what a name's segment names inside state.
+func target(state any, segment, event string) (any, error) {
+	p, ok := state.(parent)
 	if !ok {
-		return nil, name
+		return nil, fmt.Errorf("live: event %s: %T has no nested instances", event, state)
 	}
-	return strings.Split(id, "/"), method
+	next, ok := p.DispatchTarget(segment)
+	if !ok {
+		return nil, fmt.Errorf("live: event %s: no instance %q in %T", event, segment, p)
+	}
+	return next, nil
+}
+
+// splitEventName is an event name's ids, receiver type and method.
+func splitEventName(name string) (ids []string, typ, method string, ok bool) {
+	prefix, method, ok := strings.Cut(name, ":")
+	if !ok || prefix == "" || method == "" {
+		return nil, "", "", false
+	}
+	segments := strings.Split(prefix, "/")
+	return segments[:len(segments)-1], segments[len(segments)-1], method, true
 }

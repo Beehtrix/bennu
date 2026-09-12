@@ -10,7 +10,7 @@ test('walk: a click reaches a nested instance through the walk', async ({ page }
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand:Inc');
+  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand/hand:Inc');
   await page.click('#walk button');
   await syncLV(page);
   await expect(page.locator('#walk .count')).toHaveText('1');

@@ -146,3 +146,5 @@
 - The vocabulary covers the process's messages, effects and replies, and names the channel it never defined.
 - Changed statics resend the tree, as Phoenix does, so a flipped branch replaces what the client cached.
 - The translation moved to =live=, and the interpreter owns =Msg= and =Effect=, which =message= now addresses.
+- *Event handlers unambiguously dispatched using the receiver type, and WithID is only for telling apart same-type receivers.*
+- *Form binding.*

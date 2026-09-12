@@ -480,7 +480,7 @@ func (p *ctxProbe) Right(lv live.Ctx) {
 }
 
 func (p *ctxProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Right": func(lv live.Ctx, _ live.Event) error {
+	return live.DispatchTable{"ctxProbe:Right": func(lv live.Ctx, _ live.Event) error {
 		p.Right(lv)
 		return nil
 	}}
@@ -545,7 +545,7 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/houses/mine/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"ctxProbe:Right","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -593,7 +593,7 @@ func (s *setter) Set(lv live.Ctx, n int) {
 }
 
 func (s *setter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Set": func(lv live.Ctx, e live.Event) error {
+	return live.DispatchTable{"setter:Set": func(lv live.Ctx, e live.Event) error {
 		n, err := live.Param[int](e, "n")
 		if err != nil {
 			return err
@@ -627,7 +627,7 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"7"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"7"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +655,7 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":7}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":7}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +681,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":"seven"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"seven"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +697,7 @@ type pinger struct{ ran chan string }
 func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
 
 func (p *pinger) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+	return live.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ live.Event) error {
 		p.Ping(lv)
 		return nil
 	}}
@@ -726,7 +726,7 @@ func pingBoardPage(live.Ctx, *pingBoard) live.Component {
 	}))
 }
 
-// TestEventReachesANestedInstance checks that =Right:Ping= runs a handler under
+// TestEventReachesANestedInstance checks that =Right/pinger:Ping= runs a handler under
 // a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
 // walk could run the handler under the page's ctx, whose id is empty, and the
 // handler would not have the id of its own instance.
@@ -743,7 +743,7 @@ func TestEventReachesANestedInstance(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +755,7 @@ func TestEventReachesANestedInstance(t *testing.T) {
 	}
 }
 
-// TestAnIDNamingNoInstanceCrashes checks that =Middle:Ping= gets =phx_error=,
+// TestAnIDNamingNoInstanceCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
 // like a name missing from the table, so the client rejoins the page. Without
 // it the walk could ignore a wrong id, against the rule of the event handling
 // chapter that an unhandled name crashes the process.
@@ -771,7 +771,7 @@ func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle/pinger:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +792,7 @@ func (c *clicker) Ping(lv live.Ctx) {
 
 // DispatchTable is the table livegen would write for the clicker.
 func (c *clicker) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Ping": func(lv live.Ctx, _ live.Event) error {
+	return live.DispatchTable{"clicker:Ping": func(lv live.Ctx, _ live.Event) error {
 		c.Ping(lv)
 		return nil
 	}}
@@ -839,7 +839,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"clicker:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -912,13 +912,40 @@ func TestUnknownEventCrashesTheProcess(t *testing.T) {
 	}
 }
 
+// TestAPhxValueOnTheFormReachesTheHandler checks that a phx-value attribute on the
+// =<form>= element reaches the handler.
+func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: set}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"","meta":{"n":"7","_target":"n"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+
 // inlinedBoard is a page state whose table holds an entry for a nested
 // instance under the prefixed name, as livegen inlines it, and no
 // DispatchTarget.
 type inlinedBoard struct{ Right pinger }
 
 func (b *inlinedBoard) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Right:Ping": func(lv live.Ctx, _ live.Event) error {
+	return live.DispatchTable{"Right/pinger:Ping": func(lv live.Ctx, _ live.Event) error {
 		p := &b.Right
 		p.Ping(lv.WithID("Right"))
 		return nil
@@ -952,7 +979,7 @@ func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/board")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}

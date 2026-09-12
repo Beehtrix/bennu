@@ -189,7 +189,7 @@ A join exchange comprises a join message from the client, and a reply from the s
 #+end_src
 
 To initiate the exchange, the client connects to the socket mount path plus
-/websocket, and the query names the serializer version:
+/websocket, and the query string names the serializer version:
 /live/websocket?vsn=2.0.0. The server requires exactly that version and rejects
 anything else. The client sends a =phx-join= message and the server replies with a
 render tree.

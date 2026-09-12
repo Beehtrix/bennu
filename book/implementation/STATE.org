@@ -182,13 +182,22 @@ that needs it, and it is the one place where you will find a Phoenix event
 name, a reply envelope or the client's version. Package =wire= stays the
 format alone: the frame, its JSON, and the payloads inside it.
 
-On the way in, the read loop of the join chapter builds a =Join= from the
-verified token, and =messageOf= reads an event frame's payload into a
-=ClientEvent=: the handler's name under "event", and the phx-value attributes
-as the object under "value". The client sends attribute values as strings. A
-JavaScript hook can push a number or a boolean instead, and =messageOf= keeps
-the JSON text of such a value. A form sends a string where the object would
-be, and =messageOf= does not read values from it.
+On the way in, the read loop of the join chapter builds a =Join= from the verified
+token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
+handler's name under "event", and the phx-value attributes as the object under
+"value". The client sends attribute values as strings. A JavaScript hook can
+push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
+value.
+
+For a form event, the client encodes the form's inputs as a URL-encoded query
+string, the encoding a browser uses for a form submission, and sends the string
+under "value". A handler sometimes needs data from outside the inputs, such as
+the id of the edited record. The template puts that data in =phx-value=
+attributes on the =<form>= element, and the client sends those attributes under a
+second key, "meta", as a JSON object. For a change, "meta" also has =_target=,
+the name of the changed input. =messageOf= merges "meta" into the event's
+values, so a handler reads a =phx-value= attribute on a form the same way as one
+on a button (see [[file:implementation/FORMS.org::#forms][Forms]]).
 
 #+begin_src go :tangle live/translate.go :exports none
 package live
@@ -198,6 +207,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/wire"
@@ -211,17 +221,34 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	var body struct {
 		Event string          `json:"event"`
 		Value json.RawMessage `json:"value"`
+		Meta  map[string]any  `json:"meta"`
 	}
 	if err := json.Unmarshal(f.Payload, &body); err != nil {
 		return message.Message{}, fmt.Errorf("event payload: %w", err)
 	}
 	values := map[string]string{}
-	if len(body.Value) > 0 && body.Value[0] == '{' {
+	switch {
+	case len(body.Value) > 0 && body.Value[0] == '{':
 		var raw map[string]any
 		if err := json.Unmarshal(body.Value, &raw); err != nil {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
 		for k, v := range raw {
+			values[k] = valueText(v)
+		}
+	case len(body.Value) > 0 && body.Value[0] == '"':
+		var encoded string
+		if err := json.Unmarshal(body.Value, &encoded); err != nil {
+			return message.Message{}, fmt.Errorf("event value: %w", err)
+		}
+		sent, err := form.Values(encoded)
+		if err != nil {
+			return message.Message{}, err
+		}
+		values = sent
+	}
+	for k, v := range body.Meta {
+		if _, sent := values[k]; !sent {
 			values[k] = valueText(v)
 		}
 	}
@@ -462,7 +489,7 @@ func (s *Interpreter) join(j Join) []Effect {
 }
 #+end_src
 
-Only the path and the query count: the client sends a full URL, and the token
+Only the path and the query string count: the client sends a full URL, and the token
 holds the dead render's original request URI. The server compares them to
 prevent the client from forging the urls.
 
@@ -493,8 +520,11 @@ import (
 )
 #+end_src
 
-TestJoinChecksTheClientURL pins the comparison through a join: path and query must match, the
-fragment does not count, and a URL that does not parse is a mismatch.
+The fragment does not count, and a client URL that does not parse is a
+mismatch.
+
+TestJoinChecksTheClientURL checks a join compares the path and query string with
+the token's.
 
 #+name: TestJoinChecksTheClientURL
 #+begin_src go :tangle interpreter/join_test.go :comments org

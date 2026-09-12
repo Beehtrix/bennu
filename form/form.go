@@ -1,0 +1,61 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package form
+
+// Form is the state of one form, embedded in the form state struct.
+type Form struct {
+	texts     map[string]string
+	errs      map[string]string
+	malformed map[string]bool
+	unused    map[string]bool
+	dirty     bool
+}
+
+// NewForm seeds a form with the values for inputs to render.
+func NewForm(texts map[string]string) Form {
+	return Form{texts: texts, errs: map[string]string{}}
+}
+
+// Filled is a helper used to populate the form after a submission.
+func Filled(texts, errs map[string]string, unused map[string]bool) Form {
+	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: true}
+	for name := range errs {
+		f.malformed[name] = true
+	}
+	return f
+}
+
+// Text is the input's text, for its value attribute.
+func (f Form) Text(name string) string { return f.texts[name] }
+
+// Error is the message for the input, empty when it has none.
+func (f Form) Error(name string) string { return f.errs[name] }
+
+// Blank reports whether the input was sent empty.
+func (f Form) Blank(name string) bool {
+	text, sent := f.texts[name]
+	return sent && text == ""
+}
+
+// Dirty reports whether the browser has submitted this form.
+func (f Form) Dirty() bool { return f.dirty }
+
+// Used reports whether the client counts the input as used.
+func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+
+// Parsed reports whether every field parsed.
+func (f Form) Parsed() bool { return len(f.malformed) == 0 }
+
+// Malformed reports whether the input's text did not parse.
+func (f Form) Malformed(name string) bool { return f.malformed[name] }
+
+// Valid reports whether the form has no error messages.
+func (f Form) Valid() bool { return len(f.errs) == 0 }
+
+// AddError records a message for the input.
+func (f *Form) AddError(name, msg string) {
+	if f.errs == nil {
+		f.errs = map[string]string{}
+	}
+	f.errs[name] = msg
+}

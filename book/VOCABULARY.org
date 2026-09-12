@@ -32,14 +32,14 @@ definition links to its own entry.
   state type, from each [[term-event-name][event name]] to the function that
   binds the event's values and calls the handler method.
 - <<term-instance>> instance :: one [[term-component][component]] in one place
-  on a [[term-page][page]]. Two instances of one type differ by their
-  [[term-instance-id][ids]].
-- <<term-instance-id>> instance id :: an [[term-instance][instance]]'s place on
-  the page: the ids =WithID= gave it at each nesting, joined by slashes. The
-  page's own id is empty.
+  on a [[term-page][page]]. An instance is named by its state's type, and two
+  instances of one type differ by their [[term-instance-id][ids]].
+- <<term-instance-id>> instance id :: the ids =WithID= gave an
+  [[term-instance][instance]], joined by slashes, at each level where a type
+  repeats. The page's own id is empty.
 - <<term-event-name>> event name :: the string a =phx-*= attribute holds: the
-  handler method's name behind the [[term-instance-id][instance id]] and a
-  colon, or the method's name alone on the page itself.
+  handler's receiver type and method name, joined by a colon, behind the
+  [[term-instance-id][instance id]] when there is one.
 - <<term-dispatch-target>> dispatch target :: the nested
   [[term-instance][instance]] an id names, which the generated
   =DispatchTarget= method returns for the walk.
