@@ -1,17 +1,19 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package wire
+package live
 
 import (
 	"encoding/json"
 	"fmt"
 	"strconv"
 
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/wire"
 )
 
-// Event reads an event frame into the message its topic's process gets.
-func Event(f Frame) (message.Message, error) {
+// messageOf reads an event frame into the message its topic's process gets.
+func messageOf(f wire.Frame) (message.Message, error) {
 	var body struct {
 		Event string          `json:"event"`
 		Value json.RawMessage `json:"value"`
@@ -29,7 +31,7 @@ func Event(f Frame) (message.Message, error) {
 			values[k] = valueText(v)
 		}
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewClientEvent(body.Event, values)), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -49,55 +51,50 @@ func valueText(v any) string {
 // liveviewVersion is the client version the join reply names.
 const liveviewVersion = "1.2.8"
 
-// Frames turns a process's reply into the frames to write, in order.
-func Frames(r message.Reply) ([]Frame, error) {
-	t := newTranslator(Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic})
+// framesOf turns a process's reply into the frames to write, in order.
+func framesOf(r message.Reply) ([]wire.Frame, error) {
+	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic})
 	for _, e := range r.Effects {
 		e.Accept(t)
 	}
 	return t.frames, t.err
 }
 
-// Crashed is the phx_error frame that makes the client rejoin.
-func Crashed(topic, joinRef string) Frame {
-	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
-}
-
 // translator is the visitor collecting a reply's frames, keeping the
 // first error.
 type translator struct {
-	request Frame
-	frames  []Frame
+	request wire.Frame
+	frames  []wire.Frame
 	err     error
 }
 
-func newTranslator(request Frame) *translator { return &translator{request: request} }
+func newTranslator(request wire.Frame) *translator { return &translator{request: request} }
 
 // add appends a frame, unless an earlier output failed.
-func (t *translator) add(f Frame) {
+func (t *translator) add(f wire.Frame) {
 	if t.err == nil {
 		t.frames = append(t.frames, f)
 	}
 }
 
-func (t *translator) VisitRender(r message.Render) {
-	rendered, err := Rendered(r.Tree)
+func (t *translator) VisitRender(r interpreter.Render) {
+	rendered, err := wire.Rendered(r.Tree)
 	if err != nil {
 		t.err = err
 		return
 	}
-	t.add(Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
+	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
 }
 
-func (t *translator) VisitMorph(m message.Morph) {
-	diff, err := Diff(m.Slots)
+func (t *translator) VisitMorph(m interpreter.Morph) {
+	diff, err := wire.Diff(m.Change)
 	if err != nil {
 		t.err = err
 		return
 	}
-	t.add(Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
+	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 
-func (t *translator) VisitCrash(message.Crash) {
-	t.add(Crashed(t.request.Topic, t.request.JoinRef))
+func (t *translator) VisitCrash(interpreter.Crash) {
+	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }

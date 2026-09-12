@@ -639,6 +639,34 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 	}
 }
 
+// TestAJSONNumberReachesTheHandlerAsText checks a value a JavaScript hook pushes
+// as a number reaches the handler: the client sends attribute values as strings,
+// and the translation keeps a number's JSON text.
+func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: set}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":7}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+
 // TestAValueThatDoesNotBindCrashes checks a value that does not read as the
 // parameter's type crashes the process, like any other handler error.
 func TestAValueThatDoesNotBindCrashes(t *testing.T) {

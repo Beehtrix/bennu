@@ -59,7 +59,7 @@ func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -86,13 +86,13 @@ func (p *page) mountCtx() interpreter.Ctx {
 }
 
 // joinOf addresses a join the way the socket does.
-func joinOf(topic, joinRef, ref string, j message.Join) message.Message {
+func joinOf(topic, joinRef, ref string, j interpreter.Join) message.Message {
 	return message.NewMessage(topic, joinRef, ref, j)
 }
 
 // eventOf addresses a client event on topic, without refs.
 func eventOf(topic, name string) message.Message {
-	return message.NewMessage(topic, "", "", message.ClientEvent{Name: name})
+	return message.NewMessage(topic, "", "", interpreter.ClientEvent{Name: name})
 }
 
 // registry builds a boot function over a map, handing out one interpreter
@@ -167,19 +167,19 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "1", "1", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
 	const n = 50
 	for i := range n {
-		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), message.ClientEvent{Name: "e"}))
+		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{Name: "e"}))
 	}
 
 	waitFor(t, "all replies", func() bool { return len(in.got()) == n+1 })
 	got := in.got()
-	if _, ok := got[0].Effects[0].(message.Render); !ok || got[0].Ref != "1" {
+	if _, ok := got[0].Effects[0].(interpreter.Render); !ok || got[0].Ref != "1" {
 		t.Fatalf("first reply is not the join's: %+v", got[0])
 	}
 	for i, r := range got[1:] {
-		if _, ok := r.Effects[0].(message.Morph); !ok || r.Ref != strconv.Itoa(100+i) {
+		if _, ok := r.Effects[0].(interpreter.Morph); !ok || r.Ref != strconv.Itoa(100+i) {
 			t.Fatalf("reply %d out of order: %+v", i, r)
 		}
 	}
@@ -192,7 +192,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	c, _ := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
@@ -213,7 +213,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
@@ -239,7 +239,7 @@ func TestCloseEndsTheReplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	c.Close()
 
 	ended := make(chan struct{})
@@ -261,10 +261,10 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t, registry("p", &page{panics: true}))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "7", "7", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "7", "7", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
-	if _, ok := r.Effects[0].(message.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
+	if _, ok := r.Effects[0].(interpreter.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
 		t.Fatalf("replied %+v, want a crash on t with join ref 7", r)
 	}
 
@@ -282,10 +282,10 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	c, in := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
-	rendered, ok := r.Effects[0].(message.Render)
+	rendered, ok := r.Effects[0].(interpreter.Render)
 	if !ok || r.JoinRef != "4" || r.Ref != "4" {
 		t.Fatalf("replied %+v, want the rendered tree under join ref 4 and ref 4", r)
 	}
@@ -305,9 +305,9 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 	c, in := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", message.ClientEvent{Name: "x"}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{Name: "x"}))
 	<-p.entered
 	if p.mountCtx().Err() != nil {
 		t.Fatal("the Ctx ended before the leave")
@@ -321,9 +321,9 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t, registry("p", p))
 
-	c.Spawn(joinOf("t", "4", "4", message.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", message.ClientEvent{Name: "x"}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{Name: "x"}))
 	<-p.entered
 	c.Close()
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
@@ -335,9 +335,9 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	c, in := newConn(t, registry("p", p1, p2))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
@@ -359,7 +359,7 @@ func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
 	c, in := newConn(t, registry("p", &page{}))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "missing"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "missing"}))
 	c.Deliver(eventOf("t", ""))
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 0 {
@@ -374,13 +374,13 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	c, in := newConn(t, registry("p", p))
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", message.Join{PageID: "p"}))
+	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), message.ClientEvent{Name: "e"}))
+			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), interpreter.ClientEvent{Name: "e"}))
 		}
 		close(done)
 	}()

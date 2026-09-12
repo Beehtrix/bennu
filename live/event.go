@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/read"
 )
 
@@ -47,7 +47,7 @@ func URL[T ~string](s T) string {
 
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = message.ClientEvent
+type Event = interpreter.ClientEvent
 
 // DispatchTable is a state type's event dispatch table, from event names
 // to handlers. livegen writes one per state type, from the template's

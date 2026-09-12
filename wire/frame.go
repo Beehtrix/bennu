@@ -64,3 +64,8 @@ func Reply(f Frame, response json.RawMessage) Frame {
 		Payload: fmt.Appendf(nil, `{"status":"ok","response":%s}`, response),
 	}
 }
+
+// Crashed is the phx_error frame that makes the client rejoin.
+func Crashed(topic, joinRef string) Frame {
+	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
+}

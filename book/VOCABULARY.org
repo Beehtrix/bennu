@@ -92,9 +92,11 @@ definition links to its own entry.
 - <<term-render>> render :: the effect carrying the whole
   [[term-render-tree][render tree]], which the [[term-join][join]] replies
   with.
-- <<term-morph>> morph :: the effect carrying the
-  [[term-dynamics][dynamics]] an event changed, which the client applies as a
-  [[term-patch][patch]].
+- <<term-morph>> morph :: the effect carrying what an event changed, which
+  the client applies as a [[term-patch][patch]]: the
+  [[term-dynamics][dynamics]] alone, or a whole
+  [[term-render-tree][render tree]] when its [[term-statics][statics]]
+  changed.
 - <<term-reply>> reply :: a process's [[term-effect][effects]] under the ids of
   the message they answer. The connection's side turns one into
   [[term-frame][frames]].

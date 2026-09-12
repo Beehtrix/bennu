@@ -99,7 +99,7 @@ func (c *Conn) reply(r message.Reply) bool {
 // Spawn starts the topic's process and delivers the join to it. A
 // message that is not a join is a wiring bug, logged and dropped.
 func (c *Conn) Spawn(m message.Message) {
-	j, ok := m.Msg.(message.Join)
+	j, ok := m.Msg.(interpreter.Join)
 	if !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
 		return

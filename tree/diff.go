@@ -2,10 +2,7 @@
 
 package tree
 
-import (
-	"errors"
-	"slices"
-)
+import "slices"
 
 // Diff holds the dynamic slots that changed between two renders of one
 // page, by slot index.
@@ -37,31 +34,27 @@ func (d Diff) AcceptChange(v changeVisitor) { v.VisitDiff(d) }
 
 func (Diff) change() {}
 
-// Compare returns the slots whose values changed from old to new. Both
-// trees must have the same statics, nested trees included.
-func Compare(old, new *Tree) (Diff, error) {
+// Compare returns what changed from old to new: the changed slots, or the
+// whole tree when its statics changed, and whether anything did.
+func Compare(old, new *Tree) (Change, bool) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return nil, errors.New("tree: statics changed between renders")
+		return new, true
 	}
 	d := Diff{}
 	for i, dyn := range new.Dyns {
 		c := newComparer(old.Dyns[i])
 		dyn.Accept(c)
-		if c.err != nil {
-			return nil, c.err
-		}
 		if c.change != nil {
 			d[i] = c.change
 		}
 	}
-	return d, nil
+	return d, len(d) > 0
 }
 
 // comparer is the visitor finding a new value's change since old.
 type comparer struct {
 	old    Dyn
 	change Change
-	err    error
 }
 
 func newComparer(old Dyn) *comparer { return &comparer{old: old} }
@@ -78,12 +71,7 @@ func (c *comparer) VisitTree(t *Tree) {
 		c.change = t
 		return
 	}
-	sub, err := Compare(oldTree, t)
-	if err != nil {
-		c.err = err
-		return
-	}
-	if len(sub) > 0 {
+	if sub, changed := Compare(oldTree, t); changed {
 		c.change = sub
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -23,16 +22,16 @@ func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
+func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
 // crashed reports whether effects is the one Crash a dead process replies with.
-func crashed(effects []message.Effect) bool {
+func crashed(effects []interpreter.Effect) bool {
 	if len(effects) != 1 {
 		return false
 	}
-	_, ok := effects[0].(message.Crash)
+	_, ok := effects[0].(interpreter.Crash)
 	return ok
 }
 
@@ -41,7 +40,7 @@ func crashed(effects []message.Effect) bool {
 func TestCloseCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(interpreter.Join{}); dead {
 		t.Fatal("the join crashed")
 	}
 	if p.lv.Err() != nil {
@@ -51,7 +50,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(message.ClientEvent{}); !dead {
+	if _, dead := s.Handle(interpreter.ClientEvent{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -60,8 +59,8 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	s.Handle(message.Join{})
-	effects, dead := s.Handle(message.ClientEvent{Name: "x"})
+	s.Handle(interpreter.Join{})
+	effects, dead := s.Handle(interpreter.ClientEvent{Name: "x"})
 	if !dead || !crashed(effects) {
 		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}

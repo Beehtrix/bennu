@@ -84,8 +84,8 @@ compares the fresh tree against the one last sent to the client, and replies
 with the diff, which the socket's side writes as the reply frame. The new tree
 becomes the baseline for the next event. An unknown name or a handler error
 crashes the page process (not the entire server, mind you:).
-Changed statics crash it too: the client stitches against the statics it
-cached at join, so a diff built on different ones would corrupt the page.
+A render whose statics differ from the last one is not an error: the change is
+the whole tree, and the client replaces what it cached.
 
 #+begin_quote
 *Phoenix vs livetempl:* Phoenix crashes the LiveView process when an event
@@ -95,8 +95,8 @@ reaches no handler, and the client rejoins. livetempl does the same.
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go
 // event runs the handler the event names and replies with the changed slots.
-func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
-	var effects []message.Effect
+func (s *Interpreter) event(m ClientEvent) []Effect {
+	var effects []Effect
 	err := guard(func() error {
 		state, err := s.page.HandleEvent(s.lv, s.state, m)
 		if err != nil {
@@ -107,12 +107,9 @@ func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
 		if err != nil {
 			return err
 		}
-		d, err := tree.Compare(s.tree, next)
-		if err != nil {
-			return err
-		}
+		change, _ := tree.Compare(s.tree, next)
 		s.tree = next
-		effects = append(effects, message.NewMorph(d))
+		effects = append(effects, NewMorph(change))
 		return nil
 	})
 	if err != nil {
@@ -184,7 +181,7 @@ writes a nested instance's entries into the page's table.
 #+begin_src go :tangle live/event.go
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = message.ClientEvent
+type Event = interpreter.ClientEvent
 
 // DispatchTable is a state type's event dispatch table, from event names
 // to handlers. livegen writes one per state type, from the template's
@@ -425,6 +422,38 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 }
 #+end_src
 
+TestAJSONNumberReachesTheHandlerAsText checks a value a JavaScript hook pushes
+as a number reaches the handler: the client sends attribute values as strings,
+and the translation keeps a number's JSON text.
+
+#+name: TestAJSONNumberReachesTheHandlerAsText
+#+begin_src go :tangle live/join_test.go :comments org
+func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
+		return &setter{set: set}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Set","value":{"n":7}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src
+
 TestAValueThatDoesNotBindCrashes checks a value that does not read as the
 parameter's type crashes the process, like any other handler error.
 
@@ -460,8 +489,8 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/read"
 )
 #+end_src
@@ -491,7 +520,7 @@ string, and read by =Param=.
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	e := message.NewClientEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	e := interpreter.NewClientEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
 	got, err := live.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)
@@ -528,7 +557,6 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -537,7 +565,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
 	return state, nil
 }
 
@@ -552,18 +580,22 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func TestEventCrashesOnChangedStatics(t *testing.T) {
+func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(interpreter.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(message.ClientEvent{Name: "E"})
-	if !dead {
-		t.Fatal("changed statics left the process alive")
+	effects, dead := s.Handle(interpreter.ClientEvent{Name: "E"})
+	if dead {
+		t.Fatal("changed statics killed the process")
 	}
-	if !crashed(effects) {
-		t.Fatalf("replied %+v, want a crash", effects)
+	morph, ok := effects[0].(interpreter.Morph)
+	if !ok {
+		t.Fatalf("replied %+v, want a morph", effects)
+	}
+	if _, whole := morph.Change.(*tree.Tree); !whole {
+		t.Fatalf("the morph carries %T, want the whole tree", morph.Change)
 	}
 }
 #+end_src
@@ -842,10 +874,7 @@ the counter after one +, that is one slot: ={"0": "1"}=.
 #+begin_src go :tangle tree/diff.go :exports none
 package tree
 
-import (
-	"errors"
-	"slices"
-)
+import "slices"
 #+end_src
 
 Compare walks the dynamics by index and visits each new value with the older
@@ -855,6 +884,13 @@ own, and left out when no slot in it changed, so a nested template with the
 same render costs nothing on the wire. A diff's value for a slot is a
 =Change=, a sum type like =Dyn=: the slot's new value, sent whole, or a nested
 diff, and a change visitor reads one kind at a time.
+
+Two trees with different statics are a different template, or the same
+template with another branch taken, and then the whole tree is the change,
+statics and all. Compare returns one at any level, the page's own included,
+and reports whether anything changed at all. The client draws the same line:
+=mutableMerge= in =phoenix_live_view.js= replaces its cached tree when the
+object it reads carries an "s" key, and merges slot by slot when it does not.
 
 #+name: tree-compare
 #+begin_src go :tangle tree/diff.go
@@ -888,31 +924,27 @@ func (d Diff) AcceptChange(v changeVisitor) { v.VisitDiff(d) }
 
 func (Diff) change() {}
 
-// Compare returns the slots whose values changed from old to new. Both
-// trees must have the same statics, nested trees included.
-func Compare(old, new *Tree) (Diff, error) {
+// Compare returns what changed from old to new: the changed slots, or the
+// whole tree when its statics changed, and whether anything did.
+func Compare(old, new *Tree) (Change, bool) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
-		return nil, errors.New("tree: statics changed between renders")
+		return new, true
 	}
 	d := Diff{}
 	for i, dyn := range new.Dyns {
 		c := newComparer(old.Dyns[i])
 		dyn.Accept(c)
-		if c.err != nil {
-			return nil, c.err
-		}
 		if c.change != nil {
 			d[i] = c.change
 		}
 	}
-	return d, nil
+	return d, len(d) > 0
 }
 
 // comparer is the visitor finding a new value's change since old.
 type comparer struct {
 	old    Dyn
 	change Change
-	err    error
 }
 
 func newComparer(old Dyn) *comparer { return &comparer{old: old} }
@@ -929,12 +961,7 @@ func (c *comparer) VisitTree(t *Tree) {
 		c.change = t
 		return
 	}
-	sub, err := Compare(oldTree, t)
-	if err != nil {
-		c.err = err
-		return
-	}
-	if len(sub) > 0 {
+	if sub, changed := Compare(oldTree, t); changed {
 		c.change = sub
 	}
 }
@@ -944,18 +971,20 @@ The wire writes a diff the way it writes the join payload's dynamics: keys are
 slot indexes, values keep their markup raw, and the keys come out sorted, so
 the same diff always encodes to the same bytes (map's key order is
 non-deterministic). A nested tree's diff encodes under its slot's index the
-same way, where the join payload put the tree itself. The encoder of
+same way, where the join payload put the tree itself. A change that is a whole
+tree writes the rendered map, with its statics under "s", which is what tells
+the client to replace rather than merge. The encoder of
 [[file:implementation/JOIN.org::#tree-wire][The tree on the wire]] is the
 change visitor too.
 
 #+name: wire-diff
 #+begin_src go :tangle wire/wire.go
-// Diff writes the changed slots with their markup raw, a nested tree's
-// diff under its slot's index.
-func Diff(d tree.Diff) ([]byte, error) {
+// Diff writes a render's change: the changed slots with their markup raw,
+// or a whole tree with its statics.
+func Diff(c tree.Change) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
-	e.VisitDiff(d)
+	c.AcceptChange(e)
 	return b.Bytes(), e.err
 }
 
@@ -986,36 +1015,40 @@ import (
 )
 #+end_src
 
-TestCompareRejectsChangedStatics checks a diff of render trees with different
-statics is an error.
+TestCompareResendsATreeWithChangedStatics checks a render with other statics
+is the change itself, so the client replaces what it cached.
 
-#+name: TestCompareRejectsChangedStatics
+#+name: TestCompareResendsATreeWithChangedStatics
 #+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareRejectsChangedStatics(t *testing.T) {
+func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})
 	next.Set(0, tree.Raw("1"))
 
-	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted changed statics")
+	c, changed := tree.Compare(old, next)
+	if !changed || c != tree.Change(next) {
+		t.Fatalf("Compare gave %v, %v; want the new tree", c, changed)
 	}
 }
 #+end_src
 
-TestCompareRejectsChangedStaticsInATree checks a nested tree's statics are
-held to the same rule as the page's.
+TestCompareResendsANestedTreeWithChangedStatics checks a branch that flipped
+inside a slot travels whole, under that slot's index.
 
-#+name: TestCompareRejectsChangedStaticsInATree
+#+name: TestCompareResendsANestedTreeWithChangedStatics
 #+begin_src go :tangle tree/diff_test.go :comments org
-func TestCompareRejectsChangedStaticsInATree(t *testing.T) {
+func TestCompareResendsANestedTreeWithChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.New([]string{"<b></b>"}))
 	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, tree.New([]string{"<i></i>"}))
+	branch := tree.New([]string{"<i></i>"})
+	next.Set(0, branch)
 
-	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted changed statics in a nested tree")
+	c, changed := tree.Compare(old, next)
+	d, ok := c.(tree.Diff)
+	if !changed || !ok || d[0] != tree.Change(branch) {
+		t.Fatalf("Compare gave %v, %v; want the branch under slot 0", c, changed)
 	}
 }
 #+end_src
@@ -1046,11 +1079,8 @@ func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 	next.Set(1, tree.Raw("same"))
 	next.Set(2, tree.Raw("zz"))
 
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1071,11 +1101,8 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	next := tree.New([]string{"<p>", "</p>"})
 	next.Set(0, tree.Raw("1"))
 
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1100,11 +1127,8 @@ func TestCompareNestsATreesDiff(t *testing.T) {
 		}
 		return p
 	}
-	d, err := tree.Compare(page("1", "2"), page("1", "3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(page("1", "2"), page("1", "3"))
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}

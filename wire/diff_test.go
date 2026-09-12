@@ -21,11 +21,8 @@ func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 	next.Set(1, tree.Raw("same"))
 	next.Set(2, tree.Raw("zz"))
 
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +39,8 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 	next := tree.New([]string{"<p>", "</p>"})
 	next.Set(0, tree.Raw("1"))
 
-	d, err := tree.Compare(old, next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +61,8 @@ func TestCompareNestsATreesDiff(t *testing.T) {
 		}
 		return p
 	}
-	d, err := tree.Compare(page("1", "2"), page("1", "3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := wire.Diff(d)
+	change, _ := tree.Compare(page("1", "2"), page("1", "3"))
+	got, err := wire.Diff(change)
 	if err != nil {
 		t.Fatal(err)
 	}

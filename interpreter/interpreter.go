@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"runtime/debug"
 
-	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -22,7 +21,7 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, e message.ClientEvent) (any, error)
+	HandleEvent(lv Ctx, state any, e ClientEvent) (any, error)
 }
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
@@ -47,7 +46,7 @@ func New(p Page) *Interpreter {
 
 // Handle runs one message and returns its effects and whether the process
 // is dead.
-func (s *Interpreter) Handle(m message.Msg) (effects []message.Effect, ended bool) {
+func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
@@ -57,9 +56,9 @@ func (s *Interpreter) Handle(m message.Msg) (effects []message.Effect, ended boo
 		}
 	}()
 	switch m := m.(type) {
-	case message.Join:
+	case Join:
 		return s.join(m), s.dead()
-	case message.ClientEvent:
+	case ClientEvent:
 		return s.event(m), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
@@ -68,8 +67,8 @@ func (s *Interpreter) Handle(m message.Msg) (effects []message.Effect, ended boo
 }
 
 // join runs the connected mount and replies with the rendered tree.
-func (s *Interpreter) join(j message.Join) []message.Effect {
-	var effects []message.Effect
+func (s *Interpreter) join(j Join) []Effect {
+	var effects []Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -89,7 +88,7 @@ func (s *Interpreter) join(j message.Join) []message.Effect {
 			return err
 		}
 		s.tree = t
-		effects = append(effects, message.NewRender(t))
+		effects = append(effects, NewRender(t))
 		return nil
 	})
 	if err != nil {
@@ -114,10 +113,10 @@ func checkClientURL(token *url.URL, client string) error {
 
 // crash logs the reason, cancels the process's context, and replies with
 // a Crash.
-func (s *Interpreter) crash(during string, err error) []message.Effect {
+func (s *Interpreter) crash(during string, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	return []message.Effect{message.Crash{}}
+	return []Effect{Crash{}}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -139,8 +138,8 @@ func (s *Interpreter) Close() { s.cancel() }
 func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 
 // event runs the handler the event names and replies with the changed slots.
-func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
-	var effects []message.Effect
+func (s *Interpreter) event(m ClientEvent) []Effect {
+	var effects []Effect
 	err := guard(func() error {
 		state, err := s.page.HandleEvent(s.lv, s.state, m)
 		if err != nil {
@@ -151,12 +150,9 @@ func (s *Interpreter) event(m message.ClientEvent) []message.Effect {
 		if err != nil {
 			return err
 		}
-		d, err := tree.Compare(s.tree, next)
-		if err != nil {
-			return err
-		}
+		change, _ := tree.Compare(s.tree, next)
 		s.tree = next
-		effects = append(effects, message.NewMorph(d))
+		effects = append(effects, NewMorph(change))
 		return nil
 	})
 	if err != nil {

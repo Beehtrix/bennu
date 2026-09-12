@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -15,7 +14,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ message.ClientEvent) (any, error) {
+func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
 	return state, nil
 }
 
@@ -30,17 +29,21 @@ func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func TestEventCrashesOnChangedStatics(t *testing.T) {
+func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(interpreter.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(message.ClientEvent{Name: "E"})
-	if !dead {
-		t.Fatal("changed statics left the process alive")
+	effects, dead := s.Handle(interpreter.ClientEvent{Name: "E"})
+	if dead {
+		t.Fatal("changed statics killed the process")
 	}
-	if !crashed(effects) {
-		t.Fatalf("replied %+v, want a crash", effects)
+	morph, ok := effects[0].(interpreter.Morph)
+	if !ok {
+		t.Fatalf("replied %+v, want a morph", effects)
+	}
+	if _, whole := morph.Change.(*tree.Tree); !whole {
+		t.Fatalf("the morph carries %T, want the whole tree", morph.Change)
 	}
 }

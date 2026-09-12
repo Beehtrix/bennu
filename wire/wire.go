@@ -58,12 +58,12 @@ func (e *encoder) raw(v any) {
 	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
 }
 
-// Diff writes the changed slots with their markup raw, a nested tree's
-// diff under its slot's index.
-func Diff(d tree.Diff) ([]byte, error) {
+// Diff writes a render's change: the changed slots with their markup raw,
+// or a whole tree with its statics.
+func Diff(c tree.Change) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
-	e.VisitDiff(d)
+	c.AcceptChange(e)
 	return b.Bytes(), e.err
 }
 

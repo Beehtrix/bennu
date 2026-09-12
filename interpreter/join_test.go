@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
 )
 
 // TestJoinChecksTheClientURL pins the comparison through a join: path and query must match, the
@@ -26,7 +25,7 @@ func TestJoinChecksTheClientURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		s := interpreter.New(&lifetimePage{})
-		effects, dead := s.Handle(message.Join{URL: tc.token, ClientURL: tc.client})
+		effects, dead := s.Handle(interpreter.Join{URL: tc.token, ClientURL: tc.client})
 		if got := !dead; got != tc.ok {
 			t.Errorf("join with token %q and client %q accepted = %v, want %v", tc.token, tc.client, got, tc.ok)
 		}

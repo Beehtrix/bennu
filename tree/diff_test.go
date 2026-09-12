@@ -8,28 +8,32 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// TestCompareRejectsChangedStatics checks a diff of render trees with different
-// statics is an error.
-func TestCompareRejectsChangedStatics(t *testing.T) {
+// TestCompareResendsATreeWithChangedStatics checks a render with other statics
+// is the change itself, so the client replaces what it cached.
+func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.Raw("1"))
 	next := tree.New([]string{"<other>", "</other>"})
 	next.Set(0, tree.Raw("1"))
 
-	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted changed statics")
+	c, changed := tree.Compare(old, next)
+	if !changed || c != tree.Change(next) {
+		t.Fatalf("Compare gave %v, %v; want the new tree", c, changed)
 	}
 }
 
-// TestCompareRejectsChangedStaticsInATree checks a nested tree's statics are
-// held to the same rule as the page's.
-func TestCompareRejectsChangedStaticsInATree(t *testing.T) {
+// TestCompareResendsANestedTreeWithChangedStatics checks a branch that flipped
+// inside a slot travels whole, under that slot's index.
+func TestCompareResendsANestedTreeWithChangedStatics(t *testing.T) {
 	old := tree.New([]string{"<p>", "</p>"})
 	old.Set(0, tree.New([]string{"<b></b>"}))
 	next := tree.New([]string{"<p>", "</p>"})
-	next.Set(0, tree.New([]string{"<i></i>"}))
+	branch := tree.New([]string{"<i></i>"})
+	next.Set(0, branch)
 
-	if _, err := tree.Compare(old, next); err == nil {
-		t.Fatal("Compare accepted changed statics in a nested tree")
+	c, changed := tree.Compare(old, next)
+	d, ok := c.(tree.Diff)
+	if !changed || !ok || d[0] != tree.Change(branch) {
+		t.Fatalf("Compare gave %v, %v; want the branch under slot 0", c, changed)
 	}
 }

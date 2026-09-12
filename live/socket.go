@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
@@ -64,7 +65,7 @@ func (app App) Socket() (string, http.Handler) {
 					}
 					continue
 				}
-				procs.Spawn(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
+				procs.Spawn(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 					PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 				}))
 			case f.Topic == "phoenix":
@@ -78,7 +79,7 @@ func (app App) Socket() (string, http.Handler) {
 					return
 				}
 		    default:
-		    	m, err := wire.Event(f)
+		    	m, err := messageOf(f)
 		    	if err != nil {
 		    		// a payload the process could not use crashes it, as a handler error would
 		    		log.Printf("event on %s: %v", f.Topic, err)
@@ -116,7 +117,7 @@ func (w *wsWriter) WriteFrame(f wire.Frame) error {
 // write fails.
 func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
 	for r := range replies {
-		frames, err := wire.Frames(r)
+		frames, err := framesOf(r)
 		if err != nil {
 			log.Printf("reply on %s: %v", r.Topic, err)
 			return

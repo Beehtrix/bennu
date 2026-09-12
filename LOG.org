@@ -144,3 +144,5 @@
 - The tree becomes just data with visitors, and the Phoenix wire format goes to the =wire= package
 - *Processes are decoupled from wire format*
 - The vocabulary covers the process's messages, effects and replies, and names the channel it never defined.
+- Changed statics resend the tree, as Phoenix does, so a flipped branch replaces what the client cached.
+- The translation moved to =live=, and the interpreter owns =Msg= and =Effect=, which =message= now addresses.
