@@ -1,0 +1,18 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    join
+  wire: |-
+    ["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]
+- name: |-
+    heartbeat
+  wire: |-
+    [null,"12","phoenix","heartbeat",{}]
+- name: |-
+    reply
+  wire: |-
+    ["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]
+- name: |-
+    server push
+  wire: |-
+    ["4",null,"lv:phx-a","diff",{"0":"1"}]

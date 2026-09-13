@@ -406,9 +406,24 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/interpreter"
 )
+
+// pathCase is a row of the path value table.
+type pathCase struct{ Pattern, Path, Name, Want string }
 #+end_src
+
+Each row of the next table gives a pattern, a path, a name and the wanted value.
+
+#+name: path-value-cases
+#+header: :tangle interpreter/testdata/scenarios/path-values.yaml
+| pattern                      | path                      | name  | want |
+|------------------------------+---------------------------+-------+------|
+| ~/houses/{house}/thermostat~ | ~/houses/mine/thermostat~ | house | mine |
+| ~/files/{path...}~           | ~/files/a/b~              | path  | a/b  |
+| ~/houses/{house}~            | ~/houses~                 | house |      |
+| ~/plain~                     | ~/plain~                  | x     |      |
 
 TestPathValue pins the matching rules: a wildcard takes its segment, a tail
 takes the rest, and a pattern longer than the path takes nothing. It reads
@@ -418,18 +433,10 @@ the accessor, a =$= key with an empty value and no key read the same.
 #+name: TestPathValue
 #+begin_src go :tangle interpreter/ctx_test.go :comments org
 func TestPathValue(t *testing.T) {
-	tests := []struct {
-		pattern, path, name, want string
-	}{
-		{"/houses/{house}/thermostat", "/houses/mine/thermostat", "house", "mine"},
-		{"/files/{path...}", "/files/a/b", "path", "a/b"},
-		{"/houses/{house}", "/houses", "house", ""},
-		{"/plain", "/plain", "x", ""},
-	}
-	for _, tc := range tests {
-		lv := interpreter.NewCtx(t.Context(), tc.pattern, &url.URL{Path: tc.path}, nil, true)
-		if got := lv.PathValue(tc.name); got != tc.want {
-			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", tc.name, tc.pattern, tc.path, got, tc.want)
+	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
+		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
+		if got := lv.PathValue(c.Name); got != c.Want {
+			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", c.Name, c.Pattern, c.Path, got, c.Want)
 		}
 	}
 }
@@ -825,36 +832,42 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/wire"
 )
+
+// frameCase is a row of the frames table, a name and the frame's JSON.
+type frameCase struct{ Name, Wire string }
 #+end_src
+
+Each row of the next table is one frame on the socket.
+
+#+name: frame-cases
+#+header: :tangle wire/testdata/scenarios/frames.yaml
+| name        | wire                                                             |
+|-------------+------------------------------------------------------------------|
+| join        | ~["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]~       |
+| heartbeat   | ~[null,"12","phoenix","heartbeat",{}]~                           |
+| reply       | ~["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]~ |
+| server push | ~["4",null,"lv:phx-a","diff",{"0":"1"}]~                         |
 
 TestFrameRoundTrip checks decode then encode returns the original bytes.
 
 #+name: TestFrameRoundTrip
 #+begin_src go :tangle wire/frame_test.go :comments org
 func TestFrameRoundTrip(t *testing.T) {
-	tests := []struct {
-		name string
-		wire string
-	}{
-		{"join", `["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]`},
-		{"heartbeat", `[null,"12","phoenix","heartbeat",{}]`},
-		{"reply", `["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]`},
-		{"server push", `["4",null,"lv:phx-a","diff",{"0":"1"}]`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, c := range scenarios.Read[frameCase](t, "testdata/scenarios/frames.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
 			var f wire.Frame
-			if err := json.Unmarshal([]byte(tc.wire), &f); err != nil {
+			if err := json.Unmarshal([]byte(c.Wire), &f); err != nil {
 				t.Fatal(err)
 			}
 			out, err := json.Marshal(f)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(out) != tc.wire {
-				t.Fatalf("got %s, want %s", out, tc.wire)
+			if string(out) != c.Wire {
+				t.Fatalf("got %s, want %s", out, c.Wire)
 			}
 		})
 	}

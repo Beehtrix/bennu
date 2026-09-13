@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/generator"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 
 // TestMarkupParser verifies that markup is parsed correctly.
@@ -68,139 +68,56 @@ func TestMarkupParser(t *testing.T) {
 	}
 }
 
-// TestGenerate verifies the =Generate= function works correctly.
-func TestGenerate(t *testing.T) {
-	tests := []struct {
-		name     string
-		template string
-		want     string
-		rejects  string
-	}{
-		{"one element", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"<h1>hi</h1>"`, ""},
-		{"nested elements", "templ p(lv live.Ctx) {\n\t<div><b>hi</b></div>\n}", `"<div><b>hi</b></div>"`, ""},
-		{"constant attribute", "templ p(lv live.Ctx) {\n\t<div id=\"x\">hi</div>\n}", `"<div id=\"x\">hi</div>"`, ""},
-		{"one slot", "templ p(lv live.Ctx) {\n\t<h1>{ s }</h1>\n}", `t_g1.Set(0, tree.Text(s))`, ""},
-		{"a parameter named t", "templ p(lv live.Ctx, t *T) {\n\t<h1>{ t.N }</h1>\n}", `t_g1 := tree.New`, ""},
-		{"slot splits the statics", "templ p(lv live.Ctx) {\n\t<h1>{ s }</h1>\n}", `[]string{"<h1>", "</h1>"}`, ""},
-		{"parameters reach the signature", "templ p(lv live.Ctx, n int) {\n\t<h1>{ n }</h1>\n}", `func pTree(lv live.Ctx, n int)`, ""},
-		{"the imports the signature names", "templ p(lv live.Ctx) {\n\t<h1>hi</h1>\n}", `"github.com/bilus/live-templ/live"`, ""},
-		{"a template without lv", "templ p() {\n\t<h1>hi</h1>\n}", "", "first parameter must be live.Ctx"},
-		{"live.On opens a slot for the event name", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"", "\">hi</b>"})`, ""},
-		{"the event name slot calls On with the template's ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `tree.Text(live.On(lv, c.Inc))`, ""},
-		{"the ctx by another name", "templ p(l live.Ctx, c *C) {\n\t<b phx-click={ live.On(l, c.Inc) }>hi</b>\n}", `tree.Text(live.On(l, c.Inc))`, ""},
-		{"On without the ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
-		{"On with another ctx", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(other, c.Inc) }>hi</b>\n}", "", "the template's ctx"},
-		{"an event attribute that is not live.On", "templ p(lv live.Ctx) {\n\t<b phx-click={ y }>hi</b>\n}", "", "want a live.On(lv, method) call"},
-		{"live.On around something else", "templ p(lv live.Ctx) {\n\t<b phx-click={ \"x\" + live.On(lv, c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
-		{"a call that is not On", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.Off(c.Inc) }>hi</b>\n}", "", "want a live.On(lv, method) call"},
-		{"On around something that is not a method", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, inc) }>hi</b>\n}", "", "want a method"},
-		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
-		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"C:Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"C:Inc\": func(", ""},
-		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, lv.Inc) }>hi</b>\n}", "", "want a method of c"},
-		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "embeds form.Form"},
-		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", "", "need a state parameter"},
-		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
-		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
-		{"a boolean attribute comes and goes with its expression", "templ p(lv live.Ctx, b bool) {\n\t<input checked?={ b }/>\n}", `tree.If(b, " checked")`, ""},
-		{"a constant boolean attribute", "templ p(lv live.Ctx) {\n\t<input checked/>\n}", `"<input checked>"`, ""},
-		{"a script attribute", "templ p(lv live.Ctx, s string) {\n\t<b onclick={ s }>x</b>\n}", "", "not supported yet"},
-		{"the style attribute", "templ p(lv live.Ctx, s string) {\n\t<b style={ s }>x</b>\n}", "", "not supported yet"},
-		{"spread attributes", "templ p(lv live.Ctx, a templ.Attributes) {\n\t<b { a... }>x</b>\n}", "", "not supported yet"},
-		{"a conditional attribute", "templ p(lv live.Ctx, b bool) {\n\t<b if b { class=\"x\" }>x</b>\n}", "", "not supported yet"},
-		{"a component call nests the callee's tree", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "child_g1, err_g1 := childTree(lv.WithID(\"Left\"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)", ""},
-		{"a component call passes its other arguments along", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left, \"title\")</div>\n}", "childTree(lv.WithID(\"Left\"), &b.Left, \"title\")", ""},
-		{"the DispatchTarget method", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Right\"), &b.Right)</div>\n}", "func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase \"Left\":\n\t\treturn &b.Left, true\n\tcase \"Right\":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}", ""},
-		{"an inlined entry for a callee in the file", "templ child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))\n\t\t\treturn nil\n\t\t},", ""},
-		{"a component call without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "child_g1, err_g1 := childTree(lv, &b.Left)", ""},
-		{"an unreadable callee without WithID", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "", "name the instance with lv.WithID"},
-		{"a callee's type named by a call without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div>\n}", "case \"C\":\n\t\treturn &b.Left, true", ""},
-		{"two instances of one type without WithID", "templ child(lv live.Ctx, c *C) {\n\t<b>x</b>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div>\n}", "", "two instances of C"},
-		{"an id from an expression", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(b.Name), &b.Left)</div>\n}", "", "literal id"},
-		{"an id with a slash", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"a/b\"), &b.Left)</div>\n}", "", "slash"},
-		{"the same id twice", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div><div>@child(lv.WithID(\"Left\"), &b.Right)</div>\n}", "", "used twice"},
-		{"a component call without a state", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"))</div>\n}", "", "the state"},
-		{"a component call with children", "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left) { <b>x</b> }</div>\n}", "", "not supported yet"},
-		{"a component from another package", "templ p(lv live.Ctx, b *B) {\n\t<div>@ui.child(lv.WithID(\"Left\"), &b.Left)</div>\n}", "", "this package"},
+// checkGenerated matches livegen's output against the row's want.
+func checkGenerated(t *testing.T, c scenario, out string, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "p.templ")
-			src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + tc.template + "\n"
-			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			err := generator.Generate(path)
-			if tc.rejects != "" {
-				if err == nil {
-					t.Fatalf("livegen accepted %s", tc.name)
-				}
-				if !strings.Contains(err.Error(), tc.rejects) {
-					t.Fatalf("rejected with %v, want a reason naming %s", err, tc.rejects)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(withoutDirectives(string(out)), tc.want) {
-				t.Fatalf("livegen wrote %s, want %s", out, tc.want)
-			}
-		})
+	if !strings.Contains(out, c.Want) {
+		t.Fatalf("livegen wrote\n%s\nwant %s", out, c.Want)
 	}
 }
 
+// checkRejected matches livegen's error against the row's rejects.
+func checkRejected(t *testing.T, c scenario, err error) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), c.Rejects) {
+		t.Fatalf("livegen answered %v, want a rejection naming %s", err, c.Rejects)
+	}
+}
+
+// TestGenerate verifies the =Generate= function works correctly.
+func TestGenerate(t *testing.T) {
+	runScenarios(t, "generate", func(t *testing.T, c scenario) {
+		out, err := livegen(t, c.Template)
+		checkGenerated(t, c, withoutDirectives(out), err)
+	})
+}
+
+// TestGenerateRejects checks that livegen rejects each template with the row's reason.
+func TestGenerateRejects(t *testing.T) {
+	runScenarios(t, "generate-rejects", func(t *testing.T, c scenario) {
+		_, err := livegen(t, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+
 // TestParameters checks what livegen writes to bind =phx-value= attributes to
-// handler parameters, or why it fails.
+// handler parameters.
 func TestParameters(t *testing.T) {
-	add := "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n"
-	tests := []struct {
-		name     string
-		state    string
-		template string
-		want     string
-		rejects  string
-	}{
-		{"a parameter binds from its attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", `n_g1, err_g1 := live.Param[int](e_g1, "n")`, ""},
-		{"the entry passes the bound value", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", `c.Add(lv, n_g1)`, ""},
-		{"the attribute may come first", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-value-n=\"5\" phx-click={ live.On(lv, c.Add) }>hi</b>\n}", `c.Add(lv, n_g1)`, ""},
-		{"two parameters bind in order", "type C struct{}\n\nfunc (c *C) Move(lv live.Ctx, x int, y string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Move) } phx-value-x=\"1\" phx-value-y=\"a\">hi</b>\n}", `c.Move(lv, x_g1, y_g1)`, ""},
-		{"two handlers on one element share its values", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, k string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n=\"5\" phx-value-k=\"x\">hi</b>\n}", `c.Key(lv, k_g1)`, ""},
-		{"a handler without parameters ignores the event", "type C struct{}\n\nfunc (c *C) Inc(lv live.Ctx) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `"C:Inc": func(lv live.Ctx, _ live.Event) error {`, ""},
-		{"a method the scan cannot see is called as written", "type B struct{}\n\nfunc (b *B) Reset(lv live.Ctx) {}\n\ntype C struct{ B }\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Reset) }>hi</b>\n}", `c.Reset(lv)`, ""},
-		{"a missing attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) }>hi</b>\n}", "", "Add wants phx-value-n"},
-		{"an attribute no handler takes", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\" phx-value-x=\"1\">hi</b>\n}", "", "no handler takes phx-value-x"},
-		{"a literal of the wrong type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"five\">hi</b>\n}", "", "Add wants int"},
-		{"a type livegen cannot bind", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n []int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "cannot bind"},
-		{"a handler without lv", "type C struct{}\n\nfunc (c *C) Add(n int) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n=\"5\">hi</b>\n}", "", "first parameter must be lv live.Ctx"},
-		{"an expression opens a slot inside the attribute", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})`, ""},
-		{"an expression gets a witness for the parameter's type", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `tree.Text(live.Arg[int](/*line `, ""},
-		{"the directives return to the generated file", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b>\n}", `c.N/*line `, ""},
-		{"a component call's arguments carry directives", add, "templ p(lv live.Ctx, c *C) {\n\t<div>@child(lv.WithID(\"Left\"), &c.Left)</div>\n}", `p.templ:6:14*/lv.WithID("Left"), &c.Left/*line `, ""},
-		{"an expression is left to the compiler", add, "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-value-n={ \"five\" }>hi</b>\n}", `live.Arg[int](`, ""},
-		{"one expression for two handlers of different types", "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n\nfunc (c *C) Key(lv live.Ctx, n string) {}\n", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b>\n}", "", "Add wants int, Key wants string"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := livegenWith(t, tc.state, tc.template)
-			if tc.rejects != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
-					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(out, tc.want) {
-				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
-			}
-		})
-	}
+	runScenarios(t, "parameters", func(t *testing.T, c scenario) {
+		out, err := livegenWith(t, c.State, c.Template)
+		checkGenerated(t, c, out, err)
+	})
+}
+
+// TestParametersRejects checks that livegen rejects each binding with the row's reason.
+func TestParametersRejects(t *testing.T) {
+	runScenarios(t, "parameters-rejects", func(t *testing.T, c scenario) {
+		_, err := livegenWith(t, c.State, c.Template)
+		checkRejected(t, c, err)
+	})
 }
 
 // TestInliningReachesASiblingFile checks that a callee in another file of the
@@ -266,39 +183,38 @@ func TestInliningStopsAtACycle(t *testing.T) {
 	}
 }
 
-// TestFormHandlers checks livegen's entries and rejections for handlers on form fields.
+// formsState is the page state of the form handler cases.
+const formsState = `import "github.com/bilus/live-templ/form"
+
+type S struct {
+	MyForm Profile
+	Other  Profile
+	Notes  Notes
+}
+
+type Profile struct{ form.Form }
+
+func (p *Profile) Validate(lv live.Ctx) {}
+
+type Notes struct{}
+
+func (n *Notes) Add(lv live.Ctx) {}
+`
+
+// TestFormHandlers checks livegen's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
-	state := "import \"github.com/bilus/live-templ/form\"\n\ntype S struct {\n\tMyForm Profile\n\tOther  Profile\n\tNotes  Notes\n}\n\ntype Profile struct{ form.Form }\n\nfunc (p *Profile) Validate(lv live.Ctx) {}\n\ntype Notes struct{}\n\nfunc (n *Notes) Add(lv live.Ctx) {}\n"
-	tests := []struct {
-		name     string
-		template string
-		want     string
-		rejects  string
-	}{
-		{"an entry under the form's type calls the method on the field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}", "\"Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},", ""},
-		{"an inlined entry calls the method on the local's field", "templ panel(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@panel(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left/Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts := &b.Left\n\t\t\ts.MyForm.Validate(lv.WithID(\"Left\"))", ""},
-		{"a field whose type does not embed form.Form", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Notes.Add) }></form>\n}", "", "embeds form.Form"},
-		{"a field missing from the state", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Missing.Validate) }></form>\n}", "", "embeds form.Form"},
-		{"a method past a form field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form>\n}", "", "or of a form field"},
-		{"two form fields of one type", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n\t<form phx-change={ live.On(lv, s.Other.Validate) }></form>\n}", "", "two form fields of type Profile"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := livegenWith(t, state, tc.template)
-			if tc.rejects != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
-					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(out, tc.want) {
-				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
-			}
-		})
-	}
+	runScenarios(t, "forms", func(t *testing.T, c scenario) {
+		out, err := livegenWith(t, formsState, c.Template)
+		checkGenerated(t, c, out, err)
+	})
+}
+
+// TestFormHandlersRejects checks that livegen rejects each form handler with the row's reason.
+func TestFormHandlersRejects(t *testing.T) {
+	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
+		_, err := livegenWith(t, formsState, c.Template)
+		checkRejected(t, c, err)
+	})
 }
 
 // TestCompileContract compiles the fixtures and matches the compiler's messages:
@@ -308,18 +224,14 @@ func TestFormHandlers(t *testing.T) {
 // reported there too, since the event name slot names it, and again at its line
 // in the dispatch table.
 func TestCompileContract(t *testing.T) {
-	tests := []struct {
-		fixture string
-		wants   []string
-	}{
-		{"promoted", []string{"too many arguments in call to t.Reset"}},
-		{"missing", []string{"t.Missing undefined"}},
-		{"mismatch", []string{"p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]", "p.templ:9:36: t.Missing undefined", "p_live.go:23:6: t.Missing undefined"}},
+	wants := map[string][]string{}
+	for _, c := range scenarios.Read[compileCase](t, "testdata/scenarios/compile.yaml") {
+		wants[c.Fixture] = append(wants[c.Fixture], c.Want)
 	}
-	for _, tc := range tests {
-		t.Run(tc.fixture, func(t *testing.T) {
-			out := compileFixture(t, tc.fixture)
-			for _, want := range tc.wants {
+	for fixture, messages := range wants {
+		t.Run(fixture, func(t *testing.T) {
+			out := compileFixture(t, fixture)
+			for _, want := range messages {
 				if !strings.Contains(out, want) {
 					t.Fatalf("the compiler said %q, want %s", out, want)
 				}

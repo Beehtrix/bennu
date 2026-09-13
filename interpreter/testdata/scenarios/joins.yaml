@@ -1,0 +1,14 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- token: |-
+    /hello
+  client: |-
+    http://x/hello
+- token: |-
+    /hello?a=1
+  client: |-
+    http://x/hello?a=1
+- token: |-
+    /hello
+  client: |-
+    http://x/hello#top

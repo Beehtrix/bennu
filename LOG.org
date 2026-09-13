@@ -148,3 +148,6 @@
 - The translation moved to =live=, and the interpreter owns =Msg= and =Effect=, which =message= now addresses.
 - *Event handlers unambiguously dispatched using the receiver type, and WithID is only for telling apart same-type receivers.*
 - *Form binding.*
+
+* 2026-09-13
+- Test scenarios are tables in the book.

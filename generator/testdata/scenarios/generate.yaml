@@ -1,0 +1,140 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    one element
+  template: |-
+    templ p(lv live.Ctx) { <h1>hi</h1> }
+  want: |-
+    "<h1>hi</h1>"
+- name: |-
+    nested elements
+  template: |-
+    templ p(lv live.Ctx) { <div><b>hi</b></div> }
+  want: |-
+    "<div><b>hi</b></div>"
+- name: |-
+    constant attribute
+  template: |-
+    templ p(lv live.Ctx) { <div id="x">hi</div> }
+  want: |-
+    "<div id=\"x\">hi</div>"
+- name: |-
+    one slot
+  template: |-
+    templ p(lv live.Ctx) { <h1>{ s }</h1> }
+  want: |-
+    t_g1.Set(0, tree.Text(s))
+- name: |-
+    a parameter named t
+  template: |-
+    templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }
+  want: |-
+    t_g1 := tree.New
+- name: |-
+    slot splits the statics
+  template: |-
+    templ p(lv live.Ctx) { <h1>{ s }</h1> }
+  want: |-
+    []string{"<h1>", "</h1>"}
+- name: |-
+    parameters reach the signature
+  template: |-
+    templ p(lv live.Ctx, n int) { <h1>{ n }</h1> }
+  want: |-
+    func pTree(lv live.Ctx, n int)
+- name: |-
+    the imports the signature names
+  template: |-
+    templ p(lv live.Ctx) { <h1>hi</h1> }
+  want: |-
+    "github.com/bilus/live-templ/live"
+- name: |-
+    live.On opens a slot for the event name
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
+  want: |-
+    tree.New([]string{"<b phx-click=\"", "\">hi</b>"})
+- name: |-
+    the event name slot calls On with the template's ctx
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
+  want: |-
+    tree.Text(live.On(lv, c.Inc))
+- name: |-
+    the ctx by another name
+  template: |-
+    templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }
+  want: |-
+    tree.Text(live.On(l, c.Inc))
+- name: |-
+    the dispatch table
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
+  want: |-
+    func (c *C) DispatchTable() live.DispatchTable
+- name: |-
+    each handler once, sorted
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }
+  want: |-
+    "C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Inc": func(
+- name: |-
+    an attribute expression opens a slot inside the quotes
+  template: |-
+    templ p(lv live.Ctx, s string) { <p class={ s }>x</p> }
+  want: |-
+    tree.New([]string{"<p class=\"", "\">x</p>"})
+- name: |-
+    a URL attribute goes through the sanitizer
+  template: |-
+    templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }
+  want: |-
+    tree.Text(live.URL(u))
+- name: |-
+    a boolean attribute comes and goes with its expression
+  template: |-
+    templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }
+  want: |-
+    tree.If(b, " checked")
+- name: |-
+    a constant boolean attribute
+  template: |-
+    templ p(lv live.Ctx) { <input checked/> }
+  want: |-
+    "<input checked>"
+- name: |-
+    a component call nests the callee's tree
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+  want: |-
+    child_g1, err_g1 := childTree(lv.WithID("Left"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)
+- name: |-
+    a component call passes its other arguments along
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }
+  want: |-
+    childTree(lv.WithID("Left"), &b.Left, "title")
+- name: |-
+    the DispatchTarget method
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }
+  want: |-
+    func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}
+- name: |-
+    an inlined entry for a callee in the file
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+  want: |-
+    "Left/C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID("Left"))\n\t\t\treturn nil\n\t\t},
+- name: |-
+    a component call without WithID
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+  want: |-
+    child_g1, err_g1 := childTree(lv, &b.Left)
+- name: |-
+    a callee's type named by a call without WithID
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+  want: |-
+    case "C":\n\t\treturn &b.Left, true

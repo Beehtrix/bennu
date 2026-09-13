@@ -1,0 +1,134 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a template without lv
+  template: |-
+    templ p() { <h1>hi</h1> }
+  rejects: |-
+    first parameter must be live.Ctx
+- name: |-
+    On without the ctx
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }
+  rejects: |-
+    want a live.On(lv, method) call
+- name: |-
+    On with another ctx
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }
+  rejects: |-
+    the template's ctx
+- name: |-
+    an event attribute that is not live.On
+  template: |-
+    templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }
+  rejects: |-
+    want a live.On(lv, method) call
+- name: |-
+    live.On around something else
+  template: |-
+    templ p(lv live.Ctx) { <b phx-click={ "x" + live.On(lv, c.Inc) }>hi</b> }
+  rejects: |-
+    want a live.On(lv, method) call
+- name: |-
+    a call that is not On
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.Off(c.Inc) }>hi</b> }
+  rejects: |-
+    want a live.On(lv, method) call
+- name: |-
+    On around something that is not a method
+  template: |-
+    templ p(lv live.Ctx) { <b phx-click={ live.On(lv, inc) }>hi</b> }
+  rejects: |-
+    want a method
+- name: |-
+    a handler not on the state parameter
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, lv.Inc) }>hi</b> }
+  rejects: |-
+    want a method of c
+- name: |-
+    a handler on a field
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    handlers without a state parameter
+  template: |-
+    templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
+  rejects: |-
+    need a state parameter
+- name: |-
+    a script attribute
+  template: |-
+    templ p(lv live.Ctx, s string) { <b onclick={ s }>x</b> }
+  rejects: |-
+    not supported yet
+- name: |-
+    the style attribute
+  template: |-
+    templ p(lv live.Ctx, s string) { <b style={ s }>x</b> }
+  rejects: |-
+    not supported yet
+- name: |-
+    spread attributes
+  template: |-
+    templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }
+  rejects: |-
+    not supported yet
+- name: |-
+    a conditional attribute
+  template: |-
+    templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }
+  rejects: |-
+    not supported yet
+- name: |-
+    an unreadable callee without WithID
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+  rejects: |-
+    name the instance with lv.WithID
+- name: |-
+    two instances of one type without WithID
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div> }
+  rejects: |-
+    two instances of C
+- name: |-
+    an id from an expression
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }
+  rejects: |-
+    literal id
+- name: |-
+    an id with a slash
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }
+  rejects: |-
+    slash
+- name: |-
+    the same id twice
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }
+  rejects: |-
+    used twice
+- name: |-
+    a component call without a state
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }
+  rejects: |-
+    the state
+- name: |-
+    a component call with children
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }
+  rejects: |-
+    not supported yet
+- name: |-
+    a component from another package
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@ui.child(lv.WithID("Left"), &b.Left)</div> }
+  rejects: |-
+    this package

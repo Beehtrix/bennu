@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a field whose type does not embed form.Form
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Notes.Add) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    a field missing from the state
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Missing.Validate) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    a method past a form field
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form> }
+  rejects: |-
+    or of a form field
+- name: |-
+    two form fields of one type
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <form phx-change={ live.On(lv, s.Other.Validate) }></form> }
+  rejects: |-
+    two form fields of type Profile

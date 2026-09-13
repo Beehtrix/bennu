@@ -6,32 +6,27 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/wire"
 )
 
+// frameCase is a row of the frames table, a name and the frame's JSON.
+type frameCase struct{ Name, Wire string }
+
 // TestFrameRoundTrip checks decode then encode returns the original bytes.
 func TestFrameRoundTrip(t *testing.T) {
-	tests := []struct {
-		name string
-		wire string
-	}{
-		{"join", `["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]`},
-		{"heartbeat", `[null,"12","phoenix","heartbeat",{}]`},
-		{"reply", `["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]`},
-		{"server push", `["4",null,"lv:phx-a","diff",{"0":"1"}]`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, c := range scenarios.Read[frameCase](t, "testdata/scenarios/frames.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
 			var f wire.Frame
-			if err := json.Unmarshal([]byte(tc.wire), &f); err != nil {
+			if err := json.Unmarshal([]byte(c.Wire), &f); err != nil {
 				t.Fatal(err)
 			}
 			out, err := json.Marshal(f)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(out) != tc.wire {
-				t.Fatalf("got %s, want %s", out, tc.wire)
+			if string(out) != c.Wire {
+				t.Fatalf("got %s, want %s", out, c.Wire)
 			}
 		})
 	}

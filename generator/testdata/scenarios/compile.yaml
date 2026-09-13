@@ -1,0 +1,22 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- fixture: |-
+    promoted
+  want: |-
+    too many arguments in call to t.Reset
+- fixture: |-
+    missing
+  want: |-
+    t.Missing undefined
+- fixture: |-
+    mismatch
+  want: |-
+    p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]
+- fixture: |-
+    mismatch
+  want: |-
+    p.templ:9:36: t.Missing undefined
+- fixture: |-
+    mismatch
+  want: |-
+    p_live.go:23:6: t.Missing undefined

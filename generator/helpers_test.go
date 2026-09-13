@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/generator"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 
 // livegenIn writes the template into dir, runs livegen and returns the generated file.
@@ -51,6 +52,36 @@ func quoted(statics []string) string {
 		q[i] = strconv.Quote(s)
 	}
 	return strings.Join(q, ", ")
+}
+
+// scenario is one row of a scenarios table.
+type scenario struct {
+	Name     string
+	State    string
+	Template string
+	Want     string
+	Rejects  string
+}
+
+// expanded is the row with a newline for \n and a tab for \t.
+func (c scenario) expanded() scenario {
+	r := strings.NewReplacer(`\n`, "\n", `\t`, "\t")
+	c.State, c.Template, c.Want = r.Replace(c.State), r.Replace(c.Template), r.Replace(c.Want)
+	return c
+}
+
+// runScenarios runs check over each row of the table, as a subtest.
+func runScenarios(t *testing.T, name string, check func(t *testing.T, c scenario)) {
+	t.Helper()
+	for _, c := range scenarios.Read[scenario](t, filepath.Join("testdata", "scenarios", name+".yaml")) {
+		t.Run(c.Name, func(t *testing.T) { check(t, c.expanded()) })
+	}
+}
+
+// compileCase is a fixture with one of its wanted compiler messages.
+type compileCase struct {
+	Fixture string
+	Want    string
 }
 
 // livegenWith writes the state type's Go source beside the template, then runs livegen.

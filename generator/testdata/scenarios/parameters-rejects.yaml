@@ -1,0 +1,50 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a missing attribute
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) }>hi</b> }
+  rejects: |-
+    Add wants phx-value-n
+- name: |-
+    an attribute no handler takes
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5" phx-value-x="1">hi</b> }
+  rejects: |-
+    no handler takes phx-value-x
+- name: |-
+    a literal of the wrong type
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="five">hi</b> }
+  rejects: |-
+    Add wants int
+- name: |-
+    a type livegen cannot bind
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n []int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }
+  rejects: |-
+    cannot bind
+- name: |-
+    a handler without lv
+  state: |-
+    type C struct{}; func (c *C) Add(n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }
+  rejects: |-
+    first parameter must be lv live.Ctx
+- name: |-
+    one expression for two handlers of different types
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, n string) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }
+  rejects: |-
+    Add wants int, Key wants string
