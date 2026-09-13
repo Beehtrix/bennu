@@ -34,8 +34,20 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 // phxExpression is a value written as an expression, which fills a slot.
 func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 
-// handlerRef is the method and receiver named in a live.On call.
-type handlerRef struct{ receiver, method string }
+// handlerRef is a live.On call's method, with the path to its receiver.
+type handlerRef struct{ receiver, field, method string }
+
+func newHandlerRef(receiver, field, method string) handlerRef {
+	return handlerRef{receiver: receiver, field: field, method: method}
+}
+
+// String is the method expression from the live.On call.
+func (r handlerRef) String() string {
+	if r.field == "" {
+		return r.receiver + "." + r.method
+	}
+	return r.receiver + "." + r.field + "." + r.method
+}
 
 // parseHandlerCallArgs splits a live.On call's arguments: the ctx and
 // the method, false for any other count.
@@ -58,8 +70,12 @@ func handlerRefOf(expr, ctx string) (handlerRef, error) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil || len(sel.Path) != 1 {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
+	if err != nil || len(sel.Path) > 2 {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
-	return handlerRef{receiver: sel.Path[0], method: sel.Sel}, nil
+	field := ""
+	if len(sel.Path) == 2 {
+		field = sel.Path[1]
+	}
+	return newHandlerRef(sel.Path[0], field, sel.Sel), nil
 }

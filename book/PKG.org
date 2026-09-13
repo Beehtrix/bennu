@@ -190,14 +190,14 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 }
 #+end_src
 
-Type is a named type with the methods declared on it, by either
-receiver form.
+Type is a named type with its methods and, for a struct, its fields.
 
 #+name: gosrc-type
 #+begin_src go :tangle gosrc/gosrc.go :comments org
 type Type struct {
 	name    string
 	methods map[string]Signature
+	fields  []Field
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
@@ -216,13 +216,66 @@ func (t Type) Method(name string) (Signature, bool) {
 func (t *Type) addMethod(sig Signature) { t.methods[sig.name] = sig }
 #+end_src
 
-=Parse= reads every non-test file in the directory and records each method
-under the bare name of its receiver's type, =T= for both =T= and =*T=.
+A field has its name and its type as they appear in the source. Go names an
+embedded field after its type, and so does gosrc. For a field with a type from
+another package, gosrc also records the package's import path. =Embeds=
+compares that path instead of the import name, so it distinguishes =form.Form=
+from another type named =Form=.
 
-There are three known limitations. A type appears only through its methods, so a
-type without any methods is absent. A generic receiver is skipped. Build
-constraints are not applied, so a method in a file left out of the build is
-parsed too.
+Field is a struct field. An embedded field has its type's name.
+
+#+name: gosrc-field
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Field struct {
+	Name     string
+	Type     TypeRef
+	embedded bool
+	path     string
+}
+
+func newField(name string, typ TypeRef, embedded bool, path string) Field {
+	return Field{Name: name, Type: typ, embedded: embedded, path: path}
+}
+#+end_src
+
+Field reports a field's declaration, and whether the struct declares the field.
+
+#+name: gosrc-type-field
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (t Type) Field(name string) (Field, bool) {
+	for _, f := range t.fields {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
+#+end_src
+
+Embeds reports whether the struct embeds name, from the package at path, by value.
+
+#+name: gosrc-type-embeds
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (t Type) Embeds(path, name string) bool {
+	for _, f := range t.fields {
+		if f.embedded && !f.Type.Pointer && f.path == path && f.Type.Name == name {
+			return true
+		}
+	}
+	return false
+}
+#+end_src
+
+=Parse= reads every non-test file in the directory and records each method
+under the bare name of its receiver's type, =T= for both =T= and =*T=. It also
+records the fields of each struct type.
+
+=Parse= records a type other than a struct only through its methods, so it
+leaves out such a type without methods. It skips a generic type and its
+methods. It does not apply build constraints, so it also parses the methods in
+a file excluded from the build.
 
 Parse extracts information about a Go package from the source files in a
 directory. It skips test files. It ignores build tags, so it may include
@@ -240,7 +293,15 @@ func Parse(dir string) (Package, error) {
 	found := newPackage(dir)
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
+			imports, err := importsOf(file)
+			if err != nil {
+				return Package{}, fmt.Errorf("gosrc: %w", err)
+			}
 			for _, decl := range file.Decls {
+				if gen, ok := decl.(*goast.GenDecl); ok {
+					found.addStructs(gen, imports)
+					continue
+				}
 				fn, ok := decl.(*goast.FuncDecl)
 				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
 					continue
@@ -259,6 +320,60 @@ func Parse(dir string) (Package, error) {
 		}
 	}
 	return found, nil
+}
+#+end_src
+
+=addStructs= records the fields of each struct type in a =type= declaration.
+It looks up the import path of each field's package in the file's imports, by
+the import name before the dot, such as =f= in =f.Form=.
+
+addStructs records the fields of every struct type in the declaration.
+
+#+name: gosrc-add-structs
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (p Package) addStructs(decl *goast.GenDecl, imports []Import) {
+	for _, spec := range decl.Specs {
+		ts, ok := spec.(*goast.TypeSpec)
+		if !ok || ts.TypeParams != nil {
+			continue
+		}
+		st, ok := ts.Type.(*goast.StructType)
+		if !ok {
+			continue
+		}
+		t, ok := p.types[ts.Name.Name]
+		if !ok {
+			t = newType(ts.Name.Name)
+		}
+		for _, field := range st.Fields.List {
+			typ := typeRefOf(field.Type)
+			path := importPath(typ.Pkg, imports)
+			if len(field.Names) == 0 {
+				t.addField(newField(typ.Name, typ, true, path))
+			}
+			for _, name := range field.Names {
+				t.addField(newField(name.Name, typ, false, path))
+			}
+		}
+		p.types[ts.Name.Name] = t
+	}
+}
+#+end_src
+
+importPath finds the path of the import with the given name.
+
+#+name: gosrc-import-path
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func importPath(name string, imports []Import) string {
+	if name == "" {
+		return ""
+	}
+	for _, imp := range imports {
+		if imp.Name() == name {
+			return imp.Path
+		}
+	}
+	return ""
 }
 #+end_src
 
@@ -335,6 +450,64 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 		if _, ok := pkg.Type(ref); ok {
 			t.Fatalf("%s was found: a generic receiver, a plain function, an undeclared type and another package's type stay out", name)
 		}
+	}
+}
+#+end_src
+
+A second fixture file declares structs without methods. =Profile= embeds
+=form.Form= under the import name =f= and declares two fields on one line.
+=Draft= embeds a local type named =Form=.
+
+#+begin_src go :tangle gosrc/testdata/pkg/form.go
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package pkg
+
+import f "github.com/bilus/live-templ/form"
+
+type Profile struct {
+	f.Form
+	Name, Email string
+}
+
+type Draft struct{ Form }
+
+type Form struct{}
+#+end_src
+
+TestParseRecordsStructFields checks a struct's field types and its embedded types by import path.
+
+#+name: TestParseRecordsStructFields
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseRecordsStructFields(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]gosrc.Type{}
+	for _, name := range []string{"Profile", "Draft", "Thermostat"} {
+		ref, err := gosrc.ParseType(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		typ, ok := pkg.Type(ref)
+		if !ok {
+			t.Fatalf("%s not found", name)
+		}
+		types[name] = typ
+	}
+	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" {
+		t.Fatalf("Profile's Email is %+v, want a string field", email)
+	}
+	if _, ok := types["Thermostat"].Field("Missing"); ok {
+		t.Fatal("Field found Missing on Thermostat")
+	}
+	const formPath = "github.com/bilus/live-templ/form"
+	if !types["Profile"].Embeds(formPath, "Form") {
+		t.Fatal("Embeds missed form.Form under the import name f")
+	}
+	if types["Draft"].Embeds(formPath, "Form") || types["Thermostat"].Embeds(formPath, "Form") {
+		t.Fatal("Embeds took a local Form, or no embedded field, for form.Form")
 	}
 }
 #+end_src
@@ -546,6 +719,8 @@ type Import struct {
 	Path  string
 	Alias string
 }
+
+func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
 #+end_src
 
 Name is the identifier the importing file uses for the package: the
@@ -571,17 +746,28 @@ func ParseImports(src string) ([]Import, error) {
 	if err != nil {
 		return nil, fmt.Errorf("imports: %w", err)
 	}
+	return importsOf(f)
+}
+#+end_src
+
+=ParseImports= and =Parse= both read a file's imports with =importsOf=.
+
+importsOf lists a parsed file's import declarations.
+
+#+name: gosrc-imports-of
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func importsOf(f *goast.File) ([]Import, error) {
 	var imports []Import
 	for _, spec := range f.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			return nil, fmt.Errorf("imports: %w", err)
 		}
-		imp := Import{Path: path}
+		alias := ""
 		if spec.Name != nil {
-			imp.Alias = spec.Name.Name
+			alias = spec.Name.Name
 		}
-		imports = append(imports, imp)
+		imports = append(imports, newImport(path, alias))
 	}
 	return imports, nil
 }

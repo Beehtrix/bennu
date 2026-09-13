@@ -1117,7 +1117,7 @@ func TestGenerate(t *testing.T) {
 		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
 		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"C:Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"C:Inc\": func(", ""},
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, lv.Inc) }>hi</b>\n}", "", "want a method of c"},
-		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
+		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "embeds form.Form"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", "", "need a state parameter"},
 		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
 		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
@@ -1207,7 +1207,8 @@ func (c *counter) DispatchTable() live.DispatchTable {
 Every entry comes from the event expression; for example, =live.On(lv, c.Dec)= is
 translated to the ="counter:Dec"= entry above, the state's type and the method. The generator rejects =live.On= call on
 anything but methods on the state parameter passed to the template, a type in
-the same package in the template. If it cannot find the corresponding method in
+the same package in the template. The one exception is a method of a form field
+of the state (see [[#forms-generation][Forms]]). If it cannot find the corresponding method in
 the available Go source files, it will leave it to resolve dynamically at
 runtime.
 
@@ -1269,8 +1270,9 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 #+end_src
 
-A handler reference holds the receiver and the method a =live.On= call names,
-so livegen knows which template parameter the event goes to. The call's first
+A handler reference has the receiver and the method of a =live.On= call, and the
+field's name for a handler on a form field. From the reference, livegen finds
+the event's template parameter. The call's first
 argument must be the template's own ctx, since the tree rendering function
 passes that ctx along, and the attribute's value is a slot rather than a
 static, because the instance's id is a render-time value.
@@ -1279,8 +1281,20 @@ counts them.
 
 #+name: livegen-handler-ref
 #+begin_src go :tangle generator/handler.go
-// handlerRef is the method and receiver named in a live.On call.
-type handlerRef struct{ receiver, method string }
+// handlerRef is a live.On call's method, with the path to its receiver.
+type handlerRef struct{ receiver, field, method string }
+
+func newHandlerRef(receiver, field, method string) handlerRef {
+	return handlerRef{receiver: receiver, field: field, method: method}
+}
+
+// String is the method expression from the live.On call.
+func (r handlerRef) String() string {
+	if r.field == "" {
+		return r.receiver + "." + r.method
+	}
+	return r.receiver + "." + r.field + "." + r.method
+}
 
 // parseHandlerCallArgs splits a live.On call's arguments: the ctx and
 // the method, false for any other count.
@@ -1303,19 +1317,26 @@ func handlerRefOf(expr, ctx string) (handlerRef, error) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil || len(sel.Path) != 1 {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state", expr)
+	if err != nil || len(sel.Path) > 2 {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
-	return handlerRef{receiver: sel.Path[0], method: sel.Sel}, nil
+	field := ""
+	if len(sel.Path) == 2 {
+		field = sel.Path[1]
+	}
+	return newHandlerRef(sel.Path[0], field, sel.Sel), nil
 }
 #+end_src
 
 A template has two kinds of binding for its =phx-= attributes. A =phx-= event
 attribute binds an event to a handler, and a =phx-value= attribute binds a value
-to one of the handler's parameters. The table holds one entry per handler,
-sorted by name so the file is the same on every run. Each source element
-contributes its handler bindings, and =collectHandlerBindings= keeps each method
-once. Both kinds of binding live in =bindings.go=.
+to one of the handler's parameters. =generateDispatchTable= writes one entry per
+handler, sorted by event name, so the file is the same on every run.
+=collectHandlerBindings= collects the handler bindings of every source element
+and drops a repeated binding of one handler, such as =c.Inc= on two buttons.
+=bindings.go= declares both kinds of
+binding. For each handler, =receiverType= finds the receiver's type (see
+[[#forms-generation][Forms]]).
 
 #+begin_src go :tangle generator/bindings.go :exports none
 package generator
@@ -1333,50 +1354,76 @@ import (
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method string
-	sig    gosrc.Signature
+	typeName string
+	field    string
+	method   string
+	sig      gosrc.Signature
 }
 
-func newHandlerBinding(method string, sig gosrc.Signature) handlerBinding {
-	return handlerBinding{method: method, sig: sig}
+func newHandlerBinding(typeName, field, method string, sig gosrc.Signature) handlerBinding {
+	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig}
 }
+
+// event is the binding's event name, without instance ids.
+func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
 
 // handlerBindings lists the element's handlers with their signatures.
-func (at sourceElement) handlerBindings(typ gosrc.Type) []handlerBinding {
+func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.targets {
+		typeName, typ, err := ref.receiverType(state, pkg)
+		if err != nil {
+			return nil, err
+		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(ref.method, sig))
+		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig))
 	}
-	return list
+	return list, nil
 }
 #+end_src
 
 #+name: livegen-handler-bindings
 #+begin_src go :tangle generator/bindings.go
 // collectHandlerBindings lists the template's handlers, each once,
-// sorted by name.
-func collectHandlerBindings(t liveTempl, typ gosrc.Type) []handlerBinding {
-	seen := map[string]bool{}
+// sorted by event name.
+func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, error) {
+	if len(t.sources) == 0 {
+		return nil, nil
+	}
+	state, err := t.stateParam()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		for _, h := range at.handlerBindings(typ) {
-			if seen[h.method] {
+		bindings, err := at.handlerBindings(state, pkg)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range bindings {
+			prev, ok := seen[h.event()]
+			if ok && prev.field != h.field {
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+			}
+			if ok {
 				continue
 			}
-			seen[h.method] = true
+			seen[h.event()] = h
 			list = append(list, h)
 		}
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].method < list[j].method })
-	return list
+	sort.Slice(list, func(i, j int) bool { return list[i].event() < list[j].event() })
+	return list, nil
 }
 #+end_src
 
 =generateDispatchTable= writes nothing for a template without handlers of its own
 and without inlined entries, which [[#dispatch-inlining][Dispatch inlining]] adds for nested instances.
-It runs no check of its own; the tree rendering function is written first, and
-typing its slots rejects a template that fails one.
+=collectHandlerBindings= rejects a template that binds one method on two form
+fields of one type. The generator writes the tree rendering function first.
+When the generator types that function's slots, it rejects a template that
+fails any other check.
 
 #+name: generate-dispatch-table-func
 #+begin_src go :tangle generator/live.go
@@ -1390,11 +1437,14 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	if err != nil {
 		return err
 	}
-	typ, _ := g.pkg.Type(state.Type) // zero when the scan did not see it
+	bindings, err := collectHandlerBindings(t, g.pkg)
+	if err != nil {
+		return err
+	}
 	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
-	for _, h := range collectHandlerBindings(t, typ) {
-		g.generateDispatchEntry(state.Type.Name+":"+h.method, nil, state.Name, h)
+	for _, h := range bindings {
+		g.generateDispatchEntry(h.event(), nil, state.Name, h)
 	}
 	for _, in := range inlined {
 		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
@@ -1409,7 +1459,8 @@ from the event and calls the method. The client sends strings, so =live.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
 the live page process. The steps are empty for the page's own handlers, and
 [[#dispatch-inlining][Dispatch inlining]] fills
-them for a nested instance's.
+them for a nested instance's. For a handler on a form field, the entry calls
+the method on that field (see [[#forms-generation][Forms]]).
 
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live.go
@@ -1439,6 +1490,9 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
 		}
 		recv = s.param
+	}
+	if h.field != "" {
+		recv += "." + h.field
 	}
 	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
 	for range max(len(steps)-1, 0) {
@@ -1540,8 +1594,12 @@ func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]val
 
 // reportUnusedValues rejects a value no handler uses, once every handler
 // is seen.
-func (at sourceElement) reportUnusedValues(typ gosrc.Type, used map[string]bool) error {
+func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
 	for _, r := range at.targets {
+		_, typ, err := r.receiverType(state, pkg)
+		if err != nil {
+			return nil
+		}
 		if _, found := typ.Method(r.method); !found {
 			return nil
 		}
@@ -1561,12 +1619,13 @@ func (at sourceElement) reportUnusedValues(typ gosrc.Type, used map[string]bool)
 
 // collectValueBindings lists the element's value bindings for the
 // handlers the scan saw.
-func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]valueBinding, error) {
+func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.targets {
-		if r.receiver != recv {
-			return nil, fmt.Errorf("live.On(lv, %s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
+		_, typ, err := r.receiverType(state, pkg)
+		if err != nil {
+			return nil, err
 		}
 		sig, found := typ.Method(r.method)
 		if !found {
@@ -1581,7 +1640,7 @@ func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]val
 		}
 		list = append(list, bound...)
 	}
-	return list, at.reportUnusedValues(typ, used)
+	return list, at.reportUnusedValues(state, pkg, used)
 }
 
 // collectValueBindings lists the template's value bindings, checked
@@ -1591,10 +1650,9 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 	if err != nil {
 		return nil, err
 	}
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, err := at.collectValueBindings(state.Name, typ)
+		bound, err := at.collectValueBindings(state, pkg)
 		if err != nil {
 			return nil, err
 		}
@@ -2420,7 +2478,7 @@ page's own handlers. It reads the handler's parameters from the event first.
 Then, per step, it declares the step's state under the step's parameter
 name, adds =.WithID(id)= to the ctx argument, and makes the step's parameter
 name the receiver, so after the last step the receiver is the instance's
-local and the entry calls the method on it.
+local. The entry calls the method on that local, or on the local's form field.
 
 Go rejects a second short declaration of a name in one scope. In a nested
 block the declaration is new while the name on its right side is still the
@@ -2476,8 +2534,8 @@ gets from =WithID= at render.
 The inliner's =entries= lists the entries for a template by going through its
 component calls, recursively. For a callee in the map it takes the callee's
 state parameter, gets the handlers through =collectHandlerBindings=, and adds
-an entry per handler, whose name is the ids so far, the callee's type, a
-colon and the method, and whose steps are the steps so far plus the step to
+an entry per handler, whose name is the ids so far and the handler's event
+name, and whose steps are the steps so far plus the step to
 this callee. Then it recurses into the callee's own calls, adding the call's
 id to the ids when the call has one, so a leaf under =Inner= under =Left= gets
 =Left/Inner/L:Open=, with two steps.
@@ -2489,7 +2547,9 @@ board's two calls of =cellPanel= both get entries.
 
 =entries= also skips a callee missing from the map, and a callee for
 which =stateParam= returns an error: a template without a parameter after the
-ctx, or with a parameter that is not a pointer to a type of this package.
+ctx, or with a parameter that is not a pointer to a type of this package. It
+skips a callee with handlers that fail the checks of =collectHandlerBindings=
+too.
 
 #+begin_src go :tangle generator/inline.go :exports none
 package generator
@@ -2557,15 +2617,18 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			if err != nil {
 				continue
 			}
-			typ, _ := in.pkg.Type(state.Type) // zero when the scan did not see it
+			bindings, err := collectHandlerBindings(callee, in.pkg)
+			if err != nil {
+				continue
+			}
 			inner := ids
 			if c.id != "" {
 				inner = joinSegments(ids, c.id)
 			}
-			name := joinSegments(inner, state.Type.Name)
+			// The entries keep next, and a sibling's append must not overwrite it.
 			next := append(slices.Clone(steps), newNavStep(state.Name, c.state, c.id))
-			for _, h := range collectHandlerBindings(callee, typ) {
-				list = append(list, newInlinedEntry(name+":"+h.method, next, h))
+			for _, h := range bindings {
+				list = append(list, newInlinedEntry(joinSegments(inner, h.event()), next, h))
 			}
 			expand(callee, inner, next, append(slices.Clone(chain), c.callee))
 		}
@@ -2940,6 +3003,116 @@ func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
 	}
 }
 #+end_src
+
+** Forms
+:PROPERTIES:
+:CUSTOM_ID: forms-generation
+:END:
+
+The handlers so far are methods of the state parameter. A form's handler can
+also be a method of a form field: a field of the state with a type that embeds
+=form.Form= (see [[file:implementation/FORMS.org::#forms][Forms]]). A template
+binds such a handler with =live.On(lv, s.MyForm.Validate)=. When =MyForm= has
+the type =Profile=, =live.On= names the event =Profile:Validate=, after the
+receiver type and the method, and livegen writes the page's table entry under
+that name.
+
+=handlerRefOf= puts the field's name from the method expression into the handler
+reference.
+=receiverType= looks up the field in the state's type, and the field's type in
+the package, through [[file:PKG.org::#gosrc][gosrc]]. It accepts the field when
+that type embeds =form.Form= by value, and returns the type's name for the
+event name and the type's methods for the handler's signature. For a handler
+without a field, it returns the state's type. It rejects any other receiver.
+
+#+name: livegen-receiver-type
+#+begin_src go :tangle generator/bindings.go
+// formPath is the import path of the form package.
+const formPath = "github.com/bilus/live-templ/form"
+
+// receiverType names the handler method's receiver type and returns its declarations.
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
+	if r.receiver != state.Name {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+	}
+	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
+	if r.field == "" {
+		return state.Type.Name, typ, nil
+	}
+	field, declared := typ.Field(r.field)
+	formType, found := pkg.Type(field.Type)
+	if !declared || !found || !formType.Embeds(formPath, "Form") {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a field of %s whose type embeds form.Form", r, state.Name)
+	}
+	return field.Type.Name, formType, nil
+}
+#+end_src
+
+The entry calls the method on the field. The state parameter is a pointer, so
+Go takes the field's address for a method with a pointer receiver, and the
+entry does not declare a local.
+
+#+caption: The entry for a handler on a form field
+#+begin_src go :tangle no
+		"Profile:Validate": func(lv live.Ctx, _ live.Event) error {
+			s.MyForm.Validate(lv)
+			return nil
+		},
+#+end_src
+
+An inlined entry calls the method on the field of the instance's local. For a
+panel in =b.Left= with the form field =MyForm=, the entry declares =s= as
+=&b.Left= and calls =s.MyForm.Validate(lv.WithID("Left"))=.
+
+When a template binds one method on two form fields of one type, as in
+=s.A.Validate= and =s.B.Validate=, =live.On= gives both calls the same event
+name. A table has one entry per name, so =collectHandlerBindings= rejects such a
+template.
+
+{{{missing(livegen rejects =WithID= in a =live.On= call\, so a template cannot
+bind one method on two form fields of one type under separate event names.)}}}
+
+{{{missing(The entry does not fill the form from the event's values yet.)}}}
+
+TestFormHandlers checks livegen's entries and rejections for handlers on form fields.
+
+#+name: TestFormHandlers
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestFormHandlers(t *testing.T) {
+	state := "import \"github.com/bilus/live-templ/form\"\n\ntype S struct {\n\tMyForm Profile\n\tOther  Profile\n\tNotes  Notes\n}\n\ntype Profile struct{ form.Form }\n\nfunc (p *Profile) Validate(lv live.Ctx) {}\n\ntype Notes struct{}\n\nfunc (n *Notes) Add(lv live.Ctx) {}\n"
+	tests := []struct {
+		name     string
+		template string
+		want     string
+		rejects  string
+	}{
+		{"an entry under the form's type calls the method on the field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}", "\"Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},", ""},
+		{"an inlined entry calls the method on the local's field", "templ panel(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@panel(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left/Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts := &b.Left\n\t\t\ts.MyForm.Validate(lv.WithID(\"Left\"))", ""},
+		{"a field whose type does not embed form.Form", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Notes.Add) }></form>\n}", "", "embeds form.Form"},
+		{"a field missing from the state", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Missing.Validate) }></form>\n}", "", "embeds form.Form"},
+		{"a method past a form field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form>\n}", "", "or of a form field"},
+		{"two form fields of one type", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n\t<form phx-change={ live.On(lv, s.Other.Validate) }></form>\n}", "", "two form fields of type Profile"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := livegenWith(t, state, tc.template)
+			if tc.rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
+			}
+		})
+	}
+}
+#+end_src
+
 ** Keeping generater symbols unique
 
 All generated variables' must have non-clashing names and =fresh= returns a unique

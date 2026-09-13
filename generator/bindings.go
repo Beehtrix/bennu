@@ -12,40 +12,64 @@ import (
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method string
-	sig    gosrc.Signature
+	typeName string
+	field    string
+	method   string
+	sig      gosrc.Signature
 }
 
-func newHandlerBinding(method string, sig gosrc.Signature) handlerBinding {
-	return handlerBinding{method: method, sig: sig}
+func newHandlerBinding(typeName, field, method string, sig gosrc.Signature) handlerBinding {
+	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig}
 }
+
+// event is the binding's event name, without instance ids.
+func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
 
 // handlerBindings lists the element's handlers with their signatures.
-func (at sourceElement) handlerBindings(typ gosrc.Type) []handlerBinding {
+func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.targets {
+		typeName, typ, err := ref.receiverType(state, pkg)
+		if err != nil {
+			return nil, err
+		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(ref.method, sig))
+		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig))
 	}
-	return list
+	return list, nil
 }
 
 // collectHandlerBindings lists the template's handlers, each once,
-// sorted by name.
-func collectHandlerBindings(t liveTempl, typ gosrc.Type) []handlerBinding {
-	seen := map[string]bool{}
+// sorted by event name.
+func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, error) {
+	if len(t.sources) == 0 {
+		return nil, nil
+	}
+	state, err := t.stateParam()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		for _, h := range at.handlerBindings(typ) {
-			if seen[h.method] {
+		bindings, err := at.handlerBindings(state, pkg)
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range bindings {
+			prev, ok := seen[h.event()]
+			if ok && prev.field != h.field {
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+			}
+			if ok {
 				continue
 			}
-			seen[h.method] = true
+			seen[h.event()] = h
 			list = append(list, h)
 		}
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].method < list[j].method })
-	return list
+	sort.Slice(list, func(i, j int) bool { return list[i].event() < list[j].event() })
+	return list, nil
 }
 
 // valueBinding is a value's binding to a handler parameter on one
@@ -108,8 +132,12 @@ func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]val
 
 // reportUnusedValues rejects a value no handler uses, once every handler
 // is seen.
-func (at sourceElement) reportUnusedValues(typ gosrc.Type, used map[string]bool) error {
+func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
 	for _, r := range at.targets {
+		_, typ, err := r.receiverType(state, pkg)
+		if err != nil {
+			return nil
+		}
 		if _, found := typ.Method(r.method); !found {
 			return nil
 		}
@@ -129,12 +157,13 @@ func (at sourceElement) reportUnusedValues(typ gosrc.Type, used map[string]bool)
 
 // collectValueBindings lists the element's value bindings for the
 // handlers the scan saw.
-func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]valueBinding, error) {
+func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.targets {
-		if r.receiver != recv {
-			return nil, fmt.Errorf("live.On(lv, %s.%s): want a method of %s, the state parameter", r.receiver, r.method, recv)
+		_, typ, err := r.receiverType(state, pkg)
+		if err != nil {
+			return nil, err
 		}
 		sig, found := typ.Method(r.method)
 		if !found {
@@ -149,7 +178,7 @@ func (at sourceElement) collectValueBindings(recv string, typ gosrc.Type) ([]val
 		}
 		list = append(list, bound...)
 	}
-	return list, at.reportUnusedValues(typ, used)
+	return list, at.reportUnusedValues(state, pkg, used)
 }
 
 // collectValueBindings lists the template's value bindings, checked
@@ -159,14 +188,33 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 	if err != nil {
 		return nil, err
 	}
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, err := at.collectValueBindings(state.Name, typ)
+		bound, err := at.collectValueBindings(state, pkg)
 		if err != nil {
 			return nil, err
 		}
 		list = append(list, bound...)
 	}
 	return list, nil
+}
+
+// formPath is the import path of the form package.
+const formPath = "github.com/bilus/live-templ/form"
+
+// receiverType names the handler method's receiver type and returns its declarations.
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
+	if r.receiver != state.Name {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+	}
+	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
+	if r.field == "" {
+		return state.Type.Name, typ, nil
+	}
+	field, declared := typ.Field(r.field)
+	formType, found := pkg.Type(field.Type)
+	if !declared || !found || !formType.Embeds(formPath, "Form") {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a field of %s whose type embeds form.Form", r, state.Name)
+	}
+	return field.Type.Name, formType, nil
 }

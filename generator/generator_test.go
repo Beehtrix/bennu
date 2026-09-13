@@ -141,7 +141,7 @@ func TestGenerate(t *testing.T) {
 		{"the dispatch table", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", `func (c *C) DispatchTable() live.DispatchTable`, ""},
 		{"each handler once, sorted", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b>\n}", "\"C:Dec\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t\"C:Inc\": func(", ""},
 		{"a handler not on the state parameter", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, lv.Inc) }>hi</b>\n}", "", "want a method of c"},
-		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "want a method of the template's state"},
+		{"a handler on a field", "templ p(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b>\n}", "", "embeds form.Form"},
 		{"handlers without a state parameter", "templ p(lv live.Ctx) {\n\t<b phx-click={ live.On(lv, c.Inc) }>hi</b>\n}", "", "need a state parameter"},
 		{"an attribute expression opens a slot inside the quotes", "templ p(lv live.Ctx, s string) {\n\t<p class={ s }>x</p>\n}", `tree.New([]string{"<p class=\"", "\">x</p>"})`, ""},
 		{"a URL attribute goes through the sanitizer", "templ p(lv live.Ctx, u string) {\n\t<a href={ u }>x</a>\n}", `tree.Text(live.URL(u))`, ""},
@@ -319,6 +319,41 @@ func TestInliningStopsAtACycle(t *testing.T) {
 	}
 	if strings.Contains(out, "Child/N:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
 		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
+	}
+}
+
+// TestFormHandlers checks livegen's entries and rejections for handlers on form fields.
+func TestFormHandlers(t *testing.T) {
+	state := "import \"github.com/bilus/live-templ/form\"\n\ntype S struct {\n\tMyForm Profile\n\tOther  Profile\n\tNotes  Notes\n}\n\ntype Profile struct{ form.Form }\n\nfunc (p *Profile) Validate(lv live.Ctx) {}\n\ntype Notes struct{}\n\nfunc (n *Notes) Add(lv live.Ctx) {}\n"
+	tests := []struct {
+		name     string
+		template string
+		want     string
+		rejects  string
+	}{
+		{"an entry under the form's type calls the method on the field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}", "\"Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},", ""},
+		{"an inlined entry calls the method on the local's field", "templ panel(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@panel(lv.WithID(\"Left\"), &b.Left)</div>\n}", "\"Left/Profile:Validate\": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts := &b.Left\n\t\t\ts.MyForm.Validate(lv.WithID(\"Left\"))", ""},
+		{"a field whose type does not embed form.Form", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Notes.Add) }></form>\n}", "", "embeds form.Form"},
+		{"a field missing from the state", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.Missing.Validate) }></form>\n}", "", "embeds form.Form"},
+		{"a method past a form field", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form>\n}", "", "or of a form field"},
+		{"two form fields of one type", "templ p(lv live.Ctx, s *S) {\n\t<form phx-change={ live.On(lv, s.MyForm.Validate) }></form>\n\t<form phx-change={ live.On(lv, s.Other.Validate) }></form>\n}", "", "two form fields of type Profile"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := livegenWith(t, state, tc.template)
+			if tc.rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("livegen wrote\n%s\nwant %s", out, tc.want)
+			}
+		})
 	}
 }
 

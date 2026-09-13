@@ -187,11 +187,14 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	if err != nil {
 		return err
 	}
-	typ, _ := g.pkg.Type(state.Type) // zero when the scan did not see it
+	bindings, err := collectHandlerBindings(t, g.pkg)
+	if err != nil {
+		return err
+	}
 	g.generate("// DispatchTable maps the template's event names to the functions that\n// bind their values and call their methods.\n")
 	g.generate("func (%s %s) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n", state.Name, state.Type.Text)
-	for _, h := range collectHandlerBindings(t, typ) {
-		g.generateDispatchEntry(state.Type.Name+":"+h.method, nil, state.Name, h)
+	for _, h := range bindings {
+		g.generateDispatchEntry(h.event(), nil, state.Name, h)
 	}
 	for _, in := range inlined {
 		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
@@ -226,6 +229,9 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
 		}
 		recv = s.param
+	}
+	if h.field != "" {
+		recv += "." + h.field
 	}
 	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
 	for range max(len(steps)-1, 0) {

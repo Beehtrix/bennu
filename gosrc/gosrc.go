@@ -91,11 +91,11 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 	return t, ok
 }
 
-// Type is a named type with the methods declared on it, by either
-// receiver form.
+// Type is a named type with its methods and, for a struct, its fields.
 type Type struct {
 	name    string
 	methods map[string]Signature
+	fields  []Field
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
@@ -108,6 +108,40 @@ func (t Type) Method(name string) (Signature, bool) {
 }
 
 func (t *Type) addMethod(sig Signature) { t.methods[sig.name] = sig }
+
+// Field is a struct field. An embedded field has its type's name.
+type Field struct {
+	Name     string
+	Type     TypeRef
+	embedded bool
+	path     string
+}
+
+func newField(name string, typ TypeRef, embedded bool, path string) Field {
+	return Field{Name: name, Type: typ, embedded: embedded, path: path}
+}
+
+// Field reports a field's declaration, and whether the struct declares the field.
+func (t Type) Field(name string) (Field, bool) {
+	for _, f := range t.fields {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
+
+// Embeds reports whether the struct embeds name, from the package at path, by value.
+func (t Type) Embeds(path, name string) bool {
+	for _, f := range t.fields {
+		if f.embedded && !f.Type.Pointer && f.path == path && f.Type.Name == name {
+			return true
+		}
+	}
+	return false
+}
 
 // Parse extracts information about a Go package from the source files in a
 // directory. It skips test files. It ignores build tags, so it may include
@@ -122,7 +156,15 @@ func Parse(dir string) (Package, error) {
 	found := newPackage(dir)
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
+			imports, err := importsOf(file)
+			if err != nil {
+				return Package{}, fmt.Errorf("gosrc: %w", err)
+			}
 			for _, decl := range file.Decls {
+				if gen, ok := decl.(*goast.GenDecl); ok {
+					found.addStructs(gen, imports)
+					continue
+				}
 				fn, ok := decl.(*goast.FuncDecl)
 				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
 					continue
@@ -141,6 +183,48 @@ func Parse(dir string) (Package, error) {
 		}
 	}
 	return found, nil
+}
+
+// addStructs records the fields of every struct type in the declaration.
+func (p Package) addStructs(decl *goast.GenDecl, imports []Import) {
+	for _, spec := range decl.Specs {
+		ts, ok := spec.(*goast.TypeSpec)
+		if !ok || ts.TypeParams != nil {
+			continue
+		}
+		st, ok := ts.Type.(*goast.StructType)
+		if !ok {
+			continue
+		}
+		t, ok := p.types[ts.Name.Name]
+		if !ok {
+			t = newType(ts.Name.Name)
+		}
+		for _, field := range st.Fields.List {
+			typ := typeRefOf(field.Type)
+			path := importPath(typ.Pkg, imports)
+			if len(field.Names) == 0 {
+				t.addField(newField(typ.Name, typ, true, path))
+			}
+			for _, name := range field.Names {
+				t.addField(newField(name.Name, typ, false, path))
+			}
+		}
+		p.types[ts.Name.Name] = t
+	}
+}
+
+// importPath finds the path of the import with the given name.
+func importPath(name string, imports []Import) string {
+	if name == "" {
+		return ""
+	}
+	for _, imp := range imports {
+		if imp.Name() == name {
+			return imp.Path
+		}
+	}
+	return ""
 }
 
 // ParseParams reads a parameter list written as text, "a int, b string",
@@ -229,6 +313,8 @@ type Import struct {
 	Alias string
 }
 
+func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
+
 // Name is the identifier the importing file uses for the package: the
 // alias when there is one, else the last element of the path.
 func (i Import) Name() string {
@@ -245,17 +331,22 @@ func ParseImports(src string) ([]Import, error) {
 	if err != nil {
 		return nil, fmt.Errorf("imports: %w", err)
 	}
+	return importsOf(f)
+}
+
+// importsOf lists a parsed file's import declarations.
+func importsOf(f *goast.File) ([]Import, error) {
 	var imports []Import
 	for _, spec := range f.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			return nil, fmt.Errorf("imports: %w", err)
 		}
-		imp := Import{Path: path}
+		alias := ""
 		if spec.Name != nil {
-			imp.Alias = spec.Name.Name
+			alias = spec.Name.Name
 		}
-		imports = append(imports, imp)
+		imports = append(imports, newImport(path, alias))
 	}
 	return imports, nil
 }

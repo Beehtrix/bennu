@@ -42,7 +42,7 @@ XXX: Example of validation using Parsed and Malformed.
 Here's what the client sends to the server, when a form is submitted or changed.
 
 #+begin_example
-["4","12","lv:phx-abc","event",{"type":"form","event":"Save",
+["4","12","lv:phx-abc","event",{"type":"form","event":"Profile:Validate",
   "value":"name=Ada&email=ada%40example.com&_unused_age=","meta":{"_target":"email"}}]
 #+end_example
 

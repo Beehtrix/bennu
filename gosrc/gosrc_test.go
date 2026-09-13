@@ -84,6 +84,39 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	}
 }
 
+// TestParseRecordsStructFields checks a struct's field types and its embedded types by import path.
+func TestParseRecordsStructFields(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]gosrc.Type{}
+	for _, name := range []string{"Profile", "Draft", "Thermostat"} {
+		ref, err := gosrc.ParseType(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		typ, ok := pkg.Type(ref)
+		if !ok {
+			t.Fatalf("%s not found", name)
+		}
+		types[name] = typ
+	}
+	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" {
+		t.Fatalf("Profile's Email is %+v, want a string field", email)
+	}
+	if _, ok := types["Thermostat"].Field("Missing"); ok {
+		t.Fatal("Field found Missing on Thermostat")
+	}
+	const formPath = "github.com/bilus/live-templ/form"
+	if !types["Profile"].Embeds(formPath, "Form") {
+		t.Fatal("Embeds missed form.Form under the import name f")
+	}
+	if types["Draft"].Embeds(formPath, "Form") || types["Thermostat"].Embeds(formPath, "Form") {
+		t.Fatal("Embeds took a local Form, or no embedded field, for form.Form")
+	}
+}
+
 // TestParseParams reads three lists, and fails on a parameter without a type.
 func TestParseParams(t *testing.T) {
 	tests := []struct {

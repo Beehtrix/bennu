@@ -62,15 +62,18 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			if err != nil {
 				continue
 			}
-			typ, _ := in.pkg.Type(state.Type) // zero when the scan did not see it
+			bindings, err := collectHandlerBindings(callee, in.pkg)
+			if err != nil {
+				continue
+			}
 			inner := ids
 			if c.id != "" {
 				inner = joinSegments(ids, c.id)
 			}
-			name := joinSegments(inner, state.Type.Name)
+			// The entries keep next, and a sibling's append must not overwrite it.
 			next := append(slices.Clone(steps), newNavStep(state.Name, c.state, c.id))
-			for _, h := range collectHandlerBindings(callee, typ) {
-				list = append(list, newInlinedEntry(name+":"+h.method, next, h))
+			for _, h := range bindings {
+				list = append(list, newInlinedEntry(joinSegments(inner, h.event()), next, h))
 			}
 			expand(callee, inner, next, append(slices.Clone(chain), c.callee))
 		}
