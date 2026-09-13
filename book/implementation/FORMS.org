@@ -55,11 +55,19 @@ for =Used=, and no struct tag names a hidden input, so the fill ignores it. For
 a repeated name the decoder takes the first value, which covers every input
 except checkbox groups and multiple selects.
 
-=meta= holds the event's data from outside the form's inputs (see
-[[file:implementation/STATE.org::#translation][Frames and messages]]). A =phx-value-id= attribute on the =<form>= element
-adds the key =id= with the attribute's value. On a change, =_target= names the
-changed input. The translation merges =meta= into the event's values. For a key
-in both, the event keeps the value from the query string.
+Under =meta=, the client sends the event's data from outside the form's inputs
+(see [[file:implementation/STATE.org::#translation][Frames and messages]]). For a =phx-value-id= attribute on the
+=<form>= element, the client puts the key =id= and the attribute's value in
+=meta=. For a =phx-change= event, the client also puts the name of the changed
+input in =meta=, under =_target=. =messageOf= copies each entry of =meta= into
+the =ClientEvent='s values. When =meta= and the query string have the same key,
+=messageOf= uses the value from =meta=.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix decodes a form event's query string into params
+and merges =meta= into them with =Map.merge=, so when both have the same key, the
+handler gets the value from =meta=. livetempl merges in the same order.
+#+end_quote
 
 #+begin_src go :tangle form/values.go :exports none
 // Package form contains types and helpers for handling web forms.
@@ -322,12 +330,12 @@ func TestValuesKeepsTheFirstValueOfEachKey(t *testing.T) {
 }
 #+end_src
 
-TestAPhxValueOnTheFormReachesTheHandler checks that a phx-value attribute on the
-=<form>= element reaches the handler.
+TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
+string's value for a shared key.
 
-#+name: TestAPhxValueOnTheFormReachesTheHandler
+#+name: TestMetaOverridesTheQueryString
 #+begin_src go :tangle live/join_test.go :comments org
-func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
+func TestMetaOverridesTheQueryString(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -340,7 +348,7 @@ func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"","meta":{"n":"7","_target":"n"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}

@@ -45,9 +45,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		values = sent
 	}
 	for k, v := range body.Meta {
-		if _, sent := values[k]; !sent {
-			values[k] = valueText(v)
-		}
+		values[k] = valueText(v)
 	}
 	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
 }

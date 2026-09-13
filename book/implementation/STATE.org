@@ -184,20 +184,22 @@ format alone: the frame, its JSON, and the payloads inside it.
 
 On the way in, the read loop of the join chapter builds a =Join= from the verified
 token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
-handler's name under "event", and the phx-value attributes as the object under
-"value". The client sends attribute values as strings. A JavaScript hook can
+handler's name under =event=, and the phx-value attributes as the object under
+=value=. The client sends attribute values as strings. A JavaScript hook can
 push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
 value.
 
 For a form event, the client encodes the form's inputs as a URL-encoded query
-string, the encoding a browser uses for a form submission, and sends the string
-under "value". A handler sometimes needs data from outside the inputs, such as
-the id of the edited record. The template puts that data in =phx-value=
-attributes on the =<form>= element, and the client sends those attributes under a
-second key, "meta", as a JSON object. For a change, "meta" also has =_target=,
-the name of the changed input. =messageOf= merges "meta" into the event's
-values, so a handler reads a =phx-value= attribute on a form the same way as one
-on a button (see [[file:implementation/FORMS.org::#forms][Forms]]).
+string and sends the string under =value=, in place of an object. A browser uses
+the same encoding to submit a form. Some handlers read data from outside the
+inputs, such as the id of the edited record. The template puts that data in
+=phx-value= attributes on the =<form>= element, and the client sends those
+attributes as a JSON object under another key, =meta=. For a =phx-change= event,
+the client also puts the name of the changed input in =meta=, under =_target=.
+=messageOf= decodes the query string into the =ClientEvent='s values. It then
+copies each entry of =meta= into those values. A handler reads each value from
+the =ClientEvent=, whether the client sent it in =meta= or in the query string
+(see [[file:implementation/FORMS.org::#forms][Forms]]).
 
 #+begin_src go :tangle live/translate.go :exports none
 package live
@@ -248,9 +250,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		values = sent
 	}
 	for k, v := range body.Meta {
-		if _, sent := values[k]; !sent {
-			values[k] = valueText(v)
-		}
+		values[k] = valueText(v)
 	}
 	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
 }

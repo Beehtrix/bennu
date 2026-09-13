@@ -912,9 +912,9 @@ func TestUnknownEventCrashesTheProcess(t *testing.T) {
 	}
 }
 
-// TestAPhxValueOnTheFormReachesTheHandler checks that a phx-value attribute on the
-// =<form>= element reaches the handler.
-func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
+// TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
+// string's value for a shared key.
+func TestMetaOverridesTheQueryString(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -927,7 +927,7 @@ func TestAPhxValueOnTheFormReachesTheHandler(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"","meta":{"n":"7","_target":"n"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
