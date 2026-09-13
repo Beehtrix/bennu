@@ -1,0 +1,17 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixtures
+
+import "github.com/bilus/live-templ/live"
+
+templ probePage(lv live.Ctx, p *CtxProbe) {
+	<button phx-click={ live.On(lv, p.Right) }>probe</button>
+}
+
+templ setterPage(lv live.Ctx, s *Setter) {
+	<button phx-click={ live.On(lv, s.Set) } phx-value-n={ s.N }>set</button>
+}
+
+templ clickerPage(lv live.Ctx, c *Clicker) {
+	<button phx-click={ live.On(lv, c.Ping) }>{ c.Pings }</button>
+}

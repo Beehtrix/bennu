@@ -65,14 +65,20 @@ Inside the generated function, one static string contains the whole template
 HTML, because =helloPage= has no dynamic parts.
 
 ** The CLI
+:PROPERTIES:
+:CUSTOM_ID: cli
+:END:
 
-=livegen= takes a path to a .templ file as an argument and generates the
-corresponding .go files.
+=livegen= takes paths. For a =.templ= file it generates the two Go files, and
+for a directory it does the same for every =.templ= file underneath, as
+=templ generate= does. Without a path it starts at the working directory. The
+walk skips =testdata=, as the go tool does, and the directories =templ
+generate= skips: =vendor=, =node_modules=, and a name whose first character
+is =.= or =_=.
 
 #+name: livegen-imports
 #+begin_src go :tangle cmd/livegen/main.go :exports none
-// Command livegen reads a .templ file and writes the two Go files
-// implementing its templates.
+// Command livegen writes the Go files for the templates under its paths.
 package main
 
 import (
@@ -87,13 +93,20 @@ import (
 #+begin_src go :tangle cmd/livegen/main.go
 func main() {
 	log.SetFlags(0)
-	for _, path := range os.Args[1:] {
-		if err := generator.Generate(path); err != nil {
-			log.Fatalf("livegen: %s: %v", path, err)
+	paths := os.Args[1:]
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	for _, path := range paths {
+		if err := generator.GeneratePath(path); err != nil {
+			log.Fatalf("livegen: %v", err)
 		}
 	}
 }
 #+end_src
+
+=GeneratePath=, from the next section, tells a file from a directory and
+walks the directory.
 
 ** Generating static and dynamic code
 :PROPERTIES:
@@ -113,6 +126,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,6 +188,93 @@ suffix =_live.go= is =p_live.go=.
 // outputName is the name of a generated file in the template's directory.
 func outputName(templatePath, suffix string) string {
 	return strings.TrimSuffix(templatePath, filepath.Ext(templatePath)) + suffix
+}
+#+end_src
+
+=GeneratePath= is the CLI's entry: for a directory it walks the tree and
+calls =Generate= on every =.templ= file, and skips the directories listed in
+[[#cli][The CLI]]. An error names the file.
+
+#+name: generate-path
+#+begin_src go :tangle generator/generator.go
+// GeneratePath generates for a .templ file, or for every one under a directory.
+func GeneratePath(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return generateFile(path)
+	}
+	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != path && skipped(d.Name()) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
+			return nil
+		}
+		return generateFile(p)
+	})
+}
+
+// generateFile generates for one template and names it in an error.
+func generateFile(path string) error {
+	if err := Generate(path); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// skipped reports whether the walk leaves the directory out.
+func skipped(name string) bool {
+	return name == "testdata" || name == "vendor" || name == "node_modules" ||
+		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+#+end_src
+
+#+begin_src go :tangle generator/walk_test.go :exports none
+package generator_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/bilus/live-templ/generator"
+)
+#+end_src
+
+TestGeneratePathWalksADirectory checks which directories the walk enters and which it skips.
+
+#+name: TestGeneratePathWalksADirectory
+#+begin_src go :tangle generator/walk_test.go :comments org
+func TestGeneratePathWalksADirectory(t *testing.T) {
+	dir := t.TempDir()
+	template := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl p(lv live.Ctx) {\n\t<h1>hi</h1>\n}\n"
+	for _, sub := range []string{"", "sub", "testdata", ".hidden", "node_modules"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, sub, "p.templ"), []byte(template), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := generator.GeneratePath(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"", "sub"} {
+		if _, err := os.Stat(filepath.Join(dir, sub, "p_live.go")); err != nil {
+			t.Errorf("the walk missed %s", filepath.Join(sub, "p.templ"))
+		}
+	}
+	for _, sub := range []string{"testdata", ".hidden", "node_modules"} {
+		if _, err := os.Stat(filepath.Join(dir, sub, "p_live.go")); err == nil {
+			t.Errorf("the walk entered %s", sub)
+		}
+	}
 }
 #+end_src
 

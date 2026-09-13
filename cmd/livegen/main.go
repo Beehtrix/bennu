@@ -1,7 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Command livegen reads a .templ file and writes the two Go files
-// implementing its templates.
+// Command livegen writes the Go files for the templates under its paths.
 package main
 
 import (
@@ -13,9 +12,13 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	for _, path := range os.Args[1:] {
-		if err := generator.Generate(path); err != nil {
-			log.Fatalf("livegen: %s: %v", path, err)
+	paths := os.Args[1:]
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	for _, path := range paths {
+		if err := generator.GeneratePath(path); err != nil {
+			log.Fatalf("livegen: %v", err)
 		}
 	}
 }

@@ -9,7 +9,6 @@
     "tectonic@latest",
     "mermaid-cli@latest",
     "nodejs@latest",
-    "librsvg@latest",
-    "templ@latest"
+    "librsvg@latest"
   ]
 }

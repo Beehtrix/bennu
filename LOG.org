@@ -151,3 +151,5 @@
 
 * 2026-09-13
 - Test scenarios are tables in the book.
+- livegen walks directories like =templ generate=, and the build no longer runs templ.
+- The live tests' pages are templates in a fixtures package, so livegen writes their tables.

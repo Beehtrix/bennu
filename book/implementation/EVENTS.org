@@ -234,31 +234,54 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 func Arg[T read.Readable](v T) T { return v }
 #+end_src
 
-#+begin_src go :tangle live/join_test.go :exports none
-// ctxProbe is a page state with one handler, which records the Ctx it
-// received, and the table livegen would write for it.
-type ctxProbe struct{ saw chan string }
+#+begin_src go :tangle live/internal/fixtures/fixtures.go :exports none
+// Package fixtures is the live package's test pages.
+package fixtures
 
-func (p *ctxProbe) Right(lv live.Ctx) {
-	p.saw <- lv.PathValue("house")
+import (
+	"context"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+begin_src go :tangle live/internal/fixtures/fixtures.templ :exports none
+package fixtures
+
+import "github.com/bilus/live-templ/live"
+#+end_src
+
+The tests of this chapter run against the pages of =live/internal/fixtures=,
+a package with a template per page. livegen writes the tables and the tree
+rendering functions from the templates, and the tests import the package. The
+probe's handler records the =Ctx= it received.
+
+#+name: probe-fixture
+#+begin_src go :tangle live/internal/fixtures/fixtures.templ
+templ probePage(lv live.Ctx, p *CtxProbe) {
+	<button phx-click={ live.On(lv, p.Right) }>probe</button>
 }
+#+end_src
 
-func (p *ctxProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"ctxProbe:Right": func(lv live.Ctx, _ live.Event) error {
-		p.Right(lv)
-		return nil
-	}}
-}
+#+begin_src go :tangle live/internal/fixtures/fixtures.go
+// CtxProbe is a page state whose handler records the Ctx it received.
+type CtxProbe struct{ saw chan string }
 
-func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>probe</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>probe</p>"}), nil
+func NewCtxProbe(saw chan string) *CtxProbe { return &CtxProbe{saw: saw} }
+
+// Right sends the house path value of the Ctx.
+func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+
+// ProbePage is the probe's component.
+func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
+	return live.MustComponent(live.NewComponent(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+		return probePageTree(lv, p)
 	}))
 }
+#+end_src
 
+#+begin_src go :tangle live/join_test.go :exports none
 // probeJoined dead-renders path, joins it over a socket, and returns the
 // connection and the page id, ready for an event.
 func probeJoined(t *testing.T, srv *httptest.Server, path string) (*websocket.Conn, string) {
@@ -304,8 +327,8 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 	saw := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/houses/{house}/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
-		return &ctxProbe{saw: saw}, nil
+	mux.Handle(app.Handler("/houses/{house}/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(saw), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -313,7 +336,7 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/houses/mine/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"ctxProbe:Right","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"CtxProbe:Right","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -334,8 +357,8 @@ instead of running anything.
 func TestUnlistedHandlerCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
-		return &ctxProbe{saw: make(chan string, 1)}, nil
+	mux.Handle(app.Handler("/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(make(chan string, 1)), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -353,40 +376,35 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 }
 #+end_src
 
-The setter is a state with a handler that takes a parameter in addition to live
-context.
+The setter is a state with a handler that takes a parameter in addition to the
+live context, and its template binds the parameter to a =phx-value= attribute.
 
 #+name: setter-fixture
-#+begin_src go :tangle live/join_test.go
-// setter is a page state with one handler that takes a parameter, and
-// the table livegen would write for it.
-type setter struct {
+#+begin_src go :tangle live/internal/fixtures/fixtures.templ
+templ setterPage(lv live.Ctx, s *Setter) {
+	<button phx-click={ live.On(lv, s.Set) } phx-value-n={ s.N }>set</button>
+}
+#+end_src
+
+#+begin_src go :tangle live/internal/fixtures/fixtures.go
+// Setter is a page state with one handler that takes a parameter.
+type Setter struct {
 	N   int
 	set chan int
 }
 
-func (s *setter) Set(lv live.Ctx, n int) {
+func NewSetter(set chan int) *Setter { return &Setter{set: set} }
+
+// Set stores n and sends it on the channel.
+func (s *Setter) Set(lv live.Ctx, n int) {
 	s.N = n
 	s.set <- n
 }
 
-func (s *setter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"setter:Set": func(lv live.Ctx, e live.Event) error {
-		n, err := live.Param[int](e, "n")
-		if err != nil {
-			return err
-		}
-		s.Set(lv, n)
-		return nil
-	}}
-}
-
-func setterPage(live.Ctx, *setter) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>set</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>set</p>"}), nil
+// SetterPage is the setter's component.
+func SetterPage(lv live.Ctx, s *Setter) live.Component {
+	return live.MustComponent(live.NewComponent(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
+		return setterPageTree(lv, s)
 	}))
 }
 #+end_src
@@ -400,8 +418,8 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: set}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -409,7 +427,7 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"7"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"7"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -432,8 +450,8 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: set}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -441,7 +459,7 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":7}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":7}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -462,8 +480,8 @@ parameter's type crashes the process, like any other handler error.
 func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: make(chan int, 1)}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(make(chan int, 1)), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -471,7 +489,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"seven"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"seven"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1159,37 +1177,35 @@ func TestCompareNestsATreesDiff(t *testing.T) {
 ** Tests
 
 The first test gives the handler a side effect: Ping sends on a channel, and the
-test asserts the send arrived before the reply.
+test asserts the send arrived before the reply. The clicker's template shows
+the count after the event name, so a click changes the second slot.
 
 #+name: clicker-fixture
-#+begin_src go :tangle live/join_test.go
-type clicker struct {
-	clicked chan string
+#+begin_src go :tangle live/internal/fixtures/fixtures.templ
+templ clickerPage(lv live.Ctx, c *Clicker) {
+	<button phx-click={ live.On(lv, c.Ping) }>{ c.Pings }</button>
+}
+#+end_src
+
+#+begin_src go :tangle live/internal/fixtures/fixtures.go
+// Clicker is a page state that counts its handler's runs.
+type Clicker struct {
 	Pings   int
+	clicked chan string
 }
 
-func (c *clicker) Ping(lv live.Ctx) {
+func NewClicker(clicked chan string) *Clicker { return &Clicker{clicked: clicked} }
+
+// Ping counts the click and sends on the channel.
+func (c *Clicker) Ping(lv live.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }
 
-// DispatchTable is the table livegen would write for the clicker.
-func (c *clicker) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"clicker:Ping": func(lv live.Ctx, _ live.Event) error {
-		c.Ping(lv)
-		return nil
-	}}
-}
-
-func clickerPage(_ live.Ctx, c *clicker) live.Component {
-	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, markup)
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		t := tree.New([]string{"<button>", "</button>"})
-		t.Set(0, tree.Text(c.Pings))
-		return t, nil
+// ClickerPage is the clicker's component.
+func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
+	return live.MustComponent(live.NewComponent(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
+		return clickerPageTree(lv, c)
 	}))
 }
 #+end_src
@@ -1203,8 +1219,8 @@ func TestEventRunsTheHandler(t *testing.T) {
 	clicked := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/click", clickerPage, func(live.Ctx) (*clicker, error) {
-		return &clicker{clicked: clicked}, nil
+	mux.Handle(app.Handler("/click", fixtures.ClickerPage, func(live.Ctx) (*fixtures.Clicker, error) {
+		return fixtures.NewClicker(clicked), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -1226,7 +1242,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"clicker:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Clicker:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -1245,7 +1261,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"diff":{"0":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+	if want := `{"diff":{"1":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
 		t.Fatalf("event replied %s %s, want ok with %s",
 			reply.Status, reply.Response, want)
 	}

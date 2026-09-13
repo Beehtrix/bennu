@@ -538,54 +538,6 @@
           "store_path": "/nix/store/f5ki7f6lxd8qqddhf9hqbb4wwqg0d7bz-tectonic-wrapped-0.17.0"
         }
       }
-    },
-    "templ@latest": {
-      "last_modified": "2026-08-12T11:28:58Z",
-      "resolved": "github:NixOS/nixpkgs/044bfe75bfe4c7bbe043dc17b5e42ea823b84a09#templ",
-      "source": "devbox-search",
-      "version": "0.3.1020",
-      "systems": {
-        "aarch64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/6g49cf64y8q10pb0d8wxizv7kdk9xksi-templ-0.3.1020",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/6g49cf64y8q10pb0d8wxizv7kdk9xksi-templ-0.3.1020"
-        },
-        "aarch64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/24fr82y6bz97fnyhx7jz91h2w6v1bxpp-templ-0.3.1020",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/24fr82y6bz97fnyhx7jz91h2w6v1bxpp-templ-0.3.1020"
-        },
-        "x86_64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/x2bdl7hm9l8bp9ycv7daqj6ymc1n8jkc-templ-0.3.1020",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/x2bdl7hm9l8bp9ycv7daqj6ymc1n8jkc-templ-0.3.1020"
-        },
-        "x86_64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/zck5xl3834s15s0glgmrfl4bz3j06h9m-templ-0.3.1020",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/zck5xl3834s15s0glgmrfl4bz3j06h9m-templ-0.3.1020"
-        }
-      }
     }
   }
 }

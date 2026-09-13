@@ -17,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -471,30 +472,6 @@ func TestJoinURLMismatchCrashes(t *testing.T) {
 	}
 }
 
-// ctxProbe is a page state with one handler, which records the Ctx it
-// received, and the table livegen would write for it.
-type ctxProbe struct{ saw chan string }
-
-func (p *ctxProbe) Right(lv live.Ctx) {
-	p.saw <- lv.PathValue("house")
-}
-
-func (p *ctxProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"ctxProbe:Right": func(lv live.Ctx, _ live.Event) error {
-		p.Right(lv)
-		return nil
-	}}
-}
-
-func ctxProbePage(live.Ctx, *ctxProbe) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>probe</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>probe</p>"}), nil
-	}))
-}
-
 // probeJoined dead-renders path, joins it over a socket, and returns the
 // connection and the page id, ready for an event.
 func probeJoined(t *testing.T, srv *httptest.Server, path string) (*websocket.Conn, string) {
@@ -536,8 +513,8 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 	saw := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/houses/{house}/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
-		return &ctxProbe{saw: saw}, nil
+	mux.Handle(app.Handler("/houses/{house}/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(saw), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -545,7 +522,7 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/houses/mine/probe")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"ctxProbe:Right","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"CtxProbe:Right","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -562,8 +539,8 @@ func TestHandlerReceivesTheCtx(t *testing.T) {
 func TestUnlistedHandlerCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", ctxProbePage, func(live.Ctx) (*ctxProbe, error) {
-		return &ctxProbe{saw: make(chan string, 1)}, nil
+	mux.Handle(app.Handler("/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(make(chan string, 1)), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -580,46 +557,14 @@ func TestUnlistedHandlerCrashes(t *testing.T) {
 	}
 }
 
-// setter is a page state with one handler that takes a parameter, and
-// the table livegen would write for it.
-type setter struct {
-	N   int
-	set chan int
-}
-
-func (s *setter) Set(lv live.Ctx, n int) {
-	s.N = n
-	s.set <- n
-}
-
-func (s *setter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"setter:Set": func(lv live.Ctx, e live.Event) error {
-		n, err := live.Param[int](e, "n")
-		if err != nil {
-			return err
-		}
-		s.Set(lv, n)
-		return nil
-	}}
-}
-
-func setterPage(live.Ctx, *setter) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>set</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>set</p>"}), nil
-	}))
-}
-
 // TestHandlerReceivesItsParameters verifies the value an event carries reaches the
 // handler as its parameter, and is converted to the parameter's type.
 func TestHandlerReceivesItsParameters(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: set}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -627,7 +572,7 @@ func TestHandlerReceivesItsParameters(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"7"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"7"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -646,8 +591,8 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: set}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -655,7 +600,7 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":7}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":7}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -672,8 +617,8 @@ func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
 func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: make(chan int, 1)}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(make(chan int, 1)), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -681,7 +626,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"setter:Set","value":{"n":"seven"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"seven"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -780,44 +725,14 @@ func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
 	}
 }
 
-type clicker struct {
-	clicked chan string
-	Pings   int
-}
-
-func (c *clicker) Ping(lv live.Ctx) {
-	c.Pings++
-	c.clicked <- "Ping"
-}
-
-// DispatchTable is the table livegen would write for the clicker.
-func (c *clicker) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"clicker:Ping": func(lv live.Ctx, _ live.Event) error {
-		c.Ping(lv)
-		return nil
-	}}
-}
-
-func clickerPage(_ live.Ctx, c *clicker) live.Component {
-	markup := fmt.Sprintf("<button>%d</button>", c.Pings)
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, markup)
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
-		t := tree.New([]string{"<button>", "</button>"})
-		t.Set(0, tree.Text(c.Pings))
-		return t, nil
-	}))
-}
-
 // TestEventRunsTheHandler checks a click frame runs the named handler and gets
 // the diff produced by that change.
 func TestEventRunsTheHandler(t *testing.T) {
 	clicked := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/click", clickerPage, func(live.Ctx) (*clicker, error) {
-		return &clicker{clicked: clicked}, nil
+	mux.Handle(app.Handler("/click", fixtures.ClickerPage, func(live.Ctx) (*fixtures.Clicker, error) {
+		return fixtures.NewClicker(clicked), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -839,7 +754,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"clicker:Ping","value":{}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Clicker:Ping","value":{}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
@@ -858,7 +773,7 @@ func TestEventRunsTheHandler(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"diff":{"0":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+	if want := `{"diff":{"1":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
 		t.Fatalf("event replied %s %s, want ok with %s",
 			reply.Status, reply.Response, want)
 	}
@@ -918,8 +833,8 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 	set := make(chan int, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", setterPage, func(live.Ctx) (*setter, error) {
-		return &setter{set: set}, nil
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -927,7 +842,7 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 
 	conn, id := probeJoined(t, srv, "/set")
 	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}

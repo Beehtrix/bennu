@@ -494,6 +494,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -1208,11 +1209,15 @@ dynamic value under its slot index, and a tree in a slot as its own rendered
 map under the index, recursively. The encoder is a visitor over the tree's
 kinds, with a buffer and the first error it met.
 
-XXX: Phoenix vs live-templ quote just like in WELCOME.org
-The statics hold raw markup, and Phoenix sends that markup
-unescaped. encoding/json escapes angle brackets by default, and any JSON parser
-restores them again, so the escape is semantically harmless, but the bytes are
-not the same. The encoder turns the escaping off.
+The statics are raw markup. encoding/json escapes angle brackets by default,
+and any JSON parser restores them, so the escape changes no meaning. The
+encoder turns the escaping off, and the statics go out as written.
+
+#+begin_quote
+*Phoenix vs livetempl:* Phoenix's JSON encoder writes the statics' markup with
+its angle brackets unescaped. livetempl's encoder turns encoding/json's HTML
+escaping off, so both write the same bytes.
+#+end_quote
 
 #+begin_src go :tangle wire/wire.go :exports none
 package wire

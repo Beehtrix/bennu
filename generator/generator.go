@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,43 @@ func Generate(templatePath string) error {
 // outputName is the name of a generated file in the template's directory.
 func outputName(templatePath, suffix string) string {
 	return strings.TrimSuffix(templatePath, filepath.Ext(templatePath)) + suffix
+}
+
+// GeneratePath generates for a .templ file, or for every one under a directory.
+func GeneratePath(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return generateFile(path)
+	}
+	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != path && skipped(d.Name()) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
+			return nil
+		}
+		return generateFile(p)
+	})
+}
+
+// generateFile generates for one template and names it in an error.
+func generateFile(path string) error {
+	if err := Generate(path); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// skipped reports whether the walk leaves the directory out.
+func skipped(name string) bool {
+	return name == "testdata" || name == "vendor" || name == "node_modules" ||
+		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
 // runTemplGenerator returns the Go source templ generates for the file,
