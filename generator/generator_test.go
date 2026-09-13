@@ -5,10 +5,7 @@ package generator_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -16,37 +13,6 @@ import (
 )
 
 // TestMarkupParser verifies that markup is parsed correctly.
-// livegenIn runs the generator over a template written into dir and
-// returns the tree rendering file it wrote.
-func livegenIn(t *testing.T, dir, template string) (string, error) {
-	t.Helper()
-	path := filepath.Join(dir, "p.templ")
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := generator.Generate(path); err != nil {
-		return "", err
-	}
-	out, err := os.ReadFile(filepath.Join(dir, "p_live.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), nil
-}
-
-// livegen runs the generator over a template, in a directory of its own.
-func livegen(t *testing.T, template string) (string, error) {
-	t.Helper()
-	return livegenIn(t, t.TempDir(), template)
-}
-
-// withoutDirectives is the generated source with its line directives
-// removed, for a check on the code between them.
-func withoutDirectives(src string) string {
-	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
-}
-
 func TestMarkupParser(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -100,16 +66,6 @@ func TestMarkupParser(t *testing.T) {
 			}
 		})
 	}
-}
-
-// quoted is the statics as they appear in the generated file: Go string
-// literals, comma separated.
-func quoted(statics []string) string {
-	q := make([]string, len(statics))
-	for i, s := range statics {
-		q[i] = strconv.Quote(s)
-	}
-	return strings.Join(q, ", ")
 }
 
 // TestGenerate verifies the =Generate= function works correctly.
@@ -200,18 +156,6 @@ func TestGenerate(t *testing.T) {
 
 // TestParameters checks what livegen writes to bind =phx-value= attributes to
 // handler parameters, or why it fails.
-// livegenWith runs the generator over a template beside the Go source of
-// its state type, so the scan has methods to read.
-func livegenWith(t *testing.T, state, template string) (string, error) {
-	t.Helper()
-	dir := t.TempDir()
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return livegenIn(t, dir, template)
-}
-
 func TestParameters(t *testing.T) {
 	add := "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n"
 	tests := []struct {
@@ -363,69 +307,6 @@ func TestFormHandlers(t *testing.T) {
 // wanted, reported at the template's line and column. The undefined method is
 // reported there too, since the event name slot names it, and again at its line
 // in the dispatch table.
-// compileFixture runs livegen over a fixture directory, copied into a
-// module of its own that replaces live-templ with this checkout, and
-// returns what the Go compiler said about the result: nothing when it
-// compiled. A fixture holds a template and the Go source it names.
-func compileFixture(t *testing.T, name string) string {
-	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go command on the path")
-	}
-	dir := t.TempDir()
-	src := filepath.Join("testdata", name)
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goDirective(t, root), root)
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
-		t.Fatalf("livegen rejected the fixture: %v", err)
-	}
-	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir = dir
-	if out, err := tidy.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy: %v\n%s", err, out)
-	}
-	build := exec.Command("go", "build", ".")
-	build.Dir = dir
-	out, _ := build.CombinedOutput()
-	return string(out)
-}
-
-// goDirective is the go line of the module's go.mod, so a fixture module
-// builds under the same language version.
-func goDirective(t *testing.T, root string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "go ") {
-			return line
-		}
-	}
-	t.Fatal("go.mod has no go directive")
-	return ""
-}
-
 func TestCompileContract(t *testing.T) {
 	tests := []struct {
 		fixture string

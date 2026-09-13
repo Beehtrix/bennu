@@ -973,6 +973,20 @@ package generator_test
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/generator"
+)
+#+end_src
+
+#+begin_src go :tangle generator/helpers_test.go :exports none
+package generator_test
+
+import (
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -984,12 +998,14 @@ import (
 )
 #+end_src
 
-TestMarkupParser verifies that markup is parsed correctly.
+The tests share the helpers of =helpers_test.go=. =livegenIn= writes a template
+into a directory, runs livegen over it and returns the generated file.
+=withoutDirectives= removes the line directives from that file, for a check on
+the code between them, and =quoted= writes statics the way the file does.
 
-#+name: TestMarkupParser
-#+begin_src go :tangle generator/generator_test.go :comments org
-// livegenIn runs the generator over a template written into dir and
-// returns the tree rendering file it wrote.
+#+name: livegen-test-helpers
+#+begin_src go :tangle generator/helpers_test.go
+// livegenIn writes the template into dir, runs livegen and returns the generated file.
 func livegenIn(t *testing.T, dir, template string) (string, error) {
 	t.Helper()
 	path := filepath.Join(dir, "p.templ")
@@ -1013,12 +1029,25 @@ func livegen(t *testing.T, template string) (string, error) {
 	return livegenIn(t, t.TempDir(), template)
 }
 
-// withoutDirectives is the generated source with its line directives
-// removed, for a check on the code between them.
+// withoutDirectives is the generated source without its line directives.
 func withoutDirectives(src string) string {
 	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
 }
 
+// quoted is the statics as Go string literals, comma separated.
+func quoted(statics []string) string {
+	q := make([]string, len(statics))
+	for i, s := range statics {
+		q[i] = strconv.Quote(s)
+	}
+	return strings.Join(q, ", ")
+}
+#+end_src
+
+TestMarkupParser verifies that markup is parsed correctly.
+
+#+name: TestMarkupParser
+#+begin_src go :tangle generator/generator_test.go :comments org
 func TestMarkupParser(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1072,16 +1101,6 @@ func TestMarkupParser(t *testing.T) {
 			}
 		})
 	}
-}
-
-// quoted is the statics as they appear in the generated file: Go string
-// literals, comma separated.
-func quoted(statics []string) string {
-	q := make([]string, len(statics))
-	for i, s := range statics {
-		q[i] = strconv.Quote(s)
-	}
-	return strings.Join(q, ", ")
 }
 #+end_src
 
@@ -1813,13 +1832,12 @@ func (t liveTempl) stateParam() (gosrc.Param, error) {
 }
 #+end_src
 
-TestParameters checks what livegen writes to bind =phx-value= attributes to
-handler parameters, or why it fails.
+livegen reads the state type's methods from the package's Go source, so
+=livegenWith= writes the type beside the template before it runs livegen.
 
-#+name: TestParameters
-#+begin_src go :tangle generator/generator_test.go :comments org
-// livegenWith runs the generator over a template beside the Go source of
-// its state type, so the scan has methods to read.
+#+name: livegen-with
+#+begin_src go :tangle generator/helpers_test.go
+// livegenWith writes the state type's Go source beside the template, then runs livegen.
 func livegenWith(t *testing.T, state, template string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
@@ -1829,7 +1847,13 @@ func livegenWith(t *testing.T, state, template string) (string, error) {
 	}
 	return livegenIn(t, dir, template)
 }
+#+end_src
 
+TestParameters checks what livegen writes to bind =phx-value= attributes to
+handler parameters, or why it fails.
+
+#+name: TestParameters
+#+begin_src go :tangle generator/generator_test.go :comments org
 func TestParameters(t *testing.T) {
 	add := "type C struct{}\n\nfunc (c *C) Add(lv live.Ctx, n int) {}\n"
 	tests := []struct {
@@ -3226,19 +3250,16 @@ type T struct{ Name string }
 func (t *T) Pick(lv live.Ctx, n int) {}
 #+end_src
 
-TestCompileContract compiles the fixtures and matches the compiler's messages:
-too many arguments for the promoted method without =lv=, an undefined method
-for the one the state lacks, and for the mismatch, a string where an int is
-wanted, reported at the template's line and column. The undefined method is
-reported there too, since the event name slot names it, and again at its line
-in the dispatch table.
+A fixture directory holds a template and the Go source it names.
+=compileFixture= copies it into a module of its own, which replaces live-templ
+with this checkout, runs livegen there and returns what the Go compiler
+reports: nothing when the result compiled. =goDirective= copies the go line of
+this module's go.mod, and the fixture module builds under the same language
+version.
 
-#+name: TestCompileContract
-#+begin_src go :tangle generator/generator_test.go :comments org
-// compileFixture runs livegen over a fixture directory, copied into a
-// module of its own that replaces live-templ with this checkout, and
-// returns what the Go compiler said about the result: nothing when it
-// compiled. A fixture holds a template and the Go source it names.
+#+name: compile-fixture
+#+begin_src go :tangle generator/helpers_test.go
+// compileFixture generates a fixture in its own module and returns the compiler's output.
 func compileFixture(t *testing.T, name string) string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
@@ -3281,8 +3302,7 @@ func compileFixture(t *testing.T, name string) string {
 	return string(out)
 }
 
-// goDirective is the go line of the module's go.mod, so a fixture module
-// builds under the same language version.
+// goDirective is the go line of the module's go.mod.
 func goDirective(t *testing.T, root string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
@@ -3297,7 +3317,17 @@ func goDirective(t *testing.T, root string) string {
 	t.Fatal("go.mod has no go directive")
 	return ""
 }
+#+end_src
 
+TestCompileContract compiles the fixtures and matches the compiler's messages:
+too many arguments for the promoted method without =lv=, an undefined method
+for the one the state lacks, and for the mismatch, a string where an int is
+wanted, reported at the template's line and column. The undefined method is
+reported there too, since the event name slot names it, and again at its line
+in the dispatch table.
+
+#+name: TestCompileContract
+#+begin_src go :tangle generator/generator_test.go :comments org
 func TestCompileContract(t *testing.T) {
 	tests := []struct {
 		fixture string
