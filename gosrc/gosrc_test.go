@@ -117,6 +117,25 @@ func TestParseRecordsStructFields(t *testing.T) {
 	}
 }
 
+// TestParseRecordsATypeWithoutMethods finds a type declared without methods or fields.
+func TestParseRecordsATypeWithoutMethods(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := gosrc.ParseType("ID")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, ok := pkg.Type(ref)
+	if !ok {
+		t.Fatal("ID, a type without methods, not found")
+	}
+	if _, ok := id.Method("String"); ok {
+		t.Fatal("Method found String on ID")
+	}
+}
+
 // TestParseParams reads three lists, and fails on a parameter without a type.
 func TestParseParams(t *testing.T) {
 	tests := []struct {

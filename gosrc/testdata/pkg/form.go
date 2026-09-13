@@ -12,3 +12,5 @@ type Profile struct {
 type Draft struct{ Form }
 
 type Form struct{}
+
+type ID string

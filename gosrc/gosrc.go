@@ -95,7 +95,7 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 type Type struct {
 	name    string
 	methods map[string]Signature
-	fields  []Field
+	fields  []Field // declaration order keeps a generated file the same on every run
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
@@ -162,7 +162,7 @@ func Parse(dir string) (Package, error) {
 			}
 			for _, decl := range file.Decls {
 				if gen, ok := decl.(*goast.GenDecl); ok {
-					found.addStructs(gen, imports)
+					found.addTypes(gen, imports)
 					continue
 				}
 				fn, ok := decl.(*goast.FuncDecl)
@@ -185,29 +185,27 @@ func Parse(dir string) (Package, error) {
 	return found, nil
 }
 
-// addStructs records the fields of every struct type in the declaration.
-func (p Package) addStructs(decl *goast.GenDecl, imports []Import) {
+// addTypes records the declaration's types, with a struct's fields.
+func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
-			continue
-		}
-		st, ok := ts.Type.(*goast.StructType)
-		if !ok {
 			continue
 		}
 		t, ok := p.types[ts.Name.Name]
 		if !ok {
 			t = newType(ts.Name.Name)
 		}
-		for _, field := range st.Fields.List {
-			typ := typeRefOf(field.Type)
-			path := importPath(typ.Pkg, imports)
-			if len(field.Names) == 0 {
-				t.addField(newField(typ.Name, typ, true, path))
-			}
-			for _, name := range field.Names {
-				t.addField(newField(name.Name, typ, false, path))
+		if st, ok := ts.Type.(*goast.StructType); ok {
+			for _, field := range st.Fields.List {
+				typ := typeRefOf(field.Type)
+				path := importPath(typ.Pkg, imports)
+				if len(field.Names) == 0 {
+					t.addField(newField(typ.Name, typ, true, path))
+				}
+				for _, name := range field.Names {
+					t.addField(newField(name.Name, typ, false, path))
+				}
 			}
 		}
 		p.types[ts.Name.Name] = t

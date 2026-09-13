@@ -197,7 +197,7 @@ Type is a named type with its methods and, for a struct, its fields.
 type Type struct {
 	name    string
 	methods map[string]Signature
-	fields  []Field
+	fields  []Field // declaration order keeps a generated file the same on every run
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
@@ -270,12 +270,10 @@ func (t Type) Embeds(path, name string) bool {
 
 =Parse= reads every non-test file in the directory and records each method
 under the bare name of its receiver's type, =T= for both =T= and =*T=. It also
-records the fields of each struct type.
+records every type declaration, with a struct's fields.
 
-=Parse= records a type other than a struct only through its methods, so it
-leaves out such a type without methods. It skips a generic type and its
-methods. It does not apply build constraints, so it also parses the methods in
-a file excluded from the build.
+=Parse= skips a generic type and its methods. It does not apply build
+constraints, so it also parses the methods in a file excluded from the build.
 
 Parse extracts information about a Go package from the source files in a
 directory. It skips test files. It ignores build tags, so it may include
@@ -299,7 +297,7 @@ func Parse(dir string) (Package, error) {
 			}
 			for _, decl := range file.Decls {
 				if gen, ok := decl.(*goast.GenDecl); ok {
-					found.addStructs(gen, imports)
+					found.addTypes(gen, imports)
 					continue
 				}
 				fn, ok := decl.(*goast.FuncDecl)
@@ -323,36 +321,34 @@ func Parse(dir string) (Package, error) {
 }
 #+end_src
 
-=addStructs= records the fields of each struct type in a =type= declaration.
-It looks up the import path of each field's package in the file's imports, by
-the import name before the dot, such as =f= in =f.Form=.
+=addTypes= records every type a =type= declaration declares, and the fields of
+a struct type. It looks up the import path of each field's package in the
+file's imports, by the import name before the dot, such as =f= in =f.Form=.
 
-addStructs records the fields of every struct type in the declaration.
+addTypes records the declaration's types, with a struct's fields.
 
-#+name: gosrc-add-structs
+#+name: gosrc-add-types
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func (p Package) addStructs(decl *goast.GenDecl, imports []Import) {
+func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
-			continue
-		}
-		st, ok := ts.Type.(*goast.StructType)
-		if !ok {
 			continue
 		}
 		t, ok := p.types[ts.Name.Name]
 		if !ok {
 			t = newType(ts.Name.Name)
 		}
-		for _, field := range st.Fields.List {
-			typ := typeRefOf(field.Type)
-			path := importPath(typ.Pkg, imports)
-			if len(field.Names) == 0 {
-				t.addField(newField(typ.Name, typ, true, path))
-			}
-			for _, name := range field.Names {
-				t.addField(newField(name.Name, typ, false, path))
+		if st, ok := ts.Type.(*goast.StructType); ok {
+			for _, field := range st.Fields.List {
+				typ := typeRefOf(field.Type)
+				path := importPath(typ.Pkg, imports)
+				if len(field.Names) == 0 {
+					t.addField(newField(typ.Name, typ, true, path))
+				}
+				for _, name := range field.Names {
+					t.addField(newField(name.Name, typ, false, path))
+				}
 			}
 		}
 		p.types[ts.Name.Name] = t
@@ -454,9 +450,9 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 }
 #+end_src
 
-A second fixture file declares structs without methods. =Profile= embeds
+A second fixture file declares types without methods. =Profile= embeds
 =form.Form= under the import name =f= and declares two fields on one line.
-=Draft= embeds a local type named =Form=.
+=Draft= embeds a local type named =Form=. =ID= is a named string.
 
 #+begin_src go :tangle gosrc/testdata/pkg/form.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
@@ -473,6 +469,8 @@ type Profile struct {
 type Draft struct{ Form }
 
 type Form struct{}
+
+type ID string
 #+end_src
 
 TestParseRecordsStructFields checks a struct's field types and its embedded types by import path.
@@ -508,6 +506,29 @@ func TestParseRecordsStructFields(t *testing.T) {
 	}
 	if types["Draft"].Embeds(formPath, "Form") || types["Thermostat"].Embeds(formPath, "Form") {
 		t.Fatal("Embeds took a local Form, or no embedded field, for form.Form")
+	}
+}
+#+end_src
+
+TestParseRecordsATypeWithoutMethods finds a type declared without methods or fields.
+
+#+name: TestParseRecordsATypeWithoutMethods
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestParseRecordsATypeWithoutMethods(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := gosrc.ParseType("ID")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, ok := pkg.Type(ref)
+	if !ok {
+		t.Fatal("ID, a type without methods, not found")
+	}
+	if _, ok := id.Method("String"); ok {
+		t.Fatal("Method found String on ID")
 	}
 }
 #+end_src
