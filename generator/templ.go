@@ -100,11 +100,11 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		switch n := n.(type) {
 		case *parser.Element:
 			mp.append("<" + n.Name)
-			el, err := mp.consumeAttrs(n)
+			el, err := mp.parseSourceElement(n)
 			if err != nil {
 				return err
 			}
-			if len(el.targets) > 0 {
+			if len(el.refs) > 0 {
 				mp.sources = append(mp.sources, el)
 			}
 			mp.append(">")
@@ -156,16 +156,39 @@ func inlineOrText(n parser.Node) bool {
 	return false
 }
 
-// consumeAttrs reads an element's attributes into the current static and
-// returns the element as a source element.
-func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
-	el := newSourceElement(e.Name)
+// parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
+func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
+	if e.Name != "form" {
+		return nil, nil
+	}
+	for _, a := range e.Attributes {
+		attr, ok := a.(*parser.ExpressionAttribute)
+		if !ok || attr.Key.String() != "for" || !isFormCall(attr.Expression.Value) {
+			continue
+		}
+		t, err := decodeTargetOf(attr.Expression.Value, mp.ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &t, nil
+	}
+	return nil, nil
+}
+
+// consumeAttrs writes an element's attributes to the static and returns their bindings.
+func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []handlerRef, error) {
+	values := map[string]phxValue{}
+	var refs []handlerRef
+	target, err := mp.parseDecodeTarget(e)
+	if err != nil {
+		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
+	}
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			mp.append(" " + a.Key.String() + `="` + a.Value + `"`)
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				el.values[key] = phxLiteral(a.Value)
+				values[key] = phxLiteral(a.Value)
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -177,26 +200,36 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
-				ref, err := handlerRefOf(a.Expression.Value, mp.ctx)
+				event := strings.TrimPrefix(key, "phx-")
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.ctx, target)
 				if err != nil {
-					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
-				el.targets = append(el.targets, ref)
+				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
 			case isScriptAttribute(key) || key == "style":
-				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
 		default:
-			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
-	return el, nil
+	return values, refs, nil
+}
+
+// parseSourceElement writes an element's attributes and returns its bindings with decode targets.
+func (mp *markupParser) parseSourceElement(e *parser.Element) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e)
+	if err != nil {
+		return sourceElement{}, err
+	}
+	return newSourceElement(e.Name, values, refs), nil
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.

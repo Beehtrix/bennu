@@ -1,14 +1,44 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - name: |-
-    an entry under the form's type calls the method on the field
+    an entry under the form's type fills the form and calls the method on the field
   template: |-
     templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
   want: |-
-    "Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},
+    "Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},
 - name: |-
-    an inlined entry calls the method on the local's field
+    an inlined entry fills the local's field and calls its method
   template: |-
     templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    "Left/Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts := &b.Left\n\t\t\ts.MyForm.Validate(lv.WithID("Left"))
+    "Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv.WithID("Left"))
+- name: |-
+    a page handler fills the form for names
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
+  want: |-
+    "S:Save": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.Save(lv)
+- name: |-
+    a page handler without for fills nothing
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }
+  want: |-
+    "S:Save": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Save(lv)
+- name: |-
+    the generated file imports form for the fill
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
+  want: |-
+    "github.com/bilus/live-templ/form"
+- name: |-
+    a for that is not live.For is a text slot
+  template: |-
+    templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }
+  want: |-
+    tree.New([]string{"<label for=\"", "\">x</label>"})
+- name: |-
+    a click on a form field's handler fills nothing
+  template: |-
+    templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }
+  want: |-
+    "Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)

@@ -16,25 +16,33 @@ type handlerBinding struct {
 	field    string
 	method   string
 	sig      gosrc.Signature
+	fill     string
 }
 
-func newHandlerBinding(typeName, field, method string, sig gosrc.Signature) handlerBinding {
-	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig}
+func newHandlerBinding(typeName, field, method string, sig gosrc.Signature, fill string) handlerBinding {
+	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig, fill: fill}
 }
 
 // event is the binding's event name, without instance ids.
 func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
 
-// handlerBindings lists the element's handlers with their signatures.
+// handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
-	for _, ref := range at.targets {
+	for _, ref := range at.refs {
 		typeName, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
 		}
+		if err := checkFill(state, pkg, ref.target); err != nil {
+			return nil, err
+		}
+		fill := ""
+		if ref.target != nil {
+			fill = ref.target.field
+		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig))
+		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig, fill))
 	}
 	return list, nil
 }
@@ -60,6 +68,12 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
 				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+			}
+			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
+				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
+			}
+			if ok && prev.fill != h.fill {
+				return nil, fmt.Errorf("%s is bound on a form and on another element", h.event())
 			}
 			if ok {
 				continue
@@ -133,7 +147,7 @@ func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]val
 // reportUnusedValues rejects a value no handler uses, once every handler
 // is seen.
 func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
-	for _, r := range at.targets {
+	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
 			return nil
@@ -160,7 +174,7 @@ func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package,
 func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
 	used := map[string]bool{}
 	var list []valueBinding
-	for _, r := range at.targets {
+	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
@@ -211,10 +225,40 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	if r.field == "" {
 		return state.Type.Name, typ, nil
 	}
-	field, declared := typ.Field(r.field)
-	formType, found := pkg.Type(field.Type)
-	if !declared || !found || !formType.Embeds(formPath, "Form") {
-		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a field of %s whose type embeds form.Form", r, state.Name)
+	field, formType, err := formTypeOf(state, pkg, r.field)
+	if err != nil {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 	}
 	return field.Type.Name, formType, nil
+}
+
+// formTypeOf is the state's field and its type, which must embed form.Form.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.Field, gosrc.Type, error) {
+	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
+	field, declared := typ.Field(name)
+	formType, found := pkg.Type(field.Type)
+	if !declared || !found || !formType.Embeds(formPath, "Form") {
+		return gosrc.Field{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+	}
+	return field, formType, nil
+}
+
+// checkFill rejects a decode target unless Decode can read its form.
+func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error {
+	if target == nil {
+		return nil
+	}
+	if target.receiver != state.Name {
+		return fmt.Errorf("live.For(lv, %s.%s): want a field of %s, the state parameter", target.receiver, target.field, state.Name)
+	}
+	_, formType, err := formTypeOf(state, pkg, target.field)
+	if err != nil {
+		return fmt.Errorf("live.For(lv, %s.%s): %w", state.Name, target.field, err)
+	}
+	for _, f := range formType.Fields() {
+		if f.Tag("form") != "" && !bindable(f.Type) {
+			return fmt.Errorf("%s.%s.%s has type %s, which livegen cannot fill", state.Name, target.field, f.Name, f.Type.Text)
+		}
+	}
+	return nil
 }

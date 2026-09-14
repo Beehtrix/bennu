@@ -9,6 +9,8 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -115,11 +117,15 @@ type Field struct {
 	Type     TypeRef
 	embedded bool
 	path     string
+	tag      string
 }
 
-func newField(name string, typ TypeRef, embedded bool, path string) Field {
-	return Field{Name: name, Type: typ, embedded: embedded, path: path}
+func newField(name string, typ TypeRef, embedded bool, path, tag string) Field {
+	return Field{Name: name, Type: typ, embedded: embedded, path: path, tag: tag}
 }
+
+// Tag is the field's tag value for the key, as reflect reads it.
+func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
 
 // Field reports a field's declaration, and whether the struct declares the field.
 func (t Type) Field(name string) (Field, bool) {
@@ -132,6 +138,9 @@ func (t Type) Field(name string) (Field, bool) {
 }
 
 func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
+
+// Fields is the struct's fields in declaration order.
+func (t Type) Fields() []Field { return slices.Clone(t.fields) }
 
 // Embeds reports whether the struct embeds name, from the package at path, by value.
 func (t Type) Embeds(path, name string) bool {
@@ -200,11 +209,15 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
 				path := importPath(typ.Pkg, imports)
+				tag := ""
+				if field.Tag != nil {
+					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
+				}
 				if len(field.Names) == 0 {
-					t.addField(newField(typ.Name, typ, true, path))
+					t.addField(newField(typ.Name, typ, true, path, tag))
 				}
 				for _, name := range field.Names {
-					t.addField(newField(name.Name, typ, false, path))
+					t.addField(newField(name.Name, typ, false, path, tag))
 				}
 			}
 		}

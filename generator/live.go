@@ -114,6 +114,9 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 			}
 		}
 	}
+	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {
+		paths = append(paths, formPath)
+	}
 	return paths, nil
 }
 
@@ -209,7 +212,7 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	sc := newScope()
 	params := valueParams(h.sig)
 	event := "_"
-	if len(params) > 0 {
+	if len(params) > 0 || h.fill != "" {
 		event = sc.fresh("e")
 	}
 	g.generate("\t\t%q: func(lv live.Ctx, %s live.Event) error {\n", name, event)
@@ -229,6 +232,11 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
 		}
 		recv = s.param
+	}
+	if h.fill != "" {
+		errName := sc.fresh("err")
+		g.generate("\t\t\tif %s := form.Decode(&%s.%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			errName, recv, h.fill, event, errName, errName)
 	}
 	if h.field != "" {
 		recv += "." + h.field

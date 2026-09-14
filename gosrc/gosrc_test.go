@@ -84,7 +84,7 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	}
 }
 
-// TestParseRecordsStructFields checks a struct's field types and its embedded types by import path.
+// TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 func TestParseRecordsStructFields(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg")
 	if err != nil {
@@ -102,8 +102,11 @@ func TestParseRecordsStructFields(t *testing.T) {
 		}
 		types[name] = typ
 	}
-	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" {
-		t.Fatalf("Profile's Email is %+v, want a string field", email)
+	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" || email.Tag("form") != "email" {
+		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
+	}
+	if fields := types["Profile"].Fields(); len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
+		t.Fatalf("Profile's fields are %+v, want Form, Name and Email in order", fields)
 	}
 	if _, ok := types["Thermostat"].Field("Missing"); ok {
 		t.Fatal("Field found Missing on Thermostat")

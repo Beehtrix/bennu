@@ -301,6 +301,294 @@ func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 }
 #+end_src
 
+** Filling the form
+:PROPERTIES:
+:CUSTOM_ID: form-fill
+:END:
+
+A generated dispatch entry fills the form before it calls the handler (see
+[[file:GENERATION.org::#forms-generation][Forms]] in the generation chapter), with one call:
+=form.Decode(&s.MyForm, e)=, the form struct and the event. =Decode= reads
+the struct's tags the way =encoding/json= does. livegen checks the tagged
+fields at generation time, so a field of a type =Decode= cannot read is a
+generation error, and the runtime error is for a struct livegen did not see.
+
+=Decode= parses each input's text as its field's type. When the text does not
+parse, the field keeps its value and the input gets a message by type: "must
+be a whole number" for an int and "must be a number" for a float. A bool field
+is a checkbox: it is true when the client sent the input as =on= or =true=,
+and false when the client did not send it, since a browser omits an unchecked
+box. An input the client did not send leaves a field of any other type as it
+was. The texts, the messages and the unused markers become the form's =Form=.
+
+#+begin_src go :tangle form/decode.go :exports none
+package form
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+	"sync"
+)
+#+end_src
+
+source is an event's values by input name.
+
+#+name: form-source
+#+begin_src go :tangle form/decode.go :comments org
+type source interface {
+	Value(name string) (string, bool)
+}
+#+end_src
+
+Decode reads the form struct's tagged fields from the event's values.
+
+#+name: form-decode
+#+begin_src go :tangle form/decode.go :comments org
+func Decode(dst any, src source) error {
+	v := reflect.ValueOf(dst)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return fmt.Errorf("form: Decode wants a pointer to a struct, not %T", dst)
+	}
+	pl, err := planFor(v.Elem().Type())
+	if err != nil {
+		return err
+	}
+	pl.decode(v.Elem(), src)
+	return nil
+}
+#+end_src
+
+A plan is the struct's tagged fields with their kinds, and the position of the
+embedded =Form=. =planFor= computes it once per type and keeps it, so a decode
+walks the fields and not the type. The benchmark behind that choice put the
+cached plan within a tenth of generated code, and the walk at half again as
+much.
+
+#+name: form-plan
+#+begin_src go :tangle form/decode.go
+// plan is a form struct's tagged fields and the index of its embedded Form.
+type plan struct {
+	form   int
+	fields []fieldPlan
+}
+
+func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields: fields} }
+
+// fieldPlan is one tagged field, with its index, input name and kind.
+type fieldPlan struct {
+	index int
+	name  string
+	kind  reflect.Kind
+}
+
+func newFieldPlan(index int, name string, kind reflect.Kind) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind}
+}
+
+var (
+	plans    sync.Map
+	formType = reflect.TypeFor[Form]()
+)
+
+// planFor is the type's plan, computed on the first call.
+func planFor(t reflect.Type) (plan, error) {
+	if cached, ok := plans.Load(t); ok {
+		return cached.(plan), nil
+	}
+	pl, err := readPlan(t)
+	if err != nil {
+		return plan{}, err
+	}
+	plans.Store(t, pl)
+	return pl, nil
+}
+
+// readPlan reads the type's tags and rejects a field Decode cannot read.
+func readPlan(t reflect.Type) (plan, error) {
+	form := -1
+	var fields []fieldPlan
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous && f.Type == formType {
+			form = i
+			continue
+		}
+		name := f.Tag.Get("form")
+		if name == "" {
+			continue
+		}
+		switch f.Type.Kind() {
+		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
+			fields = append(fields, newFieldPlan(i, name, f.Type.Kind()))
+		default:
+			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
+		}
+	}
+	if form < 0 {
+		return plan{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
+	}
+	return newPlan(form, fields), nil
+}
+#+end_src
+
+#+name: form-decode-fields
+#+begin_src go :tangle form/decode.go
+// decode reads every planned field and sets the embedded Form.
+func (pl plan) decode(v reflect.Value, src source) {
+	texts, errs, unused := map[string]string{}, map[string]string{}, map[string]bool{}
+	for _, fp := range pl.fields {
+		text, sent := src.Value(fp.name)
+		if sent {
+			texts[fp.name] = text
+		}
+		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
+		field := v.Field(fp.index)
+		if fp.kind == reflect.Bool {
+			field.SetBool(sent && (text == "on" || text == "true"))
+			continue
+		}
+		if !sent {
+			continue
+		}
+		if msg := set(field, fp.kind, text); msg != "" {
+			errs[fp.name] = msg
+		}
+	}
+	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
+}
+
+// set parses text into the field, or returns the message for the kind.
+func set(field reflect.Value, kind reflect.Kind, text string) string {
+	switch kind {
+	case reflect.String:
+		field.SetString(text)
+	case reflect.Int, reflect.Int64:
+		n, err := strconv.ParseInt(text, 10, field.Type().Bits())
+		if err != nil {
+			return "must be a whole number"
+		}
+		field.SetInt(n)
+	case reflect.Float64:
+		x, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return "must be a number"
+		}
+		field.SetFloat(x)
+	}
+	return ""
+}
+#+end_src
+
+#+begin_src go :tangle form/decode_test.go :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+
+// source is an event's values, for a decode.
+type source map[string]string
+
+func (s source) Value(name string) (string, bool) {
+	v, ok := s[name]
+	return v, ok
+}
+
+// profile is a form with a field of each kind, and an untagged one.
+type profile struct {
+	form.Form
+	Name  string  `form:"name"`
+	Age   int     `form:"age"`
+	Price float64 `form:"price"`
+	Agree bool    `form:"agree"`
+	Notes string
+}
+#+end_src
+
+TestDecodeParsesEachKind fills an int, a float, a string and a checkbox from their texts.
+
+#+name: TestDecodeParsesEachKind
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeParsesEachKind(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "42", "price": "9.5", "name": "Ada", "agree": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
+		t.Fatalf("decoded %+v", p)
+	}
+	if !p.Parsed() || !p.Dirty() {
+		t.Fatalf("the form is parsed %v and dirty %v, want both", p.Parsed(), p.Dirty())
+	}
+}
+#+end_src
+
+TestDecodeKeepsTheFieldWhenTheTextDoesNotParse checks the kept value and the message.
+
+#+name: TestDecodeKeepsTheFieldWhenTheTextDoesNotParse
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
+	p := profile{Age: 30, Price: 1.5}
+	if err := form.Decode(&p, source{"age": "forty", "price": "cheap"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Age != 30 || p.Price != 1.5 {
+		t.Fatalf("the fields became %d and %v", p.Age, p.Price)
+	}
+	if p.Parsed() || !p.Malformed("age") || p.Text("age") != "forty" {
+		t.Fatalf("age: parsed %v, malformed %v, text %q", p.Parsed(), p.Malformed("age"), p.Text("age"))
+	}
+	if p.Error("age") != "must be a whole number" || p.Error("price") != "must be a number" {
+		t.Fatalf("messages %q and %q", p.Error("age"), p.Error("price"))
+	}
+}
+#+end_src
+
+TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps a field and unchecks a box.
+
+#+name: TestDecodeLeavesAnInputTheClientDidNotSend
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
+	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
+	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Ada" || p.Agree || p.Notes != "kept" {
+		t.Fatalf("name %q, agree %v and notes %q, want Ada, false and kept", p.Name, p.Agree, p.Notes)
+	}
+	if p.Blank("name") || p.Used("name") {
+		t.Fatalf("name is blank %v and used %v, want neither", p.Blank("name"), p.Used("name"))
+	}
+}
+#+end_src
+
+TestDecodeRejectsAStructItCannotRead checks three errors: a slice field, no Form, a value.
+
+#+name: TestDecodeRejectsAStructItCannotRead
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
+	var tags struct {
+		form.Form
+		Tags []string `form:"tags"`
+	}
+	if err := form.Decode(&tags, source{}); err == nil {
+		t.Fatal("a slice field was decoded")
+	}
+	var plain struct {
+		Name string `form:"name"`
+	}
+	if err := form.Decode(&plain, source{}); err == nil {
+		t.Fatal("a struct without form.Form was decoded")
+	}
+	if err := form.Decode(profile{}, source{}); err == nil {
+		t.Fatal("a value was decoded")
+	}
+}
+#+end_src
+
 #+begin_src go :tangle form/values_test.go :exports none
 package form_test
 

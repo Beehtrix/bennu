@@ -11,14 +11,13 @@ import (
 
 // sourceElement is an element with live.On calls.
 type sourceElement struct {
-	name    string
-	values  map[string]phxValue
-	targets []handlerRef
+	name   string
+	values map[string]phxValue
+	refs   []handlerRef
 }
 
-// newSourceElement is a source element without values or targets yet.
-func newSourceElement(name string) sourceElement {
-	return sourceElement{name: name, values: map[string]phxValue{}}
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef) sourceElement {
+	return sourceElement{name: name, values: values, refs: refs}
 }
 
 // phxValue is a phx-value attribute's value, a literal or an expression.
@@ -35,10 +34,13 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 
 // handlerRef is a live.On call's method, with the path to its receiver.
-type handlerRef struct{ receiver, field, method string }
+type handlerRef struct {
+	event, receiver, field, method string
+	target                         *decodeTarget
+}
 
-func newHandlerRef(receiver, field, method string) handlerRef {
-	return handlerRef{receiver: receiver, field: field, method: method}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
 }
 
 // String is the method expression from the live.On call.
@@ -58,9 +60,8 @@ func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
 	return call.Args[0], call.Args[1], true
 }
 
-// handlerRefOf reads the handler out of a live.On call with the
-// template's ctx.
-func handlerRefOf(expr, ctx string) (handlerRef, error) {
+// handlerRefOf reads a live.On call's handler with its decode target.
+func handlerRefOf(element, event, expr, ctx string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
@@ -77,5 +78,55 @@ func handlerRefOf(expr, ctx string) (handlerRef, error) {
 	if len(sel.Path) == 2 {
 		field = sel.Path[1]
 	}
-	return newHandlerRef(sel.Path[0], field, sel.Sel), nil
+	decodeInto, err := decodeTargetFor(element, event, newDecodeTarget(sel.Path[0], field), target)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	return newHandlerRef(event, sel.Path[0], field, sel.Sel, decodeInto), nil
+}
+
+// decodeTarget is the state field for a form event's decoded inputs.
+type decodeTarget struct{ receiver, field string }
+
+func newDecodeTarget(receiver, field string) decodeTarget {
+	return decodeTarget{receiver: receiver, field: field}
+}
+
+// decodeTargetOf reads the form field out of a live.For call with the template's ctx.
+func decodeTargetOf(expr, ctx string) (decodeTarget, error) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
+		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, ctx)
+	}
+	if strings.TrimSpace(call.Args[0]) != ctx {
+		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	}
+	sel, err := gosrc.ParseSelector(call.Args[1])
+	if err != nil || len(sel.Path) != 1 {
+		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state", expr)
+	}
+	return newDecodeTarget(sel.Path[0], sel.Sel), nil
+}
+
+// isFormCall reports whether the expression is a live.For call.
+func isFormCall(expr string) bool {
+	call, err := gosrc.ParseCall(expr)
+	return err == nil && strings.HasSuffix(call.Fun, ".For")
+}
+
+// decodeTargetFor is the field for a form event's inputs, nil for other events.
+func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
+	if element != "form" || (event != "change" && event != "submit") {
+		return nil, nil
+	}
+	if target != nil && own.field != "" && own.field != target.field {
+		return nil, fmt.Errorf("for names %s, but the handler is a method of %s", target.field, own.field)
+	}
+	if target != nil {
+		return target, nil
+	}
+	if own.field == "" {
+		return nil, nil
+	}
+	return &own, nil
 }

@@ -150,6 +150,9 @@
 - *Form binding.*
 
 * 2026-09-13
-- Test scenarios are tables in the book.
-- livegen walks directories like =templ generate=, and the build no longer runs templ.
+- Table-driven tests as tables in the book.
+- *livegen walks directories like =templ generate=.*
 - The live tests' pages are templates in a fixtures package, so livegen writes their tables.
+- *A form handler's entry decodes the form from the event by its struct tags.*
+  - Decided on reflection for the decode: a benchmark put a cached plan 8
+    percent behind generated code.

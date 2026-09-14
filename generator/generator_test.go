@@ -183,28 +183,10 @@ func TestInliningStopsAtACycle(t *testing.T) {
 	}
 }
 
-// formsState is the page state of the form handler cases.
-const formsState = `import "github.com/bilus/live-templ/form"
-
-type S struct {
-	MyForm Profile
-	Other  Profile
-	Notes  Notes
-}
-
-type Profile struct{ form.Form }
-
-func (p *Profile) Validate(lv live.Ctx) {}
-
-type Notes struct{}
-
-func (n *Notes) Add(lv live.Ctx) {}
-`
-
 // TestFormHandlers checks livegen's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
 	runScenarios(t, "forms", func(t *testing.T, c scenario) {
-		out, err := livegenWith(t, formsState, c.Template)
+		out, err := livegenBeside(t, "forms", c.Template)
 		checkGenerated(t, c, out, err)
 	})
 }
@@ -212,9 +194,16 @@ func TestFormHandlers(t *testing.T) {
 // TestFormHandlersRejects checks that livegen rejects each form handler with the row's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
-		_, err := livegenWith(t, formsState, c.Template)
+		_, err := livegenBeside(t, "forms", c.Template)
 		checkRejected(t, c, err)
 	})
+}
+
+// TestFormEntriesCompile checks the generated fill compiles against the form package.
+func TestFormEntriesCompile(t *testing.T) {
+	if out := compileFixture(t, "forms"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
 }
 
 // TestCompileContract compiles the fixtures and matches the compiler's messages:

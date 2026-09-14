@@ -6,7 +6,8 @@ import f "github.com/bilus/live-templ/form"
 
 type Profile struct {
 	f.Form
-	Name, Email string
+	Name  string `form:"name"`
+	Email string `form:"email"`
 }
 
 type Draft struct{ Form }

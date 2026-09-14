@@ -454,6 +454,9 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 			}
 		}
 	}
+	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {
+		paths = append(paths, formPath)
+	}
 	return paths, nil
 }
 #+end_src
@@ -857,11 +860,11 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 		switch n := n.(type) {
 		case *parser.Element:
 			mp.append("<" + n.Name)
-			el, err := mp.consumeAttrs(n)
+			el, err := mp.parseSourceElement(n)
 			if err != nil {
 				return err
 			}
-			if len(el.targets) > 0 {
+			if len(el.refs) > 0 {
 				mp.sources = append(mp.sources, el)
 			}
 			mp.append(">")
@@ -991,20 +994,51 @@ func TestAttrsTreeMatchesRender(t *testing.T) {
 
 An attribute with an event handler is also accumulated as a static, rather than
 resolved dynamically. An attribute whose value is a slot opens it between the
-quotes through =openAttrSlot=, whichever kind of slot it is.
+quotes through =openAttrSlot=, whichever kind of slot it is. A =for= attribute with
+a =live.For= call references the form type (see [[#forms-generation][Forms]]).
+
+=parseSourceElement= is the parser's entry for an element. =parseDecodeTarget= reads
+the decode target of a =live.For= call in a form's =for= attribute. A decode target
+is the struct with embedded =live.Form= that will receive form's values.
+=consumeAttrs= writes the attributes into the current static and collects the
+element's =phx-value= attributes and its handlers, each with its event, the name
+after =phx-=. Elements without handlers are skipped.
 
 #+name: livegen-consume-attrs
 #+begin_src go :tangle generator/templ.go
-// consumeAttrs reads an element's attributes into the current static and
-// returns the element as a source element.
-func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
-	el := newSourceElement(e.Name)
+// parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
+func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
+	if e.Name != "form" {
+		return nil, nil
+	}
+	for _, a := range e.Attributes {
+		attr, ok := a.(*parser.ExpressionAttribute)
+		if !ok || attr.Key.String() != "for" || !isFormCall(attr.Expression.Value) {
+			continue
+		}
+		t, err := decodeTargetOf(attr.Expression.Value, mp.ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &t, nil
+	}
+	return nil, nil
+}
+
+// consumeAttrs writes an element's attributes to the static and returns their bindings.
+func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []handlerRef, error) {
+	values := map[string]phxValue{}
+	var refs []handlerRef
+	target, err := mp.parseDecodeTarget(e)
+	if err != nil {
+		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
+	}
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			mp.append(" " + a.Key.String() + `="` + a.Value + `"`)
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				el.values[key] = phxLiteral(a.Value)
+				values[key] = phxLiteral(a.Value)
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -1016,26 +1050,36 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (sourceElement, error) {
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				el.values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
-				ref, err := handlerRefOf(a.Expression.Value, mp.ctx)
+				event := strings.TrimPrefix(key, "phx-")
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.ctx, target)
 				if err != nil {
-					return el, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
-				el.targets = append(el.targets, ref)
+				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
 			case isScriptAttribute(key) || key == "style":
-				return el, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
 		default:
-			return el, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
-	return el, nil
+	return values, refs, nil
+}
+
+// parseSourceElement writes an element's attributes and returns its bindings with decode targets.
+func (mp *markupParser) parseSourceElement(e *parser.Element) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e)
+	if err != nil {
+		return sourceElement{}, err
+	}
+	return newSourceElement(e.Name, values, refs), nil
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -1111,7 +1155,7 @@ the code between them, and =quoted= writes statics the way the file does.
 func livegenIn(t *testing.T, dir, template string) (string, error) {
 	t.Helper()
 	path := filepath.Join(dir, "p.templ")
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
+	src := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1427,7 +1471,8 @@ The state parameter in the counter example is =c *counter=, so it's valid to
 use its event handler methods, =Dec= and =Inc=.
 
 As the generator processes a template, it collects the HTML elements containing
-=phx-= event handlers, called "source elements".
+=phx-= event handlers, called "source elements". A source element has the
+element's name, its =phx-value= attributes and its handlers.
 
 #+begin_src go :tangle generator/handler.go :exports none
 package generator
@@ -1440,17 +1485,17 @@ import (
 )
 #+end_src
 
+#+name: livegen-source-element
 #+begin_src go :tangle generator/handler.go
 // sourceElement is an element with live.On calls.
 type sourceElement struct {
-	name    string
-	values  map[string]phxValue
-	targets []handlerRef
+	name   string
+	values map[string]phxValue
+	refs   []handlerRef
 }
 
-// newSourceElement is a source element without values or targets yet.
-func newSourceElement(name string) sourceElement {
-	return sourceElement{name: name, values: map[string]phxValue{}}
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef) sourceElement {
+	return sourceElement{name: name, values: values, refs: refs}
 }
 #+end_src
 
@@ -1475,9 +1520,11 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
 #+end_src
 
-A handler reference has the receiver and the method of a =live.On= call, and the
-field's name for a handler on a form field. From the reference, livegen finds
-the event's template parameter. The call's first
+A handler reference has the event, the name of its attribute after =phx-=, the
+receiver and the method of a =live.On= call, and the field's name for a handler
+on a form field. A form event's handler also gets a decode target (see
+[[#forms-generation][Forms]]). From the reference, livegen finds the event's
+template parameter. The call's first
 argument must be the template's own ctx, since the tree rendering function
 passes that ctx along, and the attribute's value is a slot rather than a
 static, because the instance's id is a render-time value.
@@ -1487,10 +1534,13 @@ counts them.
 #+name: livegen-handler-ref
 #+begin_src go :tangle generator/handler.go
 // handlerRef is a live.On call's method, with the path to its receiver.
-type handlerRef struct{ receiver, field, method string }
+type handlerRef struct {
+	event, receiver, field, method string
+	target                         *decodeTarget
+}
 
-func newHandlerRef(receiver, field, method string) handlerRef {
-	return handlerRef{receiver: receiver, field: field, method: method}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
 }
 
 // String is the method expression from the live.On call.
@@ -1510,9 +1560,8 @@ func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
 	return call.Args[0], call.Args[1], true
 }
 
-// handlerRefOf reads the handler out of a live.On call with the
-// template's ctx.
-func handlerRefOf(expr, ctx string) (handlerRef, error) {
+// handlerRefOf reads a live.On call's handler with its decode target.
+func handlerRefOf(element, event, expr, ctx string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
@@ -1529,7 +1578,48 @@ func handlerRefOf(expr, ctx string) (handlerRef, error) {
 	if len(sel.Path) == 2 {
 		field = sel.Path[1]
 	}
-	return newHandlerRef(sel.Path[0], field, sel.Sel), nil
+	decodeInto, err := decodeTargetFor(element, event, newDecodeTarget(sel.Path[0], field), target)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	return newHandlerRef(event, sel.Path[0], field, sel.Sel, decodeInto), nil
+}
+#+end_src
+
+A =for= attribute with a =live.For= call on a =<form>= names the decode target of
+the form's page handlers (see [[#forms-generation][Forms]]). =decodeTargetOf=
+reads the state parameter and the field out of the call and rejects any other
+shape, while =isFormCall= tells such a =for= from an ordinary one, on a label.
+
+#+name: livegen-decode-target
+#+begin_src go :tangle generator/handler.go
+// decodeTarget is the state field for a form event's decoded inputs.
+type decodeTarget struct{ receiver, field string }
+
+func newDecodeTarget(receiver, field string) decodeTarget {
+	return decodeTarget{receiver: receiver, field: field}
+}
+
+// decodeTargetOf reads the form field out of a live.For call with the template's ctx.
+func decodeTargetOf(expr, ctx string) (decodeTarget, error) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
+		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, ctx)
+	}
+	if strings.TrimSpace(call.Args[0]) != ctx {
+		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	}
+	sel, err := gosrc.ParseSelector(call.Args[1])
+	if err != nil || len(sel.Path) != 1 {
+		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state", expr)
+	}
+	return newDecodeTarget(sel.Path[0], sel.Sel), nil
+}
+
+// isFormCall reports whether the expression is a live.For call.
+func isFormCall(expr string) bool {
+	call, err := gosrc.ParseCall(expr)
+	return err == nil && strings.HasSuffix(call.Fun, ".For")
 }
 #+end_src
 
@@ -1563,25 +1653,33 @@ type handlerBinding struct {
 	field    string
 	method   string
 	sig      gosrc.Signature
+	fill     string
 }
 
-func newHandlerBinding(typeName, field, method string, sig gosrc.Signature) handlerBinding {
-	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig}
+func newHandlerBinding(typeName, field, method string, sig gosrc.Signature, fill string) handlerBinding {
+	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig, fill: fill}
 }
 
 // event is the binding's event name, without instance ids.
 func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
 
-// handlerBindings lists the element's handlers with their signatures.
+// handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
-	for _, ref := range at.targets {
+	for _, ref := range at.refs {
 		typeName, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
 		}
+		if err := checkFill(state, pkg, ref.target); err != nil {
+			return nil, err
+		}
+		fill := ""
+		if ref.target != nil {
+			fill = ref.target.field
+		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig))
+		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig, fill))
 	}
 	return list, nil
 }
@@ -1610,6 +1708,12 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
 				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+			}
+			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
+				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
+			}
+			if ok && prev.fill != h.fill {
+				return nil, fmt.Errorf("%s is bound on a form and on another element", h.event())
 			}
 			if ok {
 				continue
@@ -1665,7 +1769,8 @@ converts each to its parameter's type. A value that cannot be converted crashes
 the live page process. The steps are empty for the page's own handlers, and
 [[#dispatch-inlining][Dispatch inlining]] fills
 them for a nested instance's. For a handler on a form field, the entry calls
-the method on that field (see [[#forms-generation][Forms]]).
+the method on that field, after the fill [[#forms-generation][Forms]]
+describes.
 
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live.go
@@ -1675,7 +1780,7 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	sc := newScope()
 	params := valueParams(h.sig)
 	event := "_"
-	if len(params) > 0 {
+	if len(params) > 0 || h.fill != "" {
 		event = sc.fresh("e")
 	}
 	g.generate("\t\t%q: func(lv live.Ctx, %s live.Event) error {\n", name, event)
@@ -1695,6 +1800,11 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
 		}
 		recv = s.param
+	}
+	if h.fill != "" {
+		errName := sc.fresh("err")
+		g.generate("\t\t\tif %s := form.Decode(&%s.%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			errName, recv, h.fill, event, errName, errName)
 	}
 	if h.field != "" {
 		recv += "." + h.field
@@ -1800,7 +1910,7 @@ func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]val
 // reportUnusedValues rejects a value no handler uses, once every handler
 // is seen.
 func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
-	for _, r := range at.targets {
+	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
 			return nil
@@ -1827,7 +1937,7 @@ func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package,
 func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
 	used := map[string]bool{}
 	var list []valueBinding
-	for _, r := range at.targets {
+	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
@@ -2027,7 +2137,7 @@ livegen reads the state type's methods from the package's Go source, so
 func livegenWith(t *testing.T, state, template string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	src := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -3254,30 +3364,110 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	if r.field == "" {
 		return state.Type.Name, typ, nil
 	}
-	field, declared := typ.Field(r.field)
-	formType, found := pkg.Type(field.Type)
-	if !declared || !found || !formType.Embeds(formPath, "Form") {
-		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a field of %s whose type embeds form.Form", r, state.Name)
+	field, formType, err := formTypeOf(state, pkg, r.field)
+	if err != nil {
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 	}
 	return field.Type.Name, formType, nil
 }
+
+// formTypeOf is the state's field and its type, which must embed form.Form.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.Field, gosrc.Type, error) {
+	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
+	field, declared := typ.Field(name)
+	formType, found := pkg.Type(field.Type)
+	if !declared || !found || !formType.Embeds(formPath, "Form") {
+		return gosrc.Field{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+	}
+	return field, formType, nil
+}
 #+end_src
 
-The entry calls the method on the field. The state parameter is a pointer, so
-Go takes the field's address for a method with a pointer receiver, and the
-entry does not declare a local.
+The entry fills the form, then calls the method on the field (see
+[[file:implementation/FORMS.org::#form-fill][Filling the form]]). It passes the form's address and the event to
+=form.Decode=, and returns =Decode='s error, which crashes the process. The
+state parameter is a pointer, so Go takes the field's address for the method,
+and the entry does not declare a local.
 
-#+caption: The entry for a handler on a form field
+#+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
-		"Profile:Validate": func(lv live.Ctx, _ live.Event) error {
+		"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {
+			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
+				return err_g1
+			}
 			s.MyForm.Validate(lv)
 			return nil
 		},
 #+end_src
 
-An inlined entry calls the method on the field of the instance's local. For a
+Only a form event's handler fills. A click has no form in its payload, so a
+handler on a form field bound with =phx-click= calls the method on the field
+without a decode. =decodeTargetFor= gives the decode target to a =phx-change=
+or =phx-submit= handler on a =<form>=: the field named by the form's =for=
+attribute, =for={ live.For(lv, s.MyForm) }=, or else the handler's own form
+field. The handler's path, receiver and field, has the shape of a decode
+target, so =handlerRefOf= passes it as one. A handler on the page's state
+without a =for= fills nothing. A =for= that names another field than the
+handler's own form field is an error.
+
+The element's name matters beside the event. =phx-change= on an =<input>=
+sends that input alone, and a decode of the whole form would read the other
+inputs as absent, so only a =<form>='s handlers decode.
+
+#+name: livegen-decode-target-for
+#+begin_src go :tangle generator/handler.go
+// decodeTargetFor is the field for a form event's inputs, nil for other events.
+func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
+	if element != "form" || (event != "change" && event != "submit") {
+		return nil, nil
+	}
+	if target != nil && own.field != "" && own.field != target.field {
+		return nil, fmt.Errorf("for names %s, but the handler is a method of %s", target.field, own.field)
+	}
+	if target != nil {
+		return target, nil
+	}
+	if own.field == "" {
+		return nil, nil
+	}
+	return &own, nil
+}
+#+end_src
+
+=checkFill= rejects a decode target unless =Decode= can read its form: the
+target's receiver is the state parameter, the field's type embeds =form.Form=,
+and every tagged field has a type =Decode= reads. livegen checks the struct at
+generation time, and =Decode='s runtime error stays for structs outside
+livegen's scan. The generated file imports the =form= package for the fill,
+even when the template has no import of it.
+
+#+name: livegen-check-fill
+#+begin_src go :tangle generator/bindings.go
+// checkFill rejects a decode target unless Decode can read its form.
+func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error {
+	if target == nil {
+		return nil
+	}
+	if target.receiver != state.Name {
+		return fmt.Errorf("live.For(lv, %s.%s): want a field of %s, the state parameter", target.receiver, target.field, state.Name)
+	}
+	_, formType, err := formTypeOf(state, pkg, target.field)
+	if err != nil {
+		return fmt.Errorf("live.For(lv, %s.%s): %w", state.Name, target.field, err)
+	}
+	for _, f := range formType.Fields() {
+		if f.Tag("form") != "" && !bindable(f.Type) {
+			return fmt.Errorf("%s.%s.%s has type %s, which livegen cannot fill", state.Name, target.field, f.Name, f.Type.Text)
+		}
+	}
+	return nil
+}
+#+end_src
+
+An inlined entry fills and calls the field of the instance's local. For a
 panel in =b.Left= with the form field =MyForm=, the entry declares =s= as
-=&b.Left= and calls =s.MyForm.Validate(lv.WithID("Left"))=.
+=&b.Left=, decodes into =s.MyForm= and calls
+=s.MyForm.Validate(lv.WithID("Left"))=.
 
 When a template binds one method on two form fields of one type, as in
 =s.A.Validate= and =s.B.Validate=, =live.On= gives both calls the same event
@@ -3287,38 +3477,112 @@ template.
 {{{missing(livegen rejects =WithID= in a =live.On= call\, so a template cannot
 bind one method on two form fields of one type under separate event names.)}}}
 
-{{{missing(The entry does not fill the form from the event's values yet.)}}}
+The form cases run beside the =forms= fixture. =S= has two =Profile= fields,
+a =Notes= field that is not a form, and a =Draft= with a tagged field livegen
+cannot fill. The fixture's own template binds both handlers on one form, and
+TestFormEntriesCompile builds it, so the generated fill is checked against
+the =form= package.
 
-The form cases share one state: =S= has two =Profile= fields and a =Notes=
-field, =Profile= embeds =form.Form=, and =Notes= does not.
+#+caption: generator/testdata/forms/state.go
+#+begin_src go :tangle generator/testdata/forms/state.go
+package fixture
 
-#+name: forms-state
-#+begin_src go :tangle generator/generator_test.go
-// formsState is the page state of the form handler cases.
-const formsState = `import "github.com/bilus/live-templ/form"
+import (
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/live"
+)
 
+// S is a page state with forms and a field that is not one.
 type S struct {
 	MyForm Profile
 	Other  Profile
 	Notes  Notes
+	Draft  Draft
 }
 
-type Profile struct{ form.Form }
+func (s *S) Save(lv live.Ctx) {}
+
+// Profile is a form with two tagged fields.
+type Profile struct {
+	form.Form
+	Name string `form:"name"`
+	Age  int    `form:"age"`
+}
 
 func (p *Profile) Validate(lv live.Ctx) {}
 
+// Notes is a field of the state that is not a form.
 type Notes struct{}
 
 func (n *Notes) Add(lv live.Ctx) {}
-`
+
+// Draft is a form with a field livegen cannot fill.
+type Draft struct {
+	form.Form
+	Tags []string `form:"tags"`
+}
+
+func (d *Draft) Validate(lv live.Ctx) {}
+#+end_src
+
+#+caption: generator/testdata/forms/p.templ
+#+begin_src go :tangle generator/testdata/forms/p.templ
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, s *S) {
+	<form for={ live.For(lv, s.MyForm) } phx-change={ live.On(lv, s.MyForm.Validate) } phx-submit={ live.On(lv, s.Save) }>
+		<input name="name"/>
+		<input name="age"/>
+	</form>
+}
+#+end_src
+
+=livegenBeside= runs livegen over a template in a copy of a fixture
+directory, and =compileFixture= builds such a copy.
+
+#+name: livegen-beside
+#+begin_src go :tangle generator/helpers_test.go
+// copyFixture copies a testdata directory into a temporary directory.
+func copyFixture(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join("testdata", name)
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// livegenBeside runs the generator over a template beside a fixture's files.
+func livegenBeside(t *testing.T, fixture, template string) (string, error) {
+	t.Helper()
+	return livegenIn(t, copyFixture(t, fixture), template)
+}
 #+end_src
 
 #+name: forms-scenarios
 #+header: :tangle generator/testdata/scenarios/forms.yaml
-| name                                                         | template                                                                                                                                                                      | want                                                                                                                               |
-|--------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------|
-| an entry under the form's type calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},~               |
-| an inlined entry calls the method on the local's field       | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts := &b.Left\n\t\t\ts.MyForm.Validate(lv.WithID("Left"))~ |
+| name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
+|---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},~               |
+| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv.WithID("Left"))~ |
+| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.Save(lv)~                                                              |
+| a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | ~"S:Save": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Save(lv)~                                                                                                                                                                   |
+| the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
+| a for that is not live.For is a text slot                                       | ~templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~tree.New([]string{"<label for=\"", "\">x</label>"})~                                                                                                                                                                                   |
+| a click on a form field's handler fills nothing                                 | ~templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | ~"Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)~                                                                                                                                              |
 
 TestFormHandlers checks livegen's entries for handlers on form fields.
 
@@ -3326,7 +3590,7 @@ TestFormHandlers checks livegen's entries for handlers on form fields.
 #+begin_src go :tangle generator/generator_test.go :comments org
 func TestFormHandlers(t *testing.T) {
 	runScenarios(t, "forms", func(t *testing.T, c scenario) {
-		out, err := livegenWith(t, formsState, c.Template)
+		out, err := livegenBeside(t, "forms", c.Template)
 		checkGenerated(t, c, out, err)
 	})
 }
@@ -3337,12 +3601,19 @@ contains =rejects=.
 
 #+name: forms-rejects
 #+header: :tangle generator/testdata/scenarios/forms-rejects.yaml
-| name                                        | template                                                                                                                                                | rejects                         |
-|---------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------|
-| a field whose type does not embed form.Form | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Notes.Add) }></form> }~                                                                  | embeds form.Form                |
-| a field missing from the state              | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Missing.Validate) }></form> }~                                                           | embeds form.Form                |
-| a method past a form field                  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                      | or of a form field              |
-| two form fields of one type                 | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <form phx-change={ live.On(lv, s.Other.Validate) }></form> }~ | two form fields of type Profile |
+| name                                        | template                                                                                                                                                                                        | rejects                                |
+|---------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------|
+| a field whose type does not embed form.Form | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Notes.Add) }></form> }~                                                                                                          | embeds form.Form                       |
+| a field missing from the state              | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
+| a method past a form field                  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | or of a form field                     |
+| two form fields of one type                 | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <form phx-change={ live.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
+| a form field livegen cannot fill            | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | cannot fill                            |
+| for naming a field that is not a form       | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Notes) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
+| for naming another form than the handler's  | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Other) } phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
+| for on another receiver                     | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, x.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
+| for without the ctx                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                    | want a live.For(lv, field) call        |
+| one method bound on two forms               | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> <form for={ live.For(lv, s.Other) } phx-submit={ live.On(lv, s.Save) }></form> }~ | bound on two forms                     |
+| one method bound on a form and on a button  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
 
 TestFormHandlersRejects checks that livegen rejects each form handler with the row's reason.
 
@@ -3350,9 +3621,20 @@ TestFormHandlersRejects checks that livegen rejects each form handler with the r
 #+begin_src go :tangle generator/generator_test.go :comments org
 func TestFormHandlersRejects(t *testing.T) {
 	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
-		_, err := livegenWith(t, formsState, c.Template)
+		_, err := livegenBeside(t, "forms", c.Template)
 		checkRejected(t, c, err)
 	})
+}
+#+end_src
+
+TestFormEntriesCompile checks the generated fill compiles against the form package.
+
+#+name: TestFormEntriesCompile
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestFormEntriesCompile(t *testing.T) {
+	if out := compileFixture(t, "forms"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
 }
 #+end_src
 
@@ -3484,21 +3766,7 @@ func compileFixture(t *testing.T, name string) string {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
-	dir := t.TempDir()
-	src := filepath.Join("testdata", name)
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := copyFixture(t, name)
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)

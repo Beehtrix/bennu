@@ -24,3 +24,45 @@
     templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <form phx-change={ live.On(lv, s.Other.Validate) }></form> }
   rejects: |-
     two form fields of type Profile
+- name: |-
+    a form field livegen cannot fill
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Draft.Validate) }></form> }
+  rejects: |-
+    cannot fill
+- name: |-
+    for naming a field that is not a form
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Notes) } phx-submit={ live.On(lv, s.Save) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    for naming another form than the handler's
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Other) } phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
+  rejects: |-
+    for names Other
+- name: |-
+    for on another receiver
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, x.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
+  rejects: |-
+    want a field of s
+- name: |-
+    for without the ctx
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
+  rejects: |-
+    want a live.For(lv, field) call
+- name: |-
+    one method bound on two forms
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> <form for={ live.For(lv, s.Other) } phx-submit={ live.On(lv, s.Save) }></form> }
+  rejects: |-
+    bound on two forms
+- name: |-
+    one method bound on a form and on a button
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }
+  rejects: |-
+    bound on a form and on another element

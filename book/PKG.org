@@ -23,6 +23,8 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -231,11 +233,19 @@ type Field struct {
 	Type     TypeRef
 	embedded bool
 	path     string
+	tag      string
 }
 
-func newField(name string, typ TypeRef, embedded bool, path string) Field {
-	return Field{Name: name, Type: typ, embedded: embedded, path: path}
+func newField(name string, typ TypeRef, embedded bool, path, tag string) Field {
+	return Field{Name: name, Type: typ, embedded: embedded, path: path, tag: tag}
 }
+#+end_src
+
+Tag is the field's tag value for the key, as reflect reads it.
+
+#+name: gosrc-field-tag
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
 #+end_src
 
 Field reports a field's declaration, and whether the struct declares the field.
@@ -252,6 +262,13 @@ func (t Type) Field(name string) (Field, bool) {
 }
 
 func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
+#+end_src
+
+Fields is the struct's fields in declaration order.
+
+#+name: gosrc-type-fields
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (t Type) Fields() []Field { return slices.Clone(t.fields) }
 #+end_src
 
 Embeds reports whether the struct embeds name, from the package at path, by value.
@@ -343,11 +360,15 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
 				path := importPath(typ.Pkg, imports)
+				tag := ""
+				if field.Tag != nil {
+					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
+				}
 				if len(field.Names) == 0 {
-					t.addField(newField(typ.Name, typ, true, path))
+					t.addField(newField(typ.Name, typ, true, path, tag))
 				}
 				for _, name := range field.Names {
-					t.addField(newField(name.Name, typ, false, path))
+					t.addField(newField(name.Name, typ, false, path, tag))
 				}
 			}
 		}
@@ -451,7 +472,7 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 #+end_src
 
 A second fixture file declares types without methods. =Profile= embeds
-=form.Form= under the import name =f= and declares two fields on one line.
+=form.Form= under the import name =f= and tags two fields with input names.
 =Draft= embeds a local type named =Form=. =ID= is a named string.
 
 #+begin_src go :tangle gosrc/testdata/pkg/form.go
@@ -463,7 +484,8 @@ import f "github.com/bilus/live-templ/form"
 
 type Profile struct {
 	f.Form
-	Name, Email string
+	Name  string `form:"name"`
+	Email string `form:"email"`
 }
 
 type Draft struct{ Form }
@@ -473,7 +495,7 @@ type Form struct{}
 type ID string
 #+end_src
 
-TestParseRecordsStructFields checks a struct's field types and its embedded types by import path.
+TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 
 #+name: TestParseRecordsStructFields
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
@@ -494,8 +516,11 @@ func TestParseRecordsStructFields(t *testing.T) {
 		}
 		types[name] = typ
 	}
-	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" {
-		t.Fatalf("Profile's Email is %+v, want a string field", email)
+	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" || email.Tag("form") != "email" {
+		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
+	}
+	if fields := types["Profile"].Fields(); len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
+		t.Fatalf("Profile's fields are %+v, want Form, Name and Email in order", fields)
 	}
 	if _, ok := types["Thermostat"].Field("Missing"); ok {
 		t.Fatal("Field found Missing on Thermostat")

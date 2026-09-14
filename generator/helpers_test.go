@@ -20,7 +20,7 @@ import (
 func livegenIn(t *testing.T, dir, template string) (string, error) {
 	t.Helper()
 	path := filepath.Join(dir, "p.templ")
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
+	src := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + template + "\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -88,19 +88,16 @@ type compileCase struct {
 func livegenWith(t *testing.T, state, template string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	src := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	src := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return livegenIn(t, dir, template)
 }
 
-// compileFixture generates a fixture in its own module and returns the compiler's output.
-func compileFixture(t *testing.T, name string) string {
+// copyFixture copies a testdata directory into a temporary directory.
+func copyFixture(t *testing.T, name string) string {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("no go command on the path")
-	}
 	dir := t.TempDir()
 	src := filepath.Join("testdata", name)
 	entries, err := os.ReadDir(src)
@@ -116,6 +113,22 @@ func compileFixture(t *testing.T, name string) string {
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+// livegenBeside runs the generator over a template beside a fixture's files.
+func livegenBeside(t *testing.T, fixture, template string) (string, error) {
+	t.Helper()
+	return livegenIn(t, copyFixture(t, fixture), template)
+}
+
+// compileFixture generates a fixture in its own module and returns the compiler's output.
+func compileFixture(t *testing.T, name string) string {
+	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	dir := copyFixture(t, name)
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
