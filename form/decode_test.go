@@ -3,10 +3,15 @@
 package form_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
+
+// decodeCase is a row of the decode table.
+type decodeCase struct{ Name, Age, Unused, Want, Message string }
 
 // source is an event's values, for a decode.
 type source map[string]string
@@ -88,5 +93,27 @@ func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 	}
 	if err := form.Decode(profile{}, source{}); err == nil {
 		t.Fatal("a value was decoded")
+	}
+}
+
+// TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each row.
+func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
+	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			src := source{"age": c.Age}
+			if c.Unused == "yes" {
+				src[form.UnusedKey("age")] = ""
+			}
+			p := profile{Age: 30}
+			if err := form.Decode(&p, src); err != nil {
+				t.Fatal(err)
+			}
+			if got := strconv.Itoa(p.Age); got != c.Want {
+				t.Errorf("age %s, want %s", got, c.Want)
+			}
+			if got := p.Error("age"); got != c.Message {
+				t.Errorf("message %q, want %q", got, c.Message)
+			}
+		})
 	}
 }

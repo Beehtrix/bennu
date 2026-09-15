@@ -106,7 +106,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 			field.SetBool(sent && (text == "on" || text == "true"))
 			continue
 		}
-		if !sent {
+		if !sent || (unused[fp.name] && text == "") {
 			continue
 		}
 		if msg := set(field, fp.kind, text); msg != "" {

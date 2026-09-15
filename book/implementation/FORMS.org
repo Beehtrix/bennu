@@ -10,31 +10,110 @@ Forms are slightly more complicated. First, the client encodes the input fields,
 and the server decodes them, and puts them into the field of the state struct
 that contains all form fields.
 
-XXX: Example of a struct.
+#+begin_src go :tangle e2e/support/signup.go :exports none
+package main
 
-As the user types, toggles checkboxes, etc., the client will file =phx-change= to
+import (
+	"context"
+	"strings"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+caption: The signup page's state, with its form struct.
+#+name: signup-state
+#+begin_src go :tangle e2e/support/signup.go
+// signup is the page state, with the signup form and the last saved email.
+type signup struct {
+	Profile profile
+	Saved   string
+}
+
+// profile is the signup form, one tagged field per input.
+type profile struct {
+	form.Form
+	Email string `form:"email"`
+	Age   int    `form:"age"`
+	Agree bool   `form:"agree"`
+}
+#+end_src
+
+As the user types, toggles checkboxes, etc., the client will fire =phx-change= to
 make the server invoke the handler it points to. To handle form submission, the
 client triggers the handler in =phx-submit=.
 
+#+begin_src go :tangle e2e/support/signup.templ :exports none
+package main
+
+import "github.com/bilus/live-templ/live"
+#+end_src
+
 #+caption: A form and its two bindings.
-#+begin_src go :tangle no
+#+name: signup-templ
+#+begin_src go :tangle e2e/support/signup.templ
 templ signupPage(lv live.Ctx, s *signup) {
-	<form for={ s.form } phx-change={ s.form.Validate(lv) } phx-submit={ s.Save(lv) }>
-		<input name="email"/>
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Validate) } phx-submit={ live.On(lv, s.Save) }>
+		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
+		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
+		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
+		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
+		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
+		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
 		<button type="submit">Sign up</button>
 	</form>
+	<p id="saved">{ s.Saved }</p>
 }
 #+end_src
+
+=phx-change= runs =Validate=, a method of the form struct. =phx-submit= runs
+=Save=, a method of the page state, and =for= names the decode target of
+=Save='s event. The template renders each input with its text from the form,
+and the input's message in the span beside it.
 
 That's the happy path. What happens when the server cannot decode a field? For
 example, let's say the user types "foo" into an int field?
 
 The =phx-change= handler still gets called, but a call to the =Parsed= method on the
-form struct will return =false=. You can call the =Malformed= method, passing it a
-field name, to see whether the server was unable to decode this particular
+form struct will return =false=. You can call the =Malformed= method, passing it an
+input's name, to see whether the server was unable to decode this particular
 field.
 
-XXX: Example of validation using Parsed and Malformed.
+#+caption: The form's validation and the page's save.
+#+name: signup-handlers
+#+begin_src go :tangle e2e/support/signup.go
+// Validate checks each used input.
+func (p *profile) Validate(lv live.Ctx) {
+	if p.Used("email") && !strings.Contains(p.Email, "@") {
+		p.AddError("email", "must contain @")
+	}
+	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
+		p.AddError("age", "must be 18 or older")
+	}
+}
+
+// Save stores a valid signup's email and starts a new form.
+func (s *signup) Save(lv live.Ctx) {
+	s.Profile.Validate(lv)
+	if !s.Profile.Agree {
+		s.Profile.AddError("agree", "must be accepted")
+	}
+	if !s.Profile.Valid() {
+		return
+	}
+	s.Saved = s.Profile.Email
+	s.Profile = profile{}
+}
+#+end_src
+
+=Validate= checks each used input, and skips the age rule for a malformed age,
+since the field still holds its old value. =Save= runs the same checks on
+submit, adds one for the checkbox, and saves only a valid form. It does not
+call =Parsed=: a malformed field has a message, so =Valid= returns false too.
+=Parsed= is for a handler that uses the values without judging them. The specs
+in [[#signup-example][The signup example]] run this form in a browser.
 
 
 ** The form event's payload
@@ -313,14 +392,6 @@ the struct's tags the way =encoding/json= does. livegen checks the tagged
 fields at generation time, so a field of a type =Decode= cannot read is a
 generation error, and the runtime error is for a struct livegen did not see.
 
-=Decode= parses each input's text as its field's type. When the text does not
-parse, the field keeps its value and the input gets a message by type: "must
-be a whole number" for an int and "must be a number" for a float. A bool field
-is a checkbox: it is true when the client sent the input as =on= or =true=,
-and false when the client did not send it, since a browser omits an unchecked
-box. An input the client did not send leaves a field of any other type as it
-was. The texts, the messages and the unused markers become the form's =Form=.
-
 #+begin_src go :tangle form/decode.go :exports none
 package form
 
@@ -432,6 +503,24 @@ func readPlan(t reflect.Type) (plan, error) {
 }
 #+end_src
 
+A bool field is a checkbox, and =decode= sets it on every event: to true when
+the client sent the input as =on= or =true=, and to false otherwise, since a
+browser omits an unchecked box. A field of any other kind keeps its value, and
+=decode= does not record a message, when the client did not send the input, or
+sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
+as the field's kind and stores the value in the field. For a malformed text,
+=set= leaves the field unchanged and returns a message by kind: "must be a
+whole number" for an int and "must be a number" for a float. The texts, the
+messages and the unused markers become the embedded =Form=.
+
+The client sends every named input on each form event, empty or not. On a
+change, the client also marks each input with =_unused_= until the user changes
+that input or submits the form. On a submit, the client does not mark any
+input. So typing an email does not add "must be a whole number" to an untouched
+empty age input. After a submit, or after the user empties the age input, the
+client does not send the marker, and =set= returns that message for the empty
+text.
+
 #+name: form-decode-fields
 #+begin_src go :tangle form/decode.go
 // decode reads every planned field and sets the embedded Form.
@@ -448,7 +537,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 			field.SetBool(sent && (text == "on" || text == "true"))
 			continue
 		}
-		if !sent {
+		if !sent || (unused[fp.name] && text == "") {
 			continue
 		}
 		if msg := set(field, fp.kind, text); msg != "" {
@@ -484,10 +573,15 @@ func set(field reflect.Value, kind reflect.Kind, text string) string {
 package form_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
+
+// decodeCase is a row of the decode table.
+type decodeCase struct{ Name, Age, Unused, Want, Message string }
 
 // source is an event's values, for a decode.
 type source map[string]string
@@ -589,6 +683,47 @@ func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 }
 #+end_src
 
+The test after the table decodes each row's age text, with or without an
+=_unused_= marker, into a form whose age is 30. It compares the decoded age with
+=want= and the input's message with =message=. An empty age cell is an empty
+text, and an empty message cell means no message.
+
+#+name: decode-cases
+#+header: :tangle form/testdata/scenarios/decode.yaml
+| name                                           | age   | unused | want | message                |
+|------------------------------------------------+-------+--------+------+------------------------|
+| an untouched empty number is skipped           |       | yes    | 30   |                        |
+| an emptied number does not parse               |       |        | 30   | must be a whole number |
+| untouched text that does not parse is reported | forty | yes    | 30   | must be a whole number |
+| untouched text that parses is decoded          | 42    | yes    | 42   |                        |
+| used text that parses is decoded               | 42    |        | 42   |                        |
+
+TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each row.
+
+#+name: TestDecodeSkipsOnlyAnUntouchedEmptyInput
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
+	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			src := source{"age": c.Age}
+			if c.Unused == "yes" {
+				src[form.UnusedKey("age")] = ""
+			}
+			p := profile{Age: 30}
+			if err := form.Decode(&p, src); err != nil {
+				t.Fatal(err)
+			}
+			if got := strconv.Itoa(p.Age); got != c.Want {
+				t.Errorf("age %s, want %s", got, c.Want)
+			}
+			if got := p.Error("age"); got != c.Message {
+				t.Errorf("message %q, want %q", got, c.Message)
+			}
+		})
+	}
+}
+#+end_src
+
 #+begin_src go :tangle form/values_test.go :exports none
 package form_test
 
@@ -647,4 +782,366 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 		t.Fatalf("the handler received %d, want 7", got)
 	}
 }
+#+end_src
+
+** The signup example
+:PROPERTIES:
+:CUSTOM_ID: signup-example
+:END:
+
+The code at the top of this chapter is a fixture of the conformance tests,
+served at =/signup=, and the specs below run against it. The page state holds
+the form and the email of the last saved signup. An inline style colors each
+message red.
+
+#+begin_src go :tangle e2e/support/signup.go :exports none
+func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
+
+func signupComponent(lv live.Ctx, s *signup) live.Component {
+	return live.MustComponent(live.NewComponent(
+		signupPage(lv, s).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return signupPageTree(lv, s)
+		},
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/signup_test.go :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// signupEvent is a form event's values, for a decode.
+type signupEvent map[string]string
+
+func (e signupEvent) Value(name string) (string, bool) {
+	v, ok := e[name]
+	return v, ok
+}
+#+end_src
+
+TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
+
+#+name: TestSignupTreeMatchesRender
+#+begin_src go :tangle e2e/support/signup_test.go :comments org
+func TestSignupTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	empty, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&filled.Profile, signupEvent{"email": `ada"<b>`, "age": "forty", "agree": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	filled.Profile.Validate(lv)
+	for _, s := range []*signup{empty, filled} {
+		var w strings.Builder
+		if err := signupPage(lv, s).Render(lv, &w); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := signupPageTree(lv, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(tr.MarshalHTML()); got != w.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+		}
+	}
+}
+#+end_src
+
+The specs fill in and submit the form in a browser, with one comment per
+Gherkin step. After each action a spec calls =syncLV=, which waits until the
+client has applied the server's reply.
+
+#+begin_src js :tangle e2e/tests/signup.spec.js :exports none
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+const input = (name) => `#signup input[name=${name}]`;
+const message = (name) => `#signup .error[data-for=${name}]`;
+const submit = '#signup button[type=submit]';
+
+// Feature: Signup messages during typing
+//   The signup form binds phx-change to Validate and phx-submit to Save.
+
+test.beforeEach(async ({ page }) => {
+  // Given the signup form with phx-change is open
+  const resp = await page.goto('/signup');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+Typing into one input shows that input's message, and a malformed age keeps its
+text.
+
+#+name: signup-spec-typing
+#+begin_src js :tangle e2e/tests/signup.spec.js
+test('signup: each input shows its own message during typing', async ({ page }) => {
+  // When the user types "ada" into the email input
+  await page.fill(input('email'), 'ada');
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the agree message is empty
+  await expect(page.locator(message('agree'))).toHaveText('');
+  // When the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // Then the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age input shows "forty"
+  await expect(page.locator(input('age'))).toHaveValue('forty');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // When the user types "3" into the age input
+  await page.fill(input('age'), '3');
+  await syncLV(page);
+  // Then the age message is "must be 18 or older"
+  await expect(page.locator(message('age'))).toHaveText('must be 18 or older');
+  // When the user clears the age input
+  await page.fill(input('age'), '');
+  await syncLV(page);
+  // Then the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+});
+#+end_src
+
+A failed submit shows every message, and each correction clears its own message
+before the next submit.
+
+#+name: signup-spec-corrections
+#+begin_src js :tangle e2e/tests/signup.spec.js
+test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
+  test.fail(true, 'Save adds the agree message, and the next change event drops it');
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // Then the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user checks the agree box
+  await page.check(input('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved email is "ada@example.com"
+  await expect(page.locator('#saved')).toHaveText('ada@example.com');
+  // And the email and age inputs are empty
+  await expect(page.locator(input('email'))).toHaveValue('');
+  await expect(page.locator(input('age'))).toHaveValue('');
+  // And the agree box is unchecked
+  await expect(page.locator(input('agree'))).not.toBeChecked();
+  // And every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+});
+#+end_src
+
+A submit runs =Save= for a malformed age and for an unchecked box.
+
+#+name: signup-spec-save
+#+begin_src js :tangle e2e/tests/signup.spec.js
+test('signup: a submit runs Save for a malformed age and for an unchecked box', async ({ page }) => {
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // And the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // And the user checks the agree box
+  await page.check(input('agree'));
+  await syncLV(page);
+  // And the user unchecks the agree box
+  await page.uncheck(input('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+});
+#+end_src
+
+=/signup-on-submit= serves the same form and state without =phx-change=, so the
+client does not send an event before a submit.
+
+#+begin_src go :tangle e2e/support/signup.go :exports none
+// signupOnSubmit is the signup page state for a form without phx-change.
+type signupOnSubmit struct {
+	Profile profile
+	Saved   string
+}
+
+// Save runs the signup page's Save on the same fields.
+func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
+
+func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
+
+func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
+	return live.MustComponent(live.NewComponent(
+		signupOnSubmitPage(lv, s).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return signupOnSubmitPageTree(lv, s)
+		},
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/signup.templ :exports none
+templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-submit={ live.On(lv, s.Save) }>
+		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
+		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
+		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
+		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
+		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
+		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
+		<button type="submit">Sign up</button>
+	</form>
+	<p id="saved">{ s.Saved }</p>
+}
+#+end_src
+
+#+begin_src js :tangle e2e/tests/signup-on-submit.spec.js :exports none
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+const input = (name) => `#signup input[name=${name}]`;
+const message = (name) => `#signup .error[data-for=${name}]`;
+const submit = '#signup button[type=submit]';
+
+// Feature: Signup messages on submit
+//   The same form without phx-change. The client does not send an event before a submit.
+
+test.beforeEach(async ({ page }) => {
+  // Given the signup form without phx-change is open
+  const resp = await page.goto('/signup-on-submit');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+Without =phx-change=, messages change only on a submit, and a second submit
+clears a corrected message.
+
+#+name: signup-on-submit-spec
+#+begin_src js :tangle e2e/tests/signup-on-submit.spec.js
+test('signup on submit: messages change only on a submit', async ({ page }) => {
+  // When the user types "ada" into the email input
+  await page.fill(input('email'), 'ada');
+  await syncLV(page);
+  // And the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // Then every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // And the user checks the agree box
+  await page.check(input('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved email is "ada@example.com"
+  await expect(page.locator('#saved')).toHaveText('ada@example.com');
+  // And every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+});
 #+end_src

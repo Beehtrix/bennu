@@ -156,3 +156,8 @@
 - *A form handler's entry decodes the form from the event by its struct tags.*
   - Decided on reflection for the decode: a benchmark put a cached plan 8
     percent behind generated code.
+
+* 2026-09-15
+- *A signup form spec.*
+  - Decided that =Decode= skips an input the client marks unused and sends empty.
+  - Decided that a submit handler runs on every submit, parsed or not, as in Phoenix.

@@ -1,0 +1,52 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    an untouched empty number is skipped
+  age: |-
+
+  unused: |-
+    yes
+  want: |-
+    30
+  message: |-
+
+- name: |-
+    an emptied number does not parse
+  age: |-
+
+  unused: |-
+
+  want: |-
+    30
+  message: |-
+    must be a whole number
+- name: |-
+    untouched text that does not parse is reported
+  age: |-
+    forty
+  unused: |-
+    yes
+  want: |-
+    30
+  message: |-
+    must be a whole number
+- name: |-
+    untouched text that parses is decoded
+  age: |-
+    42
+  unused: |-
+    yes
+  want: |-
+    42
+  message: |-
+
+- name: |-
+    used text that parses is decoded
+  age: |-
+    42
+  unused: |-
+
+  want: |-
+    42
+  message: |-
+
