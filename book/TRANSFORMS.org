@@ -1,0 +1,313 @@
+* Template transforms
+:PROPERTIES:
+:CUSTOM_ID: transforms
+:END:
+
+A transform rewrites a template's syntax tree after livegen parses the template
+and before it generates code. =Generate= hands one tree to templ's generator and
+to the tree builder, so a transform changes the dead render and the live tree in
+the same way.
+
+** The pipeline
+:PROPERTIES:
+:CUSTOM_ID: transform-pipeline
+:END:
+
+A =Transform= changes the template AST in place. It has a callback, containing the
+transformation, and a name, used for error reporting. You apply a transform by
+calling its =Apply= method.
+
+#+begin_src go :tangle transform/transform.go :exports none
+// Package transform rewrites parsed templates before livegen generates code.
+package transform
+
+import (
+	"fmt"
+
+	parser "github.com/a-h/templ/parser/v2"
+)
+#+end_src
+
+#+name: transform-type
+#+begin_src go :tangle transform/transform.go
+// RewriteFn rewrites a parsed template file in place.
+type RewriteFn func(tf *parser.TemplateFile) error
+
+// Transform is one named rewrite of a template before generation.
+type Transform struct {
+	name      string
+	rewriteFn RewriteFn
+}
+
+func newTransform(name string, rewriteFn RewriteFn) Transform {
+	return Transform{name: name, rewriteFn: rewriteFn}
+}
+
+// Apply rewrites the file, and names the transform in an error.
+func (t Transform) Apply(tf *parser.TemplateFile) error {
+	if err := t.rewriteFn(tf); err != nil {
+		return fmt.Errorf("transform %s: %w", t.name, err)
+	}
+	return nil
+}
+#+end_src
+
+=Pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
+function, so a caller cannot change the list at run time.
+
+#+name: transform-pipeline
+#+begin_src go :tangle transform/transform.go
+// Pipeline returns every transform, in the order ApplyAll applies them.
+func Pipeline() []Transform {
+	return []Transform{CheckboxHiddenInput()}
+}
+
+// ApplyAll applies every transform in the pipeline to the file.
+func ApplyAll(tf *parser.TemplateFile) error {
+	for _, t := range Pipeline() {
+		if err := t.Apply(tf); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+#+end_src
+
+Each transform builds its own visitor from templ's =parser/v2/visitor= package
+and walks the file once, so two transforms do not share an override. A
+visitor's default functions walk a node's children. An override may change its
+node, and the node's children, before it calls the replaced default. The
+default reads the children at the start of its loop, so the walk visits the new
+children too.
+
+livegen applies the pipeline to every template, and the next table checks the
+tree of a transformed template.
+
+#+begin_src go :tangle generator/transform_test.go :exports none
+package generator_test
+
+import "testing"
+#+end_src
+
+#+name: transforms-scenarios
+#+header: :tangle generator/testdata/scenarios/transforms.yaml
+| name                                        | template                                                         | want                                                                                               |
+|---------------------------------------------+------------------------------------------------------------------+----------------------------------------------------------------------------------------------------|
+| the tree has the hidden input of a checkbox | ~templ p(lv live.Ctx) { <input type="checkbox" name="agree"/> }~ | ~"<input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\">"~ |
+
+TestGenerateAppliesTheTransforms checks that each row's tree has the transformed markup.
+
+#+name: TestGenerateAppliesTheTransforms
+#+begin_src go :tangle generator/transform_test.go :comments org
+func TestGenerateAppliesTheTransforms(t *testing.T) {
+	runScenarios(t, "transforms", func(t *testing.T, c scenario) {
+		out, err := livegen(t, c.Template)
+		checkGenerated(t, c, withoutDirectives(out), err)
+	})
+}
+#+end_src
+
+#+begin_src go :tangle transform/helpers_test.go :exports none
+package transform_test
+
+import (
+	"strings"
+	"testing"
+
+	parser "github.com/a-h/templ/parser/v2"
+)
+
+// transformCase is a row of a transform's table.
+type transformCase struct{ Name, Template, Want string }
+
+// parse parses the template as the only declaration of a file.
+func parse(t *testing.T, template string) *parser.TemplateFile {
+	t.Helper()
+	tf, err := parser.ParseString("package p\n\n" + template + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tf
+}
+
+// format is the file as templ's formatter writes it.
+func format(t *testing.T, tf *parser.TemplateFile) string {
+	t.Helper()
+	var b strings.Builder
+	if err := tf.Write(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+#+end_src
+
+** A hidden input before each checkbox
+:PROPERTIES:
+:CUSTOM_ID: checkbox-hidden-input
+:END:
+
+A browser leaves an unchecked checkbox out of the form's data, and the client
+adds an =_unused_= marker only for a field that it can find there. The signup form
+in [[#forms][Forms]] has an email input, an age input, and a box for the Terms of Use. The
+user types an email and leaves the checkbox alone, so the change event has the
+email and the age, and it does not have =agree= or a marker for it. =Used("agree")=
+then returns true, and a =Validate= rule on the box adds its validation error, so
+"must be accepted" shows under an untouched box.
+
+A hidden input with the box's name and the value =false= puts =agree= into the
+form data on every event. The client marks it unused until the user changes the
+box or submits the form, and =Values= keeps a checked box's =on= over the hidden
+=false=, since it keeps the last value of a repeated key.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix's core =input= component renders the same hidden
+input before each checkbox, so a Phoenix template gets it by calling the
+component. livetempl adds it with this transform, so a template writes a plain
+checkbox.
+#+end_aside
+
+The transform matches an =<input>= element with the constant attributes
+=type="checkbox"= and =name=, among a template's nodes or an element's children.
+It leaves a checkbox as written when a hidden input with the same name comes
+right before it, or when its name is an expression. A checkbox directly in an
+=if=, =for= or =switch= body keeps its markup, since livegen rejects those nodes
+for now.
+
+Each row of the next table gives a template and its transformed version, =want=.
+
+#+name: checkbox-hidden-input-scenarios
+#+header: :tangle transform/testdata/scenarios/checkbox_hidden_input.yaml
+| name                                                             | template                                                                                   | want                                                                                                                                                                         |
+|------------------------------------------------------------------+--------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| a checkbox gets a hidden input before it                         | ~templ p() { <input type="checkbox" name="agree"/> }~                                      | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~                                                                       |
+| a checkbox inside a label gets its hidden input inside the label | ~templ p() { <label><input type="checkbox" name="agree"/> I agree</label> }~               | ~templ p() { <label><input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> I agree</label> }~                                               |
+| each checkbox gets its own hidden input                          | ~templ p() { <div><input type="checkbox" name="a"/><input type="checkbox" name="b"/></div> }~ | ~templ p() { <div><input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/><input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/></div> }~ |
+| a checkbox after its hidden input stays as written               | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~ | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~                                                         |
+| a checkbox with an expression name stays as written              | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                                                                                                  |
+| a checkbox without a name stays as written                       | ~templ p() { <input type="checkbox"/> }~                                                   | ~templ p() { <input type="checkbox"/> }~                                                                                                                                     |
+| a text input stays as written                                    | ~templ p() { <input type="text" name="email"/> }~                                          | ~templ p() { <input type="text" name="email"/> }~                                                                                                                            |
+
+Both overrides rewrite a node's children, then call the saved default, which
+visits the new children too.
+
+#+begin_src go :tangle transform/checkbox_hidden_input.go :exports none
+package transform
+
+import (
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
+)
+#+end_src
+
+#+name: checkbox-hidden-input
+#+begin_src go :tangle transform/checkbox_hidden_input.go
+// CheckboxHiddenInput puts a hidden false input before each named checkbox.
+func CheckboxHiddenInput() Transform {
+	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile) error {
+		v := visitor.New()
+		walkTemplate := v.HTMLTemplate
+		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+			n.Children = withHiddenInputs(n.Children)
+			return walkTemplate(n)
+		}
+		walkElement := v.Element
+		v.Element = func(n *parser.Element) error {
+			n.Children = withHiddenInputs(n.Children)
+			return walkElement(n)
+		}
+		return tf.Visit(v)
+	})
+}
+#+end_src
+
+=withHiddenInputs= copies the nodes, and adds a hidden input before each
+checkbox that does not follow one with its name.
+
+#+name: checkbox-hidden-input-nodes
+#+begin_src go :tangle transform/checkbox_hidden_input.go
+// withHiddenInputs is the nodes with a hidden input before each checkbox lacking one.
+func withHiddenInputs(nodes []parser.Node) []parser.Node {
+	out := make([]parser.Node, 0, len(nodes))
+	for _, n := range nodes {
+		if name, ok := checkboxName(n); ok && !followsHiddenInput(out, name) {
+			out = append(out, hiddenInput(name))
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// checkboxName is the constant name of an input with the constant type checkbox.
+func checkboxName(n parser.Node) (string, bool) {
+	e, ok := n.(*parser.Element)
+	if !ok || e.Name != "input" || constantAttribute(e, "type") != "checkbox" {
+		return "", false
+	}
+	name := constantAttribute(e, "name")
+	return name, name != ""
+}
+
+// followsHiddenInput reports whether the nodes end in a hidden input for the name.
+func followsHiddenInput(nodes []parser.Node, name string) bool {
+	for i := len(nodes) - 1; i >= 0; i-- {
+		if _, ok := nodes[i].(*parser.Whitespace); ok {
+			continue
+		}
+		e, ok := nodes[i].(*parser.Element)
+		return ok && e.Name == "input" && constantAttribute(e, "type") == "hidden" && constantAttribute(e, "name") == name
+	}
+	return false
+}
+
+// constantAttribute is the element's constant attribute value, or empty without one.
+func constantAttribute(e *parser.Element, key string) string {
+	for _, a := range e.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+// hiddenInput is an input that sends false under the name.
+func hiddenInput(name string) *parser.Element {
+	return &parser.Element{
+		Name: "input",
+		Attributes: []parser.Attribute{
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: "false"},
+		},
+	}
+}
+#+end_src
+
+#+begin_src go :tangle transform/checkbox_hidden_input_test.go :exports none
+package transform_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/transform"
+)
+#+end_src
+
+TestCheckboxHiddenInput checks each row's transformed template against its wanted template.
+
+#+name: TestCheckboxHiddenInput
+#+begin_src go :tangle transform/checkbox_hidden_input_test.go :comments org
+func TestCheckboxHiddenInput(t *testing.T) {
+	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			tf := parse(t, c.Template)
+			if err := transform.CheckboxHiddenInput().Apply(tf); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
+				t.Errorf("transformed to\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+#+end_src

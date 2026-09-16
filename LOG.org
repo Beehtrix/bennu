@@ -161,3 +161,5 @@
 - *A signup form spec.*
   - Decided that =Decode= skips an input the client marks unused and sends empty.
   - Decided that a submit handler runs on every submit, parsed or not, as in Phoenix.
+  - Template transform adds a hidden input before each checkbox.
+  - Decided that =Values= keeps the last value of a repeated key, like Plug.

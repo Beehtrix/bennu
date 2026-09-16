@@ -101,7 +101,7 @@ func packageTemplates(dir string) map[string]liveTempl {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
 			continue
 		}
-		tf, err := parser.Parse(filepath.Join(dir, entry.Name()))
+		tf, err := parseTemplate(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			continue
 		}

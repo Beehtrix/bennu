@@ -71,7 +71,8 @@ templ signupPage(lv live.Ctx, s *signup) {
 =phx-change= runs =Validate=, a method of the form struct. =phx-submit= runs
 =Save=, a method of the page state, and =for= names the decode target of
 =Save='s event. The template renders each input with its text from the form,
-and the input's message in the span beside it.
+and the input's message in the span beside it. livegen puts a hidden input
+before the checkbox (see [[#checkbox-hidden-input][A hidden input before each checkbox]]).
 
 That's the happy path. What happens when the server cannot decode a field? For
 example, let's say the user types "foo" into an int field?
@@ -80,6 +81,8 @@ The =phx-change= handler still gets called, but a call to the =Parsed= method on
 form struct will return =false=. You can call the =Malformed= method, passing it an
 input's name, to see whether the server was unable to decode this particular
 field.
+
+XXX: It is not the simplest validation example.
 
 #+caption: The form's validation and the page's save.
 #+name: signup-handlers
@@ -92,14 +95,14 @@ func (p *profile) Validate(lv live.Ctx) {
 	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
 		p.AddError("age", "must be 18 or older")
 	}
+	if p.Used("agree") && !p.Agree {
+		p.AddError("agree", "must be accepted")
+	}
 }
 
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
 	s.Profile.Validate(lv)
-	if !s.Profile.Agree {
-		s.Profile.AddError("agree", "must be accepted")
-	}
 	if !s.Profile.Valid() {
 		return
 	}
@@ -110,8 +113,7 @@ func (s *signup) Save(lv live.Ctx) {
 
 =Validate= checks each used input, and skips the age rule for a malformed age,
 since the field still holds its old value. =Save= runs the same checks on
-submit, adds one for the checkbox, and saves only a valid form. It does not
-call =Parsed=: a malformed field has a message, so =Valid= returns false too.
+submit and saves only a valid form. It does not call =Parsed=: a malformed field has a message, so =Valid= returns false too.
 =Parsed= is for a handler that uses the values without judging them. The specs
 in [[#signup-example][The signup example]] run this form in a browser.
 
@@ -131,8 +133,14 @@ has not edited, which Phoenix reads to decide whether to display a field's
 message. A page can also render its own hidden inputs, usually a CSRF token.
 Both start with =_=. The decoder keeps every key, the form reads the markers
 for =Used=, and no struct tag names a hidden input, so the fill ignores it. For
-a repeated name the decoder takes the first value, which covers every input
-except checkbox groups and multiple selects.
+a repeated name the decoder keeps the last value, so a checked box's value
+replaces the =false= of the hidden input before it. Checkbox groups and multiple
+selects send every value, and the decoder does not support them yet.
+
+#+begin_aside
+*Phoenix vs livetempl:* Plug decodes a repeated key to its last value, and
+livetempl's decoder keeps the last value too.
+#+end_aside
 
 Under =meta=, the client sends the event's data from outside the form's inputs
 (see [[file:implementation/STATE.org::#translation][Frames and messages]]). For a =phx-value-id= attribute on the
@@ -142,11 +150,11 @@ input in =meta=, under =_target=. =messageOf= copies each entry of =meta= into
 the =ClientEvent='s values. When =meta= and the query string have the same key,
 =messageOf= uses the value from =meta=.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix decodes a form event's query string into params
 and merges =meta= into them with =Map.merge=, so when both have the same key, the
 handler gets the value from =meta=. livetempl merges in the same order.
-#+end_quote
+#+end_aside
 
 #+begin_src go :tangle form/values.go :exports none
 // Package form contains types and helpers for handling web forms.
@@ -160,7 +168,7 @@ import (
 
 #+name: form-values
 #+begin_src go :tangle form/values.go
-// Values reads a form event's payload into its keys' first values.
+// Values reads a form event's payload into its keys' last values.
 func Values(encoded string) (map[string]string, error) {
 	form, err := url.ParseQuery(encoded)
 	if err != nil {
@@ -169,7 +177,7 @@ func Values(encoded string) (map[string]string, error) {
 	values := make(map[string]string, len(form))
 	for name, texts := range form {
 		if len(texts) > 0 {
-			values[name] = texts[0]
+			values[name] = texts[len(texts)-1]
 		}
 	}
 	return values, nil
@@ -504,8 +512,9 @@ func readPlan(t reflect.Type) (plan, error) {
 #+end_src
 
 A bool field is a checkbox, and =decode= sets it on every event: to true when
-the client sent the input as =on= or =true=, and to false otherwise, since a
-browser omits an unchecked box. A field of any other kind keeps its value, and
+the client sent the input as =on= or =true=, and to false otherwise: the client
+sends an unchecked box's hidden =false=, or nothing for a box without a hidden
+input. A field of any other kind keeps its value, and
 =decode= does not record a message, when the client did not send the input, or
 sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
 as the field's kind and stores the value in the field. For a malformed text,
@@ -734,17 +743,17 @@ import (
 )
 #+end_src
 
-TestValuesKeepsTheFirstValueOfEachKey checks the decoder keeps markers and
-hidden inputs.
+TestValuesKeepsTheLastValueOfEachKey checks the decoder keeps markers, hidden inputs and
+each key's last value.
 
-#+name: TestValuesKeepsTheFirstValueOfEachKey
+#+name: TestValuesKeepsTheLastValueOfEachKey
 #+begin_src go :tangle form/values_test.go :comments org
-func TestValuesKeepsTheFirstValueOfEachKey(t *testing.T) {
-	values, err := form.Values("name=Ada&name=Bob&_unused_age=&_csrf_token=x")
+func TestValuesKeepsTheLastValueOfEachKey(t *testing.T) {
+	values, err := form.Values("agree=false&agree=on&_unused_age=&_csrf_token=x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if values["name"] != "Ada" || values["_csrf_token"] != "x" {
+	if values["agree"] != "on" || values["_csrf_token"] != "x" {
 		t.Fatalf("values %v", values)
 	}
 	if _, marked := values[form.UnusedKey("age")]; !marked {
@@ -871,6 +880,7 @@ const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
 const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
 const message = (name) => `#signup .error[data-for=${name}]`;
 const submit = '#signup button[type=submit]';
 
@@ -935,7 +945,6 @@ before the next submit.
 #+name: signup-spec-corrections
 #+begin_src js :tangle e2e/tests/signup.spec.js
 test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
-  test.fail(true, 'Save adds the agree message, and the next change event drops it');
   // When the user clicks "Sign up"
   await page.click(submit);
   await syncLV(page);
@@ -964,7 +973,7 @@ test('signup: a failed submit shows every message, and each correction clears it
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // When the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);
@@ -975,7 +984,7 @@ test('signup: a failed submit shows every message, and each correction clears it
   await expect(page.locator(input('email'))).toHaveValue('');
   await expect(page.locator(input('age'))).toHaveValue('');
   // And the agree box is unchecked
-  await expect(page.locator(input('agree'))).not.toBeChecked();
+  await expect(page.locator(checkbox('agree'))).not.toBeChecked();
   // And every message is empty
   for (const name of ['email', 'age', 'agree']) {
     await expect(page.locator(message(name))).toHaveText('');
@@ -1007,10 +1016,10 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await page.fill(input('age'), '30');
   await syncLV(page);
   // And the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user unchecks the agree box
-  await page.uncheck(input('agree'));
+  await page.uncheck(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);
@@ -1069,6 +1078,7 @@ const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
 const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
 const message = (name) => `#signup .error[data-for=${name}]`;
 const submit = '#signup button[type=submit]';
 
@@ -1132,7 +1142,7 @@ test('signup on submit: messages change only on a submit', async ({ page }) => {
   await page.fill(input('age'), '30');
   await syncLV(page);
   // And the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);

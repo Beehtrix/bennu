@@ -33,14 +33,14 @@ func (p *profile) Validate(lv live.Ctx) {
 	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
 		p.AddError("age", "must be 18 or older")
 	}
+	if p.Used("agree") && !p.Agree {
+		p.AddError("agree", "must be accepted")
+	}
 }
 
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
 	s.Profile.Validate(lv)
-	if !s.Profile.Agree {
-		s.Profile.AddError("agree", "must be accepted")
-	}
 	if !s.Profile.Valid() {
 		return
 	}

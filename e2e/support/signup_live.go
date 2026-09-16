@@ -9,7 +9,7 @@ import (
 )
 
 func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
+	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
 	t_g1.Set(0, tree.Text(/*line e2e/support/signup.templ:8:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:13:127*/))
 	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Validate)/*line e2e/support/signup_live.go:14:135*/))
 	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:112*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:15:124*/))
@@ -45,7 +45,7 @@ func (s *signup) DispatchTable() live.DispatchTable {
 }
 
 func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
+	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
 	t_g1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:49:128*/))
 	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:50:124*/))
 	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:51:128*/))

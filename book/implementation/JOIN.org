@@ -1213,11 +1213,11 @@ The statics are raw markup. encoding/json escapes angle brackets by default,
 and any JSON parser restores them, so the escape changes no meaning. The
 encoder turns the escaping off, and the statics go out as written.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix's JSON encoder writes the statics' markup with
 its angle brackets unescaped. livetempl's encoder turns encoding/json's HTML
 escaping off, so both write the same bytes.
-#+end_quote
+#+end_aside
 
 #+begin_src go :tangle wire/wire.go :exports none
 package wire

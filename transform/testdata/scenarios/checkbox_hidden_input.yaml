@@ -1,0 +1,44 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a checkbox gets a hidden input before it
+  template: |-
+    templ p() { <input type="checkbox" name="agree"/> }
+  want: |-
+    templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }
+- name: |-
+    a checkbox inside a label gets its hidden input inside the label
+  template: |-
+    templ p() { <label><input type="checkbox" name="agree"/> I agree</label> }
+  want: |-
+    templ p() { <label><input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> I agree</label> }
+- name: |-
+    each checkbox gets its own hidden input
+  template: |-
+    templ p() { <div><input type="checkbox" name="a"/><input type="checkbox" name="b"/></div> }
+  want: |-
+    templ p() { <div><input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/><input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/></div> }
+- name: |-
+    a checkbox after its hidden input stays as written
+  template: |-
+    templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }
+  want: |-
+    templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }
+- name: |-
+    a checkbox with an expression name stays as written
+  template: |-
+    templ p(n string) { <input type="checkbox" name={ n }/> }
+  want: |-
+    templ p(n string) { <input type="checkbox" name={ n }/> }
+- name: |-
+    a checkbox without a name stays as written
+  template: |-
+    templ p() { <input type="checkbox"/> }
+  want: |-
+    templ p() { <input type="checkbox"/> }
+- name: |-
+    a text input stays as written
+  template: |-
+    templ p() { <input type="text" name="email"/> }
+  want: |-
+    templ p() { <input type="text" name="email"/> }

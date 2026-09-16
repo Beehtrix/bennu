@@ -584,8 +584,8 @@ func pageID(path string) string {
 }
 #+end_src
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix's static token carries what the static render
 computed, the =assign_new= keys and the flash, for the first connected mount.
 livetempl's carries the page's path and nothing else yet; the join verifies it and binds it to the session token.
-#+end_quote
+#+end_aside

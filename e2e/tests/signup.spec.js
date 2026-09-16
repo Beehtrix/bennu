@@ -4,6 +4,7 @@ const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
 const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
 const message = (name) => `#signup .error[data-for=${name}]`;
 const submit = '#signup button[type=submit]';
 
@@ -56,7 +57,6 @@ test('signup: each input shows its own message during typing', async ({ page }) 
 });
 
 test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
-  test.fail(true, 'Save adds the agree message, and the next change event drops it');
   // When the user clicks "Sign up"
   await page.click(submit);
   await syncLV(page);
@@ -85,7 +85,7 @@ test('signup: a failed submit shows every message, and each correction clears it
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // When the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);
@@ -96,7 +96,7 @@ test('signup: a failed submit shows every message, and each correction clears it
   await expect(page.locator(input('email'))).toHaveValue('');
   await expect(page.locator(input('age'))).toHaveValue('');
   // And the agree box is unchecked
-  await expect(page.locator(input('agree'))).not.toBeChecked();
+  await expect(page.locator(checkbox('agree'))).not.toBeChecked();
   // And every message is empty
   for (const name of ['email', 'age', 'agree']) {
     await expect(page.locator(message(name))).toHaveText('');
@@ -123,10 +123,10 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await page.fill(input('age'), '30');
   await syncLV(page);
   // And the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user unchecks the agree box
-  await page.uncheck(input('agree'));
+  await page.uncheck(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);

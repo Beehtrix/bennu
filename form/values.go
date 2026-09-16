@@ -8,7 +8,7 @@ import (
 	"net/url"
 )
 
-// Values reads a form event's payload into its keys' first values.
+// Values reads a form event's payload into its keys' last values.
 func Values(encoded string) (map[string]string, error) {
 	form, err := url.ParseQuery(encoded)
 	if err != nil {
@@ -17,7 +17,7 @@ func Values(encoded string) (map[string]string, error) {
 	values := make(map[string]string, len(form))
 	for name, texts := range form {
 		if len(texts) > 0 {
-			values[name] = texts[0]
+			values[name] = texts[len(texts)-1]
 		}
 	}
 	return values, nil

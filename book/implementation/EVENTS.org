@@ -88,10 +88,10 @@ crashes the page process (not the entire server, mind you:).
 A render whose statics differ from the last one is not an error: the change is
 the whole tree, and the client replaces what it cached.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix crashes the LiveView process when an event
 reaches no handler, and the client rejoins. livetempl does the same.
-#+end_quote
+#+end_aside
 
 #+name: interp-event
 #+begin_src go :tangle interpreter/interpreter.go

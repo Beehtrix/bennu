@@ -4,6 +4,7 @@ const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
 const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
 const message = (name) => `#signup .error[data-for=${name}]`;
 const submit = '#signup button[type=submit]';
 
@@ -61,7 +62,7 @@ test('signup on submit: messages change only on a submit', async ({ page }) => {
   await page.fill(input('age'), '30');
   await syncLV(page);
   // And the user checks the agree box
-  await page.check(input('agree'));
+  await page.check(checkbox('agree'));
   await syncLV(page);
   // And the user clicks "Sign up"
   await page.click(submit);

@@ -6,6 +6,7 @@
 #+INCLUDE: "book/GUIDES_TOC.org"
 #+INCLUDE: "book/IMPLEMENTATION.org"
 #+INCLUDE: "book/GENERATION.org"
+#+INCLUDE: "book/TRANSFORMS.org"
 #+INCLUDE: "book/PKG.org"
 #+INCLUDE: "book/CONFORMANCE.org"
 #+INCLUDE: "book/VOCABULARY.org"

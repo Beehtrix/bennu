@@ -46,13 +46,13 @@ react faster to user events as there is less work to be done and less data to be
 sent compared to stateless requests that have to authenticate, decode, load, and
 encode data on every request.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix runs each LiveView in its own BEAM
 process. livetempl runs each live page on an execution engine
 of goroutines and channels; an Ergo actors engine is planned. Either way, one browser tab maps to one isolated
 live page process, and a crash in one page never affects another. See
 [[TODO][Error handling]].
-#+end_quote
+#+end_aside
 
 ** Example
 :PROPERTIES:
@@ -146,13 +146,13 @@ meaning there is no additional reply sent to the browser, only that a new
 version of the page is rendered. livetempl then computes diffs and sends them to
 the client.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix expresses these pieces as callbacks on one module
 (=render/1=, =mount/3=, =handle_event/3=) with an immutable socket threaded through
 them. livetempl splits them across a templ template, a mount closure, and plain
 methods on a mutable state struct. There is no socket value to return: the state
 struct IS the state, and the method having run is the "noreply".
-#+end_quote
+#+end_aside
 
 Now we are ready to render our live page. You can serve it directly from a
 standard =http.ServeMux=:
@@ -213,12 +213,12 @@ Because of this, the JavaScript client will connect over WebSockets to
 page process. Mount runs on the HTTP GET, again on the WebSocket join, and again
 on every reconnect; tab state lives only as long as the socket.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* in Phoenix, =mix phx.new= generates an =assets/js/app.js= that
 builds the LiveSocket and passes a CSRF token in its params. livetempl's default
 layout emits the boot script itself, and the client bundles are unmodified npm
 builds embedded in the binary.
-#+end_quote
+#+end_aside
 
 ** Parameters and session
 :PROPERTIES:
@@ -313,13 +313,13 @@ func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
 }
 #+end_src
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix separates URL parameters and the signed session
 store into two distinct =mount/3= arguments, and ships authentication generators
 (=mix phx.gen.auth=). livetempl hands the mount the URL's values and a signed
 session map, and leaves cookies and headers to the middleware in front of the
 handler, with whatever library the application already uses.
-#+end_quote
+#+end_aside
 
 Most times, in practice, you will use both:
 

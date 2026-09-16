@@ -80,14 +80,14 @@ HMAC-SHA256 over the first two parts. An encoding failure is an error, and the
 handler answers it with a 500, as it answers a failed mount. The client stores
 the result and treats it as opaque.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* =Phoenix.Token= signs an Erlang term with a key derived
 from the endpoint's secret and a signing salt, wraps the data with a version
 and the signing time, and rejects a token older than two weeks. livetempl's
 =token= package signs JSON with the App secret as it is and keeps the rest:
 the same three parts on the wire, the same =HS256= header that renders as
 =SFMyNTY=, a version, a signing time, and the two-week limit.
-#+end_quote
+#+end_aside
 
 
 To verify the token, the server recomputes the HMAC over the payload and
@@ -366,13 +366,13 @@ rejects a join whose topic is not the token's page or whose static token is
 another page's, and passes the session token's payload, session included, to the
 socket, which puts them in the join message.
 
-#+begin_quote
+#+begin_aside
 *Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
 topic to be =lv:= followed by that token's id, and requires the static token's
 id to match it; its static token carries the =assign_new= keys and the flash
 for the first connected mount. livetempl runs the same three checks over the
 page's path, and its static token carries that path alone.
-#+end_quote
+#+end_aside
 
 #+name: join-claims
 #+begin_src go :tangle live/socket.go
