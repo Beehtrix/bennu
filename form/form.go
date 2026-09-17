@@ -11,6 +11,11 @@ type Form struct {
 	dirty     bool
 }
 
+// Struct is a struct that embeds Form.
+type Struct interface{ isForm() }
+
+func (Form) isForm() {}
+
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
 	return Form{texts: texts, errs: map[string]string{}}
@@ -49,6 +54,12 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
 
+// Checked reports whether the input arrived as a checked box.
+func (f Form) Checked(name string) bool {
+	text := f.texts[name]
+	return text == "on" || text == "true"
+}
+
 // HasErrors reports whether the form has a validation error.
 func (f Form) HasErrors() bool { return len(f.errs) > 0 }
 
@@ -58,4 +69,18 @@ func (f *Form) AddError(name, msg string) {
 		f.errs = map[string]string{}
 	}
 	f.errs[name] = msg
+}
+
+// setText records the input's text.
+func (f *Form) setText(name, text string) {
+	if f.texts == nil {
+		f.texts = map[string]string{}
+	}
+	f.texts[name] = text
+}
+
+// clearError drops the input's validation error and its parse failure.
+func (f *Form) clearError(name string) {
+	delete(f.errs, name)
+	delete(f.malformed, name)
 }

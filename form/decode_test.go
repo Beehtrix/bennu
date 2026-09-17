@@ -28,6 +28,7 @@ type profile struct {
 	Age   int     `form:"age"`
 	Price float64 `form:"price"`
 	Agree bool    `form:"agree"`
+	Nick  *string `form:"nick"`
 	Notes string
 }
 
@@ -93,6 +94,32 @@ func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 	}
 	if err := form.Decode(profile{}, source{}); err == nil {
 		t.Fatal("a value was decoded")
+	}
+}
+
+// TestDecodeFillsAnOptionalInput checks a pointer field for a well-formed text.
+func TestDecodeFillsAnOptionalInput(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"nick": "ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick == nil || *p.Nick != "ada" {
+		t.Fatalf("the optional field is %v", p.Nick)
+	}
+}
+
+// TestDecodeClearsAnOptionalInput checks nil and no error for an empty input.
+func TestDecodeClearsAnOptionalInput(t *testing.T) {
+	nick := "ada"
+	p := profile{Nick: &nick}
+	if err := form.Decode(&p, source{"nick": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick != nil {
+		t.Fatalf("the optional field kept %q", *p.Nick)
+	}
+	if got := p.Error("nick"); got != "" {
+		t.Fatalf("an empty optional input got %q", got)
 	}
 }
 

@@ -38,13 +38,14 @@ func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields
 
 // fieldPlan is one tagged field, with its index, input name and kind.
 type fieldPlan struct {
-	index int
-	name  string
-	kind  reflect.Kind
+	index   int
+	name    string
+	kind    reflect.Kind
+	pointer bool
 }
 
-func newFieldPlan(index int, name string, kind reflect.Kind) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind}
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
 }
 
 var (
@@ -79,9 +80,13 @@ func readPlan(t reflect.Type) (plan, error) {
 		if name == "" {
 			continue
 		}
-		switch f.Type.Kind() {
+		ft, pointer := f.Type, false
+		if ft.Kind() == reflect.Pointer {
+			ft, pointer = ft.Elem(), true
+		}
+		switch ft.Kind() {
 		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
-			fields = append(fields, newFieldPlan(i, name, f.Type.Kind()))
+			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
 		default:
 			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
 		}
@@ -102,15 +107,27 @@ func (pl plan) decode(v reflect.Value, src source) {
 		}
 		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
 		field := v.Field(fp.index)
-		if fp.kind == reflect.Bool {
+		if fp.kind == reflect.Bool && !fp.pointer {
 			field.SetBool(sent && (text == "on" || text == "true"))
 			continue
 		}
 		if !sent || (unused[fp.name] && text == "") {
 			continue
 		}
-		if msg := set(field, fp.kind, text); msg != "" {
+		if fp.pointer && text == "" {
+			field.Set(reflect.Zero(field.Type()))
+			continue
+		}
+		target := field
+		if fp.pointer {
+			target = reflect.New(field.Type().Elem()).Elem()
+		}
+		if msg := set(target, fp.kind, text); msg != "" {
 			errs[fp.name] = msg
+			continue
+		}
+		if fp.pointer {
+			field.Set(target.Addr())
 		}
 	}
 	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
@@ -133,6 +150,8 @@ func set(field reflect.Value, kind reflect.Kind, text string) string {
 			return "must be a number"
 		}
 		field.SetFloat(x)
+	case reflect.Bool:
+		field.SetBool(text == "on" || text == "true")
 	}
 	return ""
 }

@@ -1,0 +1,24 @@
+// Sketch of the target syntax. livegen does not support it yet.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ signupPage(lv live.Ctx, s *signup) {
+	<form id="signup" for={ s.Profile } phx-change={ s.Profile.Changed(lv) } phx-submit={ s.Save(lv) }>
+		<label>Name <input name="name" value={ s.Profile.Name }/></label>
+		<span class="error" data-for="name">{ s.Profile.Error("name") }</span>
+		<label>Email <input name="email" value={ s.Profile.Email }/></label>
+		<span class="error" data-for="email">{ s.Profile.Error("email") }</span>
+		<label>Age <input name="age" value={ s.Profile.Age }/></label>
+		<span class="error" data-for="age">{ s.Profile.Error("age") }</span>
+		<label>Children <input name="children" value={ s.Profile.Children }/></label>
+		<span class="error" data-for="children">{ s.Profile.Error("children") }</span>
+		<label>Nickname <input name="nickname" value={ s.Profile.Nickname }/></label>
+		<span class="error" data-for="nickname">{ s.Profile.Error("nickname") }</span>
+		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
+		<span class="error" data-for="agree">{ s.Profile.Error("agree") }</span>
+		<button type="submit">Sign up</button>
+	</form>
+	<p id="saved">{ s.Saved }</p>
+}

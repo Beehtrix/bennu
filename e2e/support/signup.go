@@ -26,7 +26,7 @@ type profile struct {
 }
 
 // Validate checks each used input.
-func (p *profile) Validate(lv live.Ctx) {
+func (p *profile) Validate() {
 	if p.Used("email") && !strings.Contains(p.Email, "@") {
 		p.AddError("email", "must contain @")
 	}
@@ -38,9 +38,11 @@ func (p *profile) Validate(lv live.Ctx) {
 	}
 }
 
+// Changed runs on every change event, after the decode and the rules.
+func (p *profile) Changed(lv live.Ctx) {}
+
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
-	s.Profile.Validate(lv)
 	if s.Profile.HasErrors() {
 		return
 	}

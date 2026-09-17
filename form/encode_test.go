@@ -1,0 +1,129 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+
+// rules is a form that records a call of its own rules.
+type rules struct {
+	form.Form
+
+	Name string `form:"name"`
+	ran  bool
+}
+
+func (r *rules) Validate() { r.ran = true }
+
+// TestNewFillsTheTextsFromTheFields checks every kind, a zero included.
+func TestNewFillsTheTextsFromTheFields(t *testing.T) {
+	p := form.New(profile{Name: "Ada", Age: 0, Price: 9.5, Agree: true})
+	if p.Text("name") != "Ada" || p.Text("age") != "0" || p.Text("price") != "9.5" {
+		t.Fatalf("texts %q, %q and %q", p.Text("name"), p.Text("age"), p.Text("price"))
+	}
+	if !p.Checked("agree") {
+		t.Fatal("the checkbox reads as unchecked")
+	}
+	if p.Dirty() || p.HasErrors() {
+		t.Fatalf("a new form is dirty=%v hasErrors=%v", p.Dirty(), p.HasErrors())
+	}
+}
+
+// TestNewRendersAnOptionalValue checks the text of a set pointer and of nil.
+func TestNewRendersAnOptionalValue(t *testing.T) {
+	nick := "ada"
+	p := form.New(profile{Nick: &nick})
+	if got := p.Text("nick"); got != "ada" {
+		t.Fatalf("the text is %q, want ada", got)
+	}
+	if got := form.New(profile{}).Text("nick"); got != "" {
+		t.Fatalf("a nil field gave %q", got)
+	}
+}
+
+// TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
+func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
+	p := form.New(profile{Name: "Ada"})
+	if err := form.Update(&p, func() { p.Name = "Grace" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("name"); got != "Grace" {
+		t.Fatalf("the text is %q, want Grace", got)
+	}
+}
+
+// TestUpdateKeepsAMalformedText checks another field's text and parse error.
+func TestUpdateKeepsAMalformedText(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "forty", "name": "Ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Name = "Grace" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("age"); got != "forty" {
+		t.Fatalf("the age text is %q, want forty", got)
+	}
+	if !p.Malformed("age") || p.Error("age") == "" {
+		t.Fatalf("age: malformed %v, error %q", p.Malformed("age"), p.Error("age"))
+	}
+}
+
+// TestUpdateDropsTheOldErrorOfAChangedField checks the text and the cleared error.
+func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "forty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Age = 30 }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("age") != "" || p.Text("age") != "30" {
+		t.Fatalf("age: error %q, text %q", p.Error("age"), p.Text("age"))
+	}
+	if !p.Parsed() {
+		t.Fatal("the age stayed malformed")
+	}
+}
+
+// TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
+func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "30"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p = profile{} }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Text("name") != "" || p.Text("age") != "" {
+		t.Fatalf("a reset form kept %q and %q", p.Text("name"), p.Text("age"))
+	}
+}
+
+// TestUpdateKeepsAnErrorTheHandlerAdded checks an error added inside the call.
+func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
+	p := form.New(profile{Name: "Ada"})
+	if err := form.Update(&p, func() {
+		p.Name = "Grace"
+		p.AddError("name", "is taken")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Error("name"); got != "is taken" {
+		t.Fatalf("the error is %q, want is taken", got)
+	}
+}
+
+// TestValidateRunsTheStructsRules checks the call of a form's own Validate.
+func TestValidateRunsTheStructsRules(t *testing.T) {
+	var r rules
+	if err := form.Validate(&r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ran {
+		t.Fatal("Validate skipped the struct's rules")
+	}
+}

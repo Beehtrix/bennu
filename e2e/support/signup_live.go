@@ -11,8 +11,8 @@ import (
 func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
 	t_g1.Set(0, tree.Text(/*line e2e/support/signup.templ:8:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:13:127*/))
-	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Validate)/*line e2e/support/signup_live.go:14:135*/))
-	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:112*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:15:124*/))
+	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line e2e/support/signup_live.go:14:134*/))
+	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:111*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:15:124*/))
 	t_g1.Set(3, tree.Text(/*line e2e/support/signup.templ:9:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:16:127*/))
 	t_g1.Set(4, tree.Text(/*line e2e/support/signup.templ:10:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:17:129*/))
 	t_g1.Set(5, tree.Text(/*line e2e/support/signup.templ:11:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:18:126*/))
@@ -27,34 +27,42 @@ func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
 // bind their values and call their methods.
 func (s *signup) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-		"profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {
+		"profile:Changed": func(lv live.Ctx, e_g1 live.Event) error {
 			if err_g1 := form.Decode(&s.Profile, e_g1); err_g1 != nil {
 				return err_g1
 			}
-			s.Profile.Validate(lv)
-			return nil
+			if err_g2 := form.Validate(&s.Profile); err_g2 != nil {
+				return err_g2
+			}
+			return form.Update(&s.Profile, func() {
+				s.Profile.Changed(lv)
+			})
 		},
 		"signup:Save": func(lv live.Ctx, e_g1 live.Event) error {
 			if err_g1 := form.Decode(&s.Profile, e_g1); err_g1 != nil {
 				return err_g1
 			}
-			s.Save(lv)
-			return nil
+			if err_g2 := form.Validate(&s.Profile); err_g2 != nil {
+				return err_g2
+			}
+			return form.Update(&s.Profile, func() {
+				s.Save(lv)
+			})
 		},
 	}
 }
 
 func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*tree.Tree, error) {
 	t_g1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
-	t_g1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:49:128*/))
-	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:50:124*/))
-	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:51:128*/))
-	t_g1.Set(3, tree.Text(/*line e2e/support/signup.templ:23:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:52:129*/))
-	t_g1.Set(4, tree.Text(/*line e2e/support/signup.templ:24:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:53:126*/))
-	t_g1.Set(5, tree.Text(/*line e2e/support/signup.templ:25:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:54:127*/))
-	t_g1.Set(6, tree.If(/*line e2e/support/signup.templ:26:57*/s.Profile.Agree/*line e2e/support/signup_live.go:55:118*/, " checked"))
-	t_g1.Set(7, tree.Text(/*line e2e/support/signup.templ:27:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:56:129*/))
-	t_g1.Set(8, tree.Text(/*line e2e/support/signup.templ:30:18*/s.Saved/*line e2e/support/signup_live.go:57:112*/))
+	t_g1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:57:128*/))
+	t_g1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:58:124*/))
+	t_g1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:59:128*/))
+	t_g1.Set(3, tree.Text(/*line e2e/support/signup.templ:23:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:60:129*/))
+	t_g1.Set(4, tree.Text(/*line e2e/support/signup.templ:24:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:61:126*/))
+	t_g1.Set(5, tree.Text(/*line e2e/support/signup.templ:25:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:62:127*/))
+	t_g1.Set(6, tree.If(/*line e2e/support/signup.templ:26:57*/s.Profile.Agree/*line e2e/support/signup_live.go:63:118*/, " checked"))
+	t_g1.Set(7, tree.Text(/*line e2e/support/signup.templ:27:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:64:129*/))
+	t_g1.Set(8, tree.Text(/*line e2e/support/signup.templ:30:18*/s.Saved/*line e2e/support/signup_live.go:65:112*/))
 	return t_g1, nil
 }
 
@@ -66,8 +74,12 @@ func (s *signupOnSubmit) DispatchTable() live.DispatchTable {
 			if err_g1 := form.Decode(&s.Profile, e_g1); err_g1 != nil {
 				return err_g1
 			}
-			s.Save(lv)
-			return nil
+			if err_g2 := form.Validate(&s.Profile); err_g2 != nil {
+				return err_g2
+			}
+			return form.Update(&s.Profile, func() {
+				s.Save(lv)
+			})
 		},
 	}
 }

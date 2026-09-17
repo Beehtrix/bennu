@@ -33,7 +33,7 @@ func TestSignupTreeMatchesRender(t *testing.T) {
 	if err := form.Decode(&filled.Profile, signupEvent{"email": `ada"<b>`, "age": "forty", "agree": "on"}); err != nil {
 		t.Fatal(err)
 	}
-	filled.Profile.Validate(lv)
+	filled.Profile.Validate()
 	for _, s := range []*signup{empty, filled} {
 		var w strings.Builder
 		if err := signupPage(lv, s).Render(lv, &w); err != nil {

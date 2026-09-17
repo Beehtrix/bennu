@@ -233,15 +233,24 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		}
 		recv = s.param
 	}
+	target := ""
 	if h.fill != "" {
-		errName := sc.fresh("err")
-		g.generate("\t\t\tif %s := form.Decode(&%s.%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
-			errName, recv, h.fill, event, errName, errName)
+		target = recv + "." + h.fill
+		decodeErr, ruleErr := sc.fresh("err"), sc.fresh("err")
+		g.generate("\t\t\tif %s := form.Decode(&%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			decodeErr, target, event, decodeErr, decodeErr)
+		g.generate("\t\t\tif %s := form.Validate(&%s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			ruleErr, target, ruleErr, ruleErr)
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
+	call := fmt.Sprintf("%s.%s(%s)", recv, h.method, strings.Join(args, ", "))
+	if target != "" {
+		g.generate("\t\t\treturn form.Update(&%s, func() {\n\t\t\t\t%s\n\t\t\t})\n", target, call)
+	} else {
+		g.generate("\t\t\t%s\n\t\t\treturn nil\n", call)
+	}
 	for range max(len(steps)-1, 0) {
 		g.generate("\t\t\t}\n")
 	}

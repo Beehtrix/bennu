@@ -5,7 +5,7 @@ package main
 import "github.com/bilus/live-templ/live"
 
 templ signupPage(lv live.Ctx, s *signup) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Validate) } phx-submit={ live.On(lv, s.Save) }>
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>

@@ -55,7 +55,7 @@ import "github.com/bilus/live-templ/live"
 #+name: signup-templ
 #+begin_src go :tangle e2e/support/signup.templ
 templ signupPage(lv live.Ctx, s *signup) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Validate) } phx-submit={ live.On(lv, s.Save) }>
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -88,7 +88,7 @@ XXX: It is not the simplest validation example.
 #+name: signup-handlers
 #+begin_src go :tangle e2e/support/signup.go
 // Validate checks each used input.
-func (p *profile) Validate(lv live.Ctx) {
+func (p *profile) Validate() {
 	if p.Used("email") && !strings.Contains(p.Email, "@") {
 		p.AddError("email", "must contain @")
 	}
@@ -100,9 +100,11 @@ func (p *profile) Validate(lv live.Ctx) {
 	}
 }
 
+// Changed runs on every change event, after the decode and the rules.
+func (p *profile) Changed(lv live.Ctx) {}
+
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
-	s.Profile.Validate(lv)
 	if s.Profile.HasErrors() {
 		return
 	}
@@ -112,8 +114,9 @@ func (s *signup) Save(lv live.Ctx) {
 #+end_src
 
 =Validate= checks each used input, and skips the age rule for a malformed age,
-since the field still holds its old value. =Save= runs the same checks on
-submit and saves only a valid form. It does not call =Parsed=: a malformed field has a validation error, so =HasErrors= returns true too.
+since the field still holds its old value. The entry runs it after the decode,
+on a change and on a submit alike, so =Save= only asks =HasErrors= and saves a
+form without them. It does not call =Parsed=: a malformed field has a validation error, so =HasErrors= returns true too.
 =Parsed= is for a handler that uses the values without judging them. The specs
 in [[#signup-example][The signup example]] run this form in a browser.
 
@@ -221,6 +224,11 @@ type Form struct {
 	dirty     bool
 }
 
+// Struct is a struct that embeds Form.
+type Struct interface{ isForm() }
+
+func (Form) isForm() {}
+
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
 	return Form{texts: texts, errs: map[string]string{}}
@@ -259,6 +267,12 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
 
+// Checked reports whether the input arrived as a checked box.
+func (f Form) Checked(name string) bool {
+	text := f.texts[name]
+	return text == "on" || text == "true"
+}
+
 // HasErrors reports whether the form has a validation error.
 func (f Form) HasErrors() bool { return len(f.errs) > 0 }
 
@@ -268,6 +282,20 @@ func (f *Form) AddError(name, msg string) {
 		f.errs = map[string]string{}
 	}
 	f.errs[name] = msg
+}
+
+// setText records the input's text.
+func (f *Form) setText(name, text string) {
+	if f.texts == nil {
+		f.texts = map[string]string{}
+	}
+	f.texts[name] = text
+}
+
+// clearError drops the input's validation error and its parse failure.
+func (f *Form) clearError(name string) {
+	delete(f.errs, name)
+	delete(f.malformed, name)
 }
 #+end_src
 
@@ -388,6 +416,320 @@ func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 }
 #+end_src
 
+** Writing a form
+:PROPERTIES:
+:CUSTOM_ID: form-write
+:END:
+
+A mount loads a value, and the inputs have to show it. =New= fills a form's
+texts from its tagged fields, so a mount writes =form.New(profile{...})=. A
+struct without that call keeps an empty form, whose inputs render empty, and
+=New(profile{Age: 0})= renders the zero as "0".
+
+Every function below takes the form struct through =Struct=. The marker method
+comes from the embedded =Form=, so a struct without it fails to compile.
+
+#+begin_src go :tangle form/encode.go :exports none
+package form
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+)
+#+end_src
+
+#+name: form-new
+#+begin_src go :tangle form/encode.go
+// New is the value with its texts filled from its tagged fields.
+func New[T Struct](v T) T {
+	rv := reflect.ValueOf(&v).Elem()
+	pl, err := planFor(rv.Type())
+	if err != nil {
+		return v
+	}
+	texts := map[string]string{}
+	for _, fp := range pl.fields {
+		texts[fp.name] = format(rv.Field(fp.index), fp.kind)
+	}
+	rv.Field(pl.form).Set(reflect.ValueOf(Form{texts: texts, errs: map[string]string{}}))
+	return v
+}
+
+// Validate runs the struct's own rules, when it declares any.
+func Validate[T Struct](f *T) error {
+	if rules, ok := any(f).(interface{ Validate() }); ok {
+		rules.Validate()
+	}
+	return nil
+}
+#+end_src
+
+=Update= runs a handler between two reads of the form. It writes the text of
+every field the handler changed, and drops the validation errors those fields
+held before the call, so an error the handler adds during the call stays. A
+handler that replaces the whole form, with =profile{}= or with =New=, gives it
+a texts map of its own, and =Update= leaves those texts alone.
+
+#+name: form-update
+#+begin_src go :tangle form/encode.go
+// Update runs fn, then writes the texts of the fields it changed.
+func Update[T Struct](f *T, fn func()) error {
+	before, err := snapshot(f)
+	if err != nil {
+		return err
+	}
+	fn()
+	return encode(f, before)
+}
+
+// snap is a form's values and validation errors before a handler.
+type snap struct {
+	values map[string]string
+	errs   map[string]string
+	texts  uintptr
+}
+
+// snapshot reads the form's values and its validation errors.
+func snapshot(f any) (snap, error) {
+	rv, pl, err := formPlan(f)
+	if err != nil {
+		return snap{}, err
+	}
+	fm := rv.Field(pl.form).Interface().(Form)
+	s := snap{values: map[string]string{}, errs: map[string]string{}, texts: mapID(fm.texts)}
+	for _, fp := range pl.fields {
+		s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
+		if msg := fm.errs[fp.name]; msg != "" {
+			s.errs[fp.name] = msg
+		}
+	}
+	return s, nil
+}
+
+// encode writes the texts of changed fields and drops their old errors.
+func encode(f any, before snap) error {
+	rv, pl, err := formPlan(f)
+	if err != nil {
+		return err
+	}
+	fm := rv.Field(pl.form).Addr().Interface().(*Form)
+	if mapID(fm.texts) != before.texts {
+		return nil // the handler replaced the whole form, so its texts stand
+	}
+	for _, fp := range pl.fields {
+		text := format(rv.Field(fp.index), fp.kind)
+		if text == before.values[fp.name] {
+			continue
+		}
+		fm.setText(fp.name, text)
+		if _, had := before.errs[fp.name]; had {
+			fm.clearError(fp.name)
+		}
+	}
+	return nil
+}
+
+// mapID tells one texts map from another, and nil from both.
+func mapID(m map[string]string) uintptr { return reflect.ValueOf(m).Pointer() }
+
+// formPlan is the struct behind the pointer, with its plan.
+func formPlan(f any) (reflect.Value, plan, error) {
+	v := reflect.ValueOf(f)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return reflect.Value{}, plan{}, fmt.Errorf("form: want a pointer to a struct, not %T", f)
+	}
+	pl, err := planFor(v.Elem().Type())
+	if err != nil {
+		return reflect.Value{}, plan{}, err
+	}
+	return v.Elem(), pl, nil
+}
+
+// format is the field's value as an input's text.
+func format(v reflect.Value, kind reflect.Kind) string {
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return ""
+		}
+		v = v.Elem()
+	}
+	switch kind {
+	case reflect.String:
+		return v.String()
+	case reflect.Int, reflect.Int64:
+		return strconv.FormatInt(v.Int(), 10)
+	case reflect.Float64:
+		return strconv.FormatFloat(v.Float(), 'f', -1, 64)
+	case reflect.Bool:
+		return strconv.FormatBool(v.Bool())
+	}
+	return ""
+}
+#+end_src
+
+#+begin_src go :tangle form/encode_test.go :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+
+// rules is a form that records a call of its own rules.
+type rules struct {
+	form.Form
+
+	Name string `form:"name"`
+	ran  bool
+}
+
+func (r *rules) Validate() { r.ran = true }
+#+end_src
+
+TestNewFillsTheTextsFromTheFields checks every kind, a zero included.
+
+#+name: TestNewFillsTheTextsFromTheFields
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestNewFillsTheTextsFromTheFields(t *testing.T) {
+	p := form.New(profile{Name: "Ada", Age: 0, Price: 9.5, Agree: true})
+	if p.Text("name") != "Ada" || p.Text("age") != "0" || p.Text("price") != "9.5" {
+		t.Fatalf("texts %q, %q and %q", p.Text("name"), p.Text("age"), p.Text("price"))
+	}
+	if !p.Checked("agree") {
+		t.Fatal("the checkbox reads as unchecked")
+	}
+	if p.Dirty() || p.HasErrors() {
+		t.Fatalf("a new form is dirty=%v hasErrors=%v", p.Dirty(), p.HasErrors())
+	}
+}
+#+end_src
+
+TestNewRendersAnOptionalValue checks the text of a set pointer and of nil.
+
+#+name: TestNewRendersAnOptionalValue
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestNewRendersAnOptionalValue(t *testing.T) {
+	nick := "ada"
+	p := form.New(profile{Nick: &nick})
+	if got := p.Text("nick"); got != "ada" {
+		t.Fatalf("the text is %q, want ada", got)
+	}
+	if got := form.New(profile{}).Text("nick"); got != "" {
+		t.Fatalf("a nil field gave %q", got)
+	}
+}
+#+end_src
+
+TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
+
+#+name: TestUpdateWritesTheTextOfAChangedField
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
+	p := form.New(profile{Name: "Ada"})
+	if err := form.Update(&p, func() { p.Name = "Grace" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("name"); got != "Grace" {
+		t.Fatalf("the text is %q, want Grace", got)
+	}
+}
+#+end_src
+
+TestUpdateKeepsAMalformedText checks another field's text and parse error.
+
+#+name: TestUpdateKeepsAMalformedText
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestUpdateKeepsAMalformedText(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "forty", "name": "Ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Name = "Grace" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("age"); got != "forty" {
+		t.Fatalf("the age text is %q, want forty", got)
+	}
+	if !p.Malformed("age") || p.Error("age") == "" {
+		t.Fatalf("age: malformed %v, error %q", p.Malformed("age"), p.Error("age"))
+	}
+}
+#+end_src
+
+TestUpdateDropsTheOldErrorOfAChangedField checks the text and the cleared error.
+
+#+name: TestUpdateDropsTheOldErrorOfAChangedField
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "forty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Age = 30 }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("age") != "" || p.Text("age") != "30" {
+		t.Fatalf("age: error %q, text %q", p.Error("age"), p.Text("age"))
+	}
+	if !p.Parsed() {
+		t.Fatal("the age stayed malformed")
+	}
+}
+#+end_src
+
+TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
+
+#+name: TestUpdateLeavesAReplacedFormAlone
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "30"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p = profile{} }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Text("name") != "" || p.Text("age") != "" {
+		t.Fatalf("a reset form kept %q and %q", p.Text("name"), p.Text("age"))
+	}
+}
+#+end_src
+
+TestUpdateKeepsAnErrorTheHandlerAdded checks an error added inside the call.
+
+#+name: TestUpdateKeepsAnErrorTheHandlerAdded
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
+	p := form.New(profile{Name: "Ada"})
+	if err := form.Update(&p, func() {
+		p.Name = "Grace"
+		p.AddError("name", "is taken")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Error("name"); got != "is taken" {
+		t.Fatalf("the error is %q, want is taken", got)
+	}
+}
+#+end_src
+
+TestValidateRunsTheStructsRules checks the call of a form's own Validate.
+
+#+name: TestValidateRunsTheStructsRules
+#+begin_src go :tangle form/encode_test.go :comments org
+func TestValidateRunsTheStructsRules(t *testing.T) {
+	var r rules
+	if err := form.Validate(&r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ran {
+		t.Fatal("Validate skipped the struct's rules")
+	}
+}
+#+end_src
+
 ** Filling the form
 :PROPERTIES:
 :CUSTOM_ID: form-fill
@@ -456,13 +798,14 @@ func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields
 
 // fieldPlan is one tagged field, with its index, input name and kind.
 type fieldPlan struct {
-	index int
-	name  string
-	kind  reflect.Kind
+	index   int
+	name    string
+	kind    reflect.Kind
+	pointer bool
 }
 
-func newFieldPlan(index int, name string, kind reflect.Kind) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind}
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
 }
 
 var (
@@ -497,9 +840,13 @@ func readPlan(t reflect.Type) (plan, error) {
 		if name == "" {
 			continue
 		}
-		switch f.Type.Kind() {
+		ft, pointer := f.Type, false
+		if ft.Kind() == reflect.Pointer {
+			ft, pointer = ft.Elem(), true
+		}
+		switch ft.Kind() {
 		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
-			fields = append(fields, newFieldPlan(i, name, f.Type.Kind()))
+			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
 		default:
 			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
 		}
@@ -514,8 +861,9 @@ func readPlan(t reflect.Type) (plan, error) {
 A bool field is a checkbox, and =decode= sets it on every event: to true when
 the client sent the input as =on= or =true=, and to false otherwise: the client
 sends an unchecked box's hidden =false=, or nothing for a box without a hidden
-input. A field of any other kind keeps its value, and
-=decode= does not record a message, when the client did not send the input, or
+input. A pointer field holds an optional value: an empty text sets it to nil,
+and a text that parses sets the value. A field of any other kind keeps its
+value, and =decode= does not record a message, when the client did not send the input, or
 sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
 as the field's kind and stores the value in the field. For a malformed text,
 =set= leaves the field unchanged and returns a message by kind: "must be a
@@ -542,15 +890,27 @@ func (pl plan) decode(v reflect.Value, src source) {
 		}
 		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
 		field := v.Field(fp.index)
-		if fp.kind == reflect.Bool {
+		if fp.kind == reflect.Bool && !fp.pointer {
 			field.SetBool(sent && (text == "on" || text == "true"))
 			continue
 		}
 		if !sent || (unused[fp.name] && text == "") {
 			continue
 		}
-		if msg := set(field, fp.kind, text); msg != "" {
+		if fp.pointer && text == "" {
+			field.Set(reflect.Zero(field.Type()))
+			continue
+		}
+		target := field
+		if fp.pointer {
+			target = reflect.New(field.Type().Elem()).Elem()
+		}
+		if msg := set(target, fp.kind, text); msg != "" {
 			errs[fp.name] = msg
+			continue
+		}
+		if fp.pointer {
+			field.Set(target.Addr())
 		}
 	}
 	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
@@ -573,6 +933,8 @@ func set(field reflect.Value, kind reflect.Kind, text string) string {
 			return "must be a number"
 		}
 		field.SetFloat(x)
+	case reflect.Bool:
+		field.SetBool(text == "on" || text == "true")
 	}
 	return ""
 }
@@ -607,6 +969,7 @@ type profile struct {
 	Age   int     `form:"age"`
 	Price float64 `form:"price"`
 	Agree bool    `form:"agree"`
+	Nick  *string `form:"nick"`
 	Notes string
 }
 #+end_src
@@ -688,6 +1051,40 @@ func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 	}
 	if err := form.Decode(profile{}, source{}); err == nil {
 		t.Fatal("a value was decoded")
+	}
+}
+#+end_src
+
+TestDecodeFillsAnOptionalInput checks a pointer field for a well-formed text.
+
+#+name: TestDecodeFillsAnOptionalInput
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeFillsAnOptionalInput(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"nick": "ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick == nil || *p.Nick != "ada" {
+		t.Fatalf("the optional field is %v", p.Nick)
+	}
+}
+#+end_src
+
+TestDecodeClearsAnOptionalInput checks nil and no error for an empty input.
+
+#+name: TestDecodeClearsAnOptionalInput
+#+begin_src go :tangle form/decode_test.go :comments org
+func TestDecodeClearsAnOptionalInput(t *testing.T) {
+	nick := "ada"
+	p := profile{Nick: &nick}
+	if err := form.Decode(&p, source{"nick": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick != nil {
+		t.Fatalf("the optional field kept %q", *p.Nick)
+	}
+	if got := p.Error("nick"); got != "" {
+		t.Fatalf("an empty optional input got %q", got)
 	}
 }
 #+end_src
@@ -854,7 +1251,7 @@ func TestSignupTreeMatchesRender(t *testing.T) {
 	if err := form.Decode(&filled.Profile, signupEvent{"email": `ada"<b>`, "age": "forty", "agree": "on"}); err != nil {
 		t.Fatal(err)
 	}
-	filled.Profile.Validate(lv)
+	filled.Profile.Validate()
 	for _, s := range []*signup{empty, filled} {
 		var w strings.Builder
 		if err := signupPage(lv, s).Render(lv, &w); err != nil {

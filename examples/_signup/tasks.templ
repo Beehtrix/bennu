@@ -1,0 +1,29 @@
+// Sketch of the target syntax. livegen does not support it yet.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ tasksPage(lv live.Ctx, s *tasks) {
+	<form id="new-task" for={ s.New } phx-change={ s.New.Changed(lv) } phx-submit={ s.Add(lv) }>
+		<input name="title" value={ s.New.Title } placeholder="New task"/>
+		<span class="error" data-for="title">{ s.New.Error("title") }</span>
+	</form>
+	<ul>
+		for i := range s.Items {
+			@taskRow(lv.WithID(s.Items[i].ID), &s.Items[i])
+		}
+	</ul>
+	<p id="count">{ s.Count }</p>
+}
+
+templ taskRow(lv live.Ctx, r *row) {
+	<li>
+		<form id={ "task-" + r.ID } for={ r.Form } phx-change={ r.Save(lv) } phx-submit={ r.Save(lv) }>
+			<input name="title" value={ r.Form.Title }/>
+			<span class="error" data-for="title">{ r.Form.Error("title") }</span>
+			<label><input type="checkbox" name="done" checked?={ r.Form.Done }/> Done</label>
+			<button type="button" phx-click={ r.Reset(lv) }>Undo</button>
+		</form>
+	</li>
+}

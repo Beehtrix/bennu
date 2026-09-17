@@ -1820,15 +1820,24 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		}
 		recv = s.param
 	}
+	target := ""
 	if h.fill != "" {
-		errName := sc.fresh("err")
-		g.generate("\t\t\tif %s := form.Decode(&%s.%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
-			errName, recv, h.fill, event, errName, errName)
+		target = recv + "." + h.fill
+		decodeErr, ruleErr := sc.fresh("err"), sc.fresh("err")
+		g.generate("\t\t\tif %s := form.Decode(&%s, %s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			decodeErr, target, event, decodeErr, decodeErr)
+		g.generate("\t\t\tif %s := form.Validate(&%s); %s != nil {\n\t\t\t\treturn %s\n\t\t\t}\n",
+			ruleErr, target, ruleErr, ruleErr)
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	g.generate("\t\t\t%s.%s(%s)\n\t\t\treturn nil\n", recv, h.method, strings.Join(args, ", "))
+	call := fmt.Sprintf("%s.%s(%s)", recv, h.method, strings.Join(args, ", "))
+	if target != "" {
+		g.generate("\t\t\treturn form.Update(&%s, func() {\n\t\t\t\t%s\n\t\t\t})\n", target, call)
+	} else {
+		g.generate("\t\t\t%s\n\t\t\treturn nil\n", call)
+	}
 	for range max(len(steps)-1, 0) {
 		g.generate("\t\t\t}\n")
 	}
@@ -3402,11 +3411,12 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.Field,
 }
 #+end_src
 
-The entry fills the form, then calls the method on the field (see
-[[file:implementation/FORMS.org::#form-fill][Filling the form]]). It passes the form's address and the event to
-=form.Decode=, and returns =Decode='s error, which crashes the process. The
-state parameter is a pointer, so Go takes the field's address for the method,
-and the entry does not declare a local.
+The entry decodes the event into the form, runs the form's rules, and calls the
+handler inside =form.Update= (see [[file:implementation/FORMS.org::#form-fill][Filling the form]] and [[file:implementation/FORMS.org::#form-write][Writing a form]]).
+=Update= writes the texts of the fields the handler changed, so an input shows
+a value the handler set. An error from =Decode= or from the rules crashes the
+process. The state parameter is a pointer, so Go takes the field's address for
+the method, and the entry does not declare a local.
 
 #+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
@@ -3414,8 +3424,12 @@ and the entry does not declare a local.
 			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
 				return err_g1
 			}
-			s.MyForm.Validate(lv)
-			return nil
+			if err_g2 := form.Validate(&s.MyForm); err_g2 != nil {
+				return err_g2
+			}
+			return form.Update(&s.MyForm, func() {
+				s.MyForm.Validate(lv)
+			})
 		},
 #+end_src
 
@@ -3595,9 +3609,9 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 #+header: :tangle generator/testdata/scenarios/forms.yaml
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv)\n\t\t\treturn nil\n\t\t},~               |
-| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.MyForm.Validate(lv.WithID("Left"))~ |
-| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\ts.Save(lv)~                                                              |
+| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv)\n\t\t\t})\n\t\t},~               |
+| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv.WithID("Left"))\n\t\t\t})~ |
+| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.Save(lv)\n\t\t\t})~                                                              |
 | a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | ~"S:Save": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Save(lv)~                                                                                                                                                                   |
 | the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
 | a for that is not live.For is a text slot                                       | ~templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~tree.New([]string{"<label for=\"", "\">x</label>"})~                                                                                                                                                                                   |
