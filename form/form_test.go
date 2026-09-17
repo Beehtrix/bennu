@@ -15,8 +15,8 @@ func TestAZeroFormRendersEmpty(t *testing.T) {
 	if f.Text("email") != "" || f.Error("email") != "" {
 		t.Fatalf("a zero form gave %q and %q", f.Text("email"), f.Error("email"))
 	}
-	if f.Dirty() || !f.Valid() || !f.Parsed() {
-		t.Fatalf("a zero form is dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	if f.Dirty() || f.HasErrors() || !f.Parsed() {
+		t.Fatalf("a zero form is dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
 	}
 }
 
@@ -43,8 +43,8 @@ func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 	if got := f.Text("age"); got != "12a" {
 		t.Fatalf("the text is %q, want what was typed", got)
 	}
-	if !f.Dirty() || f.Valid() || f.Parsed() {
-		t.Fatalf("filled form: dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	if !f.Dirty() || !f.HasErrors() || f.Parsed() {
+		t.Fatalf("filled form: dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
 	}
 	if !f.Malformed("age") || f.Malformed("name") {
 		t.Fatalf("malformed: age=%v name=%v", f.Malformed("age"), f.Malformed("name"))
@@ -59,8 +59,8 @@ func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
 	f := form.Filled(map[string]string{"email": "ada@example.com"}, map[string]string{}, nil)
 	f.AddError("email", "is already registered")
-	if f.Valid() {
-		t.Fatal("an added message left the form valid")
+	if !f.HasErrors() {
+		t.Fatal("an added message left the form without errors")
 	}
 	if !f.Parsed() || f.Malformed("email") {
 		t.Fatal("an added message marked the field as malformed")

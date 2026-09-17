@@ -49,8 +49,8 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
 
-// Valid reports whether the form has no error messages.
-func (f Form) Valid() bool { return len(f.errs) == 0 }
+// HasErrors reports whether the form has a validation error.
+func (f Form) HasErrors() bool { return len(f.errs) > 0 }
 
 // AddError records a message for the input.
 func (f *Form) AddError(name, msg string) {

@@ -103,7 +103,7 @@ func (p *profile) Validate(lv live.Ctx) {
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
 	s.Profile.Validate(lv)
-	if !s.Profile.Valid() {
+	if s.Profile.HasErrors() {
 		return
 	}
 	s.Saved = s.Profile.Email
@@ -113,7 +113,7 @@ func (s *signup) Save(lv live.Ctx) {
 
 =Validate= checks each used input, and skips the age rule for a malformed age,
 since the field still holds its old value. =Save= runs the same checks on
-submit and saves only a valid form. It does not call =Parsed=: a malformed field has a message, so =Valid= returns false too.
+submit and saves only a valid form. It does not call =Parsed=: a malformed field has a validation error, so =HasErrors= returns true too.
 =Parsed= is for a handler that uses the values without judging them. The specs
 in [[#signup-example][The signup example]] run this form in a browser.
 
@@ -259,8 +259,8 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
 
-// Valid reports whether the form has no error messages.
-func (f Form) Valid() bool { return len(f.errs) == 0 }
+// HasErrors reports whether the form has a validation error.
+func (f Form) HasErrors() bool { return len(f.errs) > 0 }
 
 // AddError records a message for the input.
 func (f *Form) AddError(name, msg string) {
@@ -291,8 +291,8 @@ func TestAZeroFormRendersEmpty(t *testing.T) {
 	if f.Text("email") != "" || f.Error("email") != "" {
 		t.Fatalf("a zero form gave %q and %q", f.Text("email"), f.Error("email"))
 	}
-	if f.Dirty() || !f.Valid() || !f.Parsed() {
-		t.Fatalf("a zero form is dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	if f.Dirty() || f.HasErrors() || !f.Parsed() {
+		t.Fatalf("a zero form is dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
 	}
 }
 #+end_src
@@ -327,8 +327,8 @@ func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 	if got := f.Text("age"); got != "12a" {
 		t.Fatalf("the text is %q, want what was typed", got)
 	}
-	if !f.Dirty() || f.Valid() || f.Parsed() {
-		t.Fatalf("filled form: dirty=%v valid=%v parsed=%v", f.Dirty(), f.Valid(), f.Parsed())
+	if !f.Dirty() || !f.HasErrors() || f.Parsed() {
+		t.Fatalf("filled form: dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
 	}
 	if !f.Malformed("age") || f.Malformed("name") {
 		t.Fatalf("malformed: age=%v name=%v", f.Malformed("age"), f.Malformed("name"))
@@ -347,8 +347,8 @@ parsed.
 func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
 	f := form.Filled(map[string]string{"email": "ada@example.com"}, map[string]string{}, nil)
 	f.AddError("email", "is already registered")
-	if f.Valid() {
-		t.Fatal("an added message left the form valid")
+	if !f.HasErrors() {
+		t.Fatal("an added message left the form without errors")
 	}
 	if !f.Parsed() || f.Malformed("email") {
 		t.Fatal("an added message marked the field as malformed")

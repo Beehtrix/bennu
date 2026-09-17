@@ -24,7 +24,8 @@ func main() {
 			}
 			return map[string]string{"user": c.Value}, nil
 		})))
-	
+	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent,
+		mountUserHouseThermostat, live.WithSession(readSession)))
     mux.Handle(app.Assets())
     mux.Handle(app.Socket())
 

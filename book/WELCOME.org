@@ -335,8 +335,8 @@ func mountUserHouseThermostat(lv live.Ctx) (*Thermostat, error) {
 }
 #+end_src
 
-#+name: user-house-thermostat-route :lit-hide yes
-#+begin_src go
+#+name: user-house-thermostat-route
+#+begin_src go :lit-hide yes
 mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent,
 	mountUserHouseThermostat, live.WithSession(readSession)))
 #+end_src

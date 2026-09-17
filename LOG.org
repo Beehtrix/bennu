@@ -163,3 +163,6 @@
   - Decided that a submit handler runs on every submit, parsed or not, as in Phoenix.
   - Template transform adds a hidden input before each checkbox.
   - Decided that =Values= keeps the last value of a repeated key, like Plug.
+
+* 2026-09-17
+- Decided that a submit handler keeps calling =Validate= itself, and renamed =Valid= to =HasErrors=, so the two names differ.

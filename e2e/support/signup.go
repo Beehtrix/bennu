@@ -41,7 +41,7 @@ func (p *profile) Validate(lv live.Ctx) {
 // Save stores a valid signup's email and starts a new form.
 func (s *signup) Save(lv live.Ctx) {
 	s.Profile.Validate(lv)
-	if !s.Profile.Valid() {
+	if s.Profile.HasErrors() {
 		return
 	}
 	s.Saved = s.Profile.Email

@@ -53,7 +53,7 @@ import "net/http"
 #+end_src
 
 #+name: handler-go127
-#+begin_src go :tangle live/handler_go127.go :noweb inline yes
+#+begin_src go :tangle live/handler_go127.go :noweb yes inline
 // Handler serves a stateful live page at path, and returns the mux
 // pattern to register it under along with the handler itself:
 // mux.Handle(app.Handler(...)). The path identifies the page in its
