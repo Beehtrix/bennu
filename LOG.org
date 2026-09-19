@@ -166,3 +166,6 @@
 
 * 2026-09-17
 - Decided that a submit handler keeps calling =Validate= itself, and renamed =Valid= to =HasErrors=, so the two names differ.
+
+* 2026-09-18
+- *Book rewrite.*

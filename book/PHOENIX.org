@@ -1,0 +1,66 @@
+* Phoenix LiveView and livetempl
+:PROPERTIES:
+:CUSTOM_ID: phoenix-comparison
+:END:
+
+livetempl uses the Phoenix LiveView JavaScript client with a Go server and
+templ templates. The page lifecycle is similar, but the application code and
+server runtime differ. This comparison describes the current implementation;
+using the same client does not imply support for every LiveView feature.
+
+** Similarities
+
+- *Server-side state.* Both keep state for a connected page on the server.
+  Browser interactions become events that can change that state.
+- *An initial HTML response.* Both serve HTML before establishing the live
+  connection. The connected mount creates state for subsequent events.
+- *Incremental updates.* Both send render differences to the client, which
+  updates the DOM.
+- *Client bindings.* livetempl uses the same JavaScript client and attributes
+  such as =phx-click=, =phx-change= and =phx-submit=. The Go generator and
+  server determine which bindings and payloads the application can use.
+- *Mount-time context.* Both make URL information and session values available
+  during mounting. Those values help the application choose its initial state.
+
+The [[https://hexdocs.pm/phoenix_live_view/Phoenix.LiveView.html][Phoenix.LiveView documentation]] describes LiveView's lifecycle and callbacks.
+
+** Differences
+
+- *State and callbacks.* LiveView stores state in socket assigns and uses
+  callbacks such as =mount/3=, =render/1= and =handle_event/3=. livetempl uses
+  a Go state type, a mount function, a templ template and methods on the state.
+  Handlers can mutate that state through a pointer receiver.
+- *Event dispatch.* A LiveView event callback receives the event name and
+  parameters. In livetempl, =live.On= names a Go method. Generated dispatch
+  code converts event values to the method's parameter types before the call.
+- *Rendering.* LiveView templates use HEEx. livetempl uses templ and =livegen=
+  to generate HTML rendering, tree rendering and dispatch code. The caller
+  writes a component function that pairs the two renderers for a state value.
+- *Execution.* LiveView runs in BEAM processes. livetempl runs page evaluation
+  in goroutines, with channels for incoming messages and outgoing results.
+- *HTTP integration.* livetempl registers handlers with Go's =http.ServeMux=.
+  =App.Handler= returns a route pattern and handler; =App.Assets= and
+  =App.Socket= provide the client assets and connection endpoint.
+- *Session access.* LiveView supplies parameters and session data as separate
+  mount arguments. livetempl exposes URL, route and session values through
+  =live.Ctx=. A =WithSession= function extracts the application's session values
+  from the HTTP request; livetempl signs those values for the later join.
+- *Client startup.* A Phoenix application normally starts =LiveSocket= in its
+  JavaScript entry point. livetempl's default root layout loads the bundled
+  client scripts and starts the connection. The caller does not need to write
+  a boot script for the thermostat example.
+
+The [[https://hexdocs.pm/phoenix/live_view.html][Phoenix LiveView overview]] shows the Phoenix application code and client
+setup. The [[file:WELCOME.org][Welcome chapter]] introduces the corresponding Go example without
+assuming LiveView knowledge.
+
+** Scope of the comparison
+
+A shared client establishes a protocol target, not feature parity. The
+[[file:CONFORMANCE.org][conformance tests]] exercise supported exchanges. The
+[[file:implementation/FORMS.org][forms chapter]] describes the current Go form API, and the
+[[file:GENERATION.org][generation chapter]] defines the supported template constructs.
+
+The welcome material was originally adapted from Phoenix LiveView's
+=guides/introduction/welcome.md= at v1.2.8 (MIT license, Copyright (c) 2018
+Chris McCord).

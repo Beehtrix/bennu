@@ -1,0 +1,163 @@
+#+name: thermostat-state
+#+begin_src go :tangle no :noweb yes inline :exports none
+package main
+
+import (
+    "errors"
+
+    "github.com/bilus/live-templ/live"
+)
+
+<<thermostat-state-type>>
+
+<<thermostat-mount>>
+
+<<thermostat-inc-temperature>>
+
+<<thermostat-set-temperature>>
+#+end_src
+
+#+name: thermostat-main
+#+begin_src go :tangle no :noweb yes :exports none
+package main
+
+import (
+    "log"
+    "net/http"
+
+    "github.com/bilus/live-templ/live"
+)
+
+func main() {
+    app := live.NewApp()
+
+    mux := http.NewServeMux()
+    mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
+	<<house-thermostat-route>>
+	<<user-thermostat-route>>
+	<<user-house-thermostat-route>>
+    mux.Handle(app.Assets())
+    mux.Handle(app.Socket())
+
+    log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
+}
+#+end_src
+
+#+name: welcome-source-3
+#+begin_src gomod :tangle no :exports none
+module thermostat
+go 1.27
+#+end_src
+
+#+name: welcome-source-4
+#+begin_src gomod :tangle no :exports none
+replace github.com/bilus/live-templ => ../..
+#+end_src
+
+#+name: welcome-source-8
+#+begin_src go :tangle no :exports none
+package main
+
+import "net/http"
+
+func getHouseReading(house string) int {
+	switch house {
+	case "mine":
+		return 21
+	default:
+		return 10
+	}
+}
+
+func readSession(r *http.Request) (map[string]string, error) {
+	return map[string]string{"user": "101"}, nil
+}
+
+func getUserReading(userID string) int {
+	switch userID {
+	case "101":
+			return 21
+	default:
+			return 10
+	}
+}
+
+func getUserHouseReading(userID, house string) int {
+	if userID == "101" && house == "mine" {
+		return 21
+	}
+	return 10
+}
+#+end_src
+
+#+name: welcome-source-20
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+#+name: TestThermostatTreeMatchesRender
+#+begin_src go :tangle no  :exports none
+// TestThermostatTreeMatchesRender checks the render tree is marshalled to the same
+// HTML as the static template.
+func TestThermostatTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
+	th := &Thermostat{Temperature: 70}
+	var b strings.Builder
+	if err := thermostatPage(lv, th).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := thermostatPageTree(lv, th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+}
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/thermostat.templ :noweb yes :exports none
+<<thermostat-templ>>
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/thermostat.go :noweb yes :exports none
+<<thermostat-state>>
+
+<<mount-house-thermostat>>
+
+<<mount-user-thermostat>>
+
+<<mount-user-house-thermostat>>
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/main.go :noweb yes :exports none
+<<thermostat-main>>
+#+end_src
+
+#+begin_src gomod :tangle examples/thermostat/go.mod :noweb yes :exports none
+<<welcome-source-3>>
+
+<<welcome-source-4>>
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/support.go :noweb yes :exports none
+<<welcome-source-8>>
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/livegen.go :noweb yes :exports none
+<<thermostat-livegen>>
+#+end_src
+
+#+begin_src go :tangle examples/thermostat/livegen_test.go :noweb yes :exports none
+<<welcome-source-20>>
+
+<<TestThermostatTreeMatchesRender>>
+#+end_src

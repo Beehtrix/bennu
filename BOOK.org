@@ -8,6 +8,7 @@
 #+INCLUDE: "book/GENERATION_PART.org"
 #+INCLUDE: "book/CONFORMANCE.org"
 #+INCLUDE: "book/VOCABULARY.org"
+#+INCLUDE: "book/PHOENIX.org"
 
 #+begin_export latex
 \addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
