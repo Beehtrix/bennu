@@ -1,0 +1,34 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    an expression
+  fragmentName: |-
+    withID
+  expectedParams: |-
+    _ctx _id
+  expectedText: |-
+    _ctx.WithID(_id)
+- description: |-
+    statements
+  fragmentName: |-
+    param
+  expectedParams: |-
+    _err _event _local _name _type
+  expectedText: |-
+    _local, _err := live.Param[_type](_event, _name)
+    if _err != nil {
+    	return _err
+    }
+- description: |-
+    a declaration with a comment of its own
+  fragmentName: |-
+    DispatchTable
+  expectedParams: |-
+    _entries _recv _stateType
+  expectedText: |-
+    // DispatchTable routes events to the state type's methods.
+    func (_recv _stateType) DispatchTable() live.DispatchTable {
+    	return live.DispatchTable{
+    		_entries,
+    	}
+    }

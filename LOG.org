@@ -168,4 +168,8 @@
 - Decided that a submit handler keeps calling =Validate= itself, and renamed =Valid= to =HasErrors=, so the two names differ.
 
 * 2026-09-18
-- *Book rewrite.*
+- *Partial book rewrite.*
+
+* 2026-09-19
+- *The =fragment= package.*
+  - Decided against jennifer and dave/dst.

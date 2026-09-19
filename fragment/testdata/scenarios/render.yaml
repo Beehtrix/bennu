@@ -1,0 +1,72 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    each parameter takes its argument
+  fragment: |-
+    _ctx.WithID(_id)
+  args: |-
+    _ctx=lv, _id="Form"
+  expectedText: |-
+    lv.WithID("Form")
+- description: |-
+    a parameter used twice is replaced twice
+  fragment: |-
+    g(_x, _x)
+  args: |-
+    _x=1
+  expectedText: |-
+    g(1, 1)
+- description: |-
+    a parameter's name in a string stays
+  fragment: |-
+    g("_x", _x)
+  args: |-
+    _x=1
+  expectedText: |-
+    g("_x", 1)
+- description: |-
+    a type is an argument
+  fragment: |-
+    live.Arg[_type](_value)
+  args: |-
+    _type=string, _value=s.Plan
+  expectedText: |-
+    live.Arg[string](s.Plan)
+- description: |-
+    statements take a name and a call
+  fragment: |-
+    _err := _call
+    return _err
+  args: |-
+    _err=err_g1, _call=run()
+  expectedText: |-
+    err_g1 := run()
+    return err_g1
+- description: |-
+    a declaration takes a receiver's type
+  fragment: |-
+    func (_recv _typ) f() {}
+  args: |-
+    _recv=s, _typ=*signup
+  expectedText: |-
+    func (s *signup) f() {}
+- description: |-
+    an entry of a map takes its key and value
+  fragment: |-
+    _key: _value,
+  args: |-
+    _key="a", _value=f
+  expectedText: |-
+    "a": f,
+- description: |-
+    an argument of several statements
+  fragment: |-
+    _reads
+    return nil
+  args: |-
+    _reads=a := 1
+    b := 2
+  expectedText: |-
+    a := 1
+    b := 2
+    return nil
