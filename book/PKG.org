@@ -930,6 +930,7 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"io"
 	"iter"
 	"maps"
 	"slices"
@@ -946,6 +947,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 #+end_src
@@ -986,7 +988,7 @@ type File struct {
 }
 
 func newFile(fragments map[string]Fragment) File {
-    return File{fragments: fragments}
+	return File{fragments: fragments}
 }
 #+end_src
 
@@ -1018,6 +1020,22 @@ func (f File) Fragment(name string) (Fragment, error) {
 }
 #+end_src
 
+A package that renders the same fragments over and over looks each one up
+once, in a package-level variable, so a name that no fragment carries fails
+when the program starts.
+
+MustFragment is the fragment with the name, and panics without one.
+
+#+begin_src go :tangle fragment/file.go :comments org
+func (f File) MustFragment(name string) Fragment {
+	frag, err := f.Fragment(name)
+	if err != nil {
+		panic(err)
+	}
+	return frag
+}
+#+end_src
+
 So what information does a fragment store? No suprise there.
 
 Each fragment  has a name, the template itself, and cached names of its parameters.
@@ -1031,24 +1049,24 @@ type Fragment struct {
 	params []string
 }
 
-// newFragment is the fragment with the parameters of its template.
-func newFragment(name, text string) Fragment {
+// New is the fragment with the parameters of its template.
+func New(name, text string) Fragment {
 	return Fragment{name: name, text: text, params: paramsOf(text)}
 }
 
 // Name is the first word of the fragment's header.
 func (f Fragment) Name() string {
-    return f.name
+	return f.name
 }
 
 // Text is the fragment's template, with its parameters in place.
 func (f Fragment) Text() string {
-    return f.text
+	return f.text
 }
 
 // ParamNames is the fragment's parameter names, sorted, each once.
 func (f Fragment) ParamNames() []string {
-    return slices.Clone(f.params)
+	return slices.Clone(f.params)
 }
 #+end_src
 
@@ -1125,7 +1143,7 @@ func fragmentsOf(src string) iter.Seq2[Fragment, int] {
 			case strings.HasPrefix(text, "///") && inHeader:
 				continue
 			case strings.HasPrefix(text, "///"):
-				if line > 0 && !yield(newFragment(name, templateOf(body)), line) {
+				if line > 0 && !yield(New(name, templateOf(body)), line) {
 					return
 				}
 				name, line, body, inHeader = firstWord(strings.TrimPrefix(text, "///")), i+1, nil, true
@@ -1135,7 +1153,7 @@ func fragmentsOf(src string) iter.Seq2[Fragment, int] {
 			}
 		}
 		if line > 0 {
-			yield(newFragment(name, templateOf(body)), line)
+			yield(New(name, templateOf(body)), line)
 		}
 	}
 }
@@ -1424,24 +1442,41 @@ Since the provided snippets are inserted into the fragment as-is, you need to be
  probably isn't what you intended. Putting the expression in parentheses fixes
  the problem and gets you =(a + b).WithID(_id)=.
 
+=RenderTo= writes the template to a writer, a span of the template and an
+argument at a time, so a caller writing a file of its own needs no string in
+between. =Render= is the same over a builder, for an argument that goes into
+another fragment.
+
 #+name: fragment-render
 #+begin_src go :tangle fragment/fragment.go
 // Args holds the snippet to put in place of each parameter.
 type Args map[string]string
 
-// Render is the fragment with every parameter replaced by its argument.
-func (f Fragment) Render(args Args) (string, error) {
+// RenderTo writes the template to w, each parameter replaced by its argument.
+func (f Fragment) RenderTo(w io.Writer, args Args) error {
 	if err := f.checkArgs(args); err != nil {
-		return "", err
+		return err
 	}
-	var out strings.Builder
 	last := 0
 	for at, name := range paramTokens(f.text) {
-		out.WriteString(f.text[last:at])
-		out.WriteString(args[name])
+		if _, err := io.WriteString(w, f.text[last:at]); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, args[name]); err != nil {
+			return err
+		}
 		last = at + len(name)
 	}
-	out.WriteString(f.text[last:])
+	_, err := io.WriteString(w, f.text[last:])
+	return err
+}
+
+// Render is the fragment with every parameter replaced by its argument.
+func (f Fragment) Render(args Args) (string, error) {
+	var out strings.Builder
+	if err := f.RenderTo(&out, args); err != nil {
+		return "", err
+	}
 	return out.String(), nil
 }
 
@@ -1488,6 +1523,45 @@ return nil
 a := 1
 b := 2
 return nil
+#+end_src
+
+TestRenderToWritesTheTemplate checks that RenderTo writes what Render returns.
+
+#+name: TestRenderToWritesTheTemplate
+#+begin_src go :tangle fragment/fragment_test.go :comments org :exports none
+func TestRenderToWritesTheTemplate(t *testing.T) {
+	f := fragmentF(t, "_ctx.WithID(_id)")
+	args := fragment.Args{"_ctx": "lv", "_id": `"Form"`}
+	var out strings.Builder
+	if err := f.RenderTo(&out, args); err != nil {
+		t.Fatal(err)
+	}
+	want, err := f.Render(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want {
+		t.Fatalf("RenderTo wrote %q, Render returned %q", out.String(), want)
+	}
+}
+#+end_src
+
+TestMustFragmentPanicsWithoutOne checks that a name the file does not carry panics.
+
+#+name: TestMustFragmentPanicsWithoutOne
+#+begin_src go :tangle fragment/file_test.go :comments org :exports none
+func TestMustFragmentPanicsWithoutOne(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("MustFragment returned for a name the file does not carry")
+		}
+	}()
+	file, err := fragment.Parse("test.src", []byte("/// f is one.\n_a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.MustFragment("g")
+}
 #+end_src
 
 #+name: TestRenderReplacesEachParam

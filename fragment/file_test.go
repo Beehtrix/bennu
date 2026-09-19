@@ -71,3 +71,17 @@ func TestFileErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestMustFragmentPanicsWithoutOne checks that a name the file does not carry panics.
+func TestMustFragmentPanicsWithoutOne(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("MustFragment returned for a name the file does not carry")
+		}
+	}()
+	file, err := fragment.Parse("test.src", []byte("/// f is one.\n_a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.MustFragment("g")
+}

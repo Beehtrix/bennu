@@ -118,7 +118,7 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.openSlot(newTextSlot(fragmentOf(n.Expression)))
+			mp.openSlot(newTextSlot(excerptOf(n.Expression)))
 		case *parser.TemplElementExpression:
 			if err := mp.consumeComponentCall(n); err != nil {
 				return err
@@ -193,10 +193,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
 		case *parser.BoolExpressionAttribute:
-			mp.openSlot(newBoolAttrSlot(fragmentOf(a.Expression), a.Key.String()))
+			mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
 		case *parser.ExpressionAttribute:
 			key := a.Key.String()
-			f := fragmentOf(a.Expression)
+			f := excerptOf(a.Expression)
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))

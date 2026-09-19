@@ -325,7 +325,7 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 livegen's own generator writes the other file. =liveGenerator= holds the file
 under construction, one buffer, and what the emitters need beside it: the
 template's path and the generated file's, for the line directives, the scan of
-the package, and the template fragments under way. =generate= is the one low-level
+the package, and the template excerpts under way. =generate= is the one low-level
 writer, and every emitter goes through it.
 
 #+begin_src go :tangle generator/live.go :exports none
@@ -343,6 +343,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/tree"
 )
@@ -357,7 +358,7 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested instances
 	buf       bytes.Buffer
-	origins   []origin // the template fragments under way, innermost last
+	origins   []origin // the template excerpts under way, innermost last
 }
 
 // newLiveGenerator is the generator for a template file and the _live.go
@@ -366,13 +367,65 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 	return &liveGenerator{templPath: templPath, livePath: livePath}
 }
 
+// Write adds text to the file, and moves the open excerpt past it.
+func (g *liveGenerator) Write(p []byte) (int, error) {
+	g.buf.Write(p)
+	if n := len(g.origins); n > 0 {
+		g.origins[n-1].advance(string(p))
+	}
+	return len(p), nil
+}
+
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	s := fmt.Sprintf(format, args...)
-	g.buf.WriteString(s)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(s)
+	fmt.Fprintf(g, format, args...)
+}
+
+// render writes a fragment to the file, and panics on a mistake in its arguments.
+func (g *liveGenerator) render(f fragment.Fragment, args fragment.Args) {
+	if err := f.RenderTo(g, args); err != nil {
+		panic(fmt.Sprintf("livegen: %v", err))
 	}
+}
+#+end_src
+
+A generator is an =io.Writer=, so a fragment renders straight into the file,
+a span of its template and an argument at a time (see
+[[file:PKG.org::#fragment][fragment]]). =render= panics, because an argument
+that no parameter takes is a mistake in livegen itself, and no caller can do
+anything with it.
+
+livegen keeps the shapes it writes in =generator/fragments.src=, a fragments
+file, and each shape sits in this chapter beside the code that renders it. The
+file is read when the program starts, so a template that names no parameter a
+caller gives, or a name no fragment carries, fails there rather than on the
+first template that needs it.
+
+#+begin_src go :tangle generator/fragments.go :exports none
+package generator
+
+import (
+	_ "embed"
+
+	"github.com/bilus/live-templ/fragment"
+)
+#+end_src
+
+#+name: livegen-fragments
+#+begin_src go :tangle generator/fragments.go
+//go:embed fragments.src
+var fragmentSource string
+
+// fragments is livegen's own fragments file.
+var fragments = parseFragments()
+
+// parseFragments reads the embedded file, and panics on a mistake in it.
+func parseFragments() fragment.File {
+	f, err := fragment.Parse("fragments.src", []byte(fragmentSource))
+	if err != nil {
+		panic(err)
+	}
+	return f
 }
 #+end_src
 
@@ -623,44 +676,46 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 #+end_src
 
 A slot is a dynamic slot in a rendering tree. Every kind of slot knows its
-corresponding fragment of the original template, and knows how to generate its
-Go code. =fragmentOf= copies a parsed expression with its position.
+corresponding excerpt of the original template, and knows how to generate its
+Go code. =excerptOf= copies a parsed expression with its position.
 
 #+begin_src go :tangle generator/slots.go :exports none
 package generator
 
 import (
 	"fmt"
+	"strconv"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
 
 #+name: livegen-slot
 #+begin_src go :tangle generator/slots.go
-// fragment is an expression copied from the template, at its position
+// excerpt is an expression copied from the template, at its position
 // there.
-type fragment struct {
+type excerpt struct {
 	text string
 	at   position
 }
 
-func newFragment(text string, at parser.Position) fragment {
-	return fragment{text: text, at: positionOf(at)}
+func newExcerpt(text string, at parser.Position) excerpt {
+	return excerpt{text: text, at: positionOf(at)}
 }
 
-// fragmentOf is a parsed expression's fragment.
-func fragmentOf(e parser.Expression) fragment {
-	return newFragment(e.Value, e.Range.From)
+// excerptOf is a parsed expression's excerpt.
+func excerptOf(e parser.Expression) excerpt {
+	return newExcerpt(e.Value, e.Range.From)
 }
 
-func (f fragment) source() fragment { return f }
+func (f excerpt) source() excerpt { return f }
 
 // slot is a dynamic of the tree: it writes the statement that sets it in
-// the tree rendering function, and comes from a fragment of the template.
+// the tree rendering function, and comes from a excerpt of the template.
 type slot interface {
-	source() fragment
+	source() excerpt
 	set(g *liveGenerator, sc *gensym, tree string, i int)
 }
 
@@ -675,9 +730,9 @@ func setValue(g *liveGenerator, tree string, i int, v value) {
 }
 
 // textSlot renders an expression as text.
-type textSlot struct{ fragment }
+type textSlot struct{ excerpt }
 
-func newTextSlot(f fragment) textSlot { return textSlot{f} }
+func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
 func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
@@ -690,11 +745,11 @@ func (s textSlot) write(g *liveGenerator) {
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
 type argSlot struct {
-	fragment
+	excerpt
 	typ gosrc.TypeRef
 }
 
-func newArgSlot(f fragment, typ gosrc.TypeRef) argSlot { return argSlot{fragment: f, typ: typ} }
+func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
 func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
@@ -705,9 +760,9 @@ func (s argSlot) write(g *liveGenerator) {
 }
 
 // urlSlot renders a URL attribute's value through templ's sanitizer.
-type urlSlot struct{ fragment }
+type urlSlot struct{ excerpt }
 
-func newURLSlot(f fragment) urlSlot { return urlSlot{f} }
+func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
 func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
@@ -720,12 +775,12 @@ func (s urlSlot) write(g *liveGenerator) {
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
 type boolAttrSlot struct {
-	fragment
+	excerpt
 	name string
 }
 
-func newBoolAttrSlot(f fragment, name string) boolAttrSlot {
-	return boolAttrSlot{fragment: f, name: name}
+func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
+	return boolAttrSlot{excerpt: f, name: name}
 }
 
 func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
@@ -844,7 +899,7 @@ As it parses the template markup, =parse= builds the current static via calls to
 =append=. When a dynamic slot is detected, it calls =openSlot= to store it with
 its position, and then collects the accumulated static, resetting =cur= before
 continuing parsing. =openSlot= takes the slot the caller built, and a
-=phx-value= expression keeps its fragment, which the checks match by position.
+=phx-value= expression keeps its excerpt, which the checks match by position.
 A call to =done= finalizes parsing and returns statics, slots, and source
 elements.
 
@@ -897,7 +952,7 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
-			mp.openSlot(newTextSlot(fragmentOf(n.Expression)))
+			mp.openSlot(newTextSlot(excerptOf(n.Expression)))
 		case *parser.TemplElementExpression:
 			if err := mp.consumeComponentCall(n); err != nil {
 				return err
@@ -960,7 +1015,7 @@ A URL attribute, =href= on a link, =action= on a form or =data= on an object,
 goes through templ's sanitizer, so the tree writes it through =live.URL=. A
 boolean attribute, =checked?={ done }=, appears when its expression holds, so
 the tree writes it through =tree.If=. A =phx-value= expression is a text slot
-too, and the element records its fragment for the check described later.
+too, and the element records its excerpt for the check described later.
 {{{missing(Script attributes\, the style attribute\, spread attributes and
 conditional attributes are rejected for now.)}}}
 
@@ -1062,10 +1117,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
 		case *parser.BoolExpressionAttribute:
-			mp.openSlot(newBoolAttrSlot(fragmentOf(a.Expression), a.Key.String()))
+			mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
 		case *parser.ExpressionAttribute:
 			key := a.Key.String()
-			f := fragmentOf(a.Expression)
+			f := excerptOf(a.Expression)
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
@@ -1344,8 +1399,8 @@ func TestMarkupParser(t *testing.T) {
 The cases of the next tests are tables. The tangle writes each table to
 =generator/testdata/scenarios= as YAML, and =runScenarios=, in
 =helpers_test.go=, reads the YAML and runs a subtest per row. A row names a
-case and its template, and =want= is a fragment of the generated file. A
-rejection table has =rejects= instead, a fragment of livegen's message. A cell
+case and its template, and =want= is a part of the generated file. A
+rejection table has =rejects= instead, a part of livegen's message. A cell
 is one line, so =\n= and =\t= in a cell stand for a newline and a tab, and a
 file with two templates puts them on one line.
 
@@ -1534,7 +1589,7 @@ func newSourceElement(name string, values map[string]phxValue, refs []handlerRef
 
 A =phx-value= attribute carries a literal or an expression. livegen reads a
 literal itself, and leaves an expression to the compiler, so it keeps the
-expression's fragment, for the wrapping described in
+expression's excerpt, for the wrapping described in
 [[#handler-parameters][Event handler parameters]].
 
 #+name: livegen-phx-value
@@ -1542,7 +1597,7 @@ expression's fragment, for the wrapping described in
 // phxValue is a phx-value attribute's value, a literal or an expression.
 type phxValue struct {
 	literal string
-	expr    fragment
+	expr    excerpt
 	dynamic bool
 }
 
@@ -1550,7 +1605,7 @@ type phxValue struct {
 func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 
 // phxExpression is a value written as an expression, which fills a slot.
-func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
+func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true} }
 #+end_src
 
 A handler reference has the event, the name of its attribute after =phx-=, the
@@ -2067,8 +2122,8 @@ they were found in the generated Go. That's not very helpful, so the generator
 inserts line directives into the generated source to point to the source
 template instead.
 
-For every such generated code fragment it actually inserts to line directives,
-one to point to the source template, and one after the fragment, to point back
+For every such excerpt it actually inserts two line directives,
+one to point to the source template, and one after the excerpt, to point back
 to the Go sources. Because the source files are formatted by =gofmt=, the
 generator inserts markers first, and replaces them with actual directives after
 the code is formatted. Otherwise, the second directive would point to an
@@ -2076,13 +2131,13 @@ incorrect line and column, from before =gofmt= moved code around.
 
 #+name: livegen-from-template
 #+begin_src go :tangle generator/live.go
-// origin is a template fragment under way: where it starts, and where
+// origin is a template excerpt under way: where it starts, and where
 // its text has reached.
 type origin struct{ start, at position }
 
 func newOrigin(start position) origin { return origin{start: start, at: start} }
 
-// advance moves the fragment's position past the text written.
+// advance moves the excerpt's position past the text written.
 func (o *origin) advance(s string) {
 	for _, b := range []byte(s) {
 		if b == '\n' {
@@ -2106,6 +2161,14 @@ func (g *liveGenerator) markTemplateSource(at position, f func()) {
 		return
 	}
 	g.buf.WriteString(backMarker)
+}
+
+// marked is the excerpt between a directive to the template and one back.
+func (g *liveGenerator) marked(e excerpt) string {
+	if strings.Contains(e.text, atMarkerPrefix) || strings.Contains(e.text, backMarker) {
+		panic("livegen: a marked excerpt inside another: " + e.text)
+	}
+	return atMarker(g.templPath, e.at) + e.text + backMarker
 }
 
 // atMarker stands in for a directive to a template position, and
@@ -2262,7 +2325,7 @@ reaches the cell by its type, through a =DispatchTarget= method on the page's
 state.
 
 A component slot holds the call, the callee, the literal id and the state
-argument, and its fragment is the argument list at its position in the
+argument, and its excerpt is the argument list at its position in the
 template, so a compile error in an argument points there. The
 call itself is the compiler's to check: a template without a tree rendering
 function, or arguments of the wrong types, fail to compile in the generated
@@ -2273,21 +2336,41 @@ file.
 // componentSlot renders another template's tree in the slot, and names
 // the instance.
 type componentSlot struct {
-	fragment
+	excerpt
 	callee string
 	id     string
 	state  string
 }
 
-func newComponentSlot(callee, id, state string, args fragment) componentSlot {
-	return componentSlot{fragment: args, callee: callee, id: id, state: state}
+func newComponentSlot(callee, id, state string, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
 }
+#+end_src
+
+#+caption: generator/fragments.src
+#+name: fragment-set-component-slot
+#+begin_src go :tangle generator/fragments.src
+/// setComponentSlot renders a nested template's tree into a slot.
+_child, _err := _fn(_args)
+if _err != nil {
+	return nil, _err
+}
+_tree.Set(_i, _child)
+#+end_src
+
+#+begin_src go :tangle generator/slots.go
+var setComponentSlot = fragments.MustFragment("setComponentSlot")
 
 func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	child, errName := sc.fresh("child"), sc.fresh("err")
-	g.generate("\t%s, %s := %s(", child, errName, renderTreeFuncName(s.callee))
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate(")\n\tif %s != nil {\n\t\treturn nil, %s\n\t}\n\t%s.Set(%d, %s)\n", errName, errName, tree, i, child)
+	g.render(setComponentSlot, fragment.Args{
+		"_child": sc.fresh("child"),
+		"_err":   sc.fresh("err"),
+		"_fn":    renderTreeFuncName(s.callee),
+		"_args":  g.marked(s.excerpt),
+		"_tree":  tree,
+		"_i":     strconv.Itoa(i),
+	})
+	g.generate("\n")
 }
 
 // componentSlots is the template's component calls, in tree order.
@@ -2364,7 +2447,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at := n.Expression.Range.From
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
-	mp.openSlot(newComponentSlot(call.Fun, id, state, newFragment(argText, at)))
+	mp.openSlot(newComponentSlot(call.Fun, id, state, newExcerpt(argText, at)))
 	return nil
 }
 

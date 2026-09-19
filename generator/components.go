@@ -48,7 +48,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at := n.Expression.Range.From
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
-	mp.openSlot(newComponentSlot(call.Fun, id, state, newFragment(argText, at)))
+	mp.openSlot(newComponentSlot(call.Fun, id, state, newExcerpt(argText, at)))
 	return nil
 }
 

@@ -15,7 +15,7 @@ type File struct {
 }
 
 func newFile(fragments map[string]Fragment) File {
-    return File{fragments: fragments}
+	return File{fragments: fragments}
 }
 
 // Parse takes the contents of a file, along with its name, for error reporting
@@ -40,6 +40,15 @@ func (f File) Fragment(name string) (Fragment, error) {
 	return frag, nil
 }
 
+// MustFragment is the fragment with the name, and panics without one.
+func (f File) MustFragment(name string) Fragment {
+	frag, err := f.Fragment(name)
+	if err != nil {
+		panic(err)
+	}
+	return frag
+}
+
 // fragmentsOf is each fragment of a fragments file, with the line of its header.
 func fragmentsOf(src string) iter.Seq2[Fragment, int] {
 	return func(yield func(Fragment, int) bool) {
@@ -50,7 +59,7 @@ func fragmentsOf(src string) iter.Seq2[Fragment, int] {
 			case strings.HasPrefix(text, "///") && inHeader:
 				continue
 			case strings.HasPrefix(text, "///"):
-				if line > 0 && !yield(newFragment(name, templateOf(body)), line) {
+				if line > 0 && !yield(New(name, templateOf(body)), line) {
 					return
 				}
 				name, line, body, inHeader = firstWord(strings.TrimPrefix(text, "///")), i+1, nil, true
@@ -60,7 +69,7 @@ func fragmentsOf(src string) iter.Seq2[Fragment, int] {
 			}
 		}
 		if line > 0 {
-			yield(newFragment(name, templateOf(body)), line)
+			yield(New(name, templateOf(body)), line)
 		}
 	}
 }

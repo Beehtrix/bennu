@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/tree"
 )
@@ -25,7 +26,7 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested instances
 	buf       bytes.Buffer
-	origins   []origin // the template fragments under way, innermost last
+	origins   []origin // the template excerpts under way, innermost last
 }
 
 // newLiveGenerator is the generator for a template file and the _live.go
@@ -34,12 +35,24 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 	return &liveGenerator{templPath: templPath, livePath: livePath}
 }
 
+// Write adds text to the file, and moves the open excerpt past it.
+func (g *liveGenerator) Write(p []byte) (int, error) {
+	g.buf.Write(p)
+	if n := len(g.origins); n > 0 {
+		g.origins[n-1].advance(string(p))
+	}
+	return len(p), nil
+}
+
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	s := fmt.Sprintf(format, args...)
-	g.buf.WriteString(s)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(s)
+	fmt.Fprintf(g, format, args...)
+}
+
+// render writes a fragment to the file, and panics on a mistake in its arguments.
+func (g *liveGenerator) render(f fragment.Fragment, args fragment.Args) {
+	if err := f.RenderTo(g, args); err != nil {
+		panic(fmt.Sprintf("livegen: %v", err))
 	}
 }
 
@@ -257,13 +270,13 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	g.generate("\t\t},\n")
 }
 
-// origin is a template fragment under way: where it starts, and where
+// origin is a template excerpt under way: where it starts, and where
 // its text has reached.
 type origin struct{ start, at position }
 
 func newOrigin(start position) origin { return origin{start: start, at: start} }
 
-// advance moves the fragment's position past the text written.
+// advance moves the excerpt's position past the text written.
 func (o *origin) advance(s string) {
 	for _, b := range []byte(s) {
 		if b == '\n' {
@@ -287,6 +300,14 @@ func (g *liveGenerator) markTemplateSource(at position, f func()) {
 		return
 	}
 	g.buf.WriteString(backMarker)
+}
+
+// marked is the excerpt between a directive to the template and one back.
+func (g *liveGenerator) marked(e excerpt) string {
+	if strings.Contains(e.text, atMarkerPrefix) || strings.Contains(e.text, backMarker) {
+		panic("livegen: a marked excerpt inside another: " + e.text)
+	}
+	return atMarker(g.templPath, e.at) + e.text + backMarker
 }
 
 // atMarker stands in for a directive to a template position, and

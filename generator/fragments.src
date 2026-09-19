@@ -1,0 +1,8 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+/// setComponentSlot renders a nested template's tree into a slot.
+_child, _err := _fn(_args)
+if _err != nil {
+	return nil, _err
+}
+_tree.Set(_i, _child)

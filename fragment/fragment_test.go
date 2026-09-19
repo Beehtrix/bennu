@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
@@ -25,6 +26,23 @@ func TestParseFindsTheParams(t *testing.T) {
 				t.Errorf("params %q, want %q", got, c.ExpectedParams)
 			}
 		})
+	}
+}
+
+// TestRenderToWritesTheTemplate checks that RenderTo writes what Render returns.
+func TestRenderToWritesTheTemplate(t *testing.T) {
+	f := fragmentF(t, "_ctx.WithID(_id)")
+	args := fragment.Args{"_ctx": "lv", "_id": `"Form"`}
+	var out strings.Builder
+	if err := f.RenderTo(&out, args); err != nil {
+		t.Fatal(err)
+	}
+	want, err := f.Render(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want {
+		t.Fatalf("RenderTo wrote %q, Render returned %q", out.String(), want)
 	}
 }
 

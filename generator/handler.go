@@ -23,7 +23,7 @@ func newSourceElement(name string, values map[string]phxValue, refs []handlerRef
 // phxValue is a phx-value attribute's value, a literal or an expression.
 type phxValue struct {
 	literal string
-	expr    fragment
+	expr    excerpt
 	dynamic bool
 }
 
@@ -31,7 +31,7 @@ type phxValue struct {
 func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 
 // phxExpression is a value written as an expression, which fills a slot.
-func phxExpression(f fragment) phxValue { return phxValue{expr: f, dynamic: true} }
+func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true} }
 
 // handlerRef is a live.On call's method, with the path to its receiver.
 type handlerRef struct {
