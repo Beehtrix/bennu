@@ -6,7 +6,7 @@
 This documentation is a literate program. The chapters below ARE the program,
 and can be used to generate the source files.
 
-#+INCLUDE: "implementation/BIG_PICTURE.org"
+#+INCLUDE: "implementation/OVERVIEW.org"
 #+INCLUDE: "implementation/FOUNDATIONS.org"
 #+INCLUDE: "implementation/EXECUTION.org"
 #+INCLUDE: "implementation/INTEGRATION.org"

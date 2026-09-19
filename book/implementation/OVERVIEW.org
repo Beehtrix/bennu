@@ -1,0 +1,178 @@
+* How the parts work together
+:PROPERTIES:
+:CUSTOM_ID: implementation-overview
+:END:
+
+A live page starts with a templ template and a Go type describing its state
+and behaviour. The server renders that state as ordinary HTML for the first
+request. After the client establishes its connection, the server renders the same content as a
+tree, so it can compare successive renders and send only the changes.
+
+That is the central idea: events change state, and a change in state becomes
+a change in the page. The connection, the page process and the generated
+functions each provide part of that sequence.
+
+The sections below follow the three exchanges in
+@@latex:Figure~\ref{fig:flow}@@: the first request, the join, and an event with
+its difference.
+
+#+name: fig:flow
+#+caption: The protocol: dead render, join, then events and diffs.
+[[file:book/diagrams/flow.svg]]
+
+** The template and the state
+
+The counter has an integer and two methods. The server calls its mount
+function to create the initial state; a click will eventually call =Inc= or
+=Dec= on that state.
+
+#+caption: The counter's state and behaviour.
+#+begin_src go :tangle no :noweb yes inline
+<<counter-state-and-handlers>>
+#+end_src
+
+The template describes the page for a particular count. It also connects each
+button to a method. =live.On= gives the method an event name, which becomes
+the button's =phx-click= attribute.
+
+#+caption: The same state in a templ template.
+#+begin_src go :tangle no :noweb yes inline
+<<counter-template-body>>
+#+end_src
+
+The method changes the integer. It does not update a DOM element or send a
+message to the client. Rendering and sending the result are the server's
+next steps after the method call.
+
+** Two renderers for the same content
+
+=livegen= uses templ's tooling to produce an HTML renderer and also generates
+a render-tree function. The caller combines the two functions in a
+=Component=:
+
+#+caption: A component pairs the generated renderers.
+#+begin_src go :tangle no :noweb yes inline
+<<counter-component-wrapper>>
+#+end_src
+
+The HTML renderer writes markup. The tree renderer returns the constant
+strings, called /statics/, and the values between them, called /dynamics/.
+For a count inside a span, the idea is:
+
+#+begin_example
+HTML:  <span class="count">0</span>
+tree:  {"s":["<span class=\"count\">","</span>"],"0":"0"}
+#+end_example
+
+The counter's actual tree also includes its surrounding div and buttons.
+In both forms, the content describes the same state. The extra structure in
+the tree lets the server compare the count independently of the markup
+around it.
+
+Generation supplies an event dispatch table too. An entry for =counter:Inc=
+calls =Inc= on the counter state. The runtime uses that table as an interface;
+[[#code-generation-part][Code generation]] explains how livegen obtains the
+renderers and dispatch entries from the template and Go source.
+
+** The first request produces HTML
+
+The caller registers the component function and mount function under a
+route, together with the client assets and socket endpoint:
+
+#+caption: Registering the counter.
+#+begin_src go :tangle no :noweb yes inline
+<<counter-registration>>
+#+end_src
+
+The browser sends an ordinary GET to =/counter=. The server creates the
+initial state, constructs the component for that state and renders HTML.
+The rendering helper contains that sequence:
+
+#+caption: The HTML render inside the request handler.
+#+begin_src go :tangle no :noweb yes inline
+<<dead-render-mount-and-html>>
+#+end_src
+
+=mountPage= calls the registered mount and component functions. The handler
+then wraps this markup in a live container and a document containing the
+client scripts. The container includes signed data identifying the page for
+the later connection.
+
+This is the /dead render/. The browser can display it before script execution.
+The server retains the registered page definition, but discards the state
+from this request.
+
+** The join establishes the connected page
+
+The JavaScript client opens a WebSocket and sends a /join/. After checking
+the signed data, the server starts a process for this connected page. That
+process mounts fresh state and renders its initial tree:
+
+#+caption: The connected mount inside the page interpreter.
+#+begin_src go :tangle no :noweb yes inline
+<<join-mount-and-render>>
+#+end_src
+
+In this fragment, =s.page= is the registered page definition and =s= is the
+interpreter for this instance. The definition supplies =Mount= and =View=;
+the interpreter keeps the resulting state and tree. =NewRender= describes
+the result for the connection to send as a join reply.
+
+The client caches that tree. If both renders describe the same content, joining changes no page
+content. From this point, the server and client have the same starting tree
+for the next update.
+
+#+begin_export latex
+\needspace{20\baselineskip}
+#+end_export
+
+** An event produces a difference
+
+A click on =+= makes the client send =counter:Inc=. The connection delivers
+the event to the page process, and the interpreter performs the complete
+state-to-update sequence:
+
+#+caption: The event handler, the new render and the comparison.
+#+begin_src go :tangle no :noweb yes inline
+<<event-handle-and-render>>
+#+end_src
+
+The page's =HandleEvent= dispatches to =Inc=. =View= renders the updated
+state, and =tree.Compare= compares that tree with the preceding render.
+=NewMorph= describes the change for the connection to encode in its reply.
+The process handles events in sequence, so each comparison starts from the
+tree produced by the preceding event.
+
+For the first increment, only the count changes:
+
+#+begin_example
+{"0":"1"}
+#+end_example
+
+The client merges this value into its cached tree, reconstructs the HTML
+and patches the DOM. The server performs the rendering and comparison;
+the client applies the result to the page. When a template's statics change,
+the comparison supplies the whole affected tree instead of individual slots.
+
+** Building the mechanism from its parts
+
+The detailed chapters start with the values in this exchange: rendered
+trees, changes, frames, signed data and submitted text. Page evaluation then
+uses those values to describe a join or an event without opening a socket.
+The process layer runs evaluations in sequence and keeps separate page
+instances independent.
+
+The final layer connects those operations to Go components, HTTP requests
+and the JavaScript client. [[#live-examples][The worked examples]] follow the
+complete exchanges again, from hello through the counter and nested
+components to a signup form. Each example still follows the same sequence:
+create state, render it, handle an event, then render and send the change.
+
+@@latex:Figure~\ref{fig:implementation-layers}@@ shows the order of the
+runtime explanation. The arrows point from each layer to its prerequisites.
+Generation supplies the component renderers and dispatch tables used by
+the adapter layer; its chapters follow the runtime and worked examples.
+
+#+name: fig:implementation-layers
+#+caption: Runtime layers, with the lower operations defined before their callers.
+[[file:book/diagrams/implementation-layers.svg]]
