@@ -74,61 +74,8 @@ the page's own concurrent process. Two clicks on the same counter therefore run
 their handlers one after the other, and the state doesn't need a mutex.
 
 The read loop decodes the frame's payload into the event's name and values,
-through the translation of [[file:implementation/STATE.org::#translation][Frames and messages]], so the process is decoupled from
+through the translation of [[file:implementation/TRANSLATION.org::#translation][Frames and messages]], so the process is decoupled from
 the wire format.
-
-** The interpreter runs the handler
-
-An event names its handler. The interpreter hands the state and the event to
-the page, and stores the state that comes back. Then it renders that state,
-compares the fresh tree against the one last sent to the client, and replies
-with the diff, which the socket's side writes as the reply frame. The new tree
-becomes the baseline for the next event. An unknown name or a handler error
-crashes the page process (not the entire server, mind you:).
-A render whose statics differ from the last one is not an error: the change is
-the whole tree, and the client replaces what it cached.
-
-#+begin_aside
-*Phoenix vs livetempl:* Phoenix crashes the LiveView process when an event
-reaches no handler, and the client rejoins. livetempl does the same.
-#+end_aside
-
-#+name: interp-event
-#+begin_src go :tangle interpreter/interpreter.go
-// event runs the handler the event names and replies with the changed slots.
-func (s *Interpreter) event(m ClientEvent) []Effect {
-	var effects []Effect
-	err := guard(func() error {
-		state, err := s.page.HandleEvent(s.lv, s.state, m)
-		if err != nil {
-			return err
-		}
-		s.state = state
-		next, err := s.page.View(s.lv, state)
-		if err != nil {
-			return err
-		}
-		change, _ := tree.Compare(s.tree, next)
-		s.tree = next
-		effects = append(effects, NewMorph(change))
-		return nil
-	})
-	if err != nil {
-		return s.crash("event", err)
-	}
-	return effects
-}
-#+end_src
-
-The event carries its name and the values from the element's =phx-value=
-attributes, as strings, which is how the client sends them. The values sit
-behind =Value=, so a handler reads them and nothing rewrites them. A form's fields
-arrive through the same event, in a URL-encoded query string, as described in
-the [[file:implementation/FORMS.org::#forms][Forms]] chapter.
-
-=ClientEvent=, from [[file:implementation/STATE.org#page-state][the page state chapter]],
-is the event the handler gets, and the interpreter passes the message's
-payload to the page unchanged.
 
 ** From the name to the method
 
@@ -562,60 +509,6 @@ As a reminder, here's the =On= function.
 #+caption: On function.
 #+begin_src go :tangle no :noweb yes inline
 <<live-on>>
-#+end_src
-
-A page whose statics change between renders is a bug in the template, and the
-test below ensures that the interpreter detects it, and crashes the live page's
-process.
-
-#+begin_src go :tangle interpreter/interpreter_test.go :exports none
-package interpreter_test
-
-import (
-	"testing"
-
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/tree"
-)
-
-// brokenPage renders one set of statics for the join and another after.
-type brokenPage struct{ renders int }
-
-func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
-
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
-	return state, nil
-}
-
-func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
-	p.renders++
-	statics := []string{"<p>", "</p>"}
-	if p.renders > 1 {
-		statics = []string{"<q>", "</q>"}
-	}
-	t := tree.New(statics)
-	t.Set(0, tree.Raw("x"))
-	return t, nil
-}
-
-func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
-	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(interpreter.Join{}); dead {
-		t.Fatal("the join went dead")
-	}
-
-	effects, dead := s.Handle(interpreter.ClientEvent{Name: "E"})
-	if dead {
-		t.Fatal("changed statics killed the process")
-	}
-	morph, ok := effects[0].(interpreter.Morph)
-	if !ok {
-		t.Fatalf("replied %+v, want a morph", effects)
-	}
-	if _, whole := morph.Change.(*tree.Tree); !whole {
-		t.Fatalf("the morph carries %T, want the whole tree", morph.Change)
-	}
-}
 #+end_src
 
 ** Dispatch to nested components

@@ -298,7 +298,7 @@ Gorilla allows one concurrent writer per connection, and its documentation
 makes the application responsible for enforcing that. This connection has two
 writers: the pump that writes the processes' replies, and the read loop, which
 answers heartbeats and leaves. Both run on the socket's side of
-[[file:implementation/STATE.org::#translation][Frames and messages]], whether
+[[file:implementation/TRANSLATION.org::#translation][Frames and messages]], whether
 a process is a goroutine or a remote actor. =wsWriter= wraps the connection
 with a mutex, so every frame goes out whole, one at a time.
 
@@ -363,82 +363,6 @@ func (p *livePage) Mount(lv Ctx) (any, error) {
 		return nil, fmt.Errorf("mount: %w", err)
 	}
 	return state, nil
-}
-#+end_src
-
-Names come from the pattern, values from the URL: each ={name}= segment
-takes the segment at its position, and a ={name...}= tail takes the joined
-rest. =matchPath= lives in the interpreter, because the interpreter builds
-the =Ctx=, and the dead render calls the same constructor, so both runs derive
-the values one way. Nothing else calls it, so it stays unexported.
-
-#+name: path-values
-#+begin_src go :tangle interpreter/ctx.go
-// matchPath matches path against a route pattern: names come from the
-// pattern's wildcards, values from the path. A {name...} tail takes the
-// joined rest, and {$} takes nothing.
-func matchPath(pattern, path string) map[string]string {
-	values := map[string]string{}
-	segs := strings.Split(strings.Trim(path, "/"), "/")
-	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
-		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
-			continue
-		}
-		name := part[1 : len(part)-1]
-		if wild, ok := strings.CutSuffix(name, "..."); ok {
-			if i < len(segs) {
-				values[wild] = strings.Join(segs[i:], "/")
-			}
-			return values
-		}
-		if name != "$" && i < len(segs) {
-			values[name] = segs[i]
-		}
-	}
-	return values
-}
-#+end_src
-
-#+begin_src go :tangle interpreter/ctx_test.go :exports none
-package interpreter_test
-
-import (
-	"net/url"
-	"testing"
-
-	"github.com/bilus/live-templ/internal/scenarios"
-	"github.com/bilus/live-templ/interpreter"
-)
-
-// pathCase is a row of the path value table.
-type pathCase struct{ Pattern, Path, Name, Want string }
-#+end_src
-
-Each row of the next table gives a pattern, a path, a name and the wanted value.
-
-#+name: path-value-cases
-#+header: :tangle interpreter/testdata/scenarios/path-values.yaml
-| pattern                      | path                      | name  | want |
-|------------------------------+---------------------------+-------+------|
-| ~/houses/{house}/thermostat~ | ~/houses/mine/thermostat~ | house | mine |
-| ~/files/{path...}~           | ~/files/a/b~              | path  | a/b  |
-| ~/houses/{house}~            | ~/houses~                 | house |      |
-| ~/plain~                     | ~/plain~                  | x     |      |
-
-TestPathValue pins the matching rules: a wildcard takes its segment, a tail
-takes the rest, and a pattern longer than the path takes nothing. It reads
-through =PathValue=, as a mount does, so the ={$}= guard has no row: through
-the accessor, a =$= key with an empty value and no key read the same.
-
-#+name: TestPathValue
-#+begin_src go :tangle interpreter/ctx_test.go :comments org
-func TestPathValue(t *testing.T) {
-	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
-		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
-		if got := lv.PathValue(c.Name); got != c.Want {
-			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", c.Name, c.Pattern, c.Path, got, c.Want)
-		}
-	}
 }
 #+end_src
 

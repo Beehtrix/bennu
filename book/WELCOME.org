@@ -226,7 +226,8 @@ builds embedded in the binary.
 :END:
 The mount closure receives a =live.Ctx=: what the live page's process knows,
 such as the page's URL, the values its route matched, the session, and whether
-a WebSocket is open. Two parts of it matter here.
+a WebSocket is open. [[#page-state][Evaluating a live page]] describes it in
+full, around [[interp-ctx][the Ctx type]]. Two parts of it matter here.
 
 =PathValue= reads the route's wildcards, and =URL= holds the query string. For
 example, let's say you the live page is mounted like so:

@@ -173,56 +173,6 @@ slashes, =Left/Inner=, so an id holds neither a slash nor a colon. livegen reads
 the ctx at every component call in a template, as
 [[file:GENERATION.org::#nested-components][Nested components]] shows.
 
-#+name: ctx-with-id
-#+begin_src go :tangle interpreter/ctx.go
-// WithID is the ctx of a nested instance, with id behind the receiver's.
-func (c Ctx) WithID(id string) Ctx {
-	if strings.ContainsAny(id, "/:") {
-		panic(fmt.Sprintf("live: WithID(%q): an id cannot contain a slash or a colon", id))
-	}
-	if c.id != "" {
-		id = c.id + "/" + id
-	}
-	c.id = id
-	return c
-}
-
-// ID is the instance's place on the page, empty for the page itself.
-func (c Ctx) ID() string { return c.id }
-#+end_src
-
-TestWithIDJoinsTheIDs checks a nested ctx's id is the ids joined by slashes,
-the page's is empty, and =WithID= leaves its receiver as it was.
-
-#+name: TestWithIDJoinsTheIDs
-#+begin_src go :tangle interpreter/ctx_test.go :comments org
-func TestWithIDJoinsTheIDs(t *testing.T) {
-	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
-	left := page.WithID("Left")
-	if got := left.WithID("Inner").ID(); got != "Left/Inner" {
-		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
-	}
-	if page.ID() != "" || left.ID() != "Left" {
-		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
-	}
-}
-#+end_src
-
-TestWithIDRejectsASeparator checks an id with a slash panics, since the event
-name could not be split back.
-
-#+name: TestWithIDRejectsASeparator
-#+begin_src go :tangle interpreter/ctx_test.go :comments org
-func TestWithIDRejectsASeparator(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("WithID accepted an id with a slash")
-		}
-	}()
-	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
-}
-#+end_src
-
 #+name: counter-templ
 #+begin_src go :tangle e2e/support/counter.templ
 package main

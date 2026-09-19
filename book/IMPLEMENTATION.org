@@ -8,10 +8,11 @@ and can be used to generate the source files.
 
 #+INCLUDE: "implementation/BIG_PICTURE.org"
 #+INCLUDE: "implementation/FOUNDATIONS.org"
+#+INCLUDE: "implementation/EXECUTION.org"
 #+INCLUDE: "implementation/DEAD_RENDER.org"
 #+INCLUDE: "implementation/JOIN.org"
 #+INCLUDE: "implementation/DYNAMICS.org"
-#+INCLUDE: "implementation/STATE.org"
+#+INCLUDE: "implementation/TRANSLATION.org"
 #+INCLUDE: "implementation/SESSION.org"
 #+INCLUDE: "implementation/EVENTS.org"
 #+INCLUDE: "implementation/SIGNUP.org"

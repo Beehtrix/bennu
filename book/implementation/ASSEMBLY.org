@@ -1,3 +1,13 @@
+#+begin_src go :tangle interpreter/ctx.go :noweb yes :exports none
+<<source-interpreter-ctx-go-12>>
+
+<<interp-ctx>>
+
+<<path-values>>
+
+<<ctx-with-id>>
+#+end_src
+
 #+begin_src go :tangle tree/tree.go :noweb yes :exports none
 <<tree-imports>>
 
@@ -86,6 +96,114 @@
 <<TestServerPushHasNullRef>>
 #+end_src
 
+#+begin_src go :tangle interpreter/ctx_test.go :noweb yes :exports none
+<<source-interpreter-ctx-test-go-16>>
+
+<<TestPathValue>>
+
+<<TestWithIDJoinsTheIDs>>
+
+<<TestWithIDRejectsASeparator>>
+#+end_src
+
+#+begin_src go :tangle interpreter/interpreter.go :noweb yes :exports none
+<<interp-page>>
+
+<<interp-type>>
+
+<<interp-join>>
+
+<<interp-check-client-url>>
+
+<<interp-crash>>
+
+<<interp-close>>
+
+<<interp-event>>
+#+end_src
+
+#+begin_src go :tangle interpreter/join_test.go :noweb yes :exports none
+<<source-interpreter-join-test-go-5>>
+
+<<TestJoinAcceptsTheClientURL>>
+
+<<TestJoinRejectsTheClientURL>>
+#+end_src
+
+#+begin_src go :tangle interpreter/lifetime_test.go :noweb yes :exports none
+<<source-interpreter-lifetime-test-go-10>>
+
+<<TestCloseCancelsTheCtx>>
+
+<<TestCrashCancelsTheCtx>>
+#+end_src
+
+#+begin_src go :tangle engine/engine.go :noweb yes :exports none
+<<engine-registry>>
+
+<<engine-conn>>
+#+end_src
+
+#+begin_src go :tangle native/native.go :noweb yes :exports none
+<<native-package>>
+
+<<native-types>>
+
+<<native-spawn>>
+
+<<native-deliver>>
+
+<<native-close>>
+#+end_src
+
+#+begin_src go :tangle interpreter/msg.go :noweb yes :exports none
+<<interp-msg>>
+#+end_src
+
+#+begin_src go :tangle message/message.go :noweb yes :exports none
+<<message-vocabulary>>
+#+end_src
+
+#+begin_src go :tangle interpreter/effect.go :noweb yes :exports none
+<<interp-effect>>
+#+end_src
+
+#+begin_src go :tangle native/native_test.go :noweb yes :exports none
+<<source-native-native-test-go-27>>
+
+<<native-test-page>>
+
+<<native-test-helpers>>
+
+<<TestOneProcessRepliesInDeliveryOrder>>
+
+<<TestDeliverDoesNotWaitForHandle>>
+
+<<TestDeliverAfterCloseSessionDrops>>
+
+<<TestCloseIsIdempotent>>
+
+<<TestCloseEndsTheReplies>>
+
+<<TestCrashedMountRepliesWithACrashAndGoesDead>>
+
+<<TestJoinRepliesWithTheRenderedTree>>
+
+<<TestLeaveUnblocksAHandler>>
+
+<<TestCloseUnblocksAHandler>>
+
+<<TestSpawnReplacesTheProcessOnRejoin>>
+
+<<TestDeliverToUnknownTopicDrops>>
+
+<<TestSpawnUnknownPageCreatesNothing>>
+
+<<TestFullMailboxDropsRatherThanBlocks>>
+
+<<TestNewConnRejectsANilBoot>>
+#+end_src
+
 #+begin_src go :tangle tree/diff.go :noweb yes :exports none
 <<source-tree-diff-go-2>>
 
@@ -108,6 +226,10 @@
 <<TestCompareEqualTreesEncodeEmpty>>
 
 <<TestCompareNestsATreesDiff>>
+#+end_src
+
+#+begin_src go :tangle interpreter/interpreter_test.go :noweb yes :exports none
+<<source-interpreter-interpreter-test-go-29>>
 #+end_src
 
 #+begin_src go :tangle form/values.go :noweb yes :exports none

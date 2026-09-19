@@ -1,0 +1,15 @@
+* Page evaluation and execution
+
+The foundations can represent a rendered page and its changes. The next
+step is to keep state between events and decide when to render it again.
+The interpreter performs that calculation from a message to a list of
+effects. A process then gives that interpreter a lifetime and a sequence of
+messages.
+
+Addressed messages connect the two operations without introducing a socket.
+The native implementation supplies goroutines and queues; the engine
+supplies a registry of page definitions. By the end of this layer, the
+server can run independent page instances and receive their results.
+
+#+INCLUDE: "STATE.org"
+#+INCLUDE: "PROCESSES.org"
