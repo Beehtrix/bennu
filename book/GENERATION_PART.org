@@ -1,0 +1,13 @@
+* Generating the page code
+
+The runtime needs an HTML renderer, a tree renderer and event dispatch.
+The caller writes a template and Go methods; =livegen= supplies the repeated
+code connecting those inputs to the runtime contracts.
+
+The first chapter follows the generated outputs back to their construction.
+Template transforms then explain changes shared by HTML and tree rendering.
+The final chapter describes the Go source operations used during generation.
+
+#+INCLUDE: "GENERATION.org"
+#+INCLUDE: "TRANSFORMS.org"
+#+INCLUDE: "PKG.org"
