@@ -12,7 +12,7 @@ import (
 // tasks is the page state: the new task's form and the rows.
 type tasks struct {
 	New   taskForm
-	Items []row
+	Items []*row
 	Count string
 }
 
@@ -32,8 +32,8 @@ type taskForm struct {
 }
 
 // newRow is a stored task as a row with its form.
-func newRow(id, title string, done bool) row {
-	return row{ID: id, Saved: title, Form: form.New(taskForm{Title: title, Done: done})}
+func newRow(id, title string, done bool) *row {
+	return &row{ID: id, Saved: title, Form: form.New(taskForm{Title: title, Done: done})}
 }
 
 // Changed runs on every change event, after the decode and the rules.

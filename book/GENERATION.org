@@ -1245,18 +1245,11 @@ type scenario struct {
 	Rejects  string
 }
 
-// expanded is the row with a newline for \n and a tab for \t.
-func (c scenario) expanded() scenario {
-	r := strings.NewReplacer(`\n`, "\n", `\t`, "\t")
-	c.State, c.Template, c.Want = r.Replace(c.State), r.Replace(c.Template), r.Replace(c.Want)
-	return c
-}
-
 // runScenarios runs check over each row of the table, as a subtest.
 func runScenarios(t *testing.T, name string, check func(t *testing.T, c scenario)) {
 	t.Helper()
 	for _, c := range scenarios.Read[scenario](t, filepath.Join("testdata", "scenarios", name+".yaml")) {
-		t.Run(c.Name, func(t *testing.T) { check(t, c.expanded()) })
+		t.Run(c.Name, func(t *testing.T) { check(t, c) })
 	}
 }
 

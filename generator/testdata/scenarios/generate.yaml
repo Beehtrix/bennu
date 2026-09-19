@@ -77,7 +77,11 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }
   want: |-
-    "C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Inc": func(
+    "C:Dec": func(lv live.Ctx, _ live.Event) error {
+    			c.Dec(lv)
+    			return nil
+    		},
+    		"C:Inc": func(
 - name: |-
     an attribute expression opens a slot inside the quotes
   template: |-
@@ -107,7 +111,11 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    child_g1, err_g1 := childTree(lv.WithID("Left"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)
+    child_g1, err_g1 := childTree(lv.WithID("Left"), &b.Left)
+    	if err_g1 != nil {
+    		return nil, err_g1
+    	}
+    	t_g1.Set(0, child_g1)
 - name: |-
     a component call passes its other arguments along
   template: |-
@@ -119,13 +127,25 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }
   want: |-
-    func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}
+    func (b *B) DispatchTarget(id string) (any, bool) {
+    	switch id {
+    	case "Left":
+    		return &b.Left, true
+    	case "Right":
+    		return &b.Right, true
+    	}
+    	return nil, false
+    }
 - name: |-
     an inlined entry for a callee in the file
   template: |-
     templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    "Left/C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID("Left"))\n\t\t\treturn nil\n\t\t},
+    "Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
+    			c := &b.Left
+    			c.Inc(lv.WithID("Left"))
+    			return nil
+    		},
 - name: |-
     a component call without WithID
   template: |-
@@ -137,4 +157,5 @@
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
-    case "C":\n\t\treturn &b.Left, true
+    case "C":
+    		return &b.Left, true
