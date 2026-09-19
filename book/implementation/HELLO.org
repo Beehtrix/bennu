@@ -1,0 +1,91 @@
+* Dead render
+
+When the browser navigates to a live page, it sends an ordinary HTTP GET. The
+server answers the request with full static HTML.
+
+The component's markup is wrapped inside a live container, the div element the
+client finds and boots from.  The container has these four attributes:
+
+- an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
+  it),
+- ~data-phx-main~, which marks the main component,
+- ~data-phx-session~, a signed token the client echoes back at join. It is the
+  session token. The token is opaque to the client, and it names the page the
+  server renders on that join.
+- ~data-phx-static~, a second token, opaque the same way: the static token,
+  signed the same way and echoed the same way.
+
+The container holds the HTML that templ rendered for the component.
+
+Let's start with something simple: a hello world page.
+
+#+name: hello-templ
+#+begin_src go :tangle e2e/support/hello.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ helloPage(lv live.Ctx) {
+	<h1>Hello, world!</h1>
+}
+#+end_src
+
+{{{missing(TODO: Show usage of live generator and the generated Go code. This is the last time we are looking at that but for a simple example like that it's actually quite easy to follow. Explain step by step what the generated code does and what the component is.)}}}
+
+#+name: hello-fixture
+#+begin_src go :tangle e2e/support/hello.go :noweb yes
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+type hello struct{}
+
+func helloComponent(lv live.Ctx, _ *hello) live.Component {
+	return live.MustComponent(live.NewComponent(
+		helloPage(lv).Render,
+		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
+	))
+}
+
+func mountHello(live.Ctx) (*hello, error) {
+	return &hello{}, nil
+}
+#+end_src
+
+Rendering the component produces the same markup you saw in the template.
+
+#+NAME: dead-render-hello-html
+#+begin_src html
+<h1>Hello, world!</h1>
+#+end_src
+
+To test if dead render works correctly, the spec fetches the page over plain
+HTTP, and first checks the presence of the container wrapping the component,
+then the attributes the client needs at boot, and finally the component's
+markup.
+
+#+name: dead-render-spec
+#+begin_src js :tangle e2e/tests/dead-render.spec.js :noweb yes
+const { test, expect } = require('@playwright/test');
+
+const helloHTML = '<<dead-render-hello-html>>';
+
+test('dead render: the hello page inside a live container', async ({ request }) => {
+  const resp = await request.get('/hello');
+  expect(resp.status()).toBe(200);
+  const body = await resp.text();
+
+  const container = body.match(/<div[^>]*\bid="phx-[^"]+"[^>]*>/);
+  expect(container, 'no live container in the response').toBeTruthy();
+  expect(container[0]).toContain('data-phx-main');
+  expect(container[0]).toContain('data-phx-session="');
+  expect(container[0]).toContain('data-phx-static="');
+
+  expect(body).toContain(helloHTML);
+});
+#+end_src

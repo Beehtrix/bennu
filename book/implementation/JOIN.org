@@ -1,148 +1,277 @@
-* The join
+* Connecting the page to the client
 
-After dead render, the page goes live over a WebSocket. The client opens the
-socket, joins the component's topic, and receives the rendered tree as JSON.
-The server sends the full tree first, and only diffs after that.
+The client uses the initial document to open a connection and identify a
+page. The socket adapter now has all the required operations: decode a
+frame, verify signed data, start a page process, deliver a message and encode
+the resulting effects.
 
-@@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
-connection and reads the frame. The loop verifies the
-token, hands the join to the page's own process, and the process answers with
-the render tree.
+The translation functions connect the interpreter's values to the wire
+format. Join validation supplies trusted page data. The socket loop then
+coordinates these operations for each incoming frame and writes replies
+through a shared writer.
 
-#+name: fig:join
-#+caption: The join
-#+begin_src dfd
-[GET /live/websocket]
-> request
-[Upgrade request]
-> connection
-[Read message from socket]
-> join message
-[Decode frame]
-> join frame
-[Decode payload]
-> session token
-[Read session secret]
-    < secret
-    |App configuration|
-> secret, token
-[Verify session signature]
-> page id, request URL
-[Start page process]
-> join message
-[Boot the interpreter]
-    > page id
-    < live page
-    |Engine|
-> interpreter
-[Mount]
-> state
-[Create component]
-> component
-[Build render tree]
-> render tree
-[Build reply frame]
-> reply frame
-[Encode reply frame]
-> reply
-[Write on the socket]
+** Frames and messages
+:PROPERTIES:
+:CUSTOM_ID: translation
+:END:
+
+The page process returns effects, but the client expects frames. The =live=
+package translates between the two beside the socket handler. On input it
+constructs =Join= and =ClientEvent= messages; on output it turns effects into
+replies or error frames. Package =wire= defines the frame format and its JSON
+encoding. The interpreter needs neither package to manage page state.
+
+On the way in, the read loop of the join chapter builds a =Join= from the verified
+token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
+handler's name under =event=, and the phx-value attributes as the object under
+=value=. The client sends attribute values as strings. A JavaScript hook can
+push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
+value.
+
+Here's what the client sends to the server, when a form is submitted or changed.
+
+#+begin_example
+["4","12","lv:phx-abc","event",{"type":"form","event":"Profile:Validate",
+  "value":"name=Ada&email=ada%40example.com&_unused_age=","meta":{"_target":"email"}}]
+#+end_example
+
+For a form event, the client encodes the form's inputs as a URL-encoded query
+string and sends the string under =value=, in place of an object. A browser uses
+the same encoding to submit a form. Some handlers read data from outside the
+inputs, such as the id of the edited record. The template puts that data in
+=phx-value= attributes on the =<form>= element, and the client sends those
+attributes as a JSON object under another key, =meta=. For a =phx-change= event,
+the client also puts the name of the changed input in =meta=, under =_target=.
+=messageOf= decodes the query string into the =ClientEvent='s values. It then
+copies each entry of =meta= into those values. A handler reads each value from
+the =ClientEvent=, whether the client sent it in =meta= or in the query string
+(see [[file:implementation/FORMS.org::#forms][Forms]]).
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix decodes a form event's query string into params
+and merges =meta= into them with =Map.merge=, so when both have the same key, the
+handler gets the value from =meta=. livetempl merges in the same order.
+#+end_aside
+
+#+name: source-live-translate-go-23
+#+begin_src go :tangle no :exports none
+package live
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/wire"
+)
 #+end_src
 
-The spec tests the exchange with the same hello page as in the last chapter. It
-loads the page, waits for the client to report itself connected, and then checks
-that the markup is untouched. A join that changes nothing is the point. The
-tree from the server has to match the DOM the dead render already produced
-during the initial request, so the observer records no mutation.
-
-#+name: join-spec
-#+begin_src js :tangle e2e/tests/join.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
-
-// The observer is planted from outside the page. It attaches on
-// DOMContentLoaded, after the boot script runs and at least one round
-// trip before any patch could arrive.
-test('join: the page goes live and nothing changes', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__mutations = [];
-    document.addEventListener('DOMContentLoaded', () => {
-      const container = document.querySelector('[data-phx-main]');
-      new MutationObserver((muts) => {
-        for (const m of muts) {
-          if (m.target === container && m.type === 'attributes') continue;
-          window.__mutations.push({ type: m.type, target: m.target.nodeName });
-        }
-      }).observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
-    });
-  });
-
-  const resp = await page.goto('/hello');
-  expect(resp.status()).toBe(200);
-
-  await syncLV(page);
-
-  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
-  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
-});
-#+end_src
-
-The observer skips attribute changes on the container itself, because the
-client writes its own lifecycle classes there. It records everything else, and
-the join may make none of those changes.
-
-** Serving bundled JS libraries
-
-The client here is the stock Phoenix JavaScript library, so the server has to
-serve the bundled builds.
-
-=live.App= has several jobs, and serving those bundles is one of them.
-
-#+name: app-assets
-#+begin_src go
-// Assets serves the embedded client bundles and the pattern to mount
-// them under: mux.Handle(app.Assets()). A request for
-// /assets/phoenix.min.js returns the pinned phoenix build.
-func (App) Assets() (string, http.Handler) {
-	sub, err := fs.Sub(assets, "assets")
-	if err != nil {
-		// the embedded tree always contains assets/
-		panic(err)
+#+name: live-message-of
+#+caption: live/translate.go
+#+begin_src go :tangle no
+// messageOf reads an event frame into the message its topic's process gets.
+func messageOf(f wire.Frame) (message.Message, error) {
+	var body struct {
+		Event string          `json:"event"`
+		Value json.RawMessage `json:"value"`
+		Meta  map[string]any  `json:"meta"`
 	}
-	return "GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub)))
+	if err := json.Unmarshal(f.Payload, &body); err != nil {
+		return message.Message{}, fmt.Errorf("event payload: %w", err)
+	}
+	values := map[string]string{}
+	switch {
+	case len(body.Value) > 0 && body.Value[0] == '{':
+		var raw map[string]any
+		if err := json.Unmarshal(body.Value, &raw); err != nil {
+			return message.Message{}, fmt.Errorf("event value: %w", err)
+		}
+		for k, v := range raw {
+			values[k] = valueText(v)
+		}
+	case len(body.Value) > 0 && body.Value[0] == '"':
+		var encoded string
+		if err := json.Unmarshal(body.Value, &encoded); err != nil {
+			return message.Message{}, fmt.Errorf("event value: %w", err)
+		}
+		sent, err := form.Values(encoded)
+		if err != nil {
+			return message.Message{}, err
+		}
+		values = sent
+	}
+	for k, v := range body.Meta {
+		values[k] = valueText(v)
+	}
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
 }
 
-// assets holds the two client bundles, compiled in from live/assets.
-//go:embed assets
-var assets embed.FS
+// valueText is a JSON value as the text it was written as.
+func valueText(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(v)
+	default:
+		return fmt.Sprint(v)
+	}
+}
 #+end_src
 
-#+begin_quote
-*Important:* When mounting the assets handler, remember to use =http.StripPrefix=.
 
-#+CAPTION: An example of mounting assets
-#+begin_src go :tangle no :noweb yes inline
-mux := http.NewServeMux()
-...
-<<live-templ-routes>>
+On the way out, =framesOf= turns a reply into the client's frames, through one
+=translator= that visits every effect and collects the frames. A =Render=
+becomes the join's =phx_reply=, whose response carries the tree under
+"rendered" beside the LiveView version, which the client compares with its
+own. A =Morph= becomes an event's =phx_reply=,
+with the changed slots under "diff". A =Crash= becomes =phx_error= on the
+topic with the join ref and a null ref, and the client rejoins when it reads
+one. The version constant is declared here, next to the reply format that
+uses it.
+
+#+name: live-frames-of
+#+caption: live/translate.go
+#+begin_src go :tangle no
+// liveviewVersion is the client version the join reply names.
+const liveviewVersion = "1.2.8"
+
+// framesOf turns a process's reply into the frames to write, in order.
+func framesOf(r message.Reply) ([]wire.Frame, error) {
+	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic})
+	for _, e := range r.Effects {
+		e.Accept(t)
+	}
+	return t.frames, t.err
+}
+
+// translator is the visitor collecting a reply's frames, keeping the
+// first error.
+type translator struct {
+	request wire.Frame
+	frames  []wire.Frame
+	err     error
+}
+
+func newTranslator(request wire.Frame) *translator { return &translator{request: request} }
+
+// add appends a frame, unless an earlier output failed.
+func (t *translator) add(f wire.Frame) {
+	if t.err == nil {
+		t.frames = append(t.frames, f)
+	}
+}
+
+func (t *translator) VisitRender(r interpreter.Render) {
+	rendered, err := wire.Rendered(r.Tree)
+	if err != nil {
+		t.err = err
+		return
+	}
+	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
+}
+
+func (t *translator) VisitMorph(m interpreter.Morph) {
+	diff, err := wire.Diff(m.Change)
+	if err != nil {
+		t.err = err
+		return
+	}
+	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
+}
+
+func (t *translator) VisitCrash(interpreter.Crash) {
+	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
+}
 #+end_src
-#+end_quote
 
-Serving the bundles is only half the job. The document also has to load them
-and start the client, and that is the root layout's work. The layout wraps the
-live container, and the server sends it once, with the dead render.
+The socket's own tests cover both directions, since nothing but the handler
+calls the translation: a join's reply carries the rendered tree and the
+version, an event's carries the diff, a crash becomes =phx_error=, and
+TestAJSONNumberReachesTheHandlerAsText pins what a hook can push.
 
-#+caption: This goes into <head>.
-#+begin_src html :tangle no :noweb yes inline
-<<head-phoenix-script-tags>>
+
+** Checking the join before mount
+
+The client sends both tokens back in the join payload. =joinClaims= verifies
+the session token and checks that the topic identifies the same page. If the
+payload includes a static token, the function verifies its signature and checks
+its page too. The socket handler puts the verified claims and the client's
+URL in the internal join message.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
+topic to be =lv:= followed by that token's id, and requires the static token's
+id to match it. Its static token contains the =assign_new= keys and the flash
+for the first connected mount. livetempl checks the session token and topic
+against the page's path. It also verifies a static token when the join includes
+that token; the token contains only the path.
+#+end_aside
+
+#+name: join-claims
+#+caption: live/socket.go
+#+begin_src go :tangle no
+// joinClaims verifies a join payload's tokens and returns the session's
+// claims beside the client's own URL, which nothing has verified.
+func joinClaims(
+	signer token.Signer,
+	topic string,
+	payload []byte,
+) (
+	sessionToken,
+	string,
+	error,
+) {
+	var body struct {
+		Session string `json:"session"`
+		Static  string `json:"static"`
+		URL     string `json:"url"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return sessionToken{}, "", fmt.Errorf("join payload: %w", err)
+	}
+	var claims sessionToken
+	if err := signer.Verify(body.Session, &claims); err != nil {
+		return sessionToken{}, "", fmt.Errorf("session token: %w", err)
+	}
+	// The client takes the id from the container <div> and prefixes it with
+	// "lv:".
+	if topic != "lv:"+pageID(claims.Path) {
+		return sessionToken{}, "", fmt.Errorf("topic %s is not the token's page", topic)
+	}
+	if body.Static != "" {
+		var static staticToken
+		if err := signer.Verify(body.Static, &static); err != nil {
+			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
+		}
+		if static.Path != claims.Path {
+			return sessionToken{}, "", errors.New("static token: another page's")
+		}
+	}
+	return claims, body.URL, nil
+}
 #+end_src
 
-The client appends =/websocket= to its configured path, so =/live= here means
-the endpoint answers at =/live/websocket=.
+After these checks, the server can start the page's connected mount. The
+interpreter puts the verified session in =Ctx=, so the caller reads its values
+through =Session=. [[#page-state][Page state]] follows that mount and explains
+what the server keeps between messages.
+
 
 ** Socket connection
 
+The root layout starts the client at =/live=. The client appends
+=/websocket= to that path and opens the connection. A socket can contain
+several page topics; the server addresses each page process by its topic.
+
+
 #+name: socket-imports
-#+begin_src go :tangle live/socket.go :exports none
+#+begin_src go :tangle no :exports none
 package live
 
 import (
@@ -166,7 +295,8 @@ import (
 The handler for the path is provided by the =Socket= method of an =App=.
 
 #+name: socket-method
-#+begin_src go :tangle live/socket.go :noweb yes
+#+caption: live/socket.go
+#+begin_src go :tangle no :noweb yes
 // upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
 
@@ -191,7 +321,7 @@ A join exchange comprises a join message from the client, and a reply from the s
 To initiate the exchange, the client connects to the socket mount path plus
 /websocket, and the query string names the serializer version:
 /live/websocket?vsn=2.0.0. The server requires exactly that version and rejects
-anything else. The client sends a =phx-join= message and the server replies with a
+anything else. The client sends a =phx_join= message and the server replies with a
 render tree.
 
 The read loop routes frames and doesn't interpret them. A heartbeat on
@@ -205,9 +335,9 @@ client event and delivers it to its topic's process.
 The processes communicate using messages, without knowing anything about the
 wire format. Their replies come back through the connection's outbox, and
 =writeReplies=, a goroutine on the socket's side, translates each into frames
-and writes them. The Page state chapter defines the processes, the engine
-behind =Spawn=, the interpreter behind every reply, and the translation both
-ways.
+and writes them. The interpreter supplies the effects; the process layer
+associates them with message identifiers. The socket adapter combines those
+results with the frame encoders defined in the wire chapter.
 
 #+name: begin-read-event-loop
 #+begin_src go :lit-hide yes
@@ -298,12 +428,13 @@ Gorilla allows one concurrent writer per connection, and its documentation
 makes the application responsible for enforcing that. This connection has two
 writers: the pump that writes the processes' replies, and the read loop, which
 answers heartbeats and leaves. Both run on the socket's side of
-[[file:implementation/TRANSLATION.org::#translation][Frames and messages]], whether
+[[file:implementation/JOIN.org::#translation][Frames and messages]], whether
 a process is a goroutine or a remote actor. =wsWriter= wraps the connection
 with a mutex, so every frame goes out whole, one at a time.
 
 #+name: ws-writer
-#+begin_src go :tangle live/socket.go
+#+caption: live/socket.go
+#+begin_src go :tangle no
 // wsWriter serializes frame writes onto one connection: gorilla allows
 // a single concurrent writer, and the pump and the read loop share it.
 type wsWriter struct {
@@ -340,67 +471,11 @@ func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
 }
 #+end_src
 
-The join payload carries the token and the client's own URL. =joinClaims=, in
-the session chapter, verifies the token and hands both to the interpreter, which
-checks the URL against the token's.
 
-=Spawn= passes the page id to the engine, which looks it up in its registry
-and wraps the page in a fresh interpreter. This is the hand-off from the dead
-render: the token names the page, and the engine holds its mount and
-its view function. The Page state chapter defines the engine and the
-interpreter.
-
-The interpreter calls =Mount=, implemented by =livePage=. The interpreter builds a
-connected =Ctx= from the token's URL first, so the mount closure sees =Connected=
-report true and the dead render's path values.
-
-#+name: live-page-mount
-#+begin_src go :tangle live/socket.go
-// Mount builds the page state over the interpreter's connected Ctx.
-func (p *livePage) Mount(lv Ctx) (any, error) {
-	state, err := p.mount(lv)
-	if err != nil {
-		return nil, fmt.Errorf("mount: %w", err)
-	}
-	return state, nil
-}
-#+end_src
-
-=Mount= returns the fresh state; the interpreter keeps it and hands it
-back to =View= for the tree. The third of the page's methods,
-=HandleEvent=, answers clicks, and the event handling chapter walks it.
-
-#+name: live-page-view
-#+begin_src go :tangle live/socket.go
-// View renders the state's tree through the page's markup, with the Ctx
-// as the render's context.
-func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
-	return p.view(lv, state).RenderTree(lv)
-}
-#+end_src
-
-The interpreter finishes the
-join flow; it takes that tree, wraps it in the
-reply, and writes the frame through the shared writer. The Page state chapter
-holds that code.
-
-A Go test drives that exchange without a browser. It serves one page, reads
-the container id and the session token out of the dead render, then joins on
-a real socket and reads the reply.
-
-The test verifies the reply payload. The client caches the statics it
-receives here and stitches them back into HTML on every later diff, so a static
-has to equal the markup the dead render already put on the page. A reply that
-differs by one character shows up in a browser as a mutation on join, and by
-then the cause is several layers away.
-
-The test compares the decoded statics, not the raw bytes of the reply. The
-tree encoder keeps markup raw, and then the frame encoder escapes the angle
-brackets again on its way out, so =<h1>= travels as =\u003ch1\u003e=. JSON
-decoding reverses that, and the client sees the original markup either way.
+** Protocol checks
 
 #+name: join-test-imports
-#+begin_src go :tangle live/join_test.go :exports none
+#+begin_src go :tangle no :exports none
 package live_test
 
 import (
@@ -436,10 +511,10 @@ func greetingPage(live.Ctx, *greeting) live.Component {
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
 #+end_src
 
-TestJoinRepliesWithStatics checks the join sends the dead render's statics.
-
 #+name: TestJoinRepliesWithStatics
-#+begin_src go :tangle live/join_test.go :comments org
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestJoinRepliesWithStatics checks the join sends the dead render's statics.
 func TestJoinRepliesWithStatics(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -500,7 +575,9 @@ The helper reads exactly what a browser reads out of the dead render: the
 container id becomes the topic, and the session token goes back in the join
 payload.
 
-#+begin_src go :tangle live/join_test.go
+#+name: source-live-join-test-go-21
+#+caption: live/join_test.go
+#+begin_src go :tangle no
 // deadRender fetches the page and returns the container id and the session
 // token the client echoes back.
 func deadRender(t *testing.T, url string) (id, session string) {
@@ -527,20 +604,20 @@ func match(t *testing.T, pattern string, body []byte) string {
 }
 #+end_src
 
-Verification is the only check before =Spawn=. A join the socket does not
-trust, a forged token, another topic, another page's static token, or another
-URL, gets the empty reply or a crash, and the session chapter holds those
-tests beside the checks.
+The socket handler verifies the tokens and topic before calling =Spawn=.
+The interpreter checks the URL before mount.
+[[*Checking the join before mount][Checking the join before mount]] explains these checks and the tests for
+invalid joins.
 
 The second test reads =Connected= in the mount closure across one visit:
 false on the dead render, true on the join. That flag is the caller's only
 way to keep side effects off the dead render.
 
-TestMountConnectedOnJoin checks Connected is false for the dead render's
-mount and true for the join's.
-
 #+name: TestMountConnectedOnJoin
-#+begin_src go :tangle live/join_test.go :comments org
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestMountConnectedOnJoin checks Connected is false for the dead render's
+// mount and true for the join's.
 func TestMountConnectedOnJoin(t *testing.T) {
 	saw := make(chan bool, 2)
 	app := live.NewApp()
@@ -581,11 +658,11 @@ func TestMountConnectedOnJoin(t *testing.T) {
 The same closure reads the value twice: =NewCtx= fills it on both runs, from the
 mux's request URL and from the token's, and the reads must agree.
 
-TestMountPathValuesOnJoin checks the mount reads the same path value on the
-dead render and on the join.
-
 #+name: TestMountPathValuesOnJoin
-#+begin_src go :tangle live/join_test.go :comments org
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestMountPathValuesOnJoin checks the mount reads the same path value on the
+// dead render and on the join.
 func TestMountPathValuesOnJoin(t *testing.T) {
 	saw := make(chan string, 2)
 	app := live.NewApp()
@@ -622,3 +699,557 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 	}
 }
 #+end_src
+
+
+
+** Tests
+
+#+name: TestSessionReachesTheJoin
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestSessionReachesTheJoin checks that the session from the dead render reaches
+// the mount on the join.
+func TestSessionReachesTheJoin(t *testing.T) {
+	saw := make(chan string, 2)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+		saw <- lv.Session("user")
+		return &greeting{}, nil
+	}, live.WithSession(func(*http.Request) (map[string]string, error) {
+		return map[string]string{"user": "101"}, nil
+	})))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	if got := <-saw; got != "101" {
+		t.Fatalf("the dead render mounted with user %q, want 101", got)
+	}
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-saw; got != "101" {
+		t.Fatalf("the join mounted with user %q, want 101", got)
+	}
+}
+#+end_src
+
+The following tests cover a forged session token, another topic, a forged
+static token, a static token from another page and a different URL. The socket
+handler answers token and topic failures with an empty reply. A URL mismatch
+causes the page process to send =phx_error=.
+
+#+name: TestForgedTokenJoinRepliesEmpty
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
+// only the empty reply.
+func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	forger := live.NewApp()
+	fmux := http.NewServeMux()
+	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
+	fsrv := httptest.NewServer(fmux)
+	defer fsrv.Close()
+
+	id, _ := deadRender(t, srv.URL+"/hello")
+	_, stolen := deadRender(t, fsrv.URL+"/hello")
+
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, stolen, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+#+name: TestJoinOnAnotherTopicGetsAnEmptyReply
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestJoinOnAnotherTopicGetsAnEmptyReply checks the topic has to be the
+// token's page: a valid token joining another topic gets
+// the empty reply.
+func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	_, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:phx-other","phx_join",{"session":%q,"url":%q}]`,
+		session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a join on another topic replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+#+name: TestForgedStaticTokenGetsAnEmptyReply
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestForgedStaticTokenGetsAnEmptyReply checks the static token is verified
+// too: a real session token with a forged static one gets the same empty reply.
+func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":"forged","url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("a forged static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+#+end_src
+
+#+name: TestStaticTokenOfAnotherPageIsRejected
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestStaticTokenOfAnotherPageIsRejected checks the static token has to be
+// the session token's page: a static token from a second page, valid on its
+// own, gets the empty reply.
+func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Handler("/other", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	static := staticOf(t, srv.URL+"/other")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"static":%q,"url":%q}]`,
+		id, session, static, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Status != "ok" || string(reply.Response) != "{}" {
+		t.Fatalf("another page's static token replied %s %s, want ok with an empty response",
+			reply.Status, reply.Response)
+	}
+}
+
+// staticOf dead-renders url and returns its container's static token.
+func staticOf(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`data-phx-static="([^"]*)"`).FindSubmatch(body)
+	if m == nil {
+		t.Fatalf("no static token in %s", body)
+	}
+	return string(m[1])
+}
+#+end_src
+
+#+name: TestJoinURLMismatchCrashes
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
+// gets phx_error, so a client cannot run one page's process under another
+// page's path.
+func TestJoinURLMismatchCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/other")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
+	}
+}
+#+end_src
+
+The thermostat's user routes in the welcome chapter are the worked example:
+=readSession= substitutes for a session library. Both routes register it, and
+their mounts reject an empty session.
+
+#+name: TestMetaOverridesTheQueryString
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
+// string's value for a shared key.
+func TestMetaOverridesTheQueryString(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src
+
+
+
+** Tests
+
+The first test gives the handler a side effect: Ping sends on a channel, and the
+test asserts the send arrived before the reply. The clicker's template shows
+the count after the event name, so a click changes the second slot.
+
+#+name: clicker-fixture
+#+caption: live/internal/fixtures/fixtures.templ
+#+begin_src go :tangle no
+templ clickerPage(lv live.Ctx, c *Clicker) {
+	<button phx-click={ live.On(lv, c.Ping) }>{ c.Pings }</button>
+}
+#+end_src
+
+#+name: source-live-internal-fixtures-fixtures-go-35
+#+caption: live/internal/fixtures/fixtures.go
+#+begin_src go :tangle no
+// Clicker is a page state that counts its handler's runs.
+type Clicker struct {
+	Pings   int
+	clicked chan string
+}
+
+func NewClicker(clicked chan string) *Clicker { return &Clicker{clicked: clicked} }
+
+// Ping counts the click and sends on the channel.
+func (c *Clicker) Ping(lv live.Ctx) {
+	c.Pings++
+	c.clicked <- "Ping"
+}
+
+// ClickerPage is the clicker's component.
+func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
+	return live.MustComponent(live.NewComponent(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
+		return clickerPageTree(lv, c)
+	}))
+}
+#+end_src
+
+#+name: TestEventRunsTheHandler
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestEventRunsTheHandler checks a click frame runs the named handler and gets
+// the diff produced by that change.
+func TestEventRunsTheHandler(t *testing.T) {
+	clicked := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/click", fixtures.ClickerPage, func(live.Ctx) (*fixtures.Clicker, error) {
+		return fixtures.NewClicker(clicked), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/click")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/click")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Clicker:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"diff":{"1":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+		t.Fatalf("event replied %s %s, want ok with %s",
+			reply.Status, reply.Response, want)
+	}
+	select {
+	case <-clicked:
+	default:
+		t.Fatal("the reply arrived but the handler did not run")
+	}
+}
+#+end_src
+
+An event that doesn't match any handler is a bug on one side or the other, which
+crashes the view, the process here goes dead the same way, and the client's
+rejoin recovers a clean state.
+
+#+name: TestUnknownEventCrashesTheProcess
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestUnknownEventCrashesTheProcess checks an event with no handler pushes
+// phx_error, so the client rejoins.
+func TestUnknownEventCrashesTheProcess(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/hello")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/hello")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Nope","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if string(frame[3]) != `"phx_error"` {
+		t.Fatalf("unknown event answered %s, want phx_error", frame[3])
+	}
+}
+#+end_src
+
+The spec[fn:event-click] drives the whole round trip through a real browser, and
+it is the first one where the page changes. It clicks the + button and waits for
+the reply; =syncLV= returns once the client clears its loading state, which
+happens on the ack. The count then reads 1, stitched by the client from one
+cached set of statics and one changed slot. Clicking - afterwards returns the
+count to 0, which only arrives if the fresh render replaced the baseline:
+against a stale one the second comparison finds nothing to send. The spec
+watches the container for the =phx-error= class, because after a crash the client
+rejoins to a fresh mount at zero, and a count that never moved would otherwise
+look the same as a click that arrived late.
+
+#+name: event-click-spec
+#+caption: e2e/tests/events.spec.js
+#+begin_src js :tangle no
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// syncLV after the click waits for the ack, and the observer catches
+// the phx-error class a crash recovery would set in between.
+test('counter: a click increments the count', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__phxError = false;
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver(() => {
+        if (container.classList.contains('phx-error')) window.__phxError = true;
+      }).observe(container, { attributes: true, attributeFilter: ['class'] });
+    });
+  });
+
+  const resp = await page.goto('/counter');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  await page.click('#counter button[phx-click="counter:Inc"]');
+  await syncLV(page);
+  await expect(page.locator('#counter .count')).toHaveText('1');
+
+  // Back to zero: the second diff exists only if the first render
+  // became the baseline, so a stale baseline leaves the DOM at 1.
+  await page.click('#counter button[phx-click="counter:Dec"]');
+  await syncLV(page);
+  await expect(page.locator('#counter .count')).toHaveText('0');
+
+  expect(await page.evaluate(() => window.__phxError)).toBe(false);
+});
+#+end_src
+
+[fn:event-click] [[event-click-spec]]

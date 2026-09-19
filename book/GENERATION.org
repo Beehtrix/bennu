@@ -2243,7 +2243,7 @@ template's tree, and how would a click inside it reach the right handler?
 A template calls another template with templ's =@= syntax, and a live template
 passes it a ctx and a state: =@cellPanel(lv, &b.Cell)=. The cell's button holds
 =cell:Inc=, and
-[[file:implementation/EVENTS.org::#dynamic-dispatch][Dispatch to nested components]]
+[[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]
 reaches the cell by its type, through a =DispatchTarget= method on the page's
 state.
 

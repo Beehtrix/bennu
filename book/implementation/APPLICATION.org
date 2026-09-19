@@ -1,0 +1,198 @@
+* Adapting components to page evaluation
+
+The interpreter requires a page that can mount state, render a tree and
+handle an event. The caller already has template rendering functions and
+methods on a Go type. The live package adapts those functions to the
+interpreter's =Page= interface.
+
+The first adapter is a =Component=: a pair of rendering functions for the
+same content. The HTTP handler will use its HTML renderer; the page adapter
+will use its tree renderer.
+
+** Combining the renderers
+
+The server needs HTML for the GET and a render tree for the live connection.
+=Component= groups those two rendering functions, as =counterComponent= does
+for the counter. Both functions describe the same page state.
+
+#+name: source-live-component-go-1
+#+begin_src go :tangle no :exports none
+package live
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: component-type
+#+caption: live/component.go
+#+begin_src go :tangle no
+// Component is a renderable piece of UI.
+type Component struct {
+	renderHTML func(ctx context.Context, w io.Writer) error
+	renderTree func(ctx context.Context) (*tree.Tree, error)
+}
+#+end_src
+
+A page needs both representations from the start: the GET must succeed, and
+the following join must have a tree. =NewComponent= rejects either missing
+function.[fn:complete-component]
+
+#+name: component-new
+#+caption: live/component.go
+#+begin_src go :tangle no
+// NewComponent builds a Component from its two rendering functions.
+// Both are required: a component without a tree cannot serve a join.
+func NewComponent(
+	renderHTML func(ctx context.Context, w io.Writer) error,
+	renderTree func(ctx context.Context) (*tree.Tree, error),
+) (Component, error) {
+	if renderHTML == nil {
+		return Component{}, errors.New("live: NewComponent: renderHTML must not be nil")
+	}
+	if renderTree == nil {
+		return Component{}, errors.New("live: NewComponent: renderTree must not be nil")
+	}
+	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
+}
+#+end_src
+
+The component function returns a =Component= directly. =MustComponent= converts
+a construction error into a panic, allowing =counterComponent= to return the
+result of =NewComponent= in that form.
+
+#+name: component-must
+#+caption: live/component.go
+#+begin_src go :tangle no
+// MustComponent can be used to wrap a NewComponent call, to panic on
+// error.
+func MustComponent(c Component, err error) Component {
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+#+end_src
+
+During the dead render, the server calls =RenderHTML= to write the component's
+markup into the HTTP response.
+
+#+name: component-render-html
+#+caption: live/component.go
+#+begin_src go :tangle no
+// RenderHTML streams the component's markup.
+func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
+	return c.renderHTML(ctx, w)
+}
+#+end_src
+
+During the join and after each event, the server calls =RenderTree= to obtain
+the structured representation for comparison and transmission.
+
+#+name: component-render-tree
+#+caption: live/component.go
+#+begin_src go :tangle no
+// RenderTree generates the render tree from the markup; the join
+// payload sent over a WebSocket is built from it.
+func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
+	if c.renderTree == nil {
+		return nil, errors.New("component: no tree")
+	}
+	return c.renderTree(ctx)
+}
+#+end_src
+
+=Component= delegates rendering to the supplied functions. The equality check
+below[fn:component-rendering] verifies that its two methods preserve their
+agreement about the markup.
+
+#+name: source-live-component-test-go-7
+#+begin_src go :tangle no :exports none
+package live_test
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: TestNewRequiresCompleteComponent
+#+caption: live/component_test.go
+#+begin_src go :tangle no
+// TestNewRequiresCompleteComponent ensures that a component is complete in that it
+// knows how to render both HTML bytes and its tree.
+func TestNewRequiresCompleteComponent(t *testing.T) {
+	render := func(context.Context, io.Writer) error { return nil }
+	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
+
+	if _, err := live.NewComponent(nil, build); err == nil {
+		t.Error("NewComponent accepted a nil render function")
+	}
+	if _, err := live.NewComponent(render, nil); err == nil {
+		t.Error("NewComponent accepted a nil tree function")
+	}
+}
+#+end_src
+
+#+name: TestComponent
+#+caption: live/component_test.go
+#+begin_src go :tangle no
+// TestComponent checks the component itself renders and returns the tree.
+func TestComponent(t *testing.T) {
+	const markup = "<p>hi</p>"
+	c, err := live.NewComponent(
+		func(_ context.Context, w io.Writer) error {
+			_, err := io.WriteString(w, markup)
+			return err
+		},
+		func(context.Context) (*tree.Tree, error) {
+			return tree.New([]string{markup}), nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var b strings.Builder
+	if err := c.RenderHTML(t.Context(), &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := c.RenderTree(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tr.MarshalHTML()
+	if b.String() != string(got) {
+		t.Fatalf("render wrote %q, tree stitches to %q", b.String(), got)
+	}
+}
+#+end_src
+
+
+The live package exposes the interpreter's context under the name =live.Ctx=.
+This alias preserves the same URL, session, cancellation and instance-id
+operations for caller code.
+
+#+name: live-ctx
+#+caption: live/ctx.go
+#+begin_src go :tangle no
+package live
+
+import "github.com/bilus/live-templ/interpreter"
+
+// Ctx is the interpreter's context, containing additional information
+// about the live page's process, in addition to the state struct.
+type Ctx = interpreter.Ctx
+#+end_src
+
+[fn:complete-component] [[TestNewRequiresCompleteComponent]]
+[fn:component-rendering] [[TestComponent]]

@@ -117,39 +117,6 @@ form without them. It does not call =Parsed=: a malformed field has a validation
 =Parsed= is for a handler that uses the values without judging them. The specs
 in [[#signup-example][The signup example]] run this form in a browser.
 
-** Event metadata and the query string
-
-TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
-string's value for a shared key.
-
-#+name: TestMetaOverridesTheQueryString
-#+begin_src go :tangle live/join_test.go :comments org
-func TestMetaOverridesTheQueryString(t *testing.T) {
-	set := make(chan int, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
-		return fixtures.NewSetter(set), nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/set")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-set; got != 7 {
-		t.Fatalf("the handler received %d, want 7", got)
-	}
-}
-#+end_src
-
 ** The signup example
 :PROPERTIES:
 :CUSTOM_ID: signup-example

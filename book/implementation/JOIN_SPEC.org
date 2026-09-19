@@ -1,0 +1,91 @@
+* The join
+
+After dead render, the page goes live over a WebSocket. The client opens the
+socket, joins the component's topic, and receives the rendered tree as JSON.
+The server sends the full tree first, and only diffs after that.
+
+@@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
+connection and reads the frame. The loop verifies the
+token, hands the join to the page's own process, and the process answers with
+the render tree.
+
+#+name: fig:join
+#+caption: The join
+#+begin_src dfd
+[GET /live/websocket]
+> request
+[Upgrade request]
+> connection
+[Read message from socket]
+> join message
+[Decode frame]
+> join frame
+[Decode payload]
+> session token
+[Read session secret]
+    < secret
+    |App configuration|
+> secret, token
+[Verify session signature]
+> page id, request URL
+[Start page process]
+> join message
+[Boot the interpreter]
+    > page id
+    < live page
+    |Engine|
+> interpreter
+[Mount]
+> state
+[Create component]
+> component
+[Build render tree]
+> render tree
+[Build reply frame]
+> reply frame
+[Encode reply frame]
+> reply
+[Write on the socket]
+#+end_src
+
+The spec tests the exchange with the same hello page as in the last chapter. It
+loads the page, waits for the client to report itself connected, and then checks
+that the markup is untouched. A join that changes nothing is the point. The
+tree from the server has to match the DOM the dead render already produced
+during the initial request, so the observer records no mutation.
+
+#+name: join-spec
+#+begin_src js :tangle e2e/tests/join.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The observer is planted from outside the page. It attaches on
+// DOMContentLoaded, after the boot script runs and at least one round
+// trip before any patch could arrive.
+test('join: the page goes live and nothing changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__mutations = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.target === container && m.type === 'attributes') continue;
+          window.__mutations.push({ type: m.type, target: m.target.nodeName });
+        }
+      }).observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+  });
+
+  const resp = await page.goto('/hello');
+  expect(resp.status()).toBe(200);
+
+  await syncLV(page);
+
+  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
+  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
+});
+#+end_src
+
+The observer skips attribute changes on the container itself, because the
+client writes its own lifecycle classes there. It records everything else, and
+the join may make none of those changes.

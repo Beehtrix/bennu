@@ -1,25 +1,21 @@
-* Server state, dynamics, and event handlers
+* Naming and dispatching events
 :PROPERTIES:
 :CUSTOM_ID: dynamics
 :END:
 
-** The counter
+The counter's buttons need to identify a Go method in an HTML attribute.
+=live.On= supplies that name, and the client returns it with each click.
+The server uses the name to find the handler on the page state.
 
-The counter is the example I'll use throughout this chapter: a page with server state, a count
-in one dynamic slot with a bit of HTML markup around it.
-
-=counterPage= takes the page state and renders it. It's no different from a
-regular templ template, apart from how handling clicks is wired for the two
-buttons. A click has to reach the right method, so =phx-click= holds a name and
-the server recognises it when the event arrives. Both ends have to agree on that
-string.
+** From a method to an attribute
 
 =live.On= takes the ctx and the handler method and returns the name: the
 method's receiver type and the method's name, joined by a colon, =counter:Inc=.
 A typo in the method is a compile-time error. =live.For= builds a form field's
 identity by the same rule, for the forms chapter.
 
-#+begin_src go :tangle live/event.go :exports none
+#+name: source-live-event-go-1
+#+begin_src go :tangle no :exports none
 package live
 
 import (
@@ -35,7 +31,8 @@ import (
 #+end_src
 
 #+name: live-on
-#+begin_src go :tangle live/event.go
+#+caption: live/event.go
+#+begin_src go :tangle no
 // On returns a handler method's event name, for a phx-* attribute.
 func On(lv Ctx, f any) string {
 	v := reflect.ValueOf(f)
@@ -75,7 +72,8 @@ func segment(id, typ string) string {
 }
 #+end_src
 
-#+begin_src go :tangle live/name_test.go :exports none
+#+name: source-live-name-test-go-3
+#+begin_src go :tangle no :exports none
 package live_test
 
 import (
@@ -93,11 +91,11 @@ func (p *probe) Inc(live.Ctx) {}
 type profile struct{}
 #+end_src
 
-TestOnNamesTheReceiverType checks an event name holds the receiver type, method
-and ctx id.
-
 #+name: TestOnNamesTheReceiverType
-#+begin_src go :tangle live/name_test.go :comments org
+#+caption: live/name_test.go
+#+begin_src go :tangle no
+// TestOnNamesTheReceiverType checks an event name holds the receiver type, method
+// and ctx id.
 func TestOnNamesTheReceiverType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := &probe{}
@@ -110,11 +108,11 @@ func TestOnNamesTheReceiverType(t *testing.T) {
 }
 #+end_src
 
-TestOnRejectsAFunction checks =On= panics on a function that is not a method
-value.
-
 #+name: TestOnRejectsAFunction
-#+begin_src go :tangle live/name_test.go :comments org
+#+caption: live/name_test.go
+#+begin_src go :tangle no
+// TestOnRejectsAFunction checks =On= panics on a function that is not a method
+// value.
 func TestOnRejectsAFunction(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	defer func() {
@@ -126,11 +124,11 @@ func TestOnRejectsAFunction(t *testing.T) {
 }
 #+end_src
 
-TestForNamesTheFieldType checks =For= names a field by its type, for values and
-pointers.
-
 #+name: TestForNamesTheFieldType
-#+begin_src go :tangle live/name_test.go :comments org
+#+caption: live/name_test.go
+#+begin_src go :tangle no
+// TestForNamesTheFieldType checks =For= names a field by its type, for values and
+// pointers.
 func TestForNamesTheFieldType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
@@ -151,7 +149,8 @@ match templ's render: a =SafeURL= as it is, any other string through templ's
 sanitizer.
 
 #+name: live-url
-#+begin_src go :tangle live/event.go
+#+caption: live/event.go
+#+begin_src go :tangle no
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it
 // is, any other string through templ's sanitizer.
 func URL[T ~string](s T) string {
@@ -163,42 +162,113 @@ func URL[T ~string](s T) string {
 }
 #+end_src
 
-The receiver's type tells a nested instance's handler from the page's own, so
-one instance of a type needs nothing more. A page can hold two instances of
-one type, a board with a cell on each side, and both would answer to
-=cell:Inc=. The template then passes each a ctx that =WithID= derived, and
-=On= puts the id before the type, =Left/cell:Inc=. The page's own ctx has an
-empty id. An instance nested in a nested instance has the ids joined by
-slashes, =Left/Inner=, so an id holds neither a slash nor a colon. livegen reads
-the ctx at every component call in a template, as
-[[file:GENERATION.org::#nested-components][Nested components]] shows.
 
-#+name: counter-templ
-#+begin_src go :tangle e2e/support/counter.templ
-package main
+** From the name to the method
+:PROPERTIES:
+:CUSTOM_ID: event-handling
+:END:
 
-import (
-	"github.com/bilus/live-templ/live"
-)
+The interpreter delegates an event to the page adapter. The adapter needs
+a function from the event name and state to a Go method call. =dispatch=
+provides that operation, using the generated dispatch-table contract.
 
-templ counterPage(lv live.Ctx, c *counter) {
-	<div id="counter">
-		<span class="count">{ c.Count }</span>
-		<button phx-click={ live.On(lv, c.Dec) }>-</button>
-		<button phx-click={ live.On(lv, c.Inc) }>+</button>
-	</div>
+
+The =dispatch= function is =On='s counterpart. =On= turns a method into an event name
+at render; =dispatch= turns the event's name back into a method call on the state,
+through the event dispatch table livegen writes for the state type: a map from
+each event name to a function that binds the event's values and calls the
+method. The table's entries are the template's own expressions, so a method the
+state does not have fails to compile, and so does one whose parameters differ
+from the source signature. Dispatch checks the page's own table and then
+its nested targets. A parent can route to a nested target without its own
+table. An unknown name or a failed value conversion returns an error to the
+interpreter, which ends the page evaluation.
+
+=Param= reads a value as the parameter's type, through the =read= package of
+[[file:implementation/READ.org::#read][Supporting packages]], which fixes the types a
+parameter can have. The generated entry calls it once per parameter, with the
+parameter's own name, and returns its error, which crashes the process, since
+no template writes a value of another type.
+
+=Arg= is =Param='s counterpart at a call site inside a =phx-value= attribute whose
+value is an expression. It returns its argument unchanged and acts as a type
+witness: livegen wraps the expression in =Arg= for the parameter's type, so an
+expression of another type is a compile error, reported at the template's line
+(see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]). The tree rendering function formats the value
+the way it formats every slot, and =Param= reads it back.
+
+=Ctx= contains =context.Context=, canceled when the live page's process ends.
+
+An event name for a nested instance names its type, and its id where the type
+repeats, =Left/cell:Inc=. When livegen could read the instance's template, the
+page's table holds an entry under that full name, and =dispatch= runs it at
+once. Otherwise =dispatchNested= walks the name's segments to the instance. [[#dynamic-dispatch][Dispatch to nested components]] explains
+how events reach nested components, and
+[[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]] how livegen
+writes a nested instance's entries into the page's table.
+
+#+name: live-dispatch
+#+caption: live/event.go
+#+begin_src go :tangle no
+// Event is a browser event, delivered to the handler it names. The
+// interpreter declares it, for the same reason it declares Ctx.
+type Event = interpreter.ClientEvent
+
+// DispatchTable is a state type's event dispatch table, from event names
+// to handlers. livegen writes one per state type, from the template's
+// live.On calls and the methods' signatures.
+type DispatchTable map[string]func(lv Ctx, e Event) error
+
+// dispatcher is what a state type with a dispatch table satisfies.
+type dispatcher interface{ DispatchTable() DispatchTable }
+
+// dispatch runs the entry the event's name has in the page's table, or
+// the handler of the nested instance the name leads to.
+func dispatch(lv Ctx, state any, e Event) error {
+	if handler, ok := entry(state, e.Name); ok {
+		return handler(lv, e)
+	}
+	return dispatchNested(lv, state, e)
 }
+
+// entry is the state's dispatch table entry under name, when it has one.
+func entry(state any, name string) (func(Ctx, Event) error, bool) {
+	table, ok := state.(dispatcher)
+	if !ok {
+		return nil, false
+	}
+	handler, ok := table.DispatchTable()[name]
+	return handler, ok
+}
+
+// Param reads the event's value for a handler parameter as T, through
+// the read package. livegen calls it from the dispatch table, once per
+// parameter, with the parameter's name taken from the key of the phx-
+// value attribute.
+func Param[T read.Readable](e Event, name string) (T, error) {
+	s, ok := e.Value(name)
+	if !ok {
+		var none T
+		return none, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
+	}
+	v, err := read.FromString[T](s)
+	if err != nil {
+		return v, fmt.Errorf("live: event %s: %s: %w", e.Name, name, err)
+	}
+	return v, nil
+}
+
+// Arg is the compile-time witness of a phx-value expression type;
+// livegen wraps the expression in Arg for the parameter's type, in the
+// tree rendering function, so an expression of another type is a
+// compile error.
+func Arg[T read.Readable](v T) T { return v }
 #+end_src
 
-{{{missing(The component combines templ's render function with the statics behind
-the same markup. It will be generated by livegen in the future. The page
-function receives the state struct\, because =Handler= registers that signature.
-The tree rendering function declares the template's parameters. A unit test
-checks the hand-written statics against templ's render.)}}}
-
-#+name: counter-handler
-#+begin_src go :tangle e2e/support/counter.go
-package main
+#+name: source-live-internal-fixtures-fixtures-go-14
+#+begin_src go :tangle no :exports none
+// Package fixtures is the live package's test pages.
+package fixtures
 
 import (
 	"context"
@@ -206,141 +276,618 @@ import (
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
-
-// counter is the page state: one count, and nothing else.
-type counter struct {
-	Count int
-}
-
-func mountCounter(live.Ctx) (*counter, error) {
-	return &counter{}, nil
-}
-
-// The buttons name these two handlers.
-func (c *counter) Inc(lv live.Ctx) { c.Count++ }
-
-func (c *counter) Dec(lv live.Ctx) { c.Count-- }
-
-func counterComponent(lv live.Ctx, c *counter) live.Component {
-	return live.MustComponent(live.NewComponent(
-		counterPage(lv, c).Render,
-		func(context.Context) (*tree.Tree, error) {
-			return counterPageTree(lv, c)
-		},
-	))
-}
-
 #+end_src
 
-The engine always executes =Inc= and =Dec= serially, so the counter doesn't need a
-mutex. A click on either button travels as an event frame, and the event
-handling chapter walks its whole path to the method and back.
+#+name: source-live-internal-fixtures-fixtures-templ-15
+#+begin_src go :tangle no :exports none
+package fixtures
 
-At count zero the join reply contains:
-
-#+begin_example
-{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"], "0": "0", "1": "counter:Dec", "2": "counter:Inc"}
-#+end_example
-
-The unit test renders the page both ways and compares bytes. The browser
-cannot catch drift between counter.templ and the hand-written tree, because DOM
-comparison normalizes attribute order and entities away; only a byte check
-does.
-
-#+begin_src go :tangle e2e/support/counter_test.go :exports none
-package main
-
-import (
-	"net/url"
-	"strings"
-	"testing"
-
-	"github.com/bilus/live-templ/interpreter"
-)
+import "github.com/bilus/live-templ/live"
 #+end_src
 
-TestCounterTreeMatchesRender checks the hand-written tree against templ's
-render: stitching the tree must reproduce the render's bytes for the same count.
+The tests of this chapter run against the pages of =live/internal/fixtures=,
+a package with a template per page. livegen writes the tables and the tree
+rendering functions from the templates, and the tests import the package. The
+probe's handler records the =Ctx= it received.
 
-#+name: TestCounterTreeMatchesRender
-#+begin_src go :tangle e2e/support/counter_test.go :comments org
-func TestCounterTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
-	c := &counter{Count: 3}
-	var b strings.Builder
-	if err := counterPage(lv, c).Render(lv, &b); err != nil {
-		t.Fatal(err)
-	}
-	tr, err := counterPageTree(lv, c)
+#+name: probe-fixture
+#+caption: live/internal/fixtures/fixtures.templ
+#+begin_src go :tangle no
+templ probePage(lv live.Ctx, p *CtxProbe) {
+	<button phx-click={ live.On(lv, p.Right) }>probe</button>
+}
+#+end_src
+
+#+name: source-live-internal-fixtures-fixtures-go-17
+#+caption: live/internal/fixtures/fixtures.go
+#+begin_src go :tangle no
+// CtxProbe is a page state whose handler records the Ctx it received.
+type CtxProbe struct{ saw chan string }
+
+func NewCtxProbe(saw chan string) *CtxProbe { return &CtxProbe{saw: saw} }
+
+// Right sends the house path value of the Ctx.
+func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
+
+// ProbePage is the probe's component.
+func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
+	return live.MustComponent(live.NewComponent(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+		return probePageTree(lv, p)
+	}))
+}
+#+end_src
+
+#+name: source-live-join-test-go-18
+#+begin_src go :tangle no :exports none
+// probeJoined dead-renders path, joins it over a socket, and returns the
+// connection and the page id, ready for an event.
+func probeJoined(t *testing.T, srv *httptest.Server, path string) (*websocket.Conn, string) {
+	t.Helper()
+	id, session := deadRender(t, srv.URL+path)
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tr.MarshalHTML()
-	if string(got) != b.String() {
-		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
-	}
-}
-#+end_src
-
-TestCounterHandlers checks the generated table lists the counter's two
-handlers and reaches them: =Inc= through the table moves the count.
-
-#+name: TestCounterHandlers
-#+begin_src go :tangle e2e/support/counter_test.go :comments org
-func TestCounterHandlers(t *testing.T) {
-	c := &counter{}
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
-	table := c.DispatchTable()
-	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
-		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
-	}
-	if err := table["counter:Inc"](lv, interpreter.ClientEvent{}); err != nil {
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+path)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
 		t.Fatal(err)
 	}
-	if c.Count != 1 {
-		t.Fatalf("Inc through the table left the count at %d", c.Count)
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	return conn, id
+}
+
+// replyEvent is the event name of the next frame the connection reads.
+func replyEvent(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	return string(frame[3])
+}
+#+end_src
+
+#+name: TestHandlerReceivesTheCtx
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestHandlerReceivesTheCtx checks the handler gets the process's =lv=: the
+// route has a wildcard, and the handler reads it.
+func TestHandlerReceivesTheCtx(t *testing.T) {
+	saw := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/houses/{house}/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(saw), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/houses/mine/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"CtxProbe:Right","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-saw; got != "mine" {
+		t.Fatalf("the handler saw house %q, want mine", got)
 	}
 }
 #+end_src
 
-The spec[fn:counter-join] drives the quiet join with a real dynamic: the
-client receives four statics and three dynamic values, stitches them, and must
-arrive at exactly the DOM the dead render produced. The observer is the same
-instrumentation the hello spec plants, and zero recorded mutations is the
-pass.
+#+name: TestUnlistedHandlerCrashes
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestUnlistedHandlerCrashes checks a name the table lacks crashes the process
+// instead of running anything.
+func TestUnlistedHandlerCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.ProbePage, func(live.Ctx) (*fixtures.CtxProbe, error) {
+		return fixtures.NewCtxProbe(make(chan string, 1)), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
 
-#+name: counter-join-spec
-#+begin_src js :tangle e2e/tests/counter.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
-
-// The same observer as the hello spec: it attaches on
-// DOMContentLoaded and records everything the join changes beyond
-// the container's own attributes.
-test('counter: the dynamic slots join quietly', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.__mutations = [];
-    document.addEventListener('DOMContentLoaded', () => {
-      const container = document.querySelector('[data-phx-main]');
-      new MutationObserver((muts) => {
-        for (const m of muts) {
-          if (m.target === container && m.type === 'attributes') continue;
-          window.__mutations.push({type: m.type, target: m.target.nodeName});
-        }
-      }).observe(container, {subtree: true, childList: true, attributes: true, characterData: true});
-    });
-  });
-
-  const resp = await page.goto('/counter');
-  expect(resp.status()).toBe(200);
-
-  await syncLV(page);
-
-  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
-  await expect(page.locator('#counter .count')).toHaveText('0');
-  await expect(page.locator('#counter button[phx-click="counter:Dec"]')).toHaveText('-');
-  await expect(page.locator('#counter button[phx-click="counter:Inc"]')).toHaveText('+');
-});
+	conn, id := probeJoined(t, srv, "/probe")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Unlisted","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an unlisted name answered %s, want phx_error", got)
+	}
+}
 #+end_src
 
-[fn:counter-join] [[counter-join-spec]]
+The setter is a state with a handler that takes a parameter in addition to the
+live context, and its template binds the parameter to a =phx-value= attribute.
+
+#+name: setter-fixture
+#+caption: live/internal/fixtures/fixtures.templ
+#+begin_src go :tangle no
+templ setterPage(lv live.Ctx, s *Setter) {
+	<button phx-click={ live.On(lv, s.Set) } phx-value-n={ s.N }>set</button>
+}
+#+end_src
+
+#+name: source-live-internal-fixtures-fixtures-go-22
+#+caption: live/internal/fixtures/fixtures.go
+#+begin_src go :tangle no
+// Setter is a page state with one handler that takes a parameter.
+type Setter struct {
+	N   int
+	set chan int
+}
+
+func NewSetter(set chan int) *Setter { return &Setter{set: set} }
+
+// Set stores n and sends it on the channel.
+func (s *Setter) Set(lv live.Ctx, n int) {
+	s.N = n
+	s.set <- n
+}
+
+// SetterPage is the setter's component.
+func SetterPage(lv live.Ctx, s *Setter) live.Component {
+	return live.MustComponent(live.NewComponent(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
+		return setterPageTree(lv, s)
+	}))
+}
+#+end_src
+
+#+name: TestHandlerReceivesItsParameters
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestHandlerReceivesItsParameters verifies the value an event carries reaches the
+// handler as its parameter, and is converted to the parameter's type.
+func TestHandlerReceivesItsParameters(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"7"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src
+
+#+name: TestAJSONNumberReachesTheHandlerAsText
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestAJSONNumberReachesTheHandlerAsText checks a value a JavaScript hook pushes
+// as a number reaches the handler: the client sends attribute values as strings,
+// and the translation keeps a number's JSON text.
+func TestAJSONNumberReachesTheHandlerAsText(t *testing.T) {
+	set := make(chan int, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(set), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":7}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-set; got != 7 {
+		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+#+end_src
+
+#+name: TestAValueThatDoesNotBindCrashes
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestAValueThatDoesNotBindCrashes checks a value that does not read as the
+// parameter's type crashes the process, like any other handler error.
+func TestAValueThatDoesNotBindCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+		return fixtures.NewSetter(make(chan int, 1)), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/set")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Setter:Set","value":{"n":"seven"}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("a value that does not bind answered %s, want phx_error", got)
+	}
+}
+#+end_src
+
+#+name: source-live-event-test-go-26
+#+begin_src go :tangle no :exports none
+package live_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/read"
+)
+#+end_src
+
+#+name: TestURLWritesWhatTemplWrites
+#+caption: live/event_test.go
+#+begin_src go :tangle no
+// TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ
+// does and passes a =SafeURL= through unchanged.
+func TestURLWritesWhatTemplWrites(t *testing.T) {
+	if got, want := live.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
+		t.Fatalf("URL sanitized to %q, templ to %q", got, want)
+	}
+	if got := live.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
+		t.Fatalf("URL rewrote a SafeURL to %q", got)
+	}
+}
+#+end_src
+
+#+name: TestParamReadsWhatTheTreeRenders
+#+caption: live/event_test.go
+#+begin_src go :tangle no
+// TestParamReadsWhatTheTreeRenders checks each bindable type survives the round
+// trip: formatted the way the tree formats a slot, sent back by the client as a
+// string, and read by =Param=.
+// roundTrip formats v the way the tree formats a slot, and reads it back
+// as T, the way a dispatch table entry reads a value.
+func roundTrip[T read.Readable](t *testing.T, v T) {
+	t.Helper()
+	e := interpreter.NewClientEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	got, err := live.Param[T](e, "v")
+	if err != nil {
+		t.Fatalf("Param[%T] of %v: %v", v, v, err)
+	}
+	if got != v {
+		t.Fatalf("Param[%T] read %v, want %v", v, got, v)
+	}
+}
+
+func TestParamReadsWhatTheTreeRenders(t *testing.T) {
+	roundTrip(t, "a b")
+	roundTrip(t, -3)
+	roundTrip(t, int64(1)<<40)
+	roundTrip(t, 0.25)
+	roundTrip(t, true)
+}
+#+end_src
+
+As a reminder, here's the =On= function.
+
+#+caption: On function.
+#+begin_src go :tangle no :noweb yes inline
+<<live-on>>
+#+end_src
+
+
+** Dispatch to nested components
+:PROPERTIES:
+:CUSTOM_ID: dynamic-dispatch
+:END:
+
+The counter has one state and one table, so an event is a lookup in that
+table. How could an event reach a nested component?
+
+A live template calls another template with a ctx and a state:
+=@cellPanel(lv, &b.Cell)= in
+[[file:GENERATION.org::#nested-components][Nested components]].
+
+=live.On= returns the receiver's type, a colon and the handler's name, so the
+button of the cell holds =cell:Inc=. The client sends that name with the
+click.
+
+The interpreter stores one state, the page's, and passes it to =dispatch= for
+every event, even an event of a nested instance. Before =dispatch= can call
+=Inc= on the cell, it has to get the cell's state out of the board's state.
+
+livegen writes a method named =DispatchTarget= on the state type of every
+template with component calls, whether the template is the page's or a nested
+instance's.
+
+=DispatchTarget= takes a segment of an event name, a type or an id, and
+returns the state of the nested instance it names.
+
+=dispatch=, above, first looks the event's full name up in the page's own
+table, as it did for the counter. When the lookup does not find an entry,
+=dispatch= passes the event to =dispatchNested=, which walks the ids of the
+name through =DispatchTarget=, a call per id, and then resolves the type.
+
+The page's table can also hold an entry under a full name such as =cell:Inc=.
+The board of the e2e tests has two such entries, so the walk does not run for
+a click on that board. livegen writes them when it can read the callee's
+template, in [[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]].
+
+*** The dispatch target
+
+=DispatchTarget(id string) (any, bool)= returns the state that a segment names
+and true, or nil and false for any other segment.
+
+The return type is =any= because the instances of a page have different types.
+
+The method has a case per component call of the template. The case is the
+call's id when the template passed =WithID=, and the callee's state type
+otherwise, and each case returns the state argument as the template wrote it,
+=&b.Cell=. For a page with the one call above, livegen writes this:
+
+#+caption: A page state's DispatchTarget for one nested instance
+#+begin_src go :tangle no
+// DispatchTarget is the nested instance an id names, for the dispatch walk.
+func (b *board) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "cell":
+		return &b.Cell, true
+	}
+	return nil, false
+}
+#+end_src
+
+The walk therefore gets the same value as the tree rendering function passes
+to the cell.
+
+*** The walk
+
+=entry=, from the event handling chapter, fails on the page's state when that
+state does not have a table or when the table lacks the name. Then =dispatch=
+calls =dispatchNested=.
+
+=dispatchNested= splits the name with =splitEventName=: at the first colon
+into a prefix and the method, then the prefix at the slashes into segments.
+The last segment is the receiver's type. The segments before it are the ids
+that =WithID= added, one for each level where a type repeats.
+
+For each id, =target= asserts that the current state satisfies =parent=, the
+interface with =DispatchTarget=, and calls the method for the next state, and
+=dispatchNested= derives the ctx with =WithID(id)=. After the last id the ctx
+has the id that =On= put into the name at render.
+
+Then =dispatchNested= looks up the type and the method, =cell:Inc=, in the
+state's own table. The entry is there when the type is the state's own.
+Otherwise the type names a nested instance, so =target= resolves it once more,
+and =entry= looks the name up in that instance's table. A type adds nothing to
+the ctx, since =On= found no id for it at render either.
+
+The keys carry the type because livegen wrote that table from the instance's
+own template, in [[file:GENERATION.org::#dispatch-table][The event dispatch table]].
+
+A state without =DispatchTarget= ends the walk with an error, and so does a
+segment without a case in the method. So does an instance whose table lacks
+the method, or which does not have a table at all.
+
+livegen writes the method, its cases, the table and its entries, so the error
+for a missing handler, below, tells the developer to run livegen.
+
+A name without a colon, a type or a method is an error before the walk
+starts.
+
+An error from =dispatch= has the same effect as a handler error: the
+interpreter crashes the live page process, and the client rejoins the page.
+
+#+name: dispatch-walk
+#+caption: live/event.go
+#+begin_src go :tangle no
+// parent is a state with nested instances, reached by id through
+// DispatchTarget.
+type parent interface{ DispatchTarget(id string) (any, bool) }
+
+// dispatchNested walks an event name's segments to its receiver and runs
+// the entry.
+func dispatchNested(lv Ctx, state any, e Event) error {
+	ids, typ, method, ok := splitEventName(e.Name)
+	if !ok {
+		return fmt.Errorf("live: event %q: want Type:Method", e.Name)
+	}
+	for _, id := range ids {
+		next, err := target(state, id, e.Name)
+		if err != nil {
+			return err
+		}
+		state, lv = next, lv.WithID(id)
+	}
+	key := typ + ":" + method
+	if handler, ok := entry(state, key); ok {
+		return handler(lv, e)
+	}
+	field, err := target(state, typ, e.Name)
+	if err != nil {
+		return err
+	}
+	handler, ok := entry(field, key)
+	if !ok {
+		return fmt.Errorf("live: no handler %q on %T: run livegen", key, field)
+	}
+	return handler(lv, e)
+}
+
+// target is what a name's segment names inside state.
+func target(state any, segment, event string) (any, error) {
+	p, ok := state.(parent)
+	if !ok {
+		return nil, fmt.Errorf("live: event %s: %T has no nested instances", event, state)
+	}
+	next, ok := p.DispatchTarget(segment)
+	if !ok {
+		return nil, fmt.Errorf("live: event %s: no instance %q in %T", event, segment, p)
+	}
+	return next, nil
+}
+
+// splitEventName is an event name's ids, receiver type and method.
+func splitEventName(name string) (ids []string, typ, method string, ok bool) {
+	prefix, method, ok := strings.Cut(name, ":")
+	if !ok || prefix == "" || method == "" {
+		return nil, "", "", false
+	}
+	segments := strings.Split(prefix, "/")
+	return segments[:len(segments)-1], segments[len(segments)-1], method, true
+}
+#+end_src
+
+*** Two instances of one type
+
+What if the page renders the cell twice? The board of the e2e tests has a cell
+of the type =cell= on each side, so the type does not tell them apart, and the
+two calls pass =lv.WithID("Left")= and =lv.WithID("Right")=. The ids reach the
+two buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
+and =DispatchTarget= gets a case per id, so the id selects the field. livegen
+rejects two calls of one type without =WithID=.
+
+*** Tests
+
+The tests of the live package run without the generator, so
+TestEventReachesANestedInstance and TestAnIDNamingNoInstanceCrashes use
+hand-written types, distinct from the e2e board.
+
+=pinger= is an instance state whose handler records the id of its ctx. Its
+table is hand-written, as livegen would write it.
+
+=pingBoard= is a page state with two pingers, and its =DispatchTarget= method
+is hand-written, as livegen would write it. It does not have a table, so every
+event goes through the walk. =pingBoardPage= renders it as a fixed paragraph.
+
+#+name: board-fixture
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// pinger is a nested instance's state, with one handler that records
+// the id it ran under.
+type pinger struct{ ran chan string }
+
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+
+func (p *pinger) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ live.Event) error {
+		p.Ping(lv)
+		return nil
+	}}
+}
+
+// pingBoard is a page state with two nested instances, and the
+// DispatchTarget method livegen would write for it.
+type pingBoard struct{ Left, Right pinger }
+
+func (b *pingBoard) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+
+func pingBoardPage(live.Ctx, *pingBoard) live.Component {
+	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>board</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+#+end_src
+
+#+name: TestEventReachesANestedInstance
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestEventReachesANestedInstance checks that =Right/pinger:Ping= runs a handler under
+// a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
+// walk could run the handler under the page's ctx, whose id is empty, and the
+// handler would not have the id of its own instance.
+func TestEventReachesANestedInstance(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+#+end_src
+
+#+name: TestAnIDNamingNoInstanceCrashes
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestAnIDNamingNoInstanceCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
+// like a name missing from the table, so the client rejoins the page. Without
+// it the walk could ignore a wrong id, against the rule of the event handling
+// chapter that an unhandled name crashes the process.
+func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Middle/pinger:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_error"` {
+		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
+	}
+}
+#+end_src

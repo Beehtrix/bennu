@@ -1,3 +1,33 @@
+#+begin_src go :tangle live/component.go :noweb yes :exports none
+<<source-live-component-go-1>>
+
+<<component-type>>
+
+<<component-new>>
+
+<<component-must>>
+
+<<component-render-html>>
+
+<<component-render-tree>>
+#+end_src
+
+#+begin_src go :tangle live/component_test.go :noweb yes :exports none
+<<source-live-component-test-go-7>>
+
+<<TestNewRequiresCompleteComponent>>
+
+<<TestComponent>>
+#+end_src
+
+#+begin_src go :tangle live/app.go :noweb yes :exports none
+<<app-file>>
+#+end_src
+
+#+begin_src go :tangle live/ctx.go :noweb yes :exports none
+<<live-ctx>>
+#+end_src
+
 #+begin_src go :tangle interpreter/ctx.go :noweb yes :exports none
 <<source-interpreter-ctx-go-12>>
 
@@ -6,6 +36,54 @@
 <<path-values>>
 
 <<ctx-with-id>>
+#+end_src
+
+#+begin_src go :tangle live/layout.go :noweb yes :exports none
+<<source-live-layout-go-3>>
+
+<<live-layout>>
+#+end_src
+
+#+begin_src go :tangle live/handler.go :noweb yes :exports none
+<<source-live-handler-go-6>>
+
+<<new-page-handler>>
+
+<<mount-page-helper>>
+
+<<render-helper>>
+#+end_src
+
+#+begin_src go :tangle live/page.go :noweb yes :exports none
+<<page-imports>>
+
+<<live-page>>
+
+<<source-live-page-go-24>>
+#+end_src
+
+#+begin_src go :tangle live/container.go :noweb yes :exports none
+<<container-imports>>
+
+<<live-container>>
+
+<<page-id>>
+#+end_src
+
+#+begin_src go :tangle live/handler_go127.go :noweb yes :exports none
+<<source-live-handler-go127-go-15>>
+
+<<handler-go127>>
+#+end_src
+
+#+begin_src go :tangle live/handler_pre127.go :noweb yes :exports none
+<<source-live-handler-pre127-go-17>>
+
+<<handler-pre127>>
+#+end_src
+
+#+begin_src go :tangle live/handler_pre127_test.go :noweb yes :exports none
+<<handler-shapes-test>>
 #+end_src
 
 #+begin_src go :tangle tree/tree.go :noweb yes :exports none
@@ -54,6 +132,12 @@
 <<TestRenderedAgreesWithHTML>>
 #+end_src
 
+#+begin_src go :tangle live/session.go :noweb yes :exports none
+<<source-live-session-go-1>>
+
+<<session-token>>
+#+end_src
+
 #+begin_src go :tangle token/token.go :noweb yes :exports none
 <<source-token-token-go-3>>
 
@@ -70,6 +154,10 @@
 <<TestTokenRoundTrip>>
 
 <<TestTokenRejections>>
+#+end_src
+
+#+begin_src go :tangle live/option.go :noweb yes :exports none
+<<live-options>>
 #+end_src
 
 #+begin_src go :tangle wire/frame.go :noweb yes :exports none
@@ -96,6 +184,22 @@
 <<TestServerPushHasNullRef>>
 #+end_src
 
+#+begin_src go :tangle live/socket.go :noweb yes :exports none
+<<socket-imports>>
+
+<<socket-method>>
+
+<<ws-writer>>
+
+<<live-page-mount>>
+
+<<live-page-view>>
+
+<<join-claims>>
+
+<<live-page-handle-event>>
+#+end_src
+
 #+begin_src go :tangle interpreter/ctx_test.go :noweb yes :exports none
 <<source-interpreter-ctx-test-go-16>>
 
@@ -104,6 +208,76 @@
 <<TestWithIDJoinsTheIDs>>
 
 <<TestWithIDRejectsASeparator>>
+#+end_src
+
+#+begin_src go :tangle live/join_test.go :noweb yes :exports none
+<<join-test-imports>>
+
+<<TestJoinRepliesWithStatics>>
+
+<<source-live-join-test-go-21>>
+
+<<TestMountConnectedOnJoin>>
+
+<<TestMountPathValuesOnJoin>>
+
+<<TestSessionReachesTheJoin>>
+
+<<TestForgedTokenJoinRepliesEmpty>>
+
+<<TestJoinOnAnotherTopicGetsAnEmptyReply>>
+
+<<TestForgedStaticTokenGetsAnEmptyReply>>
+
+<<TestStaticTokenOfAnotherPageIsRejected>>
+
+<<TestJoinURLMismatchCrashes>>
+
+<<source-live-join-test-go-18>>
+
+<<TestHandlerReceivesTheCtx>>
+
+<<TestUnlistedHandlerCrashes>>
+
+<<TestHandlerReceivesItsParameters>>
+
+<<TestAJSONNumberReachesTheHandlerAsText>>
+
+<<TestAValueThatDoesNotBindCrashes>>
+
+<<board-fixture>>
+
+<<TestEventReachesANestedInstance>>
+
+<<TestAnIDNamingNoInstanceCrashes>>
+
+<<TestEventRunsTheHandler>>
+
+<<TestUnknownEventCrashesTheProcess>>
+
+<<TestMetaOverridesTheQueryString>>
+#+end_src
+
+#+begin_src go :tangle live/event.go :noweb yes :exports none
+<<source-live-event-go-1>>
+
+<<live-on>>
+
+<<live-url>>
+
+<<live-dispatch>>
+
+<<dispatch-walk>>
+#+end_src
+
+#+begin_src go :tangle live/name_test.go :noweb yes :exports none
+<<source-live-name-test-go-3>>
+
+<<TestOnNamesTheReceiverType>>
+
+<<TestOnRejectsAFunction>>
+
+<<TestForNamesTheFieldType>>
 #+end_src
 
 #+begin_src go :tangle interpreter/interpreter.go :noweb yes :exports none
@@ -168,6 +342,14 @@
 <<interp-effect>>
 #+end_src
 
+#+begin_src go :tangle live/translate.go :noweb yes :exports none
+<<source-live-translate-go-23>>
+
+<<live-message-of>>
+
+<<live-frames-of>>
+#+end_src
+
 #+begin_src go :tangle native/native_test.go :noweb yes :exports none
 <<source-native-native-test-go-27>>
 
@@ -228,8 +410,40 @@
 <<TestCompareNestsATreesDiff>>
 #+end_src
 
+#+begin_src go :tangle live/internal/fixtures/fixtures.go :noweb yes :exports none
+<<source-live-internal-fixtures-fixtures-go-14>>
+
+<<source-live-internal-fixtures-fixtures-go-17>>
+
+<<source-live-internal-fixtures-fixtures-go-22>>
+
+<<source-live-internal-fixtures-fixtures-go-35>>
+#+end_src
+
+#+begin_src go :tangle live/internal/fixtures/fixtures.templ :noweb yes :exports none
+<<source-live-internal-fixtures-fixtures-templ-15>>
+
+<<probe-fixture>>
+
+<<setter-fixture>>
+
+<<clicker-fixture>>
+#+end_src
+
+#+begin_src go :tangle live/event_test.go :noweb yes :exports none
+<<source-live-event-test-go-26>>
+
+<<TestURLWritesWhatTemplWrites>>
+
+<<TestParamReadsWhatTheTreeRenders>>
+#+end_src
+
 #+begin_src go :tangle interpreter/interpreter_test.go :noweb yes :exports none
 <<source-interpreter-interpreter-test-go-29>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/events.spec.js :noweb yes :exports none
+<<event-click-spec>>
 #+end_src
 
 #+begin_src go :tangle form/values.go :noweb yes :exports none
