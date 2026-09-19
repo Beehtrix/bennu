@@ -1,165 +1,43 @@
-* Forms
+* Keeping submitted values
 :PROPERTIES:
 :CUSTOM_ID: forms
 :END:
 
-To handle events such as clicks, the server uses =phx-value= attributes to pass
-additional arguments to the handler.
+A form needs both the text from an input and a Go value for application
+logic. The distinction matters when the user types an invalid integer:
+the page must retain that text even though it cannot replace the typed field.
+The form package keeps submitted text, parsed values and errors separately.
 
-Forms are slightly more complicated. First, the client encodes the input fields,
-and the server decodes them, and puts them into the field of the state struct
-that contains all form fields.
+=Values= decodes an input query string. =Decode= fills tagged fields and
+records conversion failures. =New= initializes input text from typed fields,
+and =Update= reconciles later changes to those fields. The package uses
+reflection for tagged structs. It does not depend on the interpreter or the
+live-page API, and its decoder does not call =read.FromString=.
 
-#+begin_src go :tangle e2e/support/signup.go :exports none
-package main
+** Decoding the submitted text
 
-import (
-	"context"
-	"strings"
+The client encodes form inputs as a query string. =Values= accepts that
+string and returns a map from each name to its last value. For example,
+=agree=false&agree=true= produces =agree=true=. This lets a checked checkbox
+override the hidden input before it.
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
-)
-#+end_src
+The map also retains =_unused_<name>= markers from the client. Those markers
+distinguish an untouched input from an edited input with empty text. The
+form state uses them when deciding which validation messages to display.
 
-#+caption: The signup page's state, with its form struct.
-#+name: signup-state
-#+begin_src go :tangle e2e/support/signup.go
-// signup is the page state, with the signup form and the last saved email.
-type signup struct {
-	Profile profile
-	Saved   string
-}
-
-// profile is the signup form, one tagged field per input.
-type profile struct {
-	form.Form
-	Email string `form:"email"`
-	Age   int    `form:"age"`
-	Agree bool   `form:"agree"`
-}
-#+end_src
-
-As the user types, toggles checkboxes, etc., the client will fire =phx-change= to
-make the server invoke the handler it points to. To handle form submission, the
-client triggers the handler in =phx-submit=.
-
-#+begin_src go :tangle e2e/support/signup.templ :exports none
-package main
-
-import "github.com/bilus/live-templ/live"
-#+end_src
-
-#+caption: A form and its two bindings.
-#+name: signup-templ
-#+begin_src go :tangle e2e/support/signup.templ
-templ signupPage(lv live.Ctx, s *signup) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
-		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
-		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
-		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
-		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
-		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
-		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
-		<button type="submit">Sign up</button>
-	</form>
-	<p id="saved">{ s.Saved }</p>
-}
-#+end_src
-
-=phx-change= runs =Validate=, a method of the form struct. =phx-submit= runs
-=Save=, a method of the page state, and =for= names the decode target of
-=Save='s event. The template renders each input with its text from the form,
-and the input's message in the span beside it. livegen puts a hidden input
-before the checkbox (see [[#checkbox-hidden-input][A hidden input before each checkbox]]).
-
-That's the happy path. What happens when the server cannot decode a field? For
-example, let's say the user types "foo" into an int field?
-
-The =phx-change= handler still gets called, but a call to the =Parsed= method on the
-form struct will return =false=. You can call the =Malformed= method, passing it an
-input's name, to see whether the server was unable to decode this particular
-field.
-
-XXX: It is not the simplest validation example.
-
-#+caption: The form's validation and the page's save.
-#+name: signup-handlers
-#+begin_src go :tangle e2e/support/signup.go
-// Validate checks each used input.
-func (p *profile) Validate() {
-	if p.Used("email") && !strings.Contains(p.Email, "@") {
-		p.AddError("email", "must contain @")
-	}
-	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
-		p.AddError("age", "must be 18 or older")
-	}
-	if p.Used("agree") && !p.Agree {
-		p.AddError("agree", "must be accepted")
-	}
-}
-
-// Changed runs on every change event, after the decode and the rules.
-func (p *profile) Changed(lv live.Ctx) {}
-
-// Save stores a valid signup's email and starts a new form.
-func (s *signup) Save(lv live.Ctx) {
-	if s.Profile.HasErrors() {
-		return
-	}
-	s.Saved = s.Profile.Email
-	s.Profile = profile{}
-}
-#+end_src
-
-=Validate= checks each used input, and skips the age rule for a malformed age,
-since the field still holds its old value. The entry runs it after the decode,
-on a change and on a submit alike, so =Save= only asks =HasErrors= and saves a
-form without them. It does not call =Parsed=: a malformed field has a validation error, so =HasErrors= returns true too.
-=Parsed= is for a handler that uses the values without judging them. The specs
-in [[#signup-example][The signup example]] run this form in a browser.
-
-
-** The form event's payload
-
-Here's what the client sends to the server, when a form is submitted or changed.
-
-#+begin_example
-["4","12","lv:phx-abc","event",{"type":"form","event":"Profile:Validate",
-  "value":"name=Ada&email=ada%40example.com&_unused_age=","meta":{"_target":"email"}}]
-#+end_example
-
-There can be fields in the query string that don't refer to any input fields.
-The client adds =_unused_<name>=, with an empty value, for every input the user
-has not edited, which Phoenix reads to decide whether to display a field's
-message. A page can also render its own hidden inputs, usually a CSRF token.
-Both start with =_=. The decoder keeps every key, the form reads the markers
-for =Used=, and no struct tag names a hidden input, so the fill ignores it. For
-a repeated name the decoder keeps the last value, so a checked box's value
-replaces the =false= of the hidden input before it. Checkbox groups and multiple
-selects send every value, and the decoder does not support them yet.
+{{{missing(The decoder retains all values for checkbox groups and multiple
+selects.)}}}
 
 #+begin_aside
-*Phoenix vs livetempl:* Plug decodes a repeated key to its last value, and
-livetempl's decoder keeps the last value too.
+*Phoenix vs livetempl:* Plug keeps the last value of a repeated key.
+livetempl uses the same rule for its form input map.
 #+end_aside
 
-Under =meta=, the client sends the event's data from outside the form's inputs
-(see [[file:implementation/STATE.org::#translation][Frames and messages]]). For a =phx-value-id= attribute on the
-=<form>= element, the client puts the key =id= and the attribute's value in
-=meta=. For a =phx-change= event, the client also puts the name of the changed
-input in =meta=, under =_target=. =messageOf= copies each entry of =meta= into
-the =ClientEvent='s values. When =meta= and the query string have the same key,
-=messageOf= uses the value from =meta=.
+The socket adapter will combine this map with event metadata. That is a
+separate operation: =Values= decodes only the supplied query string.
 
-#+begin_aside
-*Phoenix vs livetempl:* Phoenix decodes a form event's query string into params
-and merges =meta= into them with =Map.merge=, so when both have the same key, the
-handler gets the value from =meta=. livetempl merges in the same order.
-#+end_aside
-
-#+begin_src go :tangle form/values.go :exports none
+#+name: source-form-values-go-6
+#+begin_src go :tangle no :exports none
 // Package form contains types and helpers for handling web forms.
 package form
 
@@ -170,7 +48,8 @@ import (
 #+end_src
 
 #+name: form-values
-#+begin_src go :tangle form/values.go
+#+caption: form/values.go
+#+begin_src go :tangle no
 // Values reads a form event's payload into its keys' last values.
 func Values(encoded string) (map[string]string, error) {
 	form, err := url.ParseQuery(encoded)
@@ -209,12 +88,14 @@ The tag is the input's name, and Go code uses that same name, the methods below
 included: =Text("email")= reads the input that =form:"email"= binds to the =Email=
 field.
 
-#+begin_src go :tangle form/form.go :exports none
+#+name: source-form-form-go-8
+#+begin_src go :tangle no :exports none
 package form
 #+end_src
 
 #+name: form-form
-#+begin_src go :tangle form/form.go
+#+caption: form/form.go
+#+begin_src go :tangle no
 // Form is the state of one form, embedded in the form state struct.
 type Form struct {
 	texts     map[string]string
@@ -299,7 +180,8 @@ func (f *Form) clearError(name string) {
 }
 #+end_src
 
-#+begin_src go :tangle form/form_test.go :exports none
+#+name: source-form-form-test-go-10
+#+begin_src go :tangle no :exports none
 package form_test
 
 import (
@@ -309,11 +191,11 @@ import (
 )
 #+end_src
 
-TestAZeroFormRendersEmpty checks a zero form has no text, no error messages and
-no submission.
-
 #+name: TestAZeroFormRendersEmpty
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestAZeroFormRendersEmpty checks a zero form has no text, no error messages and
+// no submission.
 func TestAZeroFormRendersEmpty(t *testing.T) {
 	var f form.Form
 	if f.Text("email") != "" || f.Error("email") != "" {
@@ -325,11 +207,11 @@ func TestAZeroFormRendersEmpty(t *testing.T) {
 }
 #+end_src
 
-TestASeededFormIsNotDirty checks seeded text renders and seeding leaves the form
-clean.
-
 #+name: TestASeededFormIsNotDirty
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestASeededFormIsNotDirty checks seeded text renders and seeding leaves the form
+// clean.
 func TestASeededFormIsNotDirty(t *testing.T) {
 	f := form.NewForm(map[string]string{"email": "ada@example.com"})
 	if got := f.Text("email"); got != "ada@example.com" {
@@ -341,11 +223,11 @@ func TestASeededFormIsNotDirty(t *testing.T) {
 }
 #+end_src
 
-TestAFilledFormKeepsWhatTheUserTyped checks a submission keeps the typed text
-and marks bad fields.
-
 #+name: TestAFilledFormKeepsWhatTheUserTyped
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestAFilledFormKeepsWhatTheUserTyped checks a submission keeps the typed text
+// and marks bad fields.
 func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 	f := form.Filled(
 		map[string]string{"name": "Ada", "age": "12a"},
@@ -367,11 +249,11 @@ func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 }
 #+end_src
 
-TestAddedErrorsLeaveTheFormParsed checks a handler's message leaves every field
-parsed.
-
 #+name: TestAddedErrorsLeaveTheFormParsed
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestAddedErrorsLeaveTheFormParsed checks a handler's message leaves every field
+// parsed.
 func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
 	f := form.Filled(map[string]string{"email": "ada@example.com"}, map[string]string{}, nil)
 	f.AddError("email", "is already registered")
@@ -384,10 +266,10 @@ func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
 }
 #+end_src
 
-TestBlankIsSubmittedAndEmpty checks blank means sent and empty, not missing.
-
 #+name: TestBlankIsSubmittedAndEmpty
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestBlankIsSubmittedAndEmpty checks blank means sent and empty, not missing.
 func TestBlankIsSubmittedAndEmpty(t *testing.T) {
 	f := form.Filled(map[string]string{"name": ""}, map[string]string{}, nil)
 	if !f.Blank("name") {
@@ -399,11 +281,11 @@ func TestBlankIsSubmittedAndEmpty(t *testing.T) {
 }
 #+end_src
 
-TestUsedReadsTheUnusedMarkers checks an input marked unused is not used, and
-the rest are.
-
 #+name: TestUsedReadsTheUnusedMarkers
-#+begin_src go :tangle form/form_test.go :comments org
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestUsedReadsTheUnusedMarkers checks an input marked unused is not used, and
+// the rest are.
 func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 	f := form.Filled(map[string]string{"name": "Ada", "age": ""}, map[string]string{}, map[string]bool{"age": true})
 	if !f.Used("name") || f.Used("age") {
@@ -416,20 +298,457 @@ func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 }
 #+end_src
 
+** Filling the form
+:PROPERTIES:
+:CUSTOM_ID: form-fill
+:END:
+
+=Decode= accepts a pointer to a form struct and a source with a
+=Value(name)= method. It reads the struct tags, asks the source for each
+field's text, and records either the parsed value or a conversion error.
+The source contract keeps decoding independent of the event transport.
+
+The generated dispatch entry supplies an event as that source before calling
+the handler. [[file:GENERATION.org::#forms-generation][Form generation]] explains
+that adapter and its checks on tagged field types.
+
+#+name: source-form-decode-go-29
+#+begin_src go :tangle no :exports none
+package form
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+	"sync"
+)
+#+end_src
+
+#+name: form-source
+#+caption: form/decode.go
+#+begin_src go :tangle no
+// source is an event's values by input name.
+type source interface {
+	Value(name string) (string, bool)
+}
+#+end_src
+
+#+name: form-decode
+#+caption: form/decode.go
+#+begin_src go :tangle no
+// Decode reads the form struct's tagged fields from the event's values.
+func Decode(dst any, src source) error {
+	v := reflect.ValueOf(dst)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return fmt.Errorf("form: Decode wants a pointer to a struct, not %T", dst)
+	}
+	pl, err := planFor(v.Elem().Type())
+	if err != nil {
+		return err
+	}
+	pl.decode(v.Elem(), src)
+	return nil
+}
+#+end_src
+
+A plan is the struct's tagged fields with their kinds, and the position of the
+embedded =Form=. =planFor= computes it once per type and keeps it, so a decode
+walks the fields and not the type. The benchmark behind that choice put the
+cached plan within a tenth of generated code, and the walk at half again as
+much.
+
+#+name: form-plan
+#+caption: form/decode.go
+#+begin_src go :tangle no
+// plan is a form struct's tagged fields and the index of its embedded Form.
+type plan struct {
+	form   int
+	fields []fieldPlan
+}
+
+func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields: fields} }
+
+// fieldPlan is one tagged field, with its index, input name and kind.
+type fieldPlan struct {
+	index   int
+	name    string
+	kind    reflect.Kind
+	pointer bool
+}
+
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
+}
+
+var (
+	plans    sync.Map
+	formType = reflect.TypeFor[Form]()
+)
+
+// planFor is the type's plan, computed on the first call.
+func planFor(t reflect.Type) (plan, error) {
+	if cached, ok := plans.Load(t); ok {
+		return cached.(plan), nil
+	}
+	pl, err := readPlan(t)
+	if err != nil {
+		return plan{}, err
+	}
+	plans.Store(t, pl)
+	return pl, nil
+}
+
+// readPlan reads the type's tags and rejects a field Decode cannot read.
+func readPlan(t reflect.Type) (plan, error) {
+	form := -1
+	var fields []fieldPlan
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous && f.Type == formType {
+			form = i
+			continue
+		}
+		name := f.Tag.Get("form")
+		if name == "" {
+			continue
+		}
+		ft, pointer := f.Type, false
+		if ft.Kind() == reflect.Pointer {
+			ft, pointer = ft.Elem(), true
+		}
+		switch ft.Kind() {
+		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
+			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
+		default:
+			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
+		}
+	}
+	if form < 0 {
+		return plan{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
+	}
+	return newPlan(form, fields), nil
+}
+#+end_src
+
+A bool field is a checkbox, and =decode= sets it on every event: to true when
+the client sent the input as =on= or =true=, and to false otherwise: the client
+sends an unchecked box's hidden =false=, or nothing for a box without a hidden
+input. A pointer field holds an optional value: an empty text sets it to nil,
+and a text that parses sets the value. A field of any other kind keeps its
+value, and =decode= does not record a message, when the client did not send the input, or
+sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
+as the field's kind and stores the value in the field. For a malformed text,
+=set= leaves the field unchanged and returns a message by kind: "must be a
+whole number" for an int and "must be a number" for a float. The texts, the
+messages and the unused markers become the embedded =Form=.
+
+The client sends every named input on each form event, empty or not. On a
+change, the client also marks each input with =_unused_= until the user changes
+that input or submits the form. On a submit, the client does not mark any
+input. So typing an email does not add "must be a whole number" to an untouched
+empty age input. After a submit, or after the user empties the age input, the
+client does not send the marker, and =set= returns that message for the empty
+text.
+
+#+name: form-decode-fields
+#+caption: form/decode.go
+#+begin_src go :tangle no
+// decode reads every planned field and sets the embedded Form.
+func (pl plan) decode(v reflect.Value, src source) {
+	texts, errs, unused := map[string]string{}, map[string]string{}, map[string]bool{}
+	for _, fp := range pl.fields {
+		text, sent := src.Value(fp.name)
+		if sent {
+			texts[fp.name] = text
+		}
+		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
+		field := v.Field(fp.index)
+		if fp.kind == reflect.Bool && !fp.pointer {
+			field.SetBool(sent && (text == "on" || text == "true"))
+			continue
+		}
+		if !sent || (unused[fp.name] && text == "") {
+			continue
+		}
+		if fp.pointer && text == "" {
+			field.Set(reflect.Zero(field.Type()))
+			continue
+		}
+		target := field
+		if fp.pointer {
+			target = reflect.New(field.Type().Elem()).Elem()
+		}
+		if msg := set(target, fp.kind, text); msg != "" {
+			errs[fp.name] = msg
+			continue
+		}
+		if fp.pointer {
+			field.Set(target.Addr())
+		}
+	}
+	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
+}
+
+// set parses text into the field, or returns the message for the kind.
+func set(field reflect.Value, kind reflect.Kind, text string) string {
+	switch kind {
+	case reflect.String:
+		field.SetString(text)
+	case reflect.Int, reflect.Int64:
+		n, err := strconv.ParseInt(text, 10, field.Type().Bits())
+		if err != nil {
+			return "must be a whole number"
+		}
+		field.SetInt(n)
+	case reflect.Float64:
+		x, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return "must be a number"
+		}
+		field.SetFloat(x)
+	case reflect.Bool:
+		field.SetBool(text == "on" || text == "true")
+	}
+	return ""
+}
+#+end_src
+
+#+name: source-form-decode-test-go-34
+#+begin_src go :tangle no :exports none
+package form_test
+
+import (
+	"strconv"
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/internal/scenarios"
+)
+
+// decodeCase is a row of the decode table.
+type decodeCase struct{ Name, Age, Unused, Want, Message string }
+
+// source is an event's values, for a decode.
+type source map[string]string
+
+func (s source) Value(name string) (string, bool) {
+	v, ok := s[name]
+	return v, ok
+}
+
+// profile is a form with a field of each kind, and an untagged one.
+type profile struct {
+	form.Form
+	Name  string  `form:"name"`
+	Age   int     `form:"age"`
+	Price float64 `form:"price"`
+	Agree bool    `form:"agree"`
+	Nick  *string `form:"nick"`
+	Notes string
+}
+#+end_src
+
+#+name: TestDecodeParsesEachKind
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeParsesEachKind fills an int, a float, a string and a checkbox from their texts.
+func TestDecodeParsesEachKind(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"age": "42", "price": "9.5", "name": "Ada", "agree": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
+		t.Fatalf("decoded %+v", p)
+	}
+	if !p.Parsed() || !p.Dirty() {
+		t.Fatalf("the form is parsed %v and dirty %v, want both", p.Parsed(), p.Dirty())
+	}
+}
+#+end_src
+
+#+name: TestDecodeKeepsTheFieldWhenTheTextDoesNotParse
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeKeepsTheFieldWhenTheTextDoesNotParse checks the kept value and the message.
+func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
+	p := profile{Age: 30, Price: 1.5}
+	if err := form.Decode(&p, source{"age": "forty", "price": "cheap"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Age != 30 || p.Price != 1.5 {
+		t.Fatalf("the fields became %d and %v", p.Age, p.Price)
+	}
+	if p.Parsed() || !p.Malformed("age") || p.Text("age") != "forty" {
+		t.Fatalf("age: parsed %v, malformed %v, text %q", p.Parsed(), p.Malformed("age"), p.Text("age"))
+	}
+	if p.Error("age") != "must be a whole number" || p.Error("price") != "must be a number" {
+		t.Fatalf("messages %q and %q", p.Error("age"), p.Error("price"))
+	}
+}
+#+end_src
+
+#+name: TestDecodeLeavesAnInputTheClientDidNotSend
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps a field and unchecks a box.
+func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
+	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
+	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Ada" || p.Agree || p.Notes != "kept" {
+		t.Fatalf("name %q, agree %v and notes %q, want Ada, false and kept", p.Name, p.Agree, p.Notes)
+	}
+	if p.Blank("name") || p.Used("name") {
+		t.Fatalf("name is blank %v and used %v, want neither", p.Blank("name"), p.Used("name"))
+	}
+}
+#+end_src
+
+#+name: TestDecodeRejectsAStructItCannotRead
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeRejectsAStructItCannotRead checks three errors: a slice field, no Form, a value.
+func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
+	var tags struct {
+		form.Form
+		Tags []string `form:"tags"`
+	}
+	if err := form.Decode(&tags, source{}); err == nil {
+		t.Fatal("a slice field was decoded")
+	}
+	var plain struct {
+		Name string `form:"name"`
+	}
+	if err := form.Decode(&plain, source{}); err == nil {
+		t.Fatal("a struct without form.Form was decoded")
+	}
+	if err := form.Decode(profile{}, source{}); err == nil {
+		t.Fatal("a value was decoded")
+	}
+}
+#+end_src
+
+#+name: TestDecodeFillsAnOptionalInput
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeFillsAnOptionalInput checks a pointer field for a well-formed text.
+func TestDecodeFillsAnOptionalInput(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"nick": "ada"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick == nil || *p.Nick != "ada" {
+		t.Fatalf("the optional field is %v", p.Nick)
+	}
+}
+#+end_src
+
+#+name: TestDecodeClearsAnOptionalInput
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeClearsAnOptionalInput checks nil and no error for an empty input.
+func TestDecodeClearsAnOptionalInput(t *testing.T) {
+	nick := "ada"
+	p := profile{Nick: &nick}
+	if err := form.Decode(&p, source{"nick": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Nick != nil {
+		t.Fatalf("the optional field kept %q", *p.Nick)
+	}
+	if got := p.Error("nick"); got != "" {
+		t.Fatalf("an empty optional input got %q", got)
+	}
+}
+#+end_src
+
+The test after the table decodes each row's age text, with or without an
+=_unused_= marker, into a form whose age is 30. It compares the decoded age with
+=want= and the input's message with =message=. An empty age cell is an empty
+text, and an empty message cell means no message.
+
+#+name: decode-cases
+#+header: :tangle form/testdata/scenarios/decode.yaml
+| name                                           | age   | unused | want | message                |
+|------------------------------------------------+-------+--------+------+------------------------|
+| an untouched empty number is skipped           |       | yes    | 30   |                        |
+| an emptied number does not parse               |       |        | 30   | must be a whole number |
+| untouched text that does not parse is reported | forty | yes    | 30   | must be a whole number |
+| untouched text that parses is decoded          | 42    | yes    | 42   |                        |
+| used text that parses is decoded               | 42    |        | 42   |                        |
+
+#+name: TestDecodeSkipsOnlyAnUntouchedEmptyInput
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each row.
+func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
+	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			src := source{"age": c.Age}
+			if c.Unused == "yes" {
+				src[form.UnusedKey("age")] = ""
+			}
+			p := profile{Age: 30}
+			if err := form.Decode(&p, src); err != nil {
+				t.Fatal(err)
+			}
+			if got := strconv.Itoa(p.Age); got != c.Want {
+				t.Errorf("age %s, want %s", got, c.Want)
+			}
+			if got := p.Error("age"); got != c.Message {
+				t.Errorf("message %q, want %q", got, c.Message)
+			}
+		})
+	}
+}
+#+end_src
+
+#+name: source-form-values-test-go-42
+#+begin_src go :tangle no :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+)
+#+end_src
+
+#+name: TestValuesKeepsTheLastValueOfEachKey
+#+caption: form/values_test.go
+#+begin_src go :tangle no
+// TestValuesKeepsTheLastValueOfEachKey checks the decoder keeps markers, hidden inputs and
+// each key's last value.
+func TestValuesKeepsTheLastValueOfEachKey(t *testing.T) {
+	values, err := form.Values("agree=false&agree=on&_unused_age=&_csrf_token=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["agree"] != "on" || values["_csrf_token"] != "x" {
+		t.Fatalf("values %v", values)
+	}
+	if _, marked := values[form.UnusedKey("age")]; !marked {
+		t.Fatalf("the unused marker is missing from %v", values)
+	}
+}
+#+end_src
+
 ** Writing a form
 :PROPERTIES:
 :CUSTOM_ID: form-write
 :END:
 
-A mount loads a value, and the inputs have to show it. =New= fills a form's
-texts from its tagged fields, so a mount writes =form.New(profile{...})=. A
+=New= fills a form's input texts from its tagged fields. For example,
+=form.New(profile{Age: 30})= initializes the age text to "30". A
 struct without that call keeps an empty form, whose inputs render empty, and
 =New(profile{Age: 0})= renders the zero as "0".
 
 Every function below takes the form struct through =Struct=. The marker method
 comes from the embedded =Form=, so a struct without it fails to compile.
 
-#+begin_src go :tangle form/encode.go :exports none
+#+name: source-form-encode-go-17
+#+begin_src go :tangle no :exports none
 package form
 
 import (
@@ -440,7 +759,8 @@ import (
 #+end_src
 
 #+name: form-new
-#+begin_src go :tangle form/encode.go
+#+caption: form/encode.go
+#+begin_src go :tangle no
 // New is the value with its texts filled from its tagged fields.
 func New[T Struct](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
@@ -472,7 +792,8 @@ handler that replaces the whole form, with =profile{}= or with =New=, gives it
 a texts map of its own, and =Update= leaves those texts alone.
 
 #+name: form-update
-#+begin_src go :tangle form/encode.go
+#+caption: form/encode.go
+#+begin_src go :tangle no
 // Update runs fn, then writes the texts of the fields it changed.
 func Update[T Struct](f *T, fn func()) error {
 	before, err := snapshot(f)
@@ -568,7 +889,8 @@ func format(v reflect.Value, kind reflect.Kind) string {
 }
 #+end_src
 
-#+begin_src go :tangle form/encode_test.go :exports none
+#+name: source-form-encode-test-go-20
+#+begin_src go :tangle no :exports none
 package form_test
 
 import (
@@ -588,10 +910,10 @@ type rules struct {
 func (r *rules) Validate() { r.ran = true }
 #+end_src
 
-TestNewFillsTheTextsFromTheFields checks every kind, a zero included.
-
 #+name: TestNewFillsTheTextsFromTheFields
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestNewFillsTheTextsFromTheFields checks every kind, a zero included.
 func TestNewFillsTheTextsFromTheFields(t *testing.T) {
 	p := form.New(profile{Name: "Ada", Age: 0, Price: 9.5, Agree: true})
 	if p.Text("name") != "Ada" || p.Text("age") != "0" || p.Text("price") != "9.5" {
@@ -606,10 +928,10 @@ func TestNewFillsTheTextsFromTheFields(t *testing.T) {
 }
 #+end_src
 
-TestNewRendersAnOptionalValue checks the text of a set pointer and of nil.
-
 #+name: TestNewRendersAnOptionalValue
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestNewRendersAnOptionalValue checks the text of a set pointer and of nil.
 func TestNewRendersAnOptionalValue(t *testing.T) {
 	nick := "ada"
 	p := form.New(profile{Nick: &nick})
@@ -622,10 +944,10 @@ func TestNewRendersAnOptionalValue(t *testing.T) {
 }
 #+end_src
 
-TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
-
 #+name: TestUpdateWritesTheTextOfAChangedField
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
 func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
 	p := form.New(profile{Name: "Ada"})
 	if err := form.Update(&p, func() { p.Name = "Grace" }); err != nil {
@@ -637,10 +959,10 @@ func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
 }
 #+end_src
 
-TestUpdateKeepsAMalformedText checks another field's text and parse error.
-
 #+name: TestUpdateKeepsAMalformedText
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsAMalformedText checks another field's text and parse error.
 func TestUpdateKeepsAMalformedText(t *testing.T) {
 	var p profile
 	if err := form.Decode(&p, source{"age": "forty", "name": "Ada"}); err != nil {
@@ -658,10 +980,10 @@ func TestUpdateKeepsAMalformedText(t *testing.T) {
 }
 #+end_src
 
-TestUpdateDropsTheOldErrorOfAChangedField checks the text and the cleared error.
-
 #+name: TestUpdateDropsTheOldErrorOfAChangedField
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateDropsTheOldErrorOfAChangedField checks the text and the cleared error.
 func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 	var p profile
 	if err := form.Decode(&p, source{"age": "forty"}); err != nil {
@@ -679,10 +1001,10 @@ func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 }
 #+end_src
 
-TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
-
 #+name: TestUpdateLeavesAReplacedFormAlone
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
 func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
 	var p profile
 	if err := form.Decode(&p, source{"name": "Ada", "age": "30"}); err != nil {
@@ -697,10 +1019,10 @@ func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
 }
 #+end_src
 
-TestUpdateKeepsAnErrorTheHandlerAdded checks an error added inside the call.
-
 #+name: TestUpdateKeepsAnErrorTheHandlerAdded
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsAnErrorTheHandlerAdded checks an error added inside the call.
 func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
 	p := form.New(profile{Name: "Ada"})
 	if err := form.Update(&p, func() {
@@ -715,10 +1037,10 @@ func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
 }
 #+end_src
 
-TestValidateRunsTheStructsRules checks the call of a form's own Validate.
-
 #+name: TestValidateRunsTheStructsRules
-#+begin_src go :tangle form/encode_test.go :comments org
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestValidateRunsTheStructsRules checks the call of a form's own Validate.
 func TestValidateRunsTheStructsRules(t *testing.T) {
 	var r rules
 	if err := form.Validate(&r); err != nil {
@@ -728,827 +1050,4 @@ func TestValidateRunsTheStructsRules(t *testing.T) {
 		t.Fatal("Validate skipped the struct's rules")
 	}
 }
-#+end_src
-
-** Filling the form
-:PROPERTIES:
-:CUSTOM_ID: form-fill
-:END:
-
-A generated dispatch entry fills the form before it calls the handler (see
-[[file:GENERATION.org::#forms-generation][Forms]] in the generation chapter), with one call:
-=form.Decode(&s.MyForm, e)=, the form struct and the event. =Decode= reads
-the struct's tags the way =encoding/json= does. livegen checks the tagged
-fields at generation time, so a field of a type =Decode= cannot read is a
-generation error, and the runtime error is for a struct livegen did not see.
-
-#+begin_src go :tangle form/decode.go :exports none
-package form
-
-import (
-	"fmt"
-	"reflect"
-	"strconv"
-	"sync"
-)
-#+end_src
-
-source is an event's values by input name.
-
-#+name: form-source
-#+begin_src go :tangle form/decode.go :comments org
-type source interface {
-	Value(name string) (string, bool)
-}
-#+end_src
-
-Decode reads the form struct's tagged fields from the event's values.
-
-#+name: form-decode
-#+begin_src go :tangle form/decode.go :comments org
-func Decode(dst any, src source) error {
-	v := reflect.ValueOf(dst)
-	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
-		return fmt.Errorf("form: Decode wants a pointer to a struct, not %T", dst)
-	}
-	pl, err := planFor(v.Elem().Type())
-	if err != nil {
-		return err
-	}
-	pl.decode(v.Elem(), src)
-	return nil
-}
-#+end_src
-
-A plan is the struct's tagged fields with their kinds, and the position of the
-embedded =Form=. =planFor= computes it once per type and keeps it, so a decode
-walks the fields and not the type. The benchmark behind that choice put the
-cached plan within a tenth of generated code, and the walk at half again as
-much.
-
-#+name: form-plan
-#+begin_src go :tangle form/decode.go
-// plan is a form struct's tagged fields and the index of its embedded Form.
-type plan struct {
-	form   int
-	fields []fieldPlan
-}
-
-func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields: fields} }
-
-// fieldPlan is one tagged field, with its index, input name and kind.
-type fieldPlan struct {
-	index   int
-	name    string
-	kind    reflect.Kind
-	pointer bool
-}
-
-func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
-}
-
-var (
-	plans    sync.Map
-	formType = reflect.TypeFor[Form]()
-)
-
-// planFor is the type's plan, computed on the first call.
-func planFor(t reflect.Type) (plan, error) {
-	if cached, ok := plans.Load(t); ok {
-		return cached.(plan), nil
-	}
-	pl, err := readPlan(t)
-	if err != nil {
-		return plan{}, err
-	}
-	plans.Store(t, pl)
-	return pl, nil
-}
-
-// readPlan reads the type's tags and rejects a field Decode cannot read.
-func readPlan(t reflect.Type) (plan, error) {
-	form := -1
-	var fields []fieldPlan
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.Anonymous && f.Type == formType {
-			form = i
-			continue
-		}
-		name := f.Tag.Get("form")
-		if name == "" {
-			continue
-		}
-		ft, pointer := f.Type, false
-		if ft.Kind() == reflect.Pointer {
-			ft, pointer = ft.Elem(), true
-		}
-		switch ft.Kind() {
-		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
-			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
-		default:
-			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
-		}
-	}
-	if form < 0 {
-		return plan{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
-	}
-	return newPlan(form, fields), nil
-}
-#+end_src
-
-A bool field is a checkbox, and =decode= sets it on every event: to true when
-the client sent the input as =on= or =true=, and to false otherwise: the client
-sends an unchecked box's hidden =false=, or nothing for a box without a hidden
-input. A pointer field holds an optional value: an empty text sets it to nil,
-and a text that parses sets the value. A field of any other kind keeps its
-value, and =decode= does not record a message, when the client did not send the input, or
-sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
-as the field's kind and stores the value in the field. For a malformed text,
-=set= leaves the field unchanged and returns a message by kind: "must be a
-whole number" for an int and "must be a number" for a float. The texts, the
-messages and the unused markers become the embedded =Form=.
-
-The client sends every named input on each form event, empty or not. On a
-change, the client also marks each input with =_unused_= until the user changes
-that input or submits the form. On a submit, the client does not mark any
-input. So typing an email does not add "must be a whole number" to an untouched
-empty age input. After a submit, or after the user empties the age input, the
-client does not send the marker, and =set= returns that message for the empty
-text.
-
-#+name: form-decode-fields
-#+begin_src go :tangle form/decode.go
-// decode reads every planned field and sets the embedded Form.
-func (pl plan) decode(v reflect.Value, src source) {
-	texts, errs, unused := map[string]string{}, map[string]string{}, map[string]bool{}
-	for _, fp := range pl.fields {
-		text, sent := src.Value(fp.name)
-		if sent {
-			texts[fp.name] = text
-		}
-		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
-		field := v.Field(fp.index)
-		if fp.kind == reflect.Bool && !fp.pointer {
-			field.SetBool(sent && (text == "on" || text == "true"))
-			continue
-		}
-		if !sent || (unused[fp.name] && text == "") {
-			continue
-		}
-		if fp.pointer && text == "" {
-			field.Set(reflect.Zero(field.Type()))
-			continue
-		}
-		target := field
-		if fp.pointer {
-			target = reflect.New(field.Type().Elem()).Elem()
-		}
-		if msg := set(target, fp.kind, text); msg != "" {
-			errs[fp.name] = msg
-			continue
-		}
-		if fp.pointer {
-			field.Set(target.Addr())
-		}
-	}
-	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
-}
-
-// set parses text into the field, or returns the message for the kind.
-func set(field reflect.Value, kind reflect.Kind, text string) string {
-	switch kind {
-	case reflect.String:
-		field.SetString(text)
-	case reflect.Int, reflect.Int64:
-		n, err := strconv.ParseInt(text, 10, field.Type().Bits())
-		if err != nil {
-			return "must be a whole number"
-		}
-		field.SetInt(n)
-	case reflect.Float64:
-		x, err := strconv.ParseFloat(text, 64)
-		if err != nil {
-			return "must be a number"
-		}
-		field.SetFloat(x)
-	case reflect.Bool:
-		field.SetBool(text == "on" || text == "true")
-	}
-	return ""
-}
-#+end_src
-
-#+begin_src go :tangle form/decode_test.go :exports none
-package form_test
-
-import (
-	"strconv"
-	"testing"
-
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/internal/scenarios"
-)
-
-// decodeCase is a row of the decode table.
-type decodeCase struct{ Name, Age, Unused, Want, Message string }
-
-// source is an event's values, for a decode.
-type source map[string]string
-
-func (s source) Value(name string) (string, bool) {
-	v, ok := s[name]
-	return v, ok
-}
-
-// profile is a form with a field of each kind, and an untagged one.
-type profile struct {
-	form.Form
-	Name  string  `form:"name"`
-	Age   int     `form:"age"`
-	Price float64 `form:"price"`
-	Agree bool    `form:"agree"`
-	Nick  *string `form:"nick"`
-	Notes string
-}
-#+end_src
-
-TestDecodeParsesEachKind fills an int, a float, a string and a checkbox from their texts.
-
-#+name: TestDecodeParsesEachKind
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeParsesEachKind(t *testing.T) {
-	var p profile
-	if err := form.Decode(&p, source{"age": "42", "price": "9.5", "name": "Ada", "agree": "on"}); err != nil {
-		t.Fatal(err)
-	}
-	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
-		t.Fatalf("decoded %+v", p)
-	}
-	if !p.Parsed() || !p.Dirty() {
-		t.Fatalf("the form is parsed %v and dirty %v, want both", p.Parsed(), p.Dirty())
-	}
-}
-#+end_src
-
-TestDecodeKeepsTheFieldWhenTheTextDoesNotParse checks the kept value and the message.
-
-#+name: TestDecodeKeepsTheFieldWhenTheTextDoesNotParse
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
-	p := profile{Age: 30, Price: 1.5}
-	if err := form.Decode(&p, source{"age": "forty", "price": "cheap"}); err != nil {
-		t.Fatal(err)
-	}
-	if p.Age != 30 || p.Price != 1.5 {
-		t.Fatalf("the fields became %d and %v", p.Age, p.Price)
-	}
-	if p.Parsed() || !p.Malformed("age") || p.Text("age") != "forty" {
-		t.Fatalf("age: parsed %v, malformed %v, text %q", p.Parsed(), p.Malformed("age"), p.Text("age"))
-	}
-	if p.Error("age") != "must be a whole number" || p.Error("price") != "must be a number" {
-		t.Fatalf("messages %q and %q", p.Error("age"), p.Error("price"))
-	}
-}
-#+end_src
-
-TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps a field and unchecks a box.
-
-#+name: TestDecodeLeavesAnInputTheClientDidNotSend
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
-	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
-	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
-		t.Fatal(err)
-	}
-	if p.Name != "Ada" || p.Agree || p.Notes != "kept" {
-		t.Fatalf("name %q, agree %v and notes %q, want Ada, false and kept", p.Name, p.Agree, p.Notes)
-	}
-	if p.Blank("name") || p.Used("name") {
-		t.Fatalf("name is blank %v and used %v, want neither", p.Blank("name"), p.Used("name"))
-	}
-}
-#+end_src
-
-TestDecodeRejectsAStructItCannotRead checks three errors: a slice field, no Form, a value.
-
-#+name: TestDecodeRejectsAStructItCannotRead
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
-	var tags struct {
-		form.Form
-		Tags []string `form:"tags"`
-	}
-	if err := form.Decode(&tags, source{}); err == nil {
-		t.Fatal("a slice field was decoded")
-	}
-	var plain struct {
-		Name string `form:"name"`
-	}
-	if err := form.Decode(&plain, source{}); err == nil {
-		t.Fatal("a struct without form.Form was decoded")
-	}
-	if err := form.Decode(profile{}, source{}); err == nil {
-		t.Fatal("a value was decoded")
-	}
-}
-#+end_src
-
-TestDecodeFillsAnOptionalInput checks a pointer field for a well-formed text.
-
-#+name: TestDecodeFillsAnOptionalInput
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeFillsAnOptionalInput(t *testing.T) {
-	var p profile
-	if err := form.Decode(&p, source{"nick": "ada"}); err != nil {
-		t.Fatal(err)
-	}
-	if p.Nick == nil || *p.Nick != "ada" {
-		t.Fatalf("the optional field is %v", p.Nick)
-	}
-}
-#+end_src
-
-TestDecodeClearsAnOptionalInput checks nil and no error for an empty input.
-
-#+name: TestDecodeClearsAnOptionalInput
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeClearsAnOptionalInput(t *testing.T) {
-	nick := "ada"
-	p := profile{Nick: &nick}
-	if err := form.Decode(&p, source{"nick": ""}); err != nil {
-		t.Fatal(err)
-	}
-	if p.Nick != nil {
-		t.Fatalf("the optional field kept %q", *p.Nick)
-	}
-	if got := p.Error("nick"); got != "" {
-		t.Fatalf("an empty optional input got %q", got)
-	}
-}
-#+end_src
-
-The test after the table decodes each row's age text, with or without an
-=_unused_= marker, into a form whose age is 30. It compares the decoded age with
-=want= and the input's message with =message=. An empty age cell is an empty
-text, and an empty message cell means no message.
-
-#+name: decode-cases
-#+header: :tangle form/testdata/scenarios/decode.yaml
-| name                                           | age   | unused | want | message                |
-|------------------------------------------------+-------+--------+------+------------------------|
-| an untouched empty number is skipped           |       | yes    | 30   |                        |
-| an emptied number does not parse               |       |        | 30   | must be a whole number |
-| untouched text that does not parse is reported | forty | yes    | 30   | must be a whole number |
-| untouched text that parses is decoded          | 42    | yes    | 42   |                        |
-| used text that parses is decoded               | 42    |        | 42   |                        |
-
-TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each row.
-
-#+name: TestDecodeSkipsOnlyAnUntouchedEmptyInput
-#+begin_src go :tangle form/decode_test.go :comments org
-func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
-	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
-		t.Run(c.Name, func(t *testing.T) {
-			src := source{"age": c.Age}
-			if c.Unused == "yes" {
-				src[form.UnusedKey("age")] = ""
-			}
-			p := profile{Age: 30}
-			if err := form.Decode(&p, src); err != nil {
-				t.Fatal(err)
-			}
-			if got := strconv.Itoa(p.Age); got != c.Want {
-				t.Errorf("age %s, want %s", got, c.Want)
-			}
-			if got := p.Error("age"); got != c.Message {
-				t.Errorf("message %q, want %q", got, c.Message)
-			}
-		})
-	}
-}
-#+end_src
-
-#+begin_src go :tangle form/values_test.go :exports none
-package form_test
-
-import (
-	"testing"
-
-	"github.com/bilus/live-templ/form"
-)
-#+end_src
-
-TestValuesKeepsTheLastValueOfEachKey checks the decoder keeps markers, hidden inputs and
-each key's last value.
-
-#+name: TestValuesKeepsTheLastValueOfEachKey
-#+begin_src go :tangle form/values_test.go :comments org
-func TestValuesKeepsTheLastValueOfEachKey(t *testing.T) {
-	values, err := form.Values("agree=false&agree=on&_unused_age=&_csrf_token=x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if values["agree"] != "on" || values["_csrf_token"] != "x" {
-		t.Fatalf("values %v", values)
-	}
-	if _, marked := values[form.UnusedKey("age")]; !marked {
-		t.Fatalf("the unused marker is missing from %v", values)
-	}
-}
-#+end_src
-
-TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
-string's value for a shared key.
-
-#+name: TestMetaOverridesTheQueryString
-#+begin_src go :tangle live/join_test.go :comments org
-func TestMetaOverridesTheQueryString(t *testing.T) {
-	set := make(chan int, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
-		return fixtures.NewSetter(set), nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/set")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"form","event":"Setter:Set","value":"n=3","meta":{"n":"7","_target":"n"}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-set; got != 7 {
-		t.Fatalf("the handler received %d, want 7", got)
-	}
-}
-#+end_src
-
-** The signup example
-:PROPERTIES:
-:CUSTOM_ID: signup-example
-:END:
-
-The code at the top of this chapter is a fixture of the conformance tests,
-served at =/signup=, and the specs below run against it. The page state holds
-the form and the email of the last saved signup. An inline style colors each
-message red.
-
-#+begin_src go :tangle e2e/support/signup.go :exports none
-func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
-
-func signupComponent(lv live.Ctx, s *signup) live.Component {
-	return live.MustComponent(live.NewComponent(
-		signupPage(lv, s).Render,
-		func(context.Context) (*tree.Tree, error) {
-			return signupPageTree(lv, s)
-		},
-	))
-}
-#+end_src
-
-#+begin_src go :tangle e2e/support/signup_test.go :exports none
-package main
-
-import (
-	"net/url"
-	"strings"
-	"testing"
-
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/interpreter"
-)
-
-// signupEvent is a form event's values, for a decode.
-type signupEvent map[string]string
-
-func (e signupEvent) Value(name string) (string, bool) {
-	v, ok := e[name]
-	return v, ok
-}
-#+end_src
-
-TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
-
-#+name: TestSignupTreeMatchesRender
-#+begin_src go :tangle e2e/support/signup_test.go :comments org
-func TestSignupTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
-	empty, err := mountSignup(lv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	filled, err := mountSignup(lv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := form.Decode(&filled.Profile, signupEvent{"email": `ada"<b>`, "age": "forty", "agree": "on"}); err != nil {
-		t.Fatal(err)
-	}
-	filled.Profile.Validate()
-	for _, s := range []*signup{empty, filled} {
-		var w strings.Builder
-		if err := signupPage(lv, s).Render(lv, &w); err != nil {
-			t.Fatal(err)
-		}
-		tr, err := signupPageTree(lv, s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := string(tr.MarshalHTML()); got != w.String() {
-			t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
-		}
-	}
-}
-#+end_src
-
-The specs fill in and submit the form in a browser, with one comment per
-Gherkin step. After each action a spec calls =syncLV=, which waits until the
-client has applied the server's reply.
-
-#+begin_src js :tangle e2e/tests/signup.spec.js :exports none
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
-
-const input = (name) => `#signup input[name=${name}]`;
-const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
-const message = (name) => `#signup .error[data-for=${name}]`;
-const submit = '#signup button[type=submit]';
-
-// Feature: Signup messages during typing
-//   The signup form binds phx-change to Validate and phx-submit to Save.
-
-test.beforeEach(async ({ page }) => {
-  // Given the signup form with phx-change is open
-  const resp = await page.goto('/signup');
-  expect(resp.status()).toBe(200);
-  await syncLV(page);
-});
-#+end_src
-
-Typing into one input shows that input's message, and a malformed age keeps its
-text.
-
-#+name: signup-spec-typing
-#+begin_src js :tangle e2e/tests/signup.spec.js
-test('signup: each input shows its own message during typing', async ({ page }) => {
-  // When the user types "ada" into the email input
-  await page.fill(input('email'), 'ada');
-  await syncLV(page);
-  // Then the email message is "must contain @"
-  await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is empty
-  await expect(page.locator(message('age'))).toHaveText('');
-  // And the agree message is empty
-  await expect(page.locator(message('agree'))).toHaveText('');
-  // When the user types "forty" into the age input
-  await page.fill(input('age'), 'forty');
-  await syncLV(page);
-  // Then the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the email message is "must contain @"
-  await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // When the user types "ada@example.com" into the email input
-  await page.fill(input('email'), 'ada@example.com');
-  await syncLV(page);
-  // Then the email message is empty
-  await expect(page.locator(message('email'))).toHaveText('');
-  // And the age input shows "forty"
-  await expect(page.locator(input('age'))).toHaveValue('forty');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // When the user types "3" into the age input
-  await page.fill(input('age'), '3');
-  await syncLV(page);
-  // Then the age message is "must be 18 or older"
-  await expect(page.locator(message('age'))).toHaveText('must be 18 or older');
-  // When the user clears the age input
-  await page.fill(input('age'), '');
-  await syncLV(page);
-  // Then the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-});
-#+end_src
-
-A failed submit shows every message, and each correction clears its own message
-before the next submit.
-
-#+name: signup-spec-corrections
-#+begin_src js :tangle e2e/tests/signup.spec.js
-test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
-  // When the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the email message is "must contain @"
-  await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // And the saved email is empty
-  await expect(page.locator('#saved')).toHaveText('');
-  // When the user types "ada@example.com" into the email input
-  await page.fill(input('email'), 'ada@example.com');
-  await syncLV(page);
-  // Then the email message is empty
-  await expect(page.locator(message('email'))).toHaveText('');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // When the user types "30" into the age input
-  await page.fill(input('age'), '30');
-  await syncLV(page);
-  // Then the age message is empty
-  await expect(page.locator(message('age'))).toHaveText('');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // When the user checks the agree box
-  await page.check(checkbox('agree'));
-  await syncLV(page);
-  // And the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the saved email is "ada@example.com"
-  await expect(page.locator('#saved')).toHaveText('ada@example.com');
-  // And the email and age inputs are empty
-  await expect(page.locator(input('email'))).toHaveValue('');
-  await expect(page.locator(input('age'))).toHaveValue('');
-  // And the agree box is unchecked
-  await expect(page.locator(checkbox('agree'))).not.toBeChecked();
-  // And every message is empty
-  for (const name of ['email', 'age', 'agree']) {
-    await expect(page.locator(message(name))).toHaveText('');
-  }
-});
-#+end_src
-
-A submit runs =Save= for a malformed age and for an unchecked box.
-
-#+name: signup-spec-save
-#+begin_src js :tangle e2e/tests/signup.spec.js
-test('signup: a submit runs Save for a malformed age and for an unchecked box', async ({ page }) => {
-  // When the user types "ada@example.com" into the email input
-  await page.fill(input('email'), 'ada@example.com');
-  await syncLV(page);
-  // And the user types "forty" into the age input
-  await page.fill(input('age'), 'forty');
-  await syncLV(page);
-  // And the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the saved email is empty
-  await expect(page.locator('#saved')).toHaveText('');
-  // When the user types "30" into the age input
-  await page.fill(input('age'), '30');
-  await syncLV(page);
-  // And the user checks the agree box
-  await page.check(checkbox('agree'));
-  await syncLV(page);
-  // And the user unchecks the agree box
-  await page.uncheck(checkbox('agree'));
-  await syncLV(page);
-  // And the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // And the age message is empty
-  await expect(page.locator(message('age'))).toHaveText('');
-  // And the saved email is empty
-  await expect(page.locator('#saved')).toHaveText('');
-});
-#+end_src
-
-=/signup-on-submit= serves the same form and state without =phx-change=, so the
-client does not send an event before a submit.
-
-#+begin_src go :tangle e2e/support/signup.go :exports none
-// signupOnSubmit is the signup page state for a form without phx-change.
-type signupOnSubmit struct {
-	Profile profile
-	Saved   string
-}
-
-// Save runs the signup page's Save on the same fields.
-func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
-
-func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
-
-func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
-	return live.MustComponent(live.NewComponent(
-		signupOnSubmitPage(lv, s).Render,
-		func(context.Context) (*tree.Tree, error) {
-			return signupOnSubmitPageTree(lv, s)
-		},
-	))
-}
-#+end_src
-
-#+begin_src go :tangle e2e/support/signup.templ :exports none
-templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-submit={ live.On(lv, s.Save) }>
-		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
-		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
-		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
-		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
-		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
-		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
-		<button type="submit">Sign up</button>
-	</form>
-	<p id="saved">{ s.Saved }</p>
-}
-#+end_src
-
-#+begin_src js :tangle e2e/tests/signup-on-submit.spec.js :exports none
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
-
-const input = (name) => `#signup input[name=${name}]`;
-const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
-const message = (name) => `#signup .error[data-for=${name}]`;
-const submit = '#signup button[type=submit]';
-
-// Feature: Signup messages on submit
-//   The same form without phx-change. The client does not send an event before a submit.
-
-test.beforeEach(async ({ page }) => {
-  // Given the signup form without phx-change is open
-  const resp = await page.goto('/signup-on-submit');
-  expect(resp.status()).toBe(200);
-  await syncLV(page);
-});
-#+end_src
-
-Without =phx-change=, messages change only on a submit, and a second submit
-clears a corrected message.
-
-#+name: signup-on-submit-spec
-#+begin_src js :tangle e2e/tests/signup-on-submit.spec.js
-test('signup on submit: messages change only on a submit', async ({ page }) => {
-  // When the user types "ada" into the email input
-  await page.fill(input('email'), 'ada');
-  await syncLV(page);
-  // And the user types "forty" into the age input
-  await page.fill(input('age'), 'forty');
-  await syncLV(page);
-  // Then every message is empty
-  for (const name of ['email', 'age', 'agree']) {
-    await expect(page.locator(message(name))).toHaveText('');
-  }
-  // When the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the email message is "must contain @"
-  await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // And the saved email is empty
-  await expect(page.locator('#saved')).toHaveText('');
-  // When the user types "ada@example.com" into the email input
-  await page.fill(input('email'), 'ada@example.com');
-  await syncLV(page);
-  // Then the email message is "must contain @"
-  await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // When the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the email message is empty
-  await expect(page.locator(message('email'))).toHaveText('');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
-  // And the agree message is "must be accepted"
-  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
-  // When the user types "30" into the age input
-  await page.fill(input('age'), '30');
-  await syncLV(page);
-  // And the user checks the agree box
-  await page.check(checkbox('agree'));
-  await syncLV(page);
-  // And the user clicks "Sign up"
-  await page.click(submit);
-  await syncLV(page);
-  // Then the saved email is "ada@example.com"
-  await expect(page.locator('#saved')).toHaveText('ada@example.com');
-  // And every message is empty
-  for (const name of ['email', 'age', 'agree']) {
-    await expect(page.locator(message(name))).toHaveText('');
-  }
-});
 #+end_src

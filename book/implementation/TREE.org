@@ -1,0 +1,424 @@
+* Rendered values and changes
+:PROPERTIES:
+:CUSTOM_ID: rendered-values
+:END:
+
+A render tree describes HTML as constant strings with values between them.
+This representation gives us two operations: reconstruct the HTML for a
+render, and compare two renders to find their differences. Neither operation
+needs a page state, an event handler or a socket.
+
+** Constant strings and changing values
+
+The template =<div>Hello {name}!</div>= has two constant strings and a slot
+between them (@@latex:Figure~\ref{fig:tree-split}@@). The slot holds the
+escaped value of =name=. A template call can put another tree in a slot,
+so the same representation describes nested content.
+
+#+name: fig:tree-split
+#+caption: A rendered value between two constant strings.
+[[file:book/diagrams/tree.svg]]
+
+The public operations make this split explicit:
+
+#+caption: Constructing a tree and reconstructing its HTML.
+#+begin_src go :tangle no
+t := tree.New([]string{"<div>Hello ", "!</div>"})
+t.Set(0, tree.Text("Ada & Bob"))
+html := t.MarshalHTML()
+// <div>Hello Ada &amp; Bob!</div>
+#+end_src
+
+=Text= escapes a value for HTML; =Raw= accepts markup without escaping it
+again. =If= produces either supplied markup or an empty string, which is
+useful for a boolean attribute. A slot holds markup or a nested tree, and
+=New= initializes its slots with empty markup. =Set= rejects a nil argument.
+
+#+name: tree-imports
+#+caption: tree/tree.go
+#+begin_src go :tangle no :exports none
+// Package tree contains the types and functions for manipulating the result of
+// rendering a template to a tree.
+package tree
+
+import (
+	"fmt"
+	"html"
+)
+#+end_src
+
+#+name: tree-struct
+#+caption: tree/tree.go
+#+begin_src go :tangle no
+// Tree holds the results of rendering a template: the statics and the dynamic
+// values in the slots between them.
+// Dyn is a slot's value: Markup, or a nested Tree.
+type Dyn interface {
+	// Accept calls the visitor's method for the value's kind.
+	Accept(v visitor)
+	dyn()
+}
+
+// visitor has a method per kind of slot value.
+type visitor interface {
+	VisitMarkup(m Markup)
+	VisitTree(t *Tree)
+}
+
+// Markup is a slot holding escaped markup.
+type Markup string
+
+func (m Markup) Accept(v visitor) { v.VisitMarkup(m) }
+
+func (Markup) dyn() {}
+
+// Text is the slot for a template's expression, escaped the way templ
+// escapes one.
+func Text(v any) Markup { return Markup(html.EscapeString(fmt.Sprint(v))) }
+
+// Raw is the slot for markup a caller escaped itself.
+func Raw(s string) Markup { return Markup(s) }
+
+// If is the slot for a boolean attribute: s when the condition holds,
+// nothing otherwise.
+func If(cond bool, s string) Markup {
+	if cond {
+		return Markup(s)
+	}
+	return ""
+}
+
+type Tree struct {
+	Statics []string
+	Dyns    []Dyn
+}
+
+// New creates a new [Tree] with len(statics)-1 dynamic slots, each
+// holding empty markup.
+func New(statics []string) *Tree {
+	dyns := make([]Dyn, len(statics)-1)
+	for i := range dyns {
+		dyns[i] = Markup("")
+	}
+	return &Tree{Statics: statics, Dyns: dyns}
+}
+
+// Set assigns dynamic slot i. A slot's value is never nil.
+func (t *Tree) Set(i int, v Dyn) {
+	if v == nil {
+		panic("tree: Set: a slot's value cannot be nil")
+	}
+	t.Dyns[i] = v
+}
+
+func (t *Tree) Accept(v visitor) { v.VisitTree(t) }
+
+func (*Tree) dyn() {}
+#+end_src
+
+A slot's value is a =Dyn=: =Markup=, the escaped text of a template's
+expression, or a tree, when a template calls another. =Dyn= is a sum type
+with a visitor. Each kind accepts a visitor and calls the method for its
+kind, so a reader of a tree handles every kind, or fails to compile when a
+new kind arrives: the stitcher below, the wire encoder of
+[[#tree-wire][The tree on the wire]], and the differ of
+[[#tree-diff][The differ]].
+The tree itself knows nothing of the wire or the diff.
+
+The =Dyn= interface has an unexported method as well, so it's "sealed" in
+that every kind of value lives in this package.
+
+templ pairs its own two calls, one to render the expression and one to escape
+the result, so =Text= follows the same algorithm, to ensure the output is the
+same. The tree stores dynamic values pre-escaped, in Go's html.EscapeString
+style, exactly as templ's writer emits them; statics pass through verbatim.
+Neither the stitcher nor the wire encoder knows anything about escaping; both
+write the input as is.
+
+MarshalHTML interleaves the statics with the dynamic values into HTML. The
+output is identical to what the template engine renders for the same component
+and state (the dead render). The stitcher is the first visitor: markup goes
+out as it is, and a nested tree stitches inline.
+
+#+name: source-tree-html-go-3
+#+begin_src go :tangle no :exports none
+package tree
+
+import "strings"
+#+end_src
+
+#+name: tree-marshalhtml
+#+caption: tree/html.go
+#+begin_src go :tangle no
+func (t *Tree) MarshalHTML() []byte {
+	var b strings.Builder
+	newStitcher(&b).VisitTree(t)
+	return []byte(b.String())
+}
+
+// stitcher is the visitor writing a tree's markup, nested trees inline.
+type stitcher struct{ b *strings.Builder }
+
+func newStitcher(b *strings.Builder) stitcher { return stitcher{b: b} }
+
+func (s stitcher) VisitMarkup(m Markup) { s.b.WriteString(string(m)) }
+
+func (s stitcher) VisitTree(t *Tree) {
+	for i, static := range t.Statics {
+		s.b.WriteString(static)
+		if i < len(t.Dyns) {
+			t.Dyns[i].Accept(s)
+		}
+	}
+}
+#+end_src
+
+#+name: source-tree-tree-test-go-5
+#+begin_src go :tangle no :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: TestIfIsTheStringOrNothing
+#+caption: tree/tree_test.go
+#+begin_src go :tangle no
+// TestIfIsTheStringOrNothing checks =If= renders its string when the condition
+// holds and nothing when it does not.
+func TestIfIsTheStringOrNothing(t *testing.T) {
+	on := tree.New([]string{"<input", ">"})
+	on.Set(0, tree.If(true, " checked"))
+	off := tree.New([]string{"<input", ">"})
+	off.Set(0, tree.If(false, " checked"))
+	if got := string(on.MarshalHTML()); got != "<input checked>" {
+		t.Fatalf("If(true) rendered %q", got)
+	}
+	if got := string(off.MarshalHTML()); got != "<input>" {
+		t.Fatalf("If(false) rendered %q", got)
+	}
+}
+#+end_src
+
+=tree.New= opens a slot per gap in the statics, and each holds empty markup
+until a =Set= call fills it, so a slot nothing set renders as nothing. A
+slot's value is never nil, since =Set= panics on nil, and the visitors read a
+slot's value without a check.
+
+#+name: TestSetRejectsNil
+#+caption: tree/tree_test.go
+#+begin_src go :tangle no
+// TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
+func TestSetRejectsNil(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Set accepted nil")
+		}
+	}()
+	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
+}
+#+end_src
+
+=Text= and templ have to agree, or a slot the client stitches differs from the
+byte the dead render wrote. The test asks templ itself, through the same two
+calls its generated code makes.
+
+#+name: source-tree-text-test-go-8
+#+begin_src go :tangle no :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/tree"
+)
+
+func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
+	t.Helper()
+	joined, err := templ.JoinStringErrs(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, got := templ.EscapeString(joined), string(tree.Text(v)); got != want {
+		t.Errorf("Text(%v) = %q, templ writes %q", v, got, want)
+	}
+}
+#+end_src
+
+#+name: TestTextMatchesTemplEscaping
+#+caption: tree/text_test.go
+#+begin_src go :tangle no
+// TestTextMatchesTemplEscaping checks a slot's value comes out of Text exactly
+// as templ's own escaping writes it.
+func TestTextMatchesTemplEscaping(t *testing.T) {
+	sameAsTempl(t, "<b>&amp;</b>")
+	sameAsTempl(t, `a "quoted" 'one'`)
+	sameAsTempl(t, 70)
+	sameAsTempl(t, true)
+}
+#+end_src
+
+
+** The differ
+:PROPERTIES:
+:CUSTOM_ID: tree-diff
+:END:
+
+A comparison takes an old tree and a new tree and returns a =Change=.
+When the statics match, that change contains only differing slots. When they
+do not match, the change is the new tree itself. A nested tree follows the
+same rule independently of its parent.
+
+The comparison knows nothing about the event or state behind either tree.
+Its caller only needs to retain the previous render and supply the next one.
+The wire encoder will give the resulting change its JSON representation.
+
+#+name: source-tree-diff-go-2
+#+begin_src go :tangle no :exports none
+package tree
+
+import "slices"
+#+end_src
+
+Compare walks the dynamics by index and visits each new value with the older
+one in hand. Markup is its own change when it differs. A tree compares itself
+with the older tree through Compare, so a nested tree's diff is that tree's
+own, and left out when no slot in it changed, so a nested template with the
+same render costs nothing on the wire. A diff's value for a slot is a
+=Change=, a sum type like =Dyn=: the slot's new value, sent whole, or a nested
+diff, and a change visitor reads one kind at a time.
+
+Two trees with different statics are a different template, or the same
+template with another branch taken, and then the whole tree is the change,
+statics and all. Compare returns one at any level, the page's own included,
+and reports whether anything changed at all. The distinction between a full replacement and changed slots is part of the
+result. The encoder can preserve that distinction without repeating the comparison.
+
+#+name: tree-compare
+#+caption: tree/diff.go
+#+begin_src go :tangle no
+// Diff holds the dynamic slots that changed between two renders of one
+// page, by slot index.
+type Diff map[int]Change
+
+// Change is a diff's value for a slot: the slot's new value, or a nested
+// tree's own diff.
+type Change interface {
+	// AcceptChange calls the visitor's method for the change's kind.
+	AcceptChange(v changeVisitor)
+	change()
+}
+
+// changeVisitor has a method per kind of change.
+type changeVisitor interface {
+	VisitValue(d Dyn)
+	VisitDiff(d Diff)
+}
+
+func (m Markup) AcceptChange(v changeVisitor) { v.VisitValue(m) }
+
+func (Markup) change() {}
+
+func (t *Tree) AcceptChange(v changeVisitor) { v.VisitValue(t) }
+
+func (*Tree) change() {}
+
+func (d Diff) AcceptChange(v changeVisitor) { v.VisitDiff(d) }
+
+func (Diff) change() {}
+
+// Compare returns what changed from old to new: the changed slots, or the
+// whole tree when its statics changed, and whether anything did.
+func Compare(old, new *Tree) (Change, bool) {
+	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
+		return new, true
+	}
+	d := Diff{}
+	for i, dyn := range new.Dyns {
+		c := newComparer(old.Dyns[i])
+		dyn.Accept(c)
+		if c.change != nil {
+			d[i] = c.change
+		}
+	}
+	return d, len(d) > 0
+}
+
+// comparer is the visitor finding a new value's change since old.
+type comparer struct {
+	old    Dyn
+	change Change
+}
+
+func newComparer(old Dyn) *comparer { return &comparer{old: old} }
+
+func (c *comparer) VisitMarkup(m Markup) {
+	if c.old != m {
+		c.change = m
+	}
+}
+
+func (c *comparer) VisitTree(t *Tree) {
+	oldTree, ok := c.old.(*Tree)
+	if !ok {
+		c.change = t
+		return
+	}
+	if sub, changed := Compare(oldTree, t); changed {
+		c.change = sub
+	}
+}
+#+end_src
+
+#+name: source-tree-diff-test-go-5
+#+begin_src go :tangle no :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: TestCompareResendsATreeWithChangedStatics
+#+caption: tree/diff_test.go
+#+begin_src go :tangle no
+// TestCompareResendsATreeWithChangedStatics checks a render with other statics
+// is the change itself, so the client replaces what it cached.
+func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.Raw("1"))
+	next := tree.New([]string{"<other>", "</other>"})
+	next.Set(0, tree.Raw("1"))
+
+	c, changed := tree.Compare(old, next)
+	if !changed || c != tree.Change(next) {
+		t.Fatalf("Compare gave %v, %v; want the new tree", c, changed)
+	}
+}
+#+end_src
+
+#+name: TestCompareResendsANestedTreeWithChangedStatics
+#+caption: tree/diff_test.go
+#+begin_src go :tangle no
+// TestCompareResendsANestedTreeWithChangedStatics checks a branch that flipped
+// inside a slot travels whole, under that slot's index.
+func TestCompareResendsANestedTreeWithChangedStatics(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.New([]string{"<b></b>"}))
+	next := tree.New([]string{"<p>", "</p>"})
+	branch := tree.New([]string{"<i></i>"})
+	next.Set(0, branch)
+
+	c, changed := tree.Compare(old, next)
+	d, ok := c.(tree.Diff)
+	if !changed || !ok || d[0] != tree.Change(branch) {
+		t.Fatalf("Compare gave %v, %v; want the branch under slot 0", c, changed)
+	}
+}
+#+end_src

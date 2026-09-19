@@ -1,4 +1,4 @@
-#+options: ^:nil
+#+options: ^:nil H:5
 #+todo: PLANNED(p!) | LIVE(l!) DROPPED(d@)
 #+macro: missing @@latex:\textcolor{red}{@@$1@@latex:}@@
 #+macro: revise @@latex:\textcolor{purple}{@@$1@@latex:}@@

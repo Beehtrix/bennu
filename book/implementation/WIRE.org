@@ -1,0 +1,602 @@
+* Encoding client exchanges
+
+Trees and changes are Go values. The client needs JSON bytes, together with
+the identifiers that associate each message with a page and a request.
+The =wire= package defines those representations without deciding when to
+send them.
+
+=Rendered= encodes a full tree, =Diff= encodes a change, and =Frame= adds
+the protocol's addressing. These operations accept values from the tree
+chapter. They do not need an interpreter or a running page.
+
+** The tree on the wire
+:PROPERTIES:
+:CUSTOM_ID: tree-wire
+:END:
+
+The tree knows nothing of the wire. Package wire writes it the way Phoenix's
+client reads it: the rendered map, the statics under an "s" key and each
+dynamic value under its slot index, and a tree in a slot as its own rendered
+map under the index, recursively. The encoder is a visitor over the tree's
+kinds, with a buffer and the first error it met.
+
+The statics are raw markup. encoding/json escapes angle brackets by default,
+and any JSON parser restores them, so the escape changes no meaning. The
+encoder turns the escaping off, and the statics go out as written.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix's JSON encoder writes the statics' markup with
+its angle brackets unescaped. livetempl's encoder turns encoding/json's HTML
+escaping off, so both write the same bytes.
+#+end_aside
+
+#+name: source-wire-wire-go-10
+#+begin_src go :tangle no :exports none
+package wire
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: wire-rendered
+#+caption: wire/wire.go
+#+begin_src go :tangle no
+// Rendered writes a tree as the client's rendered map: the statics under
+// "s" and each slot under its index, a nested tree as its own map.
+func Rendered(t *tree.Tree) ([]byte, error) {
+	var b bytes.Buffer
+	e := newEncoder(&b)
+	e.VisitTree(t)
+	return b.Bytes(), e.err
+}
+
+// encoder is the visitor writing JSON, keeping the first error.
+type encoder struct {
+	b   *bytes.Buffer
+	err error
+}
+
+func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b} }
+
+func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
+
+func (e *encoder) VisitTree(t *tree.Tree) {
+	e.b.WriteString(`{"s":`)
+	e.raw(t.Statics)
+	for i, d := range t.Dyns {
+		e.b.WriteString(`,"`)
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d.Accept(e)
+	}
+	e.b.WriteByte('}')
+}
+
+// raw encodes v with encoding/json's HTML escaping off, so markup keeps
+// its bytes.
+func (e *encoder) raw(v any) {
+	if e.err != nil {
+		return
+	}
+	enc := json.NewEncoder(e.b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		e.err = err
+		return
+	}
+	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
+}
+#+end_src
+
+#+name: source-wire-wire-test-go-12
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+#+name: TestRenderedKeepsMarkupRaw
+#+caption: wire/wire_test.go
+#+begin_src go :tangle no
+// TestRenderedKeepsMarkupRaw checks markup reaches the wire unescaped, as
+// Phoenix sends.
+func TestRenderedKeepsMarkupRaw(t *testing.T) {
+	got, err := wire.Rendered(tree.New([]string{"<div>hi</div>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<div>hi</div>"]}`
+	if string(got) != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+#+end_src
+
+#+name: TestUnsetSlotRendersEmpty
+#+caption: wire/wire_test.go
+#+begin_src go :tangle no
+// TestUnsetSlotRendersEmpty checks a slot nothing filled contributes nothing,
+// in the markup and on the wire.
+func TestUnsetSlotRendersEmpty(t *testing.T) {
+	tr := tree.New([]string{"<p>", "</p>"})
+	if got := string(tr.MarshalHTML()); got != "<p></p>" {
+		t.Errorf("MarshalHTML gave %q, want %q", got, "<p></p>")
+	}
+	rendered, err := wire.Rendered(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":""}`; string(rendered) != want {
+		t.Errorf("Rendered gave %s, want %s", rendered, want)
+	}
+}
+#+end_src
+
+#+name: TestTreeInASlotNestsOnTheWire
+#+caption: wire/wire_test.go
+#+begin_src go :tangle no
+// TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
+// and nests under the slot's index on the wire.
+func TestTreeInASlotNestsOnTheWire(t *testing.T) {
+	inner := tree.New([]string{"<b>", "</b>"})
+	inner.Set(0, tree.Text("hi"))
+	outer := tree.New([]string{"<p>", "</p>"})
+	outer.Set(0, inner)
+	if got, want := string(outer.MarshalHTML()), "<p><b>hi</b></p>"; got != want {
+		t.Errorf("MarshalHTML gave %q, want %q", got, want)
+	}
+	rendered, err := wire.Rendered(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"hi"}}`; string(rendered) != want {
+		t.Errorf("Rendered gave %s, want %s", rendered, want)
+	}
+}
+#+end_src
+
+#+name: TestRenderedAgreesWithHTML
+#+caption: wire/wire_test.go
+#+begin_src go :tangle no
+// TestRenderedAgreesWithHTML checks the wire and the markup agree, or the join
+// mutates.
+func TestRenderedAgreesWithHTML(t *testing.T) {
+	tests := []struct {
+		name    string
+		statics []string
+		dyns    []string
+		html    string
+		wire    string
+	}{
+		{"statics only", []string{"<p>hi</p>"}, nil,
+			"<p>hi</p>", `{"s":["<p>hi</p>"]}`},
+		{"one slot", []string{"<p>", "</p>"}, []string{"hi"},
+			"<p>hi</p>", `{"s":["<p>","</p>"],"0":"hi"}`},
+		{"markup in a slot", []string{"<p>", "</p>"}, []string{"&amp;"},
+			"<p>&amp;</p>", `{"s":["<p>","</p>"],"0":"&amp;"}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := tree.New(tc.statics)
+			for i, d := range tc.dyns {
+				tr.Set(i, tree.Raw(d))
+			}
+			html := tr.MarshalHTML()
+			if string(html) != tc.html {
+				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
+			}
+			rendered, err := wire.Rendered(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(rendered) != tc.wire {
+				t.Errorf("Rendered: got %s, want %s", rendered, tc.wire)
+			}
+		})
+	}
+}
+#+end_src
+
+** Encoding a change
+
+The wire writes a diff the way it writes the join payload's dynamics: keys are
+slot indexes, values keep their markup raw, and the keys come out sorted, so
+the same diff always encodes to the same bytes (map's key order is
+non-deterministic). A nested tree's diff encodes under its slot's index the
+same way, where the join payload put the tree itself. A change that is a whole
+tree writes the rendered map, with its statics under "s", which is what tells
+the client to replace rather than merge. The encoder of
+[[file:implementation/WIRE.org::#tree-wire][The tree on the wire]] is the
+change visitor too.
+
+#+name: wire-diff
+#+caption: wire/wire.go
+#+begin_src go :tangle no
+// Diff writes a render's change: the changed slots with their markup raw,
+// or a whole tree with its statics.
+func Diff(c tree.Change) ([]byte, error) {
+	var b bytes.Buffer
+	e := newEncoder(&b)
+	c.AcceptChange(e)
+	return b.Bytes(), e.err
+}
+
+func (e *encoder) VisitValue(d tree.Dyn) { d.Accept(e) }
+
+func (e *encoder) VisitDiff(d tree.Diff) {
+	e.b.WriteByte('{')
+	for n, i := range slices.Sorted(maps.Keys(d)) {
+		if n > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d[i].AcceptChange(e)
+	}
+	e.b.WriteByte('}')
+}
+#+end_src
+
+#+name: source-wire-diff-test-go-8
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+#+name: TestCompareEncodesOnlyChangedSlots
+#+caption: wire/diff_test.go
+#+begin_src go :tangle no
+// TestCompareEncodesOnlyChangedSlots checks a diff holds the changed slots
+// alone, raw and in index order.
+func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	old.Set(0, tree.Raw("1"))
+	old.Set(1, tree.Raw("same"))
+	old.Set(2, tree.Raw("z"))
+	next := tree.New([]string{"<p>", "</p><i>", "</i><b>", "</b>"})
+	next.Set(0, tree.Raw("<b>2</b>"))
+	next.Set(1, tree.Raw("same"))
+	next.Set(2, tree.Raw("zz"))
+
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":"<b>2</b>","2":"zz"}`; string(got) != want {
+		t.Fatalf("diff encoded %s, want %s", got, want)
+	}
+}
+#+end_src
+
+#+name: TestCompareEqualTreesEncodeEmpty
+#+caption: wire/diff_test.go
+#+begin_src go :tangle no
+// TestCompareEqualTreesEncodeEmpty checks the diff of identical render trees
+// encodes as the empty object.
+func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
+	old := tree.New([]string{"<p>", "</p>"})
+	old.Set(0, tree.Raw("1"))
+	next := tree.New([]string{"<p>", "</p>"})
+	next.Set(0, tree.Raw("1"))
+
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "{}" {
+		t.Fatalf("equal trees encoded %s, want {}", got)
+	}
+}
+#+end_src
+
+#+name: TestCompareNestsATreesDiff
+#+caption: wire/diff_test.go
+#+begin_src go :tangle no
+// TestCompareNestsATreesDiff checks a changed slot inside a nested tree arrives
+// under the outer slot's index, and an unchanged nested tree is absent.
+func TestCompareNestsATreesDiff(t *testing.T) {
+	page := func(left, right string) *tree.Tree {
+		p := tree.New([]string{"<p>", "", "</p>"})
+		for i, n := range []string{left, right} {
+			c := tree.New([]string{"<b>", "</b>"})
+			c.Set(0, tree.Raw(n))
+			p.Set(i, c)
+		}
+		return p
+	}
+	change, _ := tree.Compare(page("1", "2"), page("1", "3"))
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"1":{"0":"3"}}`; string(got) != want {
+		t.Fatalf("diff encoded %s, want %s", got, want)
+	}
+}
+#+end_src
+
+
+** The message around the tree
+
+The client and server need to agree on more than the rendered content. Each
+message also identifies its page and, for a reply, the request. Phoenix
+Channels v2 defines this format.
+
+Every message after the WebSocket upgrade is a JSON array with five slots:
+~[join_ref, ref, topic, event, payload]~. That array is called a "frame". The topic names the conversation
+(~lv:<container-id>~ for a live page, ~phoenix~ for heartbeats). The client
+puts an identifier in =ref=, and the server echoes it in the reply.
+
+Whatever the message, the frame has those same five slots
+(@@latex:Figure~\ref{fig:frame}@@).
+
+#+name: fig:frame
+#+caption: Frame anatomy; this exact shape was captured from a real click.
+[[file:book/diagrams/frame.svg]]
+
+Refs are integers encoded as strings ("4", "8", "9", ...), and the client counts
+them up per connection, possibly with gaps. A reply echoes ~join_ref~ and ~ref~,
+names its event ~phx_reply~, and wraps its content as ~{"status": ..., "response":
+...}~. A server push uses the channel's ~join_ref~ and a null ~ref~. The frame
+encoder supports that representation.
+
+{{{missing(The server sends updates independently of client events.)}}}
+
+Note: Refs are strings, it's "4" not 4. Yeah, I've said it twice. It's important.
+
+The socket handler uses two kinds of topic:
+
+| topic           | meaning                                         |
+|-----------------+-------------------------------------------------|
+| ~phoenix~         | heartbeats, handled at the socket layer         |
+| ~lv:<element-id>~ | a LiveView, named after its container's DOM id  |
+
+Note: The heartbeat is a hard deadline: the client sends one every thirty
+seconds on topic =phoenix=, and if the server does not answer "ok" with an empty
+response, the client closes the socket and opens a new one.
+
+Package =wire= encodes and decodes these five-element arrays.
+[[#tree-wire][The tree on the wire]] describes the render tree inside a reply payload.
+
+#+name: source-wire-frame-go-2
+#+begin_src go :tangle no :exports none
+// Package wire is what Phoenix's client reads and writes: frames, and the
+// rendered tree and diff inside them.
+package wire
+
+import (
+	"encoding/json"
+	"fmt"
+)
+#+end_src
+
+#+name: source-wire-frame-go-3
+#+caption: wire/frame.go
+#+begin_src go :tangle no
+// Frame is a single socket message. An empty ref is null on the wire: a heartbeat
+// has no join_ref, and a server push also no =ref=.
+type Frame struct {
+	JoinRef string
+	Ref     string
+	Topic   string
+	Event   string
+	Payload json.RawMessage
+}
+#+end_src
+
+The codec uses two standard methods for decoding and encoding a frame.
+Both preserve null references. An absent payload encodes as ={}=, so the
+decoded frame contains that object rather than a nil payload.
+
+#+name: source-wire-frame-go-4
+#+caption: wire/frame.go
+#+begin_src go :tangle no :noweb yes
+// UnmarshalJSON fills the named fields from the JSON array.
+func (f *Frame) UnmarshalJSON(b []byte) error {
+	<<frame-decode>>
+}
+#+end_src
+
+#+name: source-wire-frame-go-5
+#+caption: wire/frame.go
+#+begin_src go :tangle no :noweb yes
+// MarshalJSON encodes the frame as a JSON array: empty refs become nulls, and a
+// nil payload becomes the empty object.
+func (f Frame) MarshalJSON() ([]byte, error) {
+	<<frame-encode>>
+}
+#+end_src
+
+The decoder reads the five slots by position. A literal null leaves the field
+empty, which is how a heartbeat's missing =join_ref= survives the round trip.
+
+#+name: frame-decode
+#+begin_src go
+var parts [5]json.RawMessage
+if err := json.Unmarshal(b, &parts); err != nil {
+	return err
+}
+for i, dst := range []*string{&f.JoinRef, &f.Ref, &f.Topic, &f.Event} {
+	if string(parts[i]) == "null" {
+		continue
+	}
+	if err := json.Unmarshal(parts[i], dst); err != nil {
+		return err
+	}
+}
+f.Payload = parts[4]
+return nil
+#+end_src
+
+The encoder reverses that. Empty refs become nulls again, and a nil payload
+becomes the empty object, so a zero Frame is still a legal frame.
+
+#+name: frame-encode
+#+begin_src go
+parts := [5]any{nil, nil, f.Topic, f.Event, f.Payload}
+if f.JoinRef != "" {
+	parts[0] = f.JoinRef
+}
+if f.Ref != "" {
+	parts[1] = f.Ref
+}
+if f.Payload == nil {
+	parts[4] = json.RawMessage("{}")
+}
+return json.Marshal(parts)
+#+end_src
+
+#+name: source-wire-frame-test-go-6
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/wire"
+)
+
+// frameCase is a row of the frames table, a name and the frame's JSON.
+type frameCase struct{ Name, Wire string }
+#+end_src
+
+Each row of the next table is one frame on the socket.
+
+#+name: frame-cases
+#+header: :tangle wire/testdata/scenarios/frames.yaml
+| name        | wire                                                             |
+|-------------+------------------------------------------------------------------|
+| join        | ~["4","4","lv:phx-a","phx_join",{"url":"http://x/hello"}]~       |
+| heartbeat   | ~[null,"12","phoenix","heartbeat",{}]~                           |
+| reply       | ~["4","4","lv:phx-a","phx_reply",{"status":"ok","response":{}}]~ |
+| server push | ~["4",null,"lv:phx-a","diff",{"0":"1"}]~                         |
+
+#+name: TestFrameRoundTrip
+#+caption: wire/frame_test.go
+#+begin_src go :tangle no
+// TestFrameRoundTrip checks decode then encode returns the original bytes.
+func TestFrameRoundTrip(t *testing.T) {
+	for _, c := range scenarios.Read[frameCase](t, "testdata/scenarios/frames.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			var f wire.Frame
+			if err := json.Unmarshal([]byte(c.Wire), &f); err != nil {
+				t.Fatal(err)
+			}
+			out, err := json.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != c.Wire {
+				t.Fatalf("got %s, want %s", out, c.Wire)
+			}
+		})
+	}
+}
+#+end_src
+
+#+name: source-wire-frame-go-8
+#+caption: wire/frame.go
+#+begin_src go :tangle no
+// Reply wraps a raw response payload in the ok phx_reply envelope, echoing the
+// refs and topic of the frame.
+func Reply(f Frame, response json.RawMessage) Frame {
+	return Frame{
+		JoinRef: f.JoinRef,
+		Ref:     f.Ref,
+		Topic:   f.Topic,
+		Event:   "phx_reply",
+		Payload: fmt.Appendf(nil, `{"status":"ok","response":%s}`, response),
+	}
+}
+#+end_src
+
+#+name: TestHeartbeatRoundTrip
+#+caption: wire/frame_test.go
+#+begin_src go :tangle no
+// TestHeartbeatRoundTrip checks an empty join_ref stays null on the wire.
+func TestHeartbeatRoundTrip(t *testing.T) {
+	var f wire.Frame
+	if err := json.Unmarshal([]byte(`[null,"12","phoenix","heartbeat",{}]`), &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.JoinRef != "" || f.Ref != "12" || f.Topic != "phoenix" || f.Event != "heartbeat" {
+		t.Fatalf("decoded %+v", f)
+	}
+	out, err := json.Marshal(wire.Reply(f, json.RawMessage(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[null,"12","phoenix","phx_reply",{"status":"ok","response":{}}]`
+	if string(out) != want {
+		t.Fatalf("got %s, want %s", out, want)
+	}
+}
+#+end_src
+
+#+name: TestServerPushHasNullRef
+#+caption: wire/frame_test.go
+#+begin_src go :tangle no
+// TestServerPushHasNullRef checks a push is not marked as a reply.
+func TestServerPushHasNullRef(t *testing.T) {
+	f := wire.Frame{JoinRef: "4", Topic: "lv:phx-x", Event: "diff",
+		Payload: json.RawMessage(`{"0":"1"}`)}
+	out, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `["4",null,"lv:phx-x","diff",{"0":"1"}]`
+	if string(out) != want {
+		t.Fatalf("got %s, want %s", out, want)
+	}
+}
+#+end_src
+
+
+** Reporting a failed page
+
+=Crashed= builds a =phx_error= frame from a topic and join reference. The
+client responds by attempting a new join. Higher layers decide when a page
+failure requires this frame.
+
+#+name: wire-crashed
+#+caption: wire/frame.go
+#+begin_src go :tangle no
+// Crashed is the phx_error frame that makes the client rejoin.
+func Crashed(topic, joinRef string) Frame {
+	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
+}
+#+end_src
+
+The tree does not fill the payload slot by itself. In a join reply the payload
+is the status envelope, its response field is {"rendered": <tree>,
+"liveview_version": ...}, and the tree is the value under rendered. The captured
+frames in [[file:implementation/JOIN.org][The join]] show the full reply.
+(@@latex:Figure~\ref{fig:tree-wire}@@)
+
+#+name: fig:tree-wire
+#+caption: A captured statics-only payload: the tree inside the reply envelope.
+[[file:book/diagrams/treewire.svg]]
+

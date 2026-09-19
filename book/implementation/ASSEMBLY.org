@@ -1,0 +1,225 @@
+#+begin_src go :tangle tree/tree.go :noweb yes :exports none
+<<tree-imports>>
+
+<<tree-struct>>
+#+end_src
+
+#+begin_src go :tangle tree/html.go :noweb yes :exports none
+<<source-tree-html-go-3>>
+
+<<tree-marshalhtml>>
+#+end_src
+
+#+begin_src go :tangle tree/tree_test.go :noweb yes :exports none
+<<source-tree-tree-test-go-5>>
+
+<<TestIfIsTheStringOrNothing>>
+
+<<TestSetRejectsNil>>
+#+end_src
+
+#+begin_src go :tangle tree/text_test.go :noweb yes :exports none
+<<source-tree-text-test-go-8>>
+
+<<TestTextMatchesTemplEscaping>>
+#+end_src
+
+#+begin_src go :tangle wire/wire.go :noweb yes :exports none
+<<source-wire-wire-go-10>>
+
+<<wire-rendered>>
+
+<<wire-diff>>
+#+end_src
+
+#+begin_src go :tangle wire/wire_test.go :noweb yes :exports none
+<<source-wire-wire-test-go-12>>
+
+<<TestRenderedKeepsMarkupRaw>>
+
+<<TestUnsetSlotRendersEmpty>>
+
+<<TestTreeInASlotNestsOnTheWire>>
+
+<<TestRenderedAgreesWithHTML>>
+#+end_src
+
+#+begin_src go :tangle token/token.go :noweb yes :exports none
+<<source-token-token-go-3>>
+
+<<token-signer>>
+
+<<token-sign>>
+
+<<token-verify>>
+#+end_src
+
+#+begin_src go :tangle token/token_test.go :noweb yes :exports none
+<<source-token-token-test-go-7>>
+
+<<TestTokenRoundTrip>>
+
+<<TestTokenRejections>>
+#+end_src
+
+#+begin_src go :tangle wire/frame.go :noweb yes :exports none
+<<source-wire-frame-go-2>>
+
+<<source-wire-frame-go-3>>
+
+<<source-wire-frame-go-4>>
+
+<<source-wire-frame-go-5>>
+
+<<source-wire-frame-go-8>>
+
+<<wire-crashed>>
+#+end_src
+
+#+begin_src go :tangle wire/frame_test.go :noweb yes :exports none
+<<source-wire-frame-test-go-6>>
+
+<<TestFrameRoundTrip>>
+
+<<TestHeartbeatRoundTrip>>
+
+<<TestServerPushHasNullRef>>
+#+end_src
+
+#+begin_src go :tangle tree/diff.go :noweb yes :exports none
+<<source-tree-diff-go-2>>
+
+<<tree-compare>>
+#+end_src
+
+#+begin_src go :tangle tree/diff_test.go :noweb yes :exports none
+<<source-tree-diff-test-go-5>>
+
+<<TestCompareResendsATreeWithChangedStatics>>
+
+<<TestCompareResendsANestedTreeWithChangedStatics>>
+#+end_src
+
+#+begin_src go :tangle wire/diff_test.go :noweb yes :exports none
+<<source-wire-diff-test-go-8>>
+
+<<TestCompareEncodesOnlyChangedSlots>>
+
+<<TestCompareEqualTreesEncodeEmpty>>
+
+<<TestCompareNestsATreesDiff>>
+#+end_src
+
+#+begin_src go :tangle form/values.go :noweb yes :exports none
+<<source-form-values-go-6>>
+
+<<form-values>>
+#+end_src
+
+#+begin_src go :tangle form/form.go :noweb yes :exports none
+<<source-form-form-go-8>>
+
+<<form-form>>
+#+end_src
+
+#+begin_src go :tangle form/form_test.go :noweb yes :exports none
+<<source-form-form-test-go-10>>
+
+<<TestAZeroFormRendersEmpty>>
+
+<<TestASeededFormIsNotDirty>>
+
+<<TestAFilledFormKeepsWhatTheUserTyped>>
+
+<<TestAddedErrorsLeaveTheFormParsed>>
+
+<<TestBlankIsSubmittedAndEmpty>>
+
+<<TestUsedReadsTheUnusedMarkers>>
+#+end_src
+
+#+begin_src go :tangle form/encode.go :noweb yes :exports none
+<<source-form-encode-go-17>>
+
+<<form-new>>
+
+<<form-update>>
+#+end_src
+
+#+begin_src go :tangle form/encode_test.go :noweb yes :exports none
+<<source-form-encode-test-go-20>>
+
+<<TestNewFillsTheTextsFromTheFields>>
+
+<<TestNewRendersAnOptionalValue>>
+
+<<TestUpdateWritesTheTextOfAChangedField>>
+
+<<TestUpdateKeepsAMalformedText>>
+
+<<TestUpdateDropsTheOldErrorOfAChangedField>>
+
+<<TestUpdateLeavesAReplacedFormAlone>>
+
+<<TestUpdateKeepsAnErrorTheHandlerAdded>>
+
+<<TestValidateRunsTheStructsRules>>
+#+end_src
+
+#+begin_src go :tangle form/decode.go :noweb yes :exports none
+<<source-form-decode-go-29>>
+
+<<form-source>>
+
+<<form-decode>>
+
+<<form-plan>>
+
+<<form-decode-fields>>
+#+end_src
+
+#+begin_src go :tangle form/decode_test.go :noweb yes :exports none
+<<source-form-decode-test-go-34>>
+
+<<TestDecodeParsesEachKind>>
+
+<<TestDecodeKeepsTheFieldWhenTheTextDoesNotParse>>
+
+<<TestDecodeLeavesAnInputTheClientDidNotSend>>
+
+<<TestDecodeRejectsAStructItCannotRead>>
+
+<<TestDecodeFillsAnOptionalInput>>
+
+<<TestDecodeClearsAnOptionalInput>>
+
+<<TestDecodeSkipsOnlyAnUntouchedEmptyInput>>
+#+end_src
+
+#+begin_src go :tangle form/values_test.go :noweb yes :exports none
+<<source-form-values-test-go-42>>
+
+<<TestValuesKeepsTheLastValueOfEachKey>>
+#+end_src
+
+#+begin_src go :tangle read/read.go :noweb yes :exports none
+<<source-read-read-go-1>>
+
+<<read-readable>>
+
+<<read-from-string>>
+
+<<read-by-name>>
+
+<<read-reads>>
+
+<<read-check>>
+#+end_src
+
+#+begin_src go :tangle read/read_test.go :noweb yes :exports none
+<<source-read-read-test-go-2>>
+
+<<TestFromString>>
+
+<<TestByName>>
+#+end_src

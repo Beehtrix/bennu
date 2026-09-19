@@ -1,0 +1,155 @@
+* Reading text as typed values
+:PROPERTIES:
+:CUSTOM_ID: read
+:END:
+
+An event value arrives as text, while a Go method may require an integer or
+a boolean. =read.FromString= performs that conversion for a fixed set of
+types. A conversion error is a value for the caller to handle; this package
+does not choose whether an event should fail.
+
+The typed function supports runtime argument binding. =Reads= and =Check=
+provide the same rules when a caller has a type name as text, which is useful
+to the generator. Both interfaces describe the same set of conversions.
+
+#+name: source-read-read-go-1
+#+begin_src go :tangle no :exports none
+// Package read turns text into a value of one of a fixed set of types.
+package read
+
+import (
+	"fmt"
+	"strconv"
+)
+#+end_src
+
+#+name: source-read-read-test-go-2
+#+begin_src go :tangle no :exports none
+package read_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/read"
+)
+#+end_src
+
+#+name: read-readable
+#+caption: read/read.go
+#+begin_src go :tangle no
+// Readable is the set of types that can be read from strings.
+type Readable interface {
+	string | int | int64 | float64 | bool
+}
+#+end_src
+
+#+name: read-from-string
+#+caption: read/read.go
+#+begin_src go :tangle no
+// FromString reads s as T.
+func FromString[T Readable](s string) (T, error) {
+	var v T
+	var err error
+	switch p := any(&v).(type) {
+	case *string:
+		,*p = s
+	case *int:
+		,*p, err = strconv.Atoi(s)
+	case *int64:
+		,*p, err = strconv.ParseInt(s, 10, 64)
+	case *float64:
+		,*p, err = strconv.ParseFloat(s, 64)
+	case *bool:
+		,*p, err = strconv.ParseBool(s)
+	}
+	return v, err
+}
+#+end_src
+
+#+name: TestFromString
+#+caption: read/read_test.go
+#+begin_src go :tangle no
+// TestFromString reads one value of each type, and rejects a word as an int.
+// reads checks that s reads as want.
+func reads[T read.Readable](t *testing.T, s string, want T) {
+	t.Helper()
+	got, err := read.FromString[T](s)
+	if err != nil || got != want {
+		t.Fatalf("FromString[%T](%q) = %v, %v, want %v", want, s, got, err, want)
+	}
+}
+
+func TestFromString(t *testing.T) {
+	reads(t, "a b", "a b")
+	reads(t, "5", 5)
+	reads(t, "9", int64(9))
+	reads(t, "1.5", 1.5)
+	reads(t, "true", true)
+	if _, err := read.FromString[int]("five"); err == nil {
+		t.Fatal("five read as an int")
+	}
+}
+#+end_src
+
+A caller with a type name can select a reader by that name. Each table
+entry instantiates =FromString= for its type, so the compiler rejects an
+entry outside =Readable=. The table must also include every supported type.
+
+#+name: read-by-name
+#+caption: read/read.go
+#+begin_src go :tangle no
+// byName is the same set by each type's name, with a reader for each.
+var byName = map[string]func(string) error{
+	"string":  check[string],
+	"int":     check[int],
+	"int64":   check[int64],
+	"float64": check[float64],
+	"bool":    check[bool],
+}
+
+// check reads s as T and keeps only the verdict.
+func check[T Readable](s string) error {
+	_, err := FromString[T](s)
+	return err
+}
+#+end_src
+
+#+name: read-reads
+#+caption: read/read.go
+#+begin_src go :tangle no
+// Reads reports whether read reads the type named.
+func Reads(name string) bool {
+	_, ok := byName[name]
+	return ok
+}
+#+end_src
+
+#+name: read-check
+#+caption: read/read.go
+#+begin_src go :tangle no
+// Check reads s as the type named and reports the reader's verdict.
+func Check(name, s string) error {
+	reader, ok := byName[name]
+	if !ok {
+		return fmt.Errorf("read: no reader for %s", name)
+	}
+	return reader(s)
+}
+#+end_src
+
+#+name: TestByName
+#+caption: read/read_test.go
+#+begin_src go :tangle no
+// TestByName asks by name for types and values, known and unknown.
+func TestByName(t *testing.T) {
+	if !read.Reads("int") || read.Reads("uint") {
+		t.Fatal("Reads knows the wrong types")
+	}
+	if err := read.Check("int", "5"); err != nil {
+		t.Fatal(err)
+	}
+	if read.Check("int", "five") == nil || read.Check("uint", "1") == nil {
+		t.Fatal("Check accepted what it should reject")
+	}
+}
+#+end_src

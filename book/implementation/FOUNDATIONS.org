@@ -1,0 +1,16 @@
+* Values and encodings
+
+A page update has several representations. A tree describes rendered
+content, a change describes the difference between two trees, and a frame
+identifies a message on the connection. Signed data survives a round trip
+through the client. Submitted text becomes values for the page's Go code.
+
+These operations need no running page process. Each chapter defines an
+input, an output and the rules between them. The execution layer will use
+those rules to evaluate joins and events.
+
+#+INCLUDE: "TREE.org"
+#+INCLUDE: "WIRE.org"
+#+INCLUDE: "TOKENS.org"
+#+INCLUDE: "READ.org"
+#+INCLUDE: "FORMS.org"

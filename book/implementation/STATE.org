@@ -273,14 +273,6 @@ func valueText(v any) string {
 =Crashed= joins the other frames in the wire package: =phx_error= on the
 topic, with the join ref and a null ref.
 
-#+name: wire-crashed
-#+begin_src go :tangle wire/frame.go
-// Crashed is the phx_error frame that makes the client rejoin.
-func Crashed(topic, joinRef string) Frame {
-	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
-}
-#+end_src
-
 On the way out, =framesOf= turns a reply into the client's frames, through one
 =translator= that visits every effect and collects the frames. A =Render=
 becomes the join's =phx_reply=, whose response carries the tree under
