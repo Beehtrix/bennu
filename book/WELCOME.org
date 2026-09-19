@@ -257,7 +257,8 @@ log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
 WebSocket connection. The default /root layout/, the HTML document around
 the component, loads the scripts and starts the client automatically.
 
-The complete [[file:../examples/thermostat/main.go][thermostat example]] includes the imports and additional routes below.
+The complete thermostat example, =examples/thermostat/main.go=, includes the
+imports and additional routes below.
 From =examples/thermostat=, run =go run .= and open
 =http://127.0.0.1:4000/thermostat=. The display starts at 70; clicking =+=
 increases it, and the preset buttons set it to 68 or 72.
@@ -389,8 +390,8 @@ then runs for both the initial render and the connected page.
 ** Next steps
 
 The same state, event and render cycle also supports forms. The
-[[file:implementation/FORMS.org][forms chapter]] explains how a form keeps submitted text, typed values and
-validation errors. The [[file:IMPLEMENTATION.org][implementation chapters]] describe rendering and the
-connection protocol, and [[file:GENERATION.org][code generation]] explains the generated functions.
+[[file:implementation/FORMS.org::#forms][forms chapter]] explains how a form keeps submitted text, typed values and
+validation errors. The [[file:IMPLEMENTATION.org::#implementation][implementation chapters]] describe rendering and the
+connection protocol, and [[file:GENERATION.org::#code-generation-part][code generation]] explains the generated functions.
 
 #+INCLUDE: "WELCOME_TANGLE.org"

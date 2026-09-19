@@ -51,15 +51,15 @@ The [[https://hexdocs.pm/phoenix_live_view/Phoenix.LiveView.html][Phoenix.LiveVi
   a boot script for the thermostat example.
 
 The [[https://hexdocs.pm/phoenix/live_view.html][Phoenix LiveView overview]] shows the Phoenix application code and client
-setup. The [[file:WELCOME.org][Welcome chapter]] introduces the corresponding Go example without
+setup. The [[file:WELCOME.org::#welcome][Welcome chapter]] introduces the corresponding Go example without
 assuming LiveView knowledge.
 
 ** Scope of the comparison
 
 A shared client establishes a protocol target, not feature parity. The
-[[file:CONFORMANCE.org][conformance tests]] exercise supported exchanges. The
-[[file:implementation/FORMS.org][forms chapter]] describes the current Go form API, and the
-[[file:GENERATION.org][generation chapter]] defines the supported template constructs.
+[[file:CONFORMANCE.org::#conformance][conformance tests]] exercise supported exchanges. The
+[[file:implementation/FORMS.org::#forms][forms chapter]] describes the current Go form API, and the
+[[file:GENERATION.org::#code-generation-part][generation chapter]] defines the supported template constructs.
 
 The welcome material was originally adapted from Phoenix LiveView's
 =guides/introduction/welcome.md= at v1.2.8 (MIT license, Copyright (c) 2018

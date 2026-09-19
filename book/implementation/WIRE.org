@@ -593,7 +593,7 @@ func Crashed(topic, joinRef string) Frame {
 The tree does not fill the payload slot by itself. In a join reply the payload
 is the status envelope, its response field is {"rendered": <tree>,
 "liveview_version": ...}, and the tree is the value under rendered. The captured
-frames in [[file:implementation/JOIN.org][The join]] show the full reply.
+frames in [[file:implementation/JOIN.org::#join][The join]] show the full reply.
 (@@latex:Figure~\ref{fig:tree-wire}@@)
 
 #+name: fig:tree-wire

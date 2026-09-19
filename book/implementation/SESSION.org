@@ -11,7 +11,7 @@ to its contents.
 During the dead render, the server writes the token into =data-phx-session=.
 The client returns it in the join message. The server verifies its signature
 and gives the connected mount the session map as =lv.Session=, together with
-the route and the original request URL. [[file:implementation/JOIN.org][The join]] follows that exchange;
+the route and the original request URL. [[file:implementation/JOIN.org::#join][The join]] follows that exchange;
 [[#signed-data][Signing data]] defines the token format and verification rules.
 
 The signature protects the contents from changes, but does not encrypt them.

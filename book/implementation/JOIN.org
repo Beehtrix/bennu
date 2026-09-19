@@ -1,4 +1,7 @@
 * Connecting the page to the client
+:PROPERTIES:
+:CUSTOM_ID: join
+:END:
 
 The client uses the initial document to open a connection and identify a
 page. The socket adapter now has all the required operations: decode a

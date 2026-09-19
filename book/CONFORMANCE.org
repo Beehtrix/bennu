@@ -1,4 +1,7 @@
 * Conformance tests
+:PROPERTIES:
+:CUSTOM_ID: conformance
+:END:
 
 To ensure compatibility with the client, the test harness uses adapted Phoenix tests to verify the server-side implementation.
 
