@@ -1,0 +1,1104 @@
+* Putting the layers together
+:PROPERTIES:
+:CUSTOM_ID: live-examples
+:END:
+
+The layers provide operations for representing content, evaluating a page,
+running its process and serving the client. An application combines those
+operations in a particular order. The examples follow that order from both
+sides of the connection.
+
+Hello establishes the initial HTML and connected tree. The counter adds a
+state change. Two cells add instance identity, and signup adds the difference
+between input text and typed state. Each case uses the same rendering and
+event cycle.
+
+** Hello: the initial response
+
+When the browser navigates to a live page, it sends an ordinary HTTP GET. The
+server mounts the page state and answers with complete HTML. It then discards
+that state; the connected page will get fresh state on join.
+
+*** The HTML before the connection
+
+The hello page makes the first response easy to inspect. It has no changing
+values, but the caller supplies a component function and a mount function,
+just as for the counter.
+
+#+name: hello-templ
+#+caption: e2e/support/hello.templ
+#+begin_src go :tangle no
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ helloPage(lv live.Ctx) {
+	<h1>Hello, world!</h1>
+}
+#+end_src
+
+The caller combines the generated HTML and tree renderers in a component.
+The mount returns an empty state because this page has no data of its own.
+[[#code-generation-part][Code generation]] explains how livegen writes both
+rendering functions from the template.
+
+#+name: hello-fixture
+#+caption: e2e/support/hello.go
+#+begin_src go :tangle no :noweb yes
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+type hello struct{}
+
+func helloComponent(lv live.Ctx, _ *hello) live.Component {
+	return live.MustComponent(live.NewComponent(
+		helloPage(lv).Render,
+		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
+	))
+}
+
+func mountHello(live.Ctx) (*hello, error) {
+	return &hello{}, nil
+}
+#+end_src
+
+Rendering the component produces the same markup you saw in the template.
+
+#+NAME: dead-render-hello-html
+#+begin_src html
+<h1>Hello, world!</h1>
+#+end_src
+
+
+The GET crosses the layers in a short sequence. The registered handler
+reads the session and constructs a disconnected =Ctx=. =mountPage= calls
+=mountHello=, then =helloComponent= pairs the two generated renderers over
+that state. The HTML helper calls only the HTML renderer:
+
+#+caption: The shared HTML rendering operation, used by hello.
+#+begin_src go :tangle no :noweb yes inline
+<<dead-render-mount-and-html>>
+#+end_src
+
+The handler signs the route, URL and session into a token, puts it beside the
+component markup in the container, and adds the root layout. The browser now
+has a complete page and the information for a later join. The server has no
+reason to retain the empty =hello= state from this request.
+
+To test if dead render works correctly, the spec fetches the page over plain
+HTTP, and first checks the presence of the container wrapping the component,
+then the attributes the client needs at boot, and finally the component's
+markup.
+
+#+name: dead-render-spec
+#+caption: e2e/tests/dead-render.spec.js
+#+begin_src js :tangle no :noweb yes
+const { test, expect } = require('@playwright/test');
+
+const helloHTML = '<<dead-render-hello-html>>';
+
+test('dead render: the hello page inside a live container', async ({ request }) => {
+  const resp = await request.get('/hello');
+  expect(resp.status()).toBe(200);
+  const body = await resp.text();
+
+  const container = body.match(/<div[^>]*\bid="phx-[^"]+"[^>]*>/);
+  expect(container, 'no live container in the response').toBeTruthy();
+  expect(container[0]).toContain('data-phx-main');
+  expect(container[0]).toContain('data-phx-session="');
+  expect(container[0]).toContain('data-phx-static="');
+
+  expect(body).toContain(helloHTML);
+});
+#+end_src
+
+
+** Hello: the connected render
+
+After dead render, the page goes live over a WebSocket. The client opens the
+socket, joins the component's topic, and receives the rendered tree as JSON.
+The server sends a complete render tree in the join reply. After an event,
+it sends a diff, which includes a replacement tree if the statics have changed.
+
+@@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
+connection and reads the frame. The loop verifies the
+token, hands the join to the page's own process, and the process answers with
+the render tree.
+
+#+name: fig:join
+#+caption: The join
+#+begin_src dfd
+[GET /live/websocket]
+> request
+[Upgrade request]
+> connection
+[Read message from socket]
+> join message
+[Decode frame]
+> join frame
+[Decode payload]
+> session token
+[Read session secret]
+    < secret
+    |App configuration|
+> secret, token
+[Verify session signature]
+> page id, request URL
+[Start page process]
+> join message
+[Boot the interpreter]
+    > page id
+    < live page
+    |Engine|
+> interpreter
+[Mount]
+> state
+[Create component]
+> component
+[Build render tree]
+> render tree
+[Build reply frame]
+> reply frame
+[Encode reply frame]
+> reply
+[Write on the socket]
+#+end_src
+
+The client opens the socket and returns the token from the container.
+The socket adapter verifies the claims, and the engine looks up the page
+definition by its route. A native worker receives the addressed =Join= and
+passes its input to the interpreter.
+
+The interpreter calls =mountHello= again. The earlier state is gone; this
+mount supplies the connected state. Its view produces a tree with the whole
+heading as a static string:
+
+#+caption: The connected render shared by every registered page.
+#+begin_src go :tangle no :noweb yes inline
+<<join-mount-and-render>>
+#+end_src
+
+The worker returns a =Render= effect under the join's identifiers. The socket
+adapter uses =wire.Rendered= to encode the tree and =wire.Reply= to address
+the reply. The client can now cache the same content as the visible heading.
+No page content should change during this exchange.
+
+The spec tests the exchange with the hello page above. It
+loads the page, waits for the client to report itself connected, and then checks
+that the markup is untouched. A join that changes nothing is the point. The
+tree from the server has to match the DOM the dead render already produced
+during the initial request, so the observer records no mutation.
+
+#+name: join-spec
+#+caption: e2e/tests/join.spec.js
+#+begin_src js :tangle no
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The observer is planted from outside the page. It attaches on
+// DOMContentLoaded, after the boot script runs and at least one round
+// trip before any patch could arrive.
+test('join: the page goes live and nothing changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__mutations = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.target === container && m.type === 'attributes') continue;
+          window.__mutations.push({ type: m.type, target: m.target.nodeName });
+        }
+      }).observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+  });
+
+  const resp = await page.goto('/hello');
+  expect(resp.status()).toBe(200);
+
+  await syncLV(page);
+
+  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
+  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
+});
+#+end_src
+
+The observer skips attribute changes on the container itself, because the
+client writes its own lifecycle classes there. It records everything else, and
+the join may make none of those changes.
+
+
+** Counter: an event changes state
+
+The counter is a complete live page with a small state: an integer. Its two
+buttons change that integer, so the example connects the template, the Go
+methods, and the server's rendering functions without additional application
+logic.
+
+*** The template and its state
+
+The template displays =Count= between two buttons. Each =live.On= expression
+names a method on the counter state; the resulting =phx-click= attribute tells
+the client which event to send. The =live.Ctx= argument describes the current
+page request or connection.
+
+#+name: counter-templ
+#+caption: e2e/support/counter.templ
+#+begin_src go :tangle no :noweb yes :exports none
+package main
+
+import (
+	"github.com/bilus/live-templ/live"
+)
+
+<<counter-template-body>>
+#+end_src
+
+#+name: counter-template-body
+#+caption: The counter template.
+#+begin_src go :tangle no
+templ counterPage(lv live.Ctx, c *counter) {
+	<div id="counter">
+		<span class="count">{ c.Count }</span>
+		<button phx-click={ live.On(lv, c.Dec) }>-</button>
+		<button phx-click={ live.On(lv, c.Inc) }>+</button>
+	</div>
+}
+#+end_src
+
+The Go type supplies the state and the button handlers. =mountCounter= is the
+[[term-mount][mount function]]: the server calls it to create the initial state.
+=Inc= and =Dec= change the count without rendering HTML themselves.
+
+=counterComponent= connects this state to both generated renderers.
+=counterPage(lv, c).Render= writes HTML, and =counterPageTree(lv, c)= returns the
+same content as a tree. The caller supplies this wrapper; livegen generates the
+tree renderer and the event dispatch table from the template and Go methods.
+
+#+name: counter-handler
+#+caption: e2e/support/counter.go
+#+begin_src go :tangle no :noweb yes :exports none
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+<<counter-state-and-handlers>>
+
+<<counter-component-wrapper>>
+#+end_src
+
+#+name: counter-state-and-handlers
+#+caption: The counter state and handlers.
+#+begin_src go :tangle no
+// counter is the page state: one count, and nothing else.
+type counter struct {
+	Count int
+}
+
+func mountCounter(live.Ctx) (*counter, error) {
+	return &counter{}, nil
+}
+
+// The buttons name these two handlers.
+func (c *counter) Inc(lv live.Ctx) { c.Count++ }
+
+func (c *counter) Dec(lv live.Ctx) { c.Count-- }
+#+end_src
+
+The state methods do not render a page. The component function supplies that
+operation by pairing the generated renderers for the current state.
+
+#+name: counter-component-wrapper
+#+caption: Pairing the counter renderers.
+#+begin_src go :tangle no
+func counterComponent(lv live.Ctx, c *counter) live.Component {
+	return live.MustComponent(live.NewComponent(
+		counterPage(lv, c).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return counterPageTree(lv, c)
+		},
+	))
+}
+#+end_src
+
+*** Registering the page
+
+The caller creates an =App= and registers the counter under =/counter=. The
+component function renders the page, and the mount function creates its state.
+The same mux serves the JavaScript assets and the WebSocket endpoint.
+
+#+name: counter-registration
+#+caption: Registering the counter and its client endpoints.
+#+begin_src go :tangle no
+app := live.NewApp()
+mux := http.NewServeMux()
+mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
+mux.Handle(app.Assets())
+mux.Handle(app.Socket())
+#+end_src
+
+The server runs the counter's event handlers in sequence, so these handlers
+need no mutex. After each event, the server renders the updated count and sends
+the change to the client. The click walkthrough below follows that exchange
+from the socket message to the method call and back to the client.
+
+*** The same page in two forms
+
+At count zero, the tree has four constant strings, called
+[[term-statics][statics]], and three dynamic values between them: the count and
+the two event names. The server sends the statics under the key =s= and the
+values under numbered keys in the join reply:
+
+#+begin_example
+{"s": ["<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"], "0": "0", "1": "counter:Dec", "2": "counter:Inc"}
+#+end_example
+
+The HTML renderer and the tree renderer must describe the same page. The unit
+test reconstructs HTML from the generated tree and compares the bytes with
+templ's output. A browser comparison alone would miss differences in attribute
+order or entity spelling.
+
+#+name: source-e2e-support-counter-test-go-3
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+** Following the click through the layers
+:PROPERTIES:
+:CUSTOM_ID: counter-roundtrip
+:END:
+
+A click on the counter's =+= button changes the count on the server. The
+client needs that change before it can update the page. The server runs the
+handler, renders the new state, and compares it with the previous tree; the
+reply contains the resulting diff.
+
+@@latex:Figure~\ref{fig:event}@@ follows that round trip.
+
+#+name: fig:event
+#+caption: One click, from the browser to the reply.
+#+begin_src dfd
+[Click +]
+> click
+[Client: Build event frame and send over socket]
+> event frame
+[Server: Decode event and deliver by topic]
+> client event
+[Server: Run the handler]
+> new state
+[Server: Render and compare trees]
+> changed slots
+[Server: Send reply with diff]
+> reply frame
+[Client: Merge diff and patch DOM]
+#+end_src
+
+The + button renders with =phx-click= set to =counter:Inc=, the receiver's type
+and the method.
+
+#+caption: Click event handlers.
+#+begin_src html :tangle no
+<div id="counter">
+  <span class="count">0</span>
+  <button phx-click="counter:Dec">-</button>
+  <button phx-click="counter:Inc">+</button>
+</div>
+#+end_src
+
+A click makes the client send an event frame on the page's topic, and the reply
+comes back under the same =ref=.
+
+#+caption: A click frame and its reply.
+#+begin_src json :tangle no
+["4","12","lv:phx-abc","event",{"type":"click","event":"counter:Inc","value":{}}]
+["4","12","lv:phx-abc","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]
+#+end_src
+
+The reply responds to the click with a =diff= containing the slots whose values
+changed. The client merges those slots into the tree it cached at join, stitches
+the HTML again, and patches the DOM.
+
+*** From the socket to the process
+
+The socket adapter handles heartbeats, joins and leaves separately. For
+other frames, it decodes a client event and sends it to the topic's process.
+
+The same click takes a different representation at each boundary:
+
+| operation | input | output |
+|-----------+-------+--------|
+| frame decoding | socket text | frame with topic and request ids |
+| =messageOf= | event frame | addressed client event |
+| =Deliver= | addressed event | queued input for the page worker |
+| =Handle= | client event | state change and a Morph effect |
+| =framesOf= | addressed effects | a reply frame containing the diff |
+
+Inside =Handle=, the interpreter uses the same comparison as every other
+page. The unchanged button names disappear from the result, leaving only
+the count's slot.
+
+#+caption: The counter's event uses the shared interpreter operation.
+#+begin_src go :tangle no :noweb yes inline
+<<event-handle-and-render>>
+#+end_src
+
+The interpreter processes messages in the order they arrive, one at a time, in
+the page's own concurrent process. Two clicks on the same counter therefore run
+their handlers one after the other, and the state doesn't need a mutex.
+
+The read loop decodes the frame's payload into the event's name and values,
+through the translation of [[file:implementation/JOIN.org::#translation][Frames and messages]], so the process is decoupled from
+the wire format.
+
+
+*** Checking the counter
+
+The generated tree must reproduce templ's HTML for the same counter state.
+This byte comparison detects differences before either representation reaches
+the client.
+
+#+name: TestCounterTreeMatchesRender
+#+caption: e2e/support/counter_test.go
+#+begin_src go :tangle no
+// TestCounterTreeMatchesRender checks the hand-written tree against templ's
+// render: stitching the tree must reproduce the render's bytes for the same count.
+func TestCounterTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
+	c := &counter{Count: 3}
+	var b strings.Builder
+	if err := counterPage(lv, c).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := counterPageTree(lv, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tr.MarshalHTML()
+	if string(got) != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+}
+#+end_src
+
+#+name: TestCounterHandlers
+#+caption: e2e/support/counter_test.go
+#+begin_src go :tangle no
+// TestCounterHandlers checks the generated table lists the counter's two
+// handlers and reaches them: =Inc= through the table moves the count.
+func TestCounterHandlers(t *testing.T) {
+	c := &counter{}
+	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
+	table := c.DispatchTable()
+	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
+		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
+	}
+	if err := table["counter:Inc"](lv, interpreter.ClientEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	if c.Count != 1 {
+		t.Fatalf("Inc through the table left the count at %d", c.Count)
+	}
+}
+#+end_src
+
+The browser spec[fn:counter-join] checks the other half of the agreement: the
+client must join without changing the counter's content. It observes DOM
+mutations while the client receives the tree and reconstructs the page. Only
+the live container's connection attributes may change during this exchange.
+
+#+name: counter-join-spec
+#+caption: e2e/tests/counter.spec.js
+#+begin_src js :tangle no
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The same observer as the hello spec: it attaches on
+// DOMContentLoaded and records everything the join changes beyond
+// the container's own attributes.
+test('counter: the dynamic slots join quietly', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__mutations = [];
+    document.addEventListener('DOMContentLoaded', () => {
+      const container = document.querySelector('[data-phx-main]');
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.target === container && m.type === 'attributes') continue;
+          window.__mutations.push({type: m.type, target: m.target.nodeName});
+        }
+      }).observe(container, {subtree: true, childList: true, attributes: true, characterData: true});
+    });
+  });
+
+  const resp = await page.goto('/counter');
+  expect(resp.status()).toBe(200);
+
+  await syncLV(page);
+
+  expect(await page.evaluate(() => window.__mutations)).toEqual([]);
+  await expect(page.locator('#counter .count')).toHaveText('0');
+  await expect(page.locator('#counter button[phx-click="counter:Dec"]')).toHaveText('-');
+  await expect(page.locator('#counter button[phx-click="counter:Inc"]')).toHaveText('+');
+});
+#+end_src
+
+[fn:counter-join] [[counter-join-spec]]
+
+
+** Two instances of a component
+
+A board has two cells with the same Go type. A method name alone cannot tell
+which cell should receive a click. The template derives a context for each
+position, so the instance id becomes part of the event name.
+
+#+caption: Two cells in the board template.
+#+begin_src go :tangle no :noweb yes inline
+<<board-templ>>
+#+end_src
+
+The two =WithID= calls preserve the page's context and add different ids.
+=On= combines each id with the receiver type and method. The left button
+names =Left/cell:Inc=; the right button names =Right/cell:Inc=.
+
+The page still has a single interpreter and a single state value containing
+both cells. Dispatch selects the nested state before invoking the method.
+Rendering then produces the page tree again, and comparison finds the change
+inside the affected cell's slot. The execution model needs no extra page
+process for either nested component.
+
+The dispatch chapter defines the lookup and nested walk. The separate
+generation part explains when livegen can put the complete event name
+directly in the page's table. Both paths end at the same cell method.
+
+** Signup: text and typed state
+:PROPERTIES:
+:CUSTOM_ID: signup-walkthrough
+:END:
+
+A form uses the same event and render cycle as the counter, but its inputs
+start as text. The server must turn that text into Go values while preserving
+input such as "forty" in a numeric field. Otherwise a failed conversion would
+remove the text that the user needs to correct.
+
+The page state holds a form struct with a tagged field for each input. Its
+embedded =form.Form= keeps the submitted text and validation messages beside
+the typed values. The signup page has an email, an age, and a checkbox.
+
+#+name: source-e2e-support-signup-go-1
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"context"
+	"strings"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+caption: The signup page's state, with its form struct.
+#+name: signup-state
+#+begin_src go :tangle no
+// signup is the page state, with the signup form and the last saved email.
+type signup struct {
+	Profile profile
+	Saved   string
+}
+
+// profile is the signup form, one tagged field per input.
+type profile struct {
+	form.Form
+	Email string `form:"email"`
+	Age   int    `form:"age"`
+	Agree bool   `form:"agree"`
+}
+#+end_src
+
+When the user edits an input, the client sends the event named by =phx-change=.
+On submission it sends the event named by =phx-submit=. The server decodes the
+inputs and runs the form's validation before calling either handler.
+
+#+name: source-e2e-support-signup-templ-3
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/live-templ/live"
+#+end_src
+
+#+caption: A form and its two bindings.
+#+name: signup-templ
+#+begin_src go :tangle no
+templ signupPage(lv live.Ctx, s *signup) {
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
+		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
+		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
+		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
+		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
+		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
+		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
+		<button type="submit">Sign up</button>
+	</form>
+	<p id="saved">{ s.Saved }</p>
+}
+#+end_src
+
+=phx-change= names =Changed=, a method of the form struct. =phx-submit= names
+=Save=, a method of the page state, and =for= identifies the form to decode
+before =Save=. The template renders each input with its text from the form,
+and the input's message in the span beside it. livegen puts a hidden input
+before the checkbox (see [[#checkbox-hidden-input][A hidden input before each checkbox]]).
+
+=Malformed("age")= identifies a failed integer conversion. The decoder keeps
+the submitted text and leaves the typed field unchanged.
+
+The validation method therefore skips the age rule after a parse error. The
+save handler only needs to check =HasErrors=, which includes both parse errors
+and validation messages.
+
+XXX: It is not the simplest validation example.
+
+#+caption: The form's validation and the page's save.
+#+name: signup-handlers
+#+begin_src go :tangle no
+// Validate checks each used input.
+func (p *profile) Validate() {
+	if p.Used("email") && !strings.Contains(p.Email, "@") {
+		p.AddError("email", "must contain @")
+	}
+	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
+		p.AddError("age", "must be 18 or older")
+	}
+	if p.Used("agree") && !p.Agree {
+		p.AddError("agree", "must be accepted")
+	}
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (p *profile) Changed(lv live.Ctx) {}
+
+// Save stores a valid signup's email and starts a new form.
+func (s *signup) Save(lv live.Ctx) {
+	if s.Profile.HasErrors() {
+		return
+	}
+	s.Saved = s.Profile.Email
+	s.Profile = profile{}
+}
+#+end_src
+
+=Validate= checks each used input, and skips the age rule for a malformed age,
+since the field still holds its old value. The entry runs it after the decode,
+on a change and on a submit alike, so =Save= only asks =HasErrors= and saves a
+form without them. It does not call =Parsed=: a malformed field has a validation error, so =HasErrors= returns true too.
+=Parsed= is for a handler that uses the values without judging them. The specs
+in [[#signup-example][The signup example]] run this form in a browser.
+
+
+
+A malformed age shows why the form needs two representations. If the user
+enters =forty=, the client sends that text in the form event. The socket
+adapter decodes the query string, and the generated entry calls =Decode=
+before invoking the handler. The form retains =forty= for =Text("age")=,
+records a conversion error and leaves the typed age unchanged.
+
+The view renders the retained text and error through the same tree renderer
+as any other state. A correction to =30= makes the next decode succeed and
+updates the typed field. A successful submit reaches =Save=, which records
+the email and replaces the form with an empty value. Rendering and comparison
+then describe those changes to the client.
+
+Nothing about forms changes the outer cycle. An event updates server state;
+the server renders that state and sends a difference. The form's text and
+errors are additional state for the same mechanism.
+
+*** The signup example
+:PROPERTIES:
+:CUSTOM_ID: signup-example
+:END:
+
+The signup template and handlers form a fixture of the conformance tests,
+served at =/signup=, and the specs below run against it. The page state holds
+the form and the email of the last saved signup. An inline style colors each
+message red.
+
+#+name: source-e2e-support-signup-go-45
+#+begin_src go :tangle no :exports none
+func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
+
+func signupComponent(lv live.Ctx, s *signup) live.Component {
+	return live.MustComponent(live.NewComponent(
+		signupPage(lv, s).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return signupPageTree(lv, s)
+		},
+	))
+}
+#+end_src
+
+#+name: source-e2e-support-signup-test-go-46
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// signupEvent is a form event's values, for a decode.
+type signupEvent map[string]string
+
+func (e signupEvent) Value(name string) (string, bool) {
+	v, ok := e[name]
+	return v, ok
+}
+#+end_src
+
+#+name: TestSignupTreeMatchesRender
+#+caption: e2e/support/signup_test.go
+#+begin_src go :tangle no
+// TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
+func TestSignupTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	empty, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&filled.Profile, signupEvent{"email": `ada"<b>`, "age": "forty", "agree": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	filled.Profile.Validate()
+	for _, s := range []*signup{empty, filled} {
+		var w strings.Builder
+		if err := signupPage(lv, s).Render(lv, &w); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := signupPageTree(lv, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(tr.MarshalHTML()); got != w.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+		}
+	}
+}
+#+end_src
+
+The specs fill in and submit the form in a browser, with one comment per
+Gherkin step. After each action a spec calls =syncLV=, which waits until the
+client has applied the server's reply.
+
+#+name: source-e2e-tests-signup-spec-js-48
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
+const message = (name) => `#signup .error[data-for=${name}]`;
+const submit = '#signup button[type=submit]';
+
+// Feature: Signup messages during typing
+//   The signup form binds phx-change to Validate and phx-submit to Save.
+
+test.beforeEach(async ({ page }) => {
+  // Given the signup form with phx-change is open
+  const resp = await page.goto('/signup');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+Typing into one input shows that input's message, and a malformed age keeps its
+text.
+
+#+name: signup-spec-typing
+#+caption: e2e/tests/signup.spec.js
+#+begin_src js :tangle no
+test('signup: each input shows its own message during typing', async ({ page }) => {
+  // When the user types "ada" into the email input
+  await page.fill(input('email'), 'ada');
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the agree message is empty
+  await expect(page.locator(message('agree'))).toHaveText('');
+  // When the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // Then the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age input shows "forty"
+  await expect(page.locator(input('age'))).toHaveValue('forty');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // When the user types "3" into the age input
+  await page.fill(input('age'), '3');
+  await syncLV(page);
+  // Then the age message is "must be 18 or older"
+  await expect(page.locator(message('age'))).toHaveText('must be 18 or older');
+  // When the user clears the age input
+  await page.fill(input('age'), '');
+  await syncLV(page);
+  // Then the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+});
+#+end_src
+
+A failed submit shows every message, and each correction clears its own message
+before the next submit.
+
+#+name: signup-spec-corrections
+#+caption: e2e/tests/signup.spec.js
+#+begin_src js :tangle no
+test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // Then the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user checks the agree box
+  await page.check(checkbox('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved email is "ada@example.com"
+  await expect(page.locator('#saved')).toHaveText('ada@example.com');
+  // And the email and age inputs are empty
+  await expect(page.locator(input('email'))).toHaveValue('');
+  await expect(page.locator(input('age'))).toHaveValue('');
+  // And the agree box is unchecked
+  await expect(page.locator(checkbox('agree'))).not.toBeChecked();
+  // And every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+});
+#+end_src
+
+A submit runs =Save= for a malformed age and for an unchecked box.
+
+#+name: signup-spec-save
+#+caption: e2e/tests/signup.spec.js
+#+begin_src js :tangle no
+test('signup: a submit runs Save for a malformed age and for an unchecked box', async ({ page }) => {
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // And the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // And the user checks the agree box
+  await page.check(checkbox('agree'));
+  await syncLV(page);
+  // And the user unchecks the agree box
+  await page.uncheck(checkbox('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the age message is empty
+  await expect(page.locator(message('age'))).toHaveText('');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+});
+#+end_src
+
+=/signup-on-submit= serves the same form and state without =phx-change=, so the
+client does not send an event before a submit.
+
+#+name: source-e2e-support-signup-go-52
+#+begin_src go :tangle no :exports none
+// signupOnSubmit is the signup page state for a form without phx-change.
+type signupOnSubmit struct {
+	Profile profile
+	Saved   string
+}
+
+// Save runs the signup page's Save on the same fields.
+func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
+
+func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
+
+func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
+	return live.MustComponent(live.NewComponent(
+		signupOnSubmitPage(lv, s).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return signupOnSubmitPageTree(lv, s)
+		},
+	))
+}
+#+end_src
+
+#+name: source-e2e-support-signup-templ-53
+#+begin_src go :tangle no :exports none
+templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
+	<form id="signup" for={ live.For(lv, s.Profile) } phx-submit={ live.On(lv, s.Save) }>
+		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
+		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
+		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
+		<span class="error" data-for="age" style="color: red">{ s.Profile.Error("age") }</span>
+		<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree }/> I agree</label>
+		<span class="error" data-for="agree" style="color: red">{ s.Profile.Error("agree") }</span>
+		<button type="submit">Sign up</button>
+	</form>
+	<p id="saved">{ s.Saved }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-signup-on-submit-spec-js-54
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+const input = (name) => `#signup input[name=${name}]`;
+const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
+const message = (name) => `#signup .error[data-for=${name}]`;
+const submit = '#signup button[type=submit]';
+
+// Feature: Signup messages on submit
+//   The same form without phx-change. The client does not send an event before a submit.
+
+test.beforeEach(async ({ page }) => {
+  // Given the signup form without phx-change is open
+  const resp = await page.goto('/signup-on-submit');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+Without =phx-change=, messages change only on a submit, and a second submit
+clears a corrected message.
+
+#+name: signup-on-submit-spec
+#+caption: e2e/tests/signup-on-submit.spec.js
+#+begin_src js :tangle no
+test('signup on submit: messages change only on a submit', async ({ page }) => {
+  // When the user types "ada" into the email input
+  await page.fill(input('email'), 'ada');
+  await syncLV(page);
+  // And the user types "forty" into the age input
+  await page.fill(input('age'), 'forty');
+  await syncLV(page);
+  // Then every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  await syncLV(page);
+  // Then the email message is "must contain @"
+  await expect(page.locator(message('email'))).toHaveText('must contain @');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the email message is empty
+  await expect(page.locator(message('email'))).toHaveText('');
+  // And the age message is "must be a whole number"
+  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the agree message is "must be accepted"
+  await expect(page.locator(message('agree'))).toHaveText('must be accepted');
+  // When the user types "30" into the age input
+  await page.fill(input('age'), '30');
+  await syncLV(page);
+  // And the user checks the agree box
+  await page.check(checkbox('agree'));
+  await syncLV(page);
+  // And the user clicks "Sign up"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved email is "ada@example.com"
+  await expect(page.locator('#saved')).toHaveText('ada@example.com');
+  // And every message is empty
+  for (const name of ['email', 'age', 'agree']) {
+    await expect(page.locator(message(name))).toHaveText('');
+  }
+});
+#+end_src

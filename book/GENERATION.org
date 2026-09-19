@@ -757,7 +757,7 @@ context, and no other parameters, while the counter's template adds its state.
 #+name: counter-templ-example
 #+caption: A template with a parameter
 #+begin_src go :tangle no :noweb yes inline
-<<counter-templ>>
+<<counter-template-body>>
 #+end_src
 
 The first step separates the name and the parameter list. It will use them for
@@ -1483,7 +1483,7 @@ runtime.
 Let's look at the counter template again:
 
 #+begin_src go :tangle no :noweb yes inline
-<<counter-templ>>
+<<counter-template-body>>
 #+end_src
 
 The state parameter in the counter example is =c *counter=, so it's valid to

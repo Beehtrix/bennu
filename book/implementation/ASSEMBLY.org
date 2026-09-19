@@ -1,3 +1,23 @@
+#+begin_src go :tangle e2e/support/counter.templ :noweb yes :exports none
+<<counter-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/counter.go :noweb yes :exports none
+<<counter-handler>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/counter_test.go :noweb yes :exports none
+<<source-e2e-support-counter-test-go-3>>
+
+<<TestCounterTreeMatchesRender>>
+
+<<TestCounterHandlers>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/counter.spec.js :noweb yes :exports none
+<<counter-join-spec>>
+#+end_src
+
 #+begin_src go :tangle live/component.go :noweb yes :exports none
 <<source-live-component-go-1>>
 
@@ -38,10 +58,22 @@
 <<ctx-with-id>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
+<<hello-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/hello.go :noweb yes :exports none
+<<hello-fixture>>
+#+end_src
+
 #+begin_src go :tangle live/layout.go :noweb yes :exports none
 <<source-live-layout-go-3>>
 
 <<live-layout>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/dead-render.spec.js :noweb yes :exports none
+<<dead-render-spec>>
 #+end_src
 
 #+begin_src go :tangle live/handler.go :noweb yes :exports none
@@ -158,6 +190,10 @@
 
 #+begin_src go :tangle live/option.go :noweb yes :exports none
 <<live-options>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/join.spec.js :noweb yes :exports none
+<<join-spec>>
 #+end_src
 
 #+begin_src go :tangle wire/frame.go :noweb yes :exports none
@@ -446,6 +482,26 @@
 <<event-click-spec>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/signup.go :noweb yes :exports none
+<<source-e2e-support-signup-go-1>>
+
+<<signup-state>>
+
+<<signup-handlers>>
+
+<<source-e2e-support-signup-go-45>>
+
+<<source-e2e-support-signup-go-52>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/signup.templ :noweb yes :exports none
+<<source-e2e-support-signup-templ-3>>
+
+<<signup-templ>>
+
+<<source-e2e-support-signup-templ-53>>
+#+end_src
+
 #+begin_src go :tangle form/values.go :noweb yes :exports none
 <<source-form-values-go-6>>
 
@@ -538,6 +594,28 @@
 <<TestValuesKeepsTheLastValueOfEachKey>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/signup_test.go :noweb yes :exports none
+<<source-e2e-support-signup-test-go-46>>
+
+<<TestSignupTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/signup.spec.js :noweb yes :exports none
+<<source-e2e-tests-signup-spec-js-48>>
+
+<<signup-spec-typing>>
+
+<<signup-spec-corrections>>
+
+<<signup-spec-save>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/signup-on-submit.spec.js :noweb yes :exports none
+<<source-e2e-tests-signup-on-submit-spec-js-54>>
+
+<<signup-on-submit-spec>>
+#+end_src
+
 #+begin_src go :tangle read/read.go :noweb yes :exports none
 <<source-read-read-go-1>>
 
@@ -559,3 +637,4 @@
 
 <<TestByName>>
 #+end_src
+
