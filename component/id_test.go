@@ -25,6 +25,9 @@ func TestPlusNestsTheRightID(t *testing.T) {
 			if got := left.Plus(right).String(); got != c.ExpectedText {
 				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
 			}
+			if got := strings.Join(left.Plus(right).Segments(), "/"); got != c.ExpectedText {
+				t.Errorf("the segments read %q, want %q", got, c.ExpectedText)
+			}
 			if got := left.String(); got != c.Left {
 				t.Errorf("Plus changed its receiver to %q, want %q", got, c.Left)
 			}

@@ -208,7 +208,7 @@ writes. =ParseID= splits a joined id at its slashes and passes the parts to
 changes nothing on either side, and any other right side goes on top of the
 left one segment by segment.
 
-=segments= takes the segments of the outer id first and appends its own. Its
+=Segments= takes the segments of the outer id first and appends its own. Its
 callers get the segments from the page inward, so none of them sees the order
 inside the list. =String= joins them by slashes.
 
@@ -293,20 +293,20 @@ func (id ID) Plus(other ID) ID {
 	return ID{segment: other.segment, outer: &outer}
 }
 
-// segments returns the id's segments, from the page inward.
-func (id ID) segments() []string {
+// Segments returns the id's segments, from the page inward.
+func (id ID) Segments() []string {
 	if id.isPage() {
 		return nil
 	}
 	if id.outer == nil {
 		return []string{id.segment}
 	}
-	return append(id.outer.segments(), id.segment)
+	return append(id.outer.Segments(), id.segment)
 }
 
 // String joins the id's segments by slashes.
 func (id ID) String() string {
-	return strings.Join(id.segments(), "/")
+	return strings.Join(id.Segments(), "/")
 }
 #+end_src
 
@@ -358,6 +358,9 @@ func TestPlusNestsTheRightID(t *testing.T) {
 			}
 			if got := left.Plus(right).String(); got != c.ExpectedText {
 				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
+			}
+			if got := strings.Join(left.Plus(right).Segments(), "/"); got != c.ExpectedText {
+				t.Errorf("the segments read %q, want %q", got, c.ExpectedText)
 			}
 			if got := left.String(); got != c.Left {
 				t.Errorf("Plus changed its receiver to %q, want %q", got, c.Left)

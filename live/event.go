@@ -25,7 +25,15 @@ func On(lv Ctx, f any) string {
 		panic(fmt.Sprintf("live: On wants a method value, got the function %s", full))
 	}
 	dot := strings.LastIndexByte(name, '.')
-	return segment(lv.ID().String(), receiverType(name[:dot])) + ":" + name[dot+1:]
+	recv, err := component.NewReceiver(lv.ID(), receiverType(name[:dot]))
+	if err != nil {
+		panic(fmt.Sprintf("live: On: %v", err))
+	}
+	m, err := component.NewMethod(recv, name[dot+1:])
+	if err != nil {
+		panic(fmt.Sprintf("live: On: %v", err))
+	}
+	return m.String()
 }
 
 // For returns a form field's identity, for a form's for attribute.
@@ -34,21 +42,17 @@ func For[T any](lv Ctx, v T) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return segment(lv.ID().String(), t.Name())
+	recv, err := component.NewReceiver(lv.ID(), t.Name())
+	if err != nil {
+		panic(fmt.Sprintf("live: For: %v", err))
+	}
+	return recv.String()
 }
 
 // receiverType is a receiver's type name without its package or pointer.
 func receiverType(recv string) string {
 	recv = recv[strings.LastIndexByte(recv, '.')+1:]
 	return strings.TrimSuffix(strings.TrimPrefix(recv, "(*"), ")")
-}
-
-// segment is a type name behind the instance's id.
-func segment(id, typ string) string {
-	if id == "" {
-		return typ
-	}
-	return id + "/" + typ
 }
 
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it
@@ -100,11 +104,11 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
 		var none T
-		return none, fmt.Errorf("live: event %s: no value for %s", e.Method.String(), name)
+		return none, fmt.Errorf("live: event %s: no value for %s", e.Method, name)
 	}
 	v, err := read.FromString[T](s)
 	if err != nil {
-		return v, fmt.Errorf("live: event %s: %s: %w", e.Method.String(), name, err)
+		return v, fmt.Errorf("live: event %s: %s: %w", e.Method, name, err)
 	}
 	return v, nil
 }
@@ -122,22 +126,18 @@ type parent interface{ DispatchTarget(id string) (any, bool) }
 // dispatchNested walks an event name's segments to its receiver and runs
 // the entry.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	ids, typ, method, ok := splitEventName(e.Method.String())
-	if !ok {
-		return fmt.Errorf("live: event %q: want Type:Method", e.Method.String())
-	}
-	for _, id := range ids {
-		next, err := target(state, id, e.Method.String())
+	for _, id := range e.Method.ID.Segments() {
+		next, err := target(state, id, e.Method)
 		if err != nil {
 			return err
 		}
 		state, lv = next, lv.WithID(id)
 	}
-	key := typ + ":" + method
+	key := e.Method.Key()
 	if handler, ok := entry(state, key); ok {
 		return handler(lv, e)
 	}
-	field, err := target(state, typ, e.Method.String())
+	field, err := target(state, e.Method.Type, e.Method)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 }
 
 // target is what a name's segment names inside state.
-func target(state any, segment, event string) (any, error) {
+func target(state any, segment string, event component.Method) (any, error) {
 	p, ok := state.(parent)
 	if !ok {
 		return nil, fmt.Errorf("live: event %s: %T has no nested instances", event, state)
@@ -159,14 +159,4 @@ func target(state any, segment, event string) (any, error) {
 		return nil, fmt.Errorf("live: event %s: no instance %q in %T", event, segment, p)
 	}
 	return next, nil
-}
-
-// splitEventName is an event name's ids, receiver type and method.
-func splitEventName(name string) (ids []string, typ, method string, ok bool) {
-	prefix, method, ok := strings.Cut(name, ":")
-	if !ok || prefix == "" || method == "" {
-		return nil, "", "", false
-	}
-	segments := strings.Split(prefix, "/")
-	return segments[:len(segments)-1], segments[len(segments)-1], method, true
 }

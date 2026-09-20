@@ -75,18 +75,18 @@ func (id ID) Plus(other ID) ID {
 	return ID{segment: other.segment, outer: &outer}
 }
 
-// segments returns the id's segments, from the page inward.
-func (id ID) segments() []string {
+// Segments returns the id's segments, from the page inward.
+func (id ID) Segments() []string {
 	if id.isPage() {
 		return nil
 	}
 	if id.outer == nil {
 		return []string{id.segment}
 	}
-	return append(id.outer.segments(), id.segment)
+	return append(id.outer.Segments(), id.segment)
 }
 
 // String joins the id's segments by slashes.
 func (id ID) String() string {
-	return strings.Join(id.segments(), "/")
+	return strings.Join(id.Segments(), "/")
 }
