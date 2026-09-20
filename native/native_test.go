@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -59,7 +60,7 @@ func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ interpreter.ClientEvent) (any, error) {
+func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ component.Event) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -91,8 +92,8 @@ func joinOf(topic, joinRef, ref string, j interpreter.Join) message.Message {
 }
 
 // eventOf addresses a client event on topic, without refs.
-func eventOf(topic, name string) message.Message {
-	return message.NewMessage(topic, "", "", interpreter.ClientEvent{Name: name})
+func eventOf(topic string) message.Message {
+	return message.NewMessage(topic, "", "", interpreter.ClientEvent{})
 }
 
 // registry builds a boot function over a map, handing out one interpreter
@@ -170,7 +171,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c.Spawn(joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
 	const n = 50
 	for i := range n {
-		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{Name: "e"}))
+		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{}))
 	}
 
 	waitFor(t, "all replies", func() bool { return len(in.got()) == n+1 })
@@ -197,7 +198,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 
 	returned := make(chan struct{})
 	go func() {
-		c.Deliver(eventOf("t", ""))
+		c.Deliver(eventOf("t"))
 		close(returned)
 	}()
 	select {
@@ -217,7 +218,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
-	c.Deliver(eventOf("t", ""))
+	c.Deliver(eventOf("t"))
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 1 {
 		t.Fatalf("%d replies, want the join's alone", got)
@@ -268,7 +269,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 		t.Fatalf("replied %+v, want a crash on t with join ref 7", r)
 	}
 
-	c.Deliver(eventOf("t", ""))
+	c.Deliver(eventOf("t"))
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 1 {
 		t.Fatalf("a dead process replied: %d replies", got)
@@ -307,7 +308,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 
 	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{Name: "x"}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
 	if p.mountCtx().Err() != nil {
 		t.Fatal("the Ctx ended before the leave")
@@ -323,7 +324,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 
 	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{Name: "x"}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
 	c.Close()
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
@@ -351,7 +352,7 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c, _ := newConn(t, registry("p"))
 	defer c.Close()
 
-	c.Deliver(eventOf("nowhere", ""))
+	c.Deliver(eventOf("nowhere"))
 }
 
 // TestSpawnUnknownPageCreatesNothing checks an unknown page id doesn't spawn anything.
@@ -360,7 +361,7 @@ func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
 	defer c.Close()
 
 	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "missing"}))
-	c.Deliver(eventOf("t", ""))
+	c.Deliver(eventOf("t"))
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 0 {
 		t.Fatalf("%d replies for an unknown page", got)
@@ -380,7 +381,7 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), interpreter.ClientEvent{Name: "e"}))
+			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), interpreter.ClientEvent{}))
 		}
 		close(done)
 	}()

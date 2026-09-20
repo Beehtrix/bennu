@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"runtime/debug"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -21,7 +22,7 @@ import (
 type Page interface {
 	Mount(lv Ctx) (any, error)
 	View(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, e ClientEvent) (any, error)
+	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
 }
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
@@ -141,7 +142,7 @@ func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 func (s *Interpreter) event(m ClientEvent) []Effect {
 	var effects []Effect
 	err := guard(func() error {
-		state, err := s.page.HandleEvent(s.lv, s.state, m)
+		state, err := s.page.HandleEvent(s.lv, s.state, m.Event)
 		if err != nil {
 			return err
 		}

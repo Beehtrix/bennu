@@ -26,7 +26,8 @@ encoding. The interpreter needs neither package to manage page state.
 
 On the way in, the read loop of the join chapter builds a =Join= from the verified
 token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
-handler's name under =event=, and the phx-value attributes as the object under
+handler's name under =event=, which =component.ParseMethod= reads into a
+=Method=, and the phx-value attributes as the object under
 =value=. The client sends attribute values as strings. A JavaScript hook can
 push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
 value.
@@ -65,6 +66,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
@@ -109,7 +111,11 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	for k, v := range body.Meta {
 		values[k] = valueText(v)
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
+	method, err := component.ParseMethod(body.Event)
+	if err != nil {
+		return message.Message{}, err
+	}
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(component.NewEvent(method, values))), nil
 }
 
 // valueText is a JSON value as the text it was written as.

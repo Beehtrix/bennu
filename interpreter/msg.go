@@ -2,7 +2,7 @@
 
 package interpreter
 
-import "maps"
+import "github.com/bilus/live-templ/component"
 
 // Msg represents what a live page's process acts on. The set below defines
 // the whole protocol.
@@ -21,25 +21,11 @@ type Join struct {
 	Session   map[string]string
 }
 
-// ClientEvent represents a browser event.
-type ClientEvent struct {
-	// Name is the event's name, which live.On put into the statics and
-	// the client sent back.
-	Name string
+// ClientEvent is a component's event, as a message to the page's process.
+type ClientEvent struct{ component.Event }
 
-	values map[string]string
-}
-
-// NewClientEvent copies the values, so a handler cannot write into them.
-func NewClientEvent(name string, values map[string]string) ClientEvent {
-	return ClientEvent{Name: name, values: maps.Clone(values)}
-}
-
-// Value returns the named value and whether the client sent it.
-func (e ClientEvent) Value(key string) (string, bool) {
-	v, ok := e.values[key]
-	return v, ok
-}
+// NewClientEvent wraps a component's event.
+func NewClientEvent(e component.Event) ClientEvent { return ClientEvent{Event: e} }
 
 func (Join) isMsg()        {}
 func (ClientEvent) isMsg() {}

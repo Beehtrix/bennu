@@ -25,7 +25,7 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/read"
 )
 #+end_src
@@ -164,6 +164,9 @@ func URL[T ~string](s T) string {
 
 
 ** The event name as a value
+:PROPERTIES:
+:CUSTOM_ID: event-name-value
+:END:
 
 An event name has three parts: the id of a component, the receiver type of the
 handler, and the method. =Left/Profile:Validate= names the method =Validate= of
@@ -345,6 +348,60 @@ func TestParseMethodRejects(t *testing.T) {
 }
 #+end_src
 
+A =component.Event= is an event as a handler's entry gets it: the method the
+client named, and the values the client sent. =NewEvent= copies the values, so
+a handler cannot write into the map of the socket's read loop.
+
+#+name: component-event
+#+caption: component/event.go
+#+begin_src go :tangle no
+package component
+
+import "maps"
+
+// Event is a client's event for a handler method, with the values it sent.
+type Event struct {
+	Method Method
+	values map[string]string
+}
+
+// NewEvent returns a method's event with a copy of the values.
+func NewEvent(m Method, values map[string]string) Event {
+	return Event{Method: m, values: maps.Clone(values)}
+}
+
+// Value returns the named value and whether the client sent it.
+func (e Event) Value(key string) (string, bool) {
+	v, ok := e.values[key]
+	return v, ok
+}
+#+end_src
+
+#+name: TestNewEventCopiesTheValues
+#+caption: component/event_test.go
+#+begin_src go :tangle no
+package component_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+)
+
+// TestNewEventCopiesTheValues checks the event keeps its own copy of the values.
+func TestNewEventCopiesTheValues(t *testing.T) {
+	values := map[string]string{"v": "1"}
+	e := component.NewEvent(component.Method{}, values)
+	values["v"] = "2"
+	if got, sent := e.Value("v"); got != "1" || !sent {
+		t.Fatalf("Value(v) = %q, %v, want 1, true", got, sent)
+	}
+	if _, sent := e.Value("w"); sent {
+		t.Fatal("Value(w) reports a value the client did not send")
+	}
+}
+#+end_src
+
 ** From the name to the method
 :PROPERTIES:
 :CUSTOM_ID: event-handling
@@ -394,7 +451,7 @@ writes a nested instance's entries into the page's table.
 #+begin_src go :tangle no
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = interpreter.ClientEvent
+type Event = component.Event
 
 // DispatchTable is a state type's event dispatch table, from event names
 // to handlers. livegen writes one per state type, from the template's
@@ -407,7 +464,7 @@ type dispatcher interface{ DispatchTable() DispatchTable }
 // dispatch runs the entry the event's name has in the page's table, or
 // the handler of the nested instance the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
-	if handler, ok := entry(state, e.Name); ok {
+	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
 	}
 	return dispatchNested(lv, state, e)
@@ -431,11 +488,11 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
 		var none T
-		return none, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
+		return none, fmt.Errorf("live: event %s: no value for %s", e.Method.String(), name)
 	}
 	v, err := read.FromString[T](s)
 	if err != nil {
-		return v, fmt.Errorf("live: event %s: %s: %w", e.Name, name, err)
+		return v, fmt.Errorf("live: event %s: %s: %w", e.Method.String(), name, err)
 	}
 	return v, nil
 }
@@ -730,7 +787,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/read"
 )
@@ -761,7 +818,11 @@ func TestURLWritesWhatTemplWrites(t *testing.T) {
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	e := interpreter.NewClientEvent("Set", map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	m, err := component.ParseMethod("T:Set")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := component.NewEvent(m, map[string]string{"v": fmt.Sprint(live.Arg(v))})
 	got, err := live.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)
@@ -900,12 +961,12 @@ type parent interface{ DispatchTarget(id string) (any, bool) }
 // dispatchNested walks an event name's segments to its receiver and runs
 // the entry.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	ids, typ, method, ok := splitEventName(e.Name)
+	ids, typ, method, ok := splitEventName(e.Method.String())
 	if !ok {
-		return fmt.Errorf("live: event %q: want Type:Method", e.Name)
+		return fmt.Errorf("live: event %q: want Type:Method", e.Method.String())
 	}
 	for _, id := range ids {
-		next, err := target(state, id, e.Name)
+		next, err := target(state, id, e.Method.String())
 		if err != nil {
 			return err
 		}
@@ -915,7 +976,7 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 	if handler, ok := entry(state, key); ok {
 		return handler(lv, e)
 	}
-	field, err := target(state, typ, e.Name)
+	field, err := target(state, typ, e.Method.String())
 	if err != nil {
 		return err
 	}

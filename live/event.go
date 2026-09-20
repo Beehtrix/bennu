@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/read"
 )
 
@@ -63,7 +63,7 @@ func URL[T ~string](s T) string {
 
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = interpreter.ClientEvent
+type Event = component.Event
 
 // DispatchTable is a state type's event dispatch table, from event names
 // to handlers. livegen writes one per state type, from the template's
@@ -76,7 +76,7 @@ type dispatcher interface{ DispatchTable() DispatchTable }
 // dispatch runs the entry the event's name has in the page's table, or
 // the handler of the nested instance the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
-	if handler, ok := entry(state, e.Name); ok {
+	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
 	}
 	return dispatchNested(lv, state, e)
@@ -100,11 +100,11 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
 		var none T
-		return none, fmt.Errorf("live: event %s: no value for %s", e.Name, name)
+		return none, fmt.Errorf("live: event %s: no value for %s", e.Method.String(), name)
 	}
 	v, err := read.FromString[T](s)
 	if err != nil {
-		return v, fmt.Errorf("live: event %s: %s: %w", e.Name, name, err)
+		return v, fmt.Errorf("live: event %s: %s: %w", e.Method.String(), name, err)
 	}
 	return v, nil
 }
@@ -122,12 +122,12 @@ type parent interface{ DispatchTarget(id string) (any, bool) }
 // dispatchNested walks an event name's segments to its receiver and runs
 // the entry.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	ids, typ, method, ok := splitEventName(e.Name)
+	ids, typ, method, ok := splitEventName(e.Method.String())
 	if !ok {
-		return fmt.Errorf("live: event %q: want Type:Method", e.Name)
+		return fmt.Errorf("live: event %q: want Type:Method", e.Method.String())
 	}
 	for _, id := range ids {
-		next, err := target(state, id, e.Name)
+		next, err := target(state, id, e.Method.String())
 		if err != nil {
 			return err
 		}
@@ -137,7 +137,7 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 	if handler, ok := entry(state, key); ok {
 		return handler(lv, e)
 	}
-	field, err := target(state, typ, e.Name)
+	field, err := target(state, typ, e.Method.String())
 	if err != nil {
 		return err
 	}

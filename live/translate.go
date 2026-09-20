@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
@@ -47,7 +48,11 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	for k, v := range body.Meta {
 		values[k] = valueText(v)
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(body.Event, values)), nil
+	method, err := component.ParseMethod(body.Event)
+	if err != nil {
+		return message.Message{}, err
+	}
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(component.NewEvent(method, values))), nil
 }
 
 // valueText is a JSON value as the text it was written as.

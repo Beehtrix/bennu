@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -38,7 +39,7 @@ func TestCounterHandlers(t *testing.T) {
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, interpreter.ClientEvent{}); err != nil {
+	if err := table["counter:Inc"](lv, component.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

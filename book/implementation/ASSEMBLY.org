@@ -78,6 +78,14 @@
 <<TestParseMethodRejects>>
 #+end_src
 
+#+begin_src go :tangle component/event.go :noweb yes :exports none
+<<component-event>>
+#+end_src
+
+#+begin_src go :tangle component/event_test.go :noweb yes :exports none
+<<TestNewEventCopiesTheValues>>
+#+end_src
+
 #+begin_src go :tangle component/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 
