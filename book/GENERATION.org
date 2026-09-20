@@ -343,7 +343,6 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/tree"
 )
@@ -367,66 +366,46 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 	return &liveGenerator{templPath: templPath, livePath: livePath}
 }
 
-// Write adds text to the file, and moves the open excerpt past it.
-func (g *liveGenerator) Write(p []byte) (int, error) {
-	g.buf.Write(p)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(string(p))
-	}
-	return len(p), nil
-}
-
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	fmt.Fprintf(g, format, args...)
-}
-
-// render writes a fragment to the file, and panics on a mistake in its arguments.
-func (g *liveGenerator) render(f fragment.Fragment, args fragment.Args) {
-	if err := f.RenderTo(g, args); err != nil {
-		panic(fmt.Sprintf("livegen: %v", err))
+	s := fmt.Sprintf(format, args...)
+	g.buf.WriteString(s)
+	if n := len(g.origins); n > 0 {
+		g.origins[n-1].advance(s)
 	}
 }
 #+end_src
 
-A generator is an =io.Writer=, so a fragment renders straight into the file,
-a span of its template and an argument at a time (see
-[[file:PKG.org::#fragment][fragment]]). =render= panics, because an argument
-that no parameter takes is a mistake in livegen itself, and no caller can do
-anything with it.
+An emitter may be a qudy template (=github.com/bilus/qudy=) instead of calls
+to =generate= with format strings. A qudy template is a Go file. A comment
+there that opens with a backtick is an output line: a line of the generated
+file, written the way it looks in that file. In an output line, =~name= inserts
+the value of a Go variable, and =name#= inserts a gensym, a generated name for
+a local of the generated function. The rest of the emitter is ordinary Go. It
+runs in livegen, and it computes the values for the output lines.
 
-livegen keeps the shapes it writes in =generator/fragments.src=, a fragments
-file, and each shape sits in this chapter beside the code that renders it. The
-file is read when the program starts, so a template that names no parameter a
-caller gives, or a name no fragment carries, fails there rather than on the
-first template that needs it.
+The qudy templates of a Go file are in a second file beside it. The second
+file has =_qudy= in its name: =slots_qudy.go= has the qudy templates of
+=slots.go=. The qudy command compiles =slots_qudy.go= into
+=slots_qudy_gen.go=, where each run of output lines is a call to =generate=.
+The repository includes =slots_qudy_gen.go=, so building livegen needs no qudy.
 
-#+begin_src go :tangle generator/fragments.go :exports none
+=slots_qudy.go= starts with a build constraint, and its =//go:generate=
+directive follows the package clause. A normal build sets neither the =qudy=
+tag nor the =generate= tag, so it skips =slots_qudy.go= and compiles
+=slots_qudy_gen.go=. The qudy command writes =slots_qudy_gen.go= with
+=//go:build !qudy || generate=. =go generate= sets the =generate= tag, so it
+reads =slots_qudy.go= and finds the directive there, even without
+=slots_qudy_gen.go= in the directory. The qudy command leaves the directive out
+of =slots_qudy_gen.go=, so =go generate= runs the directive once.
+
+#+name: livegen-slots-qudy-head
+#+begin_src go :tangle generator/slots_qudy.go
+//go:build qudy || generate
+
 package generator
 
-import (
-	_ "embed"
-
-	"github.com/bilus/live-templ/fragment"
-)
-#+end_src
-
-#+name: livegen-fragments
-#+begin_src go :tangle generator/fragments.go
-//go:embed fragments.src
-var fragmentSource string
-
-// fragments is livegen's own fragments file.
-var fragments = parseFragments()
-
-// parseFragments reads the embedded file, and panics on a mistake in it.
-func parseFragments() fragment.File {
-	f, err := fragment.Parse("fragments.src", []byte(fragmentSource))
-	if err != nil {
-		panic(err)
-	}
-	return f
-}
+//go:generate qudy -emit g.generate -o slots_qudy_gen.go slots_qudy.go
 #+end_src
 
 =run= scans the Go files in the template's directory, collects information about
@@ -684,10 +663,8 @@ package generator
 
 import (
 	"fmt"
-	"strconv"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
@@ -2347,32 +2324,28 @@ func newComponentSlot(callee, id, state string, args excerpt) componentSlot {
 }
 #+end_src
 
-#+caption: generator/fragments.src
-#+name: fragment-set-component-slot
-#+begin_src go :tangle generator/fragments.src
-/// setComponentSlot renders a nested template's tree into a slot.
-_child, _err := _fn(_args)
-if _err != nil {
-	return nil, _err
+=set= is a qudy template. The callee's tree rendering function returns a tree
+and an error, so the statements need two locals. A template may call several
+components, so both locals are gensyms. qudy looks for the name =qudyGensym=:
+a qudy template that declares it chooses its own gensyms, and these come from
+the =gensym= of the tree rendering function. =marked= puts the arguments
+between a line directive to the template and one back.
+
+#+name: livegen-component-slot-set
+#+begin_src go :tangle generator/slots_qudy.go
+func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
+	qudyGensym := sc.fresh
+	renderTree := renderTreeFuncName(s.callee)
+	args := g.marked(s.excerpt)
+	//`child#, err# := ~renderTree(~args)
+	//`if err# != nil {
+	//`	return nil, err#
+	//`}
+	//`~{tree}.Set(~i, child#)
 }
-_tree.Set(_i, _child)
 #+end_src
 
 #+begin_src go :tangle generator/slots.go
-var setComponentSlot = fragments.MustFragment("setComponentSlot")
-
-func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	g.render(setComponentSlot, fragment.Args{
-		"_child": sc.fresh("child"),
-		"_err":   sc.fresh("err"),
-		"_fn":    renderTreeFuncName(s.callee),
-		"_args":  g.marked(s.excerpt),
-		"_tree":  tree,
-		"_i":     strconv.Itoa(i),
-	})
-	g.generate("\n")
-}
-
 // componentSlots is the template's component calls, in tree order.
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot

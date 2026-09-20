@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/tree"
 )
@@ -35,24 +34,12 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 	return &liveGenerator{templPath: templPath, livePath: livePath}
 }
 
-// Write adds text to the file, and moves the open excerpt past it.
-func (g *liveGenerator) Write(p []byte) (int, error) {
-	g.buf.Write(p)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(string(p))
-	}
-	return len(p), nil
-}
-
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	fmt.Fprintf(g, format, args...)
-}
-
-// render writes a fragment to the file, and panics on a mistake in its arguments.
-func (g *liveGenerator) render(f fragment.Fragment, args fragment.Args) {
-	if err := f.RenderTo(g, args); err != nil {
-		panic(fmt.Sprintf("livegen: %v", err))
+	s := fmt.Sprintf(format, args...)
+	g.buf.WriteString(s)
+	if n := len(g.origins); n > 0 {
+		g.origins[n-1].advance(s)
 	}
 }
 

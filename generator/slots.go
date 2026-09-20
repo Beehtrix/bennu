@@ -4,10 +4,8 @@ package generator
 
 import (
 	"fmt"
-	"strconv"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/fragment"
 	"github.com/bilus/live-templ/gosrc"
 )
 
@@ -164,20 +162,6 @@ type componentSlot struct {
 
 func newComponentSlot(callee, id, state string, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
-}
-
-var setComponentSlot = fragments.MustFragment("setComponentSlot")
-
-func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	g.render(setComponentSlot, fragment.Args{
-		"_child": sc.fresh("child"),
-		"_err":   sc.fresh("err"),
-		"_fn":    renderTreeFuncName(s.callee),
-		"_args":  g.marked(s.excerpt),
-		"_tree":  tree,
-		"_i":     strconv.Itoa(i),
-	})
-	g.generate("\n")
 }
 
 // componentSlots is the template's component calls, in tree order.
