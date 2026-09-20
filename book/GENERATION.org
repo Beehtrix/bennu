@@ -324,9 +324,9 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 
 livegen's own generator writes the other file. =liveGenerator= holds the file
 under construction, one buffer, and what the emitters need beside it: the
-template's path and the generated file's, for the line directives, the scan of
-the package, and the template excerpts under way. =generate= is the one low-level
-writer, and every emitter goes through it.
+template's path and the generated file's, for the line directives, and the scan
+of the package. =generate= is the one low-level writer, and every emitter goes
+through it.
 
 #+begin_src go :tangle generator/live.go :exports none
 package generator
@@ -357,7 +357,6 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested instances
 	buf       bytes.Buffer
-	origins   []origin // the template excerpts under way, innermost last
 }
 
 // newLiveGenerator is the generator for a template file and the _live.go
@@ -368,11 +367,7 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	s := fmt.Sprintf(format, args...)
-	g.buf.WriteString(s)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(s)
-	}
+	fmt.Fprintf(&g.buf, format, args...)
 }
 #+end_src
 
@@ -406,6 +401,10 @@ of =slots_qudy_gen.go=, so =go generate= runs the directive once.
 package generator
 
 //go:generate qudy -emit g.generate -o slots_qudy_gen.go slots_qudy.go
+#+end_src
+
+#+begin_src go :tangle generator/slots_qudy.go :exports none
+import "strconv"
 #+end_src
 
 =run= scans the Go files in the template's directory, collects information about
@@ -551,7 +550,7 @@ table, since typing the slots checks the template against its state type, as
 
 The =generateTreeFunc= generates that function, setting the statics first, and
 then generating each slot writes the statement that sets itts value. A slot's
-expression comes from the template, through =markTemplateSource=, so a compile
+expression comes from the template, through =marked=, so a compile
 error in the expression points at the template line. An argument slot goes
 inside =live.Arg= for its parameter's type, and the compiler checks the type.
 
@@ -699,25 +698,12 @@ type slot interface {
 // value is a slot whose Go expression writes itself.
 type value interface{ write(g *liveGenerator) }
 
-// setValue writes the statement that sets slot i to a value.
-func setValue(g *liveGenerator, tree string, i int, v value) {
-	g.generate("\t%s.Set(%d, ", tree, i)
-	v.write(g)
-	g.generate(")\n")
-}
-
 // textSlot renders an expression as text.
 type textSlot struct{ excerpt }
 
 func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
 func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
-
-func (s textSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate(")")
-}
 
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
@@ -730,24 +716,12 @@ func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: 
 
 func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
-func (s argSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(live.Arg[%s](", s.typ.Text)
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate("))")
-}
-
 // urlSlot renders a URL attribute's value through templ's sanitizer.
 type urlSlot struct{ excerpt }
 
 func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
 func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
-
-func (s urlSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(live.URL(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate("))")
-}
 
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
@@ -762,12 +736,6 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 
 func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
-func (s boolAttrSlot) write(g *liveGenerator) {
-	g.generate("tree.If(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate(", %q)", " "+s.name)
-}
-
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
 
@@ -775,6 +743,44 @@ type position struct{ line, col int }
 // from zero.
 func positionOf(at parser.Position) position {
 	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
+}
+#+end_src
+
+=setValue= and the =write= methods are qudy templates. =setValue= writes the
+statement that sets a slot, and the slot's =write= method writes the value
+inside that statement. An output line that ends in a backslash writes no
+newline, so the statement stays on one line. Each =write= method gets its
+expression from =marked=. =marked= returns that expression between a line
+directive to the template and a line directive back to the generated file.
+
+#+name: livegen-slot-values
+#+begin_src go :tangle generator/slots_qudy.go
+// setValue writes the statement that sets slot i to a value.
+func setValue(g *liveGenerator, tree string, i int, v value) {
+	//`~{tree}.Set(~i, \
+	v.write(g)
+	//`)
+}
+
+func (s textSlot) write(g *liveGenerator) {
+	text := g.marked(s.excerpt)
+	//`tree.Text(~text)\
+}
+
+func (s argSlot) write(g *liveGenerator) {
+	arg := g.marked(s.excerpt)
+	//`tree.Text(live.Arg[~s.typ.Text](~arg))\
+}
+
+func (s urlSlot) write(g *liveGenerator) {
+	url := g.marked(s.excerpt)
+	//`tree.Text(live.URL(~url))\
+}
+
+func (s boolAttrSlot) write(g *liveGenerator) {
+	cond := g.marked(s.excerpt)
+	attr := strconv.Quote(" " + s.name)
+	//`tree.If(~cond, ~attr)\
 }
 #+end_src
 
@@ -2108,38 +2114,6 @@ incorrect line and column, from before =gofmt= moved code around.
 
 #+name: livegen-from-template
 #+begin_src go :tangle generator/live.go
-// origin is a template excerpt under way: where it starts, and where
-// its text has reached.
-type origin struct{ start, at position }
-
-func newOrigin(start position) origin { return origin{start: start, at: start} }
-
-// advance moves the excerpt's position past the text written.
-func (o *origin) advance(s string) {
-	for _, b := range []byte(s) {
-		if b == '\n' {
-			o.at.line++
-			o.at.col = 1
-		} else {
-			o.at.col++
-		}
-	}
-}
-
-// markTemplateSource writes what f generates as text copied from the template
-// at a position, between a line directive there and one back.
-func (g *liveGenerator) markTemplateSource(at position, f func()) {
-	g.buf.WriteString(atMarker(g.templPath, at))
-	g.origins = append(g.origins, newOrigin(at))
-	f()
-	g.origins = g.origins[:len(g.origins)-1]
-	if n := len(g.origins); n > 0 {
-		g.buf.WriteString(atMarker(g.templPath, g.origins[n-1].at))
-		return
-	}
-	g.buf.WriteString(backMarker)
-}
-
 // marked is the excerpt between a directive to the template and one back.
 func (g *liveGenerator) marked(e excerpt) string {
 	if strings.Contains(e.text, atMarkerPrefix) || strings.Contains(e.text, backMarker) {

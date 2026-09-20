@@ -37,25 +37,12 @@ type slot interface {
 // value is a slot whose Go expression writes itself.
 type value interface{ write(g *liveGenerator) }
 
-// setValue writes the statement that sets slot i to a value.
-func setValue(g *liveGenerator, tree string, i int, v value) {
-	g.generate("\t%s.Set(%d, ", tree, i)
-	v.write(g)
-	g.generate(")\n")
-}
-
 // textSlot renders an expression as text.
 type textSlot struct{ excerpt }
 
 func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
 func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
-
-func (s textSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate(")")
-}
 
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
@@ -68,24 +55,12 @@ func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: 
 
 func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
 
-func (s argSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(live.Arg[%s](", s.typ.Text)
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate("))")
-}
-
 // urlSlot renders a URL attribute's value through templ's sanitizer.
 type urlSlot struct{ excerpt }
 
 func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
 func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
-
-func (s urlSlot) write(g *liveGenerator) {
-	g.generate("tree.Text(live.URL(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate("))")
-}
 
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
@@ -99,12 +74,6 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 }
 
 func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
-
-func (s boolAttrSlot) write(g *liveGenerator) {
-	g.generate("tree.If(")
-	g.markTemplateSource(s.at, func() { g.generate("%s", s.text) })
-	g.generate(", %q)", " "+s.name)
-}
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }

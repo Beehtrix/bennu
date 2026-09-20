@@ -6,6 +6,37 @@
 
 package generator
 
+import "strconv"
+
+// setValue writes the statement that sets slot i to a value.
+func setValue(g *liveGenerator, tree string, i int, v value) {
+	g.generate(`%v.Set(%v, `, tree, i)
+	v.write(g)
+	g.generate(`)
+`)
+}
+
+func (s textSlot) write(g *liveGenerator) {
+	text := g.marked(s.excerpt)
+	g.generate(`tree.Text(%v)`, text)
+}
+
+func (s argSlot) write(g *liveGenerator) {
+	arg := g.marked(s.excerpt)
+	g.generate(`tree.Text(live.Arg[%v](%v))`, s.typ.Text, arg)
+}
+
+func (s urlSlot) write(g *liveGenerator) {
+	url := g.marked(s.excerpt)
+	g.generate(`tree.Text(live.URL(%v))`, url)
+}
+
+func (s boolAttrSlot) write(g *liveGenerator) {
+	cond := g.marked(s.excerpt)
+	attr := strconv.Quote(" " + s.name)
+	g.generate(`tree.If(%v, %v)`, cond, attr)
+}
+
 func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
 	qudyGensym := sc.fresh
 	renderTree := renderTreeFuncName(s.callee)

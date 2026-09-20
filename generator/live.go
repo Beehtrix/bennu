@@ -25,7 +25,6 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested instances
 	buf       bytes.Buffer
-	origins   []origin // the template excerpts under way, innermost last
 }
 
 // newLiveGenerator is the generator for a template file and the _live.go
@@ -36,11 +35,7 @@ func newLiveGenerator(templPath, livePath string) *liveGenerator {
 
 // generate writes formatted text to the file.
 func (g *liveGenerator) generate(format string, args ...any) {
-	s := fmt.Sprintf(format, args...)
-	g.buf.WriteString(s)
-	if n := len(g.origins); n > 0 {
-		g.origins[n-1].advance(s)
-	}
+	fmt.Fprintf(&g.buf, format, args...)
 }
 
 // run generates the file for a parsed template file that has live
@@ -255,38 +250,6 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		g.generate("\t\t\t}\n")
 	}
 	g.generate("\t\t},\n")
-}
-
-// origin is a template excerpt under way: where it starts, and where
-// its text has reached.
-type origin struct{ start, at position }
-
-func newOrigin(start position) origin { return origin{start: start, at: start} }
-
-// advance moves the excerpt's position past the text written.
-func (o *origin) advance(s string) {
-	for _, b := range []byte(s) {
-		if b == '\n' {
-			o.at.line++
-			o.at.col = 1
-		} else {
-			o.at.col++
-		}
-	}
-}
-
-// markTemplateSource writes what f generates as text copied from the template
-// at a position, between a line directive there and one back.
-func (g *liveGenerator) markTemplateSource(at position, f func()) {
-	g.buf.WriteString(atMarker(g.templPath, at))
-	g.origins = append(g.origins, newOrigin(at))
-	f()
-	g.origins = g.origins[:len(g.origins)-1]
-	if n := len(g.origins); n > 0 {
-		g.buf.WriteString(atMarker(g.templPath, g.origins[n-1].at))
-		return
-	}
-	g.buf.WriteString(backMarker)
 }
 
 // marked is the excerpt between a directive to the template and one back.
