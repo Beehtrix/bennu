@@ -4,9 +4,10 @@ package interpreter
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/bilus/live-templ/component"
 )
 
 // Ctx is what a page's callbacks know about the live page's process, in
@@ -27,7 +28,7 @@ type Ctx struct {
 	connected bool
 
 	// id is the instance id, built by WithID.
-	id *id
+	id component.ID
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -57,7 +58,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
-		id:         pageID(),
+		id:         component.PageID(),
 	}
 }
 
@@ -87,13 +88,9 @@ func matchPath(pattern, path string) map[string]string {
 
 // WithID returns the ctx of the nested instance that id names.
 func (c Ctx) WithID(id string) Ctx {
-	nested, err := c.id.Plus(id)
-	if err != nil {
-		panic(fmt.Sprintf("live: WithID(%q): %v", id, err))
-	}
-	c.id = nested
+	c.id = c.id.Plus(component.MustID(id))
 	return c
 }
 
-// ID returns the instance id, empty for the page itself.
-func (c Ctx) ID() string { return c.id.String() }
+// ID returns the instance id, the page's own for a ctx without WithID.
+func (c Ctx) ID() component.ID { return c.id }

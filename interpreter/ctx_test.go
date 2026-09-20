@@ -31,10 +31,10 @@ func TestPathValue(t *testing.T) {
 func TestWithIDJoinsTheIDs(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
-	if got := left.WithID("Inner").ID(); got != "Left/Inner" {
+	if got := left.WithID("Inner").ID().String(); got != "Left/Inner" {
 		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
 	}
-	if page.ID() != "" || left.ID() != "Left" {
+	if page.ID().String() != "" || left.ID().String() != "Left" {
 		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
 	}
 }
@@ -45,9 +45,20 @@ func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
 	inner, other := left.WithID("Inner"), left.WithID("Other")
-	if inner.ID() != "Left/Inner" || other.ID() != "Left/Other" {
+	if inner.ID().String() != "Left/Inner" || other.ID().String() != "Left/Other" {
 		t.Fatalf("the siblings got %q and %q, want Left/Inner and Left/Other", inner.ID(), other.ID())
 	}
+}
+
+// TestWithIDRejectsAnEmptyID checks an empty id panics, since the zero id is
+// the page's.
+func TestWithIDRejectsAnEmptyID(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WithID accepted an empty id")
+		}
+	}()
+	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("")
 }
 
 // TestWithIDRejectsASeparator checks an id with a slash panics, since the event

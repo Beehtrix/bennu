@@ -35,9 +35,10 @@ package interpreter
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/bilus/live-templ/component"
 )
 #+end_src
 
@@ -62,7 +63,7 @@ type Ctx struct {
 	connected bool
 
 	// id is the instance id, built by WithID.
-	id *id
+	id component.ID
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -92,7 +93,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
-		id:         pageID(),
+		id:         component.PageID(),
 	}
 }
 #+end_src
@@ -184,82 +185,223 @@ for a nested instance with =WithID("Left")=. Applying =WithID("Inner")= to
 that context produces =Left/Inner=, while the original context keeps its id.
 The copy retains the same URL, session and cancellation context.
 
-An id cannot contain a slash or a colon. Slashes separate nested ids;
-the event naming operations described later reserve the colon for a method
-name. This gives those operations an unambiguous instance path.
+An id cannot be empty, and it cannot contain a slash or a colon. Slashes
+separate nested ids; the event naming operations described later reserve the
+colon for a method name. This gives those operations an unambiguous instance
+path.
 
-A ctx keeps its instance id as an =id=, a list of segments that starts at the
-innermost one. Each element points to the id of the component around it, and
-=Plus= creates one element and changes none. Two instances nested in one
-component therefore share that component's id, and neither can change the
-other's. =Plus= is the only way to a longer id, and it rejects a segment with
-a slash or a colon, so no id holds one. =segments= takes the segments of the
-outer id first and appends its own. Its callers get the segments from the page
-inward, so none of them sees the order inside the list. =String= joins them by
-slashes.
+The id has a package of its own, =component=, because three packages need it:
+the interpreter for the ctx, =live= for event names, and livegen for the keys
+of its dispatch tables. =component= imports none of them.
 
-#+name: interp-id-imports
+An =ID= is a list of segments that starts at the innermost one. Each element
+points to the id of the component around it, and =Plus= creates new elements
+and changes none. Two instances nested in one component therefore share that
+component's id, and neither can change the other's.
+
+A string becomes an id in one place. =NewID= takes the segments from the page
+inward, and it rejects an empty segment and one with a slash or a colon.
+=MustID= panics on the same segments, for an id that the program itself
+writes. =ParseID= splits a joined id at its slashes and passes the parts to
+=NewID=. No segment is empty, so the zero =ID= stands for the page, and
+=PageID= returns it. =Plus= takes two ids and cannot fail: the page's id
+changes nothing on either side, and any other right side goes on top of the
+left one segment by segment.
+
+=segments= takes the segments of the outer id first and appends its own. Its
+callers get the segments from the page inward, so none of them sees the order
+inside the list. =String= joins them by slashes.
+
+#+name: component-id-imports
 #+begin_src go :tangle no :exports none
-package interpreter
+// Package component identifies the components nested in a live page.
+package component
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 #+end_src
 
-#+name: interp-id
-#+caption: interpreter/id.go
+#+name: component-id
+#+caption: component/id.go
 #+begin_src go :tangle no
-// id is an instance id: the segments from WithID, innermost first.
-type id struct {
+// ID is an instance id, innermost segment first. The zero ID is the page's.
+type ID struct {
 	segment string
-	outer   *id
+	outer   *ID
 }
 
-// pageID returns the id of the page itself.
-func pageID() *id { return nil }
+// PageID returns the id of the page itself.
+func PageID() ID { return ID{} }
 
-// Plus returns the id of the instance that segment names inside i's.
-func (i *id) Plus(segment string) (*id, error) {
-	if strings.ContainsAny(segment, "/:") {
-		return nil, errors.New("an id cannot contain a slash or a colon")
+// NewID returns the id with the segments, from the page inward.
+func NewID(segments ...string) (ID, error) {
+	id := PageID()
+	for _, segment := range segments {
+		if segment == "" {
+			return ID{}, errors.New("an id cannot be empty")
+		}
+		if strings.ContainsAny(segment, "/:") {
+			return ID{}, fmt.Errorf("an id cannot contain a slash or a colon: %q", segment)
+		}
+		id = id.Plus(ID{segment: segment})
 	}
-	return &id{segment: segment, outer: i}, nil
+	return id, nil
+}
+
+// MustID returns the id with the segments, and panics where NewID fails.
+func MustID(segments ...string) ID {
+	id, err := NewID(segments...)
+	if err != nil {
+		panic("live: " + err.Error())
+	}
+	return id
+}
+
+// ParseID returns the id that a slash-joined string names.
+func ParseID(joined string) (ID, error) {
+	if joined == "" {
+		return PageID(), nil
+	}
+	return NewID(strings.Split(joined, "/")...)
+}
+
+// isPage reports whether id is the page's.
+func (id ID) isPage() bool { return id.segment == "" }
+
+// Plus returns the id of other nested inside id.
+func (id ID) Plus(other ID) ID {
+	if other.isPage() {
+		return id
+	}
+	if id.isPage() {
+		return other
+	}
+	outer := id
+	if other.outer != nil {
+		outer = id.Plus(*other.outer)
+	}
+	return ID{segment: other.segment, outer: &outer}
 }
 
 // segments returns the id's segments, from the page inward.
-func (i *id) segments() []string {
-	if i == nil {
+func (id ID) segments() []string {
+	if id.isPage() {
 		return nil
 	}
-	return append(i.outer.segments(), i.segment)
+	if id.outer == nil {
+		return []string{id.segment}
+	}
+	return append(id.outer.segments(), id.segment)
 }
 
 // String joins the id's segments by slashes.
-func (i *id) String() string {
-	return strings.Join(i.segments(), "/")
+func (id ID) String() string {
+	return strings.Join(id.segments(), "/")
 }
 #+end_src
 
-=WithID= gets the nested instance's id from =Plus=, and =ID= returns the id as
-a string.
+#+name: component-id-test-imports
+#+begin_src go :tangle no :exports none
+package component_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/internal/scenarios"
+)
+#+end_src
+
+Each row of the next table parses two joined ids, adds the right one to the
+left one, and compares the joined result. A row with an empty right side is a
+round trip through =ParseID= and =String=. Without the last two rows, =Plus=
+could drop all but the last segment of its right side.
+
+#+name: component-id-plus-cases
+#+header: :tangle component/testdata/scenarios/id-plus.yaml
+#+caption: =TestPlusNestsTheRightID=
+| description                        | left       | right        | expectedText      |
+|------------------------------------+------------+--------------+-------------------|
+| the page's id on both sides        |            |              |                   |
+| the page's id on the left          |            | ~Left~       | ~Left~            |
+| the page's id on the right         | ~Left~     |              | ~Left~            |
+| a nested id, parsed and joined     | ~Left/Inner~ |            | ~Left/Inner~      |
+| one segment on the right           | ~Left~     | ~Inner~      | ~Left/Inner~      |
+| several segments on the right      | ~Left~     | ~Inner/Leaf~ | ~Left/Inner/Leaf~ |
+| several segments on both sides     | ~A/B~      | ~C/D~        | ~A/B/C/D~         |
+
+#+name: TestPlusNestsTheRightID
+#+caption: component/id_test.go
+#+begin_src go :tangle no
+func TestPlusNestsTheRightID(t *testing.T) {
+	type testCase struct{ Description, Left, Right, ExpectedText string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-plus.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			left, err := component.ParseID(c.Left)
+			if err != nil {
+				t.Fatal(err)
+			}
+			right, err := component.ParseID(c.Right)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := left.Plus(right).String(); got != c.ExpectedText {
+				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
+			}
+			if got := left.String(); got != c.Left {
+				t.Errorf("Plus changed its receiver to %q, want %q", got, c.Left)
+			}
+		})
+	}
+}
+#+end_src
+
+The next table lists the rejected segments. Without the first row an empty
+segment would make an id that reads as the page's.
+
+#+name: component-id-rejects
+#+header: :tangle component/testdata/scenarios/id-rejects.yaml
+#+caption: =TestNewIDRejects=
+| description        | segment | expectedError   |
+|--------------------+---------+-----------------|
+| an empty segment   |         | cannot be empty |
+| a slash            | ~a/b~   | slash           |
+| a colon            | ~a:b~   | colon           |
+
+#+name: TestNewIDRejects
+#+caption: component/id_test.go
+#+begin_src go :tangle no
+func TestNewIDRejects(t *testing.T) {
+	type testCase struct{ Description, Segment, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			_, err := component.NewID("Left", c.Segment)
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("NewID answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
+	}
+}
+#+end_src
+
+=WithID= adds the id of its argument to the receiver's, and =ID= returns the
+ctx's id.
 
 #+name: ctx-with-id
 #+caption: interpreter/ctx.go
 #+begin_src go :tangle no
 // WithID returns the ctx of the nested instance that id names.
 func (c Ctx) WithID(id string) Ctx {
-	nested, err := c.id.Plus(id)
-	if err != nil {
-		panic(fmt.Sprintf("live: WithID(%q): %v", id, err))
-	}
-	c.id = nested
+	c.id = c.id.Plus(component.MustID(id))
 	return c
 }
 
-// ID returns the instance id, empty for the page itself.
-func (c Ctx) ID() string { return c.id.String() }
+// ID returns the instance id, the page's own for a ctx without WithID.
+func (c Ctx) ID() component.ID { return c.id }
 #+end_src
 
 #+name: TestWithIDJoinsTheIDs
@@ -270,10 +412,10 @@ func (c Ctx) ID() string { return c.id.String() }
 func TestWithIDJoinsTheIDs(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
-	if got := left.WithID("Inner").ID(); got != "Left/Inner" {
+	if got := left.WithID("Inner").ID().String(); got != "Left/Inner" {
 		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
 	}
-	if page.ID() != "" || left.ID() != "Left" {
+	if page.ID().String() != "" || left.ID().String() != "Left" {
 		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
 	}
 }
@@ -288,9 +430,24 @@ func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
 	inner, other := left.WithID("Inner"), left.WithID("Other")
-	if inner.ID() != "Left/Inner" || other.ID() != "Left/Other" {
+	if inner.ID().String() != "Left/Inner" || other.ID().String() != "Left/Other" {
 		t.Fatalf("the siblings got %q and %q, want Left/Inner and Left/Other", inner.ID(), other.ID())
 	}
+}
+#+end_src
+
+#+name: TestWithIDRejectsAnEmptyID
+#+caption: interpreter/ctx_test.go
+#+begin_src go :tangle no
+// TestWithIDRejectsAnEmptyID checks an empty id panics, since the zero id is
+// the page's.
+func TestWithIDRejectsAnEmptyID(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("WithID accepted an empty id")
+		}
+	}()
+	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("")
 }
 #+end_src
 

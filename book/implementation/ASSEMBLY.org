@@ -58,10 +58,18 @@
 <<ctx-with-id>>
 #+end_src
 
-#+begin_src go :tangle interpreter/id.go :noweb yes :exports none
-<<interp-id-imports>>
+#+begin_src go :tangle component/id.go :noweb yes :exports none
+<<component-id-imports>>
 
-<<interp-id>>
+<<component-id>>
+#+end_src
+
+#+begin_src go :tangle component/id_test.go :noweb yes :exports none
+<<component-id-test-imports>>
+
+<<TestPlusNestsTheRightID>>
+
+<<TestNewIDRejects>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
@@ -250,6 +258,8 @@
 <<TestWithIDJoinsTheIDs>>
 
 <<TestWithIDKeepsSiblingsApart>>
+
+<<TestWithIDRejectsAnEmptyID>>
 
 <<TestWithIDRejectsASeparator>>
 #+end_src

@@ -25,7 +25,7 @@ func On(lv Ctx, f any) string {
 		panic(fmt.Sprintf("live: On wants a method value, got the function %s", full))
 	}
 	dot := strings.LastIndexByte(name, '.')
-	return segment(lv.ID(), receiverType(name[:dot])) + ":" + name[dot+1:]
+	return segment(lv.ID().String(), receiverType(name[:dot])) + ":" + name[dot+1:]
 }
 
 // For returns a form field's identity, for a form's for attribute.
@@ -34,7 +34,7 @@ func For[T any](lv Ctx, v T) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return segment(lv.ID(), t.Name())
+	return segment(lv.ID().String(), t.Name())
 }
 
 // receiverType is a receiver's type name without its package or pointer.

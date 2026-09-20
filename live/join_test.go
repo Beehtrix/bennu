@@ -639,7 +639,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 // the id it ran under.
 type pinger struct{ ran chan string }
 
-func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID() }
+func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID().String() }
 
 func (p *pinger) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ live.Event) error {
