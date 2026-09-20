@@ -64,6 +64,20 @@
 <<component-id>>
 #+end_src
 
+#+begin_src go :tangle component/method.go :noweb yes :exports none
+<<component-method-imports>>
+
+<<component-method>>
+#+end_src
+
+#+begin_src go :tangle component/method_test.go :noweb yes :exports none
+<<component-method-test-imports>>
+
+<<TestParseMethodReadsTheParts>>
+
+<<TestParseMethodRejects>>
+#+end_src
+
 #+begin_src go :tangle component/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 

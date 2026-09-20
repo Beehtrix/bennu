@@ -1,0 +1,38 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    the page's own handler
+  name: |-
+    counter:Inc
+  expectedID: |-
+
+  expectedType: |-
+    counter
+  expectedName: |-
+    Inc
+  expectedKey: |-
+    counter:Inc
+- description: |-
+    a nested component's handler
+  name: |-
+    Left/cell:Inc
+  expectedID: |-
+    Left
+  expectedType: |-
+    cell
+  expectedName: |-
+    Inc
+  expectedKey: |-
+    cell:Inc
+- description: |-
+    two levels, on a form field
+  name: |-
+    Left/Inner/Profile:Validate
+  expectedID: |-
+    Left/Inner
+  expectedType: |-
+    Profile
+  expectedName: |-
+    Validate
+  expectedKey: |-
+    Profile:Validate

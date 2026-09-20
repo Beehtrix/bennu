@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    no colon
+  name: |-
+    Left/cell
+  expectedError: |-
+    want Type:Method
+- description: |-
+    no type
+  name: |-
+    :Inc
+  expectedError: |-
+    a receiver type cannot be empty
+- description: |-
+    no method
+  name: |-
+    cell:
+  expectedError: |-
+    a method name cannot be empty
+- description: |-
+    an empty id segment
+  name: |-
+    Left//cell:Inc
+  expectedError: |-
+    an id cannot be empty
+- description: |-
+    a second colon
+  name: |-
+    cell:Inc:x
+  expectedError: |-
+    colon

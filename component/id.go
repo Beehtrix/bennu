@@ -4,12 +4,11 @@
 package component
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 )
 
-// ID is an instance id, innermost segment first.
+// ID is an instance id, innermost segment first. The zero ID is the page's.
 type ID struct {
 	segment string
 	outer   *ID
@@ -22,15 +21,23 @@ func PageID() ID { return ID{} }
 func NewID(segments ...string) (ID, error) {
 	id := PageID()
 	for _, segment := range segments {
-		if segment == "" {
-			return ID{}, errors.New("an id cannot be empty")
-		}
-		if strings.ContainsAny(segment, "/:") {
-			return ID{}, fmt.Errorf("an id cannot contain a slash or a colon: %q", segment)
+		if err := checkPart("an id", segment); err != nil {
+			return ID{}, err
 		}
 		id = id.Plus(ID{segment: segment})
 	}
 	return id, nil
+}
+
+// checkPart rejects a part that is empty or holds a slash or a colon.
+func checkPart(what, part string) error {
+	if part == "" {
+		return fmt.Errorf("%s cannot be empty", what)
+	}
+	if strings.ContainsAny(part, "/:") {
+		return fmt.Errorf("%s cannot contain a slash or a colon: %q", what, part)
+	}
+	return nil
 }
 
 // MustID returns the id with the segments, and panics where NewID fails.
