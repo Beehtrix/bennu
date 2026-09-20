@@ -3,6 +3,7 @@
 package generator
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,27 +13,56 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// navStep is a step from a state to a nested instance's state.
-type navStep struct {
-	param string
-	state string
-	id    string
+// instance is a nested instance as the page's dispatch entry reaches it.
+type instance struct {
+	ids   string // the ids on the way, joined as in an event name: Left/Inner
+	param string // the state parameter of the instance's template: c
+	state string // the state, as an expression over the page's state: &(&b.Left).Inner
+	ctx   string // the ctx, as an expression over lv: lv.WithID("Left").WithID("Inner")
 }
 
-func newNavStep(param, state, id string) navStep {
-	return navStep{param: param, state: state, id: id}
+func newInstance(ids, param, state, ctx string) instance {
+	return instance{ids: ids, param: param, state: state, ctx: ctx}
+}
+
+// pageInstance returns the page itself, whose state is the table's receiver.
+func pageInstance(t liveTempl) instance {
+	param := ""
+	// A page without a state parameter has no state for an argument to name.
+	if p, err := t.stateParam(); err == nil {
+		param = p.Name
+	}
+	return newInstance("", param, "", "lv")
+}
+
+// nested returns the instance that a component call reaches from this one.
+func (inst instance) nested(c componentSlot, param string) (instance, error) {
+	state := c.state
+	if inst.state != "" {
+		replaced, err := gosrc.ReplaceIdent(c.state, inst.param, "("+inst.state+")")
+		if err != nil {
+			return instance{}, err
+		}
+		state = replaced
+	}
+	ids, ctx := inst.ids, inst.ctx
+	if c.id != "" {
+		ids = joinSegments(inst.ids, c.id)
+		ctx = fmt.Sprintf("%s.WithID(%q)", inst.ctx, c.id)
+	}
+	return newInstance(ids, param, state, ctx), nil
 }
 
 // inlinedEntry is a nested instance's handler, in the page's table under
 // the prefixed event name.
 type inlinedEntry struct {
-	name  string
-	steps []navStep
-	h     handlerBinding
+	name string
+	inst instance
+	h    handlerBinding
 }
 
-func newInlinedEntry(name string, steps []navStep, h handlerBinding) inlinedEntry {
-	return inlinedEntry{name: name, steps: steps, h: h}
+func newInlinedEntry(name string, inst instance, h handlerBinding) inlinedEntry {
+	return inlinedEntry{name: name, inst: inst, h: h}
 }
 
 // dispatchInliner lists what a page's table gets for its nested instances,
@@ -51,8 +81,8 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry
-	var expand func(t liveTempl, ids string, steps []navStep, chain []string)
-	expand = func(t liveTempl, ids string, steps []navStep, chain []string) {
+	var expand func(t liveTempl, from instance, chain []string)
+	expand = func(t liveTempl, from instance, chain []string) {
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates[c.callee]
 			if !ok || slices.Contains(chain, c.callee) {
@@ -66,19 +96,17 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			if err != nil {
 				continue
 			}
-			inner := ids
-			if c.id != "" {
-				inner = joinSegments(ids, c.id)
+			inst, err := from.nested(c, state.Name)
+			if err != nil {
+				continue
 			}
-			// The entries keep next, and a sibling's append must not overwrite it.
-			next := append(slices.Clone(steps), newNavStep(state.Name, c.state, c.id))
 			for _, h := range bindings {
-				list = append(list, newInlinedEntry(joinSegments(inner, h.event()), next, h))
+				list = append(list, newInlinedEntry(joinSegments(inst.ids, h.event()), inst, h))
 			}
-			expand(callee, inner, next, append(slices.Clone(chain), c.callee))
+			expand(callee, inst, append(slices.Clone(chain), c.callee))
 		}
 	}
-	expand(t, "", nil, []string{t.name})
+	expand(t, pageInstance(t), []string{t.name})
 	return list
 }
 

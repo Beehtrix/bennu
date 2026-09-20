@@ -318,6 +318,44 @@ func ParseSelector(expr string) (Selector, error) {
 	}
 }
 
+// ReplaceIdent replaces each use of an identifier in a Go expression written as text.
+func ReplaceIdent(expr, name, with string) (string, error) {
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", expr, err)
+	}
+	selected := map[*goast.Ident]bool{}
+	var uses []*goast.Ident
+	goast.Inspect(parsed, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.FuncLit, *goast.CompositeLit, *goast.StructType, *goast.InterfaceType, *goast.FuncType:
+			err = fmt.Errorf("%s: %s may have another meaning inside a literal", expr, name)
+			return false
+		case *goast.SelectorExpr:
+			selected[n.Sel] = true
+		case *goast.Ident:
+			if n.Name == name && !selected[n] {
+				uses = append(uses, n)
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	last := 0
+	for _, id := range uses {
+		at := fset.Position(id.Pos()).Offset
+		out.WriteString(expr[last:at])
+		out.WriteString(with)
+		last = at + len(name)
+	}
+	out.WriteString(expr[last:])
+	return out.String(), nil
+}
+
 // Import is an import declaration.
 type Import struct {
 	Path  string

@@ -139,15 +139,16 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 }
 
 // TestInliningNestsTwoLevels checks that an instance inside an instance gets its
-// entry under both ids, with the second step in a block of its own. Without it
-// livegen could leave out a second level, or write an entry that does not
-// compile when the two templates name their state parameters alike.
+// entry under both ids, with its state as an expression over the page's state.
+// Without it livegen could leave out a second level, or write an entry that
+// names the state parameter of the template in between, which the entry does not
+// declare.
 func TestInliningNestsTwoLevels(t *testing.T) {
 	out, err := livegen(t, "templ leaf(lv live.Ctx, c *L) {\n\t<b phx-click={ live.On(lv, c.Open) }>x</b>\n}\n\ntempl mid(lv live.Ctx, c *M) {\n\t<div>@leaf(lv.WithID(\"Inner\"), &c.Inner)</div>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@mid(lv.WithID(\"Left\"), &b.Left)</div>\n}")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\t{\n\t\t\t\tc := &c.Inner\n\t\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\t\treturn nil\n\t\t\t}\n\t\t},"
+	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\treturn nil\n\t\t},"
 	if !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}

@@ -1853,10 +1853,10 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), nil, state.Name, h)
+		g.generateDispatchEntry(h.event(), pageInstance(t), h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
+		g.generateDispatchEntry(in.name, in.inst, in.h)
 	}
 	//`	}
 	//`}
@@ -1868,9 +1868,9 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 An entry maps an event's name to a function that reads the method's parameters
 from the event and calls the method. The client sends strings, so =live.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
-the live page process. The steps are empty for the page's own handlers, and
-[[#dispatch-inlining][Dispatch inlining]] fills
-them for a nested instance's. For a handler on a form field, the entry calls
+the live page process. The instance is the page itself for the page's own
+handlers, and [[#dispatch-inlining][Dispatch inlining]] describes the instance
+of a nested one. For a handler on a form field, the entry calls
 the method on that field, after the fill [[#forms-generation][Forms]]
 describes.
 
@@ -1883,9 +1883,9 @@ error variable in the same block, so the names of both variables come from
 
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live_qudy.go
-// generateDispatchEntry writes the table's entry for one handler, on the
-// receiver or on the nested instance the steps lead to.
-func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv string, h handlerBinding) {
+// generateDispatchEntry writes the table's entry for a handler of the page
+// or of a nested instance.
+func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
@@ -1894,7 +1894,7 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	}
 	key := strconv.Quote(name)
 	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{"lv"}
+	args := []string{inst.ctx}
 	for _, p := range params {
 		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
@@ -1903,16 +1903,10 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		//`	}
 		args = append(args, local)
 	}
-	for i, s := range steps {
-		if i > 0 {
-			//`	{
-		}
-		//`	~s.param := ~s.state
-		if s.id != "" {
-			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
-		}
-		recv = s.param
+	if inst.state != "" {
+		//`	~inst.param := ~inst.state
 	}
+	recv := inst.param
 	target := ""
 	if h.fill != "" {
 		target = recv + "." + h.fill
@@ -1935,9 +1929,6 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	} else {
 		//`	~call
 		//`	return nil
-	}
-	for range max(len(steps)-1, 0) {
-		//`	}
 	}
 	//`},
 }
@@ -2826,40 +2817,80 @@ func (b *board) DispatchTable() live.DispatchTable {
 }
 #+end_src
 
-*** Steps and entries
+*** Instances and entries
 
-A =navStep= is a step from a state to the state of a nested instance: the name
-of the callee's state parameter, the state argument of the call, and the id.
-An entry's steps start at the page's state and end at the instance's state.
+An =instance= describes a nested instance from the page's entry: the ids on the
+way to it, its state as an expression over the page's state, and its ctx as an
+expression over =lv=. The page itself is an instance too, without ids and
+without a state expression, since the table's receiver is the page's state.
 
-An =inlinedEntry= is a handler with its full event name, its steps, and its
+A call's state argument names the state parameter of the template around the
+call. For a call in the page's own template that parameter is the table's
+receiver, so livegen writes the argument into the entry without a change,
+=&b.Left=. A call one level down passes =&c.Inner=, and the page's entry
+declares no =c=. So =nested= puts the outer instance's state in the place of
+that name, in parentheses, and the leaf's state becomes =&(&b.Left).Inner=.
+=ReplaceIdent=, from [[file:PKG.org::#gosrc][gosrc]], rejects an argument that
+holds a function literal, a composite literal or a type literal, and such a
+call gets no instance.
+
+An =inlinedEntry= is a handler with its full event name, its instance, and its
 handler binding from
 [[#dispatch-table][The event dispatch table]]. livegen
 lists a page's inlined entries as such values before it writes them.
 
-#+caption: The types behind an inlined entry, from generator/inline.go
+#+name: livegen-instance
 #+begin_src go :tangle no
-// navStep is a step from a state to a nested instance's state.
-type navStep struct {
-	param string
-	state string
-	id    string
+// instance is a nested instance as the page's dispatch entry reaches it.
+type instance struct {
+	ids   string // the ids on the way, joined as in an event name: Left/Inner
+	param string // the state parameter of the instance's template: c
+	state string // the state, as an expression over the page's state: &(&b.Left).Inner
+	ctx   string // the ctx, as an expression over lv: lv.WithID("Left").WithID("Inner")
 }
 
-func newNavStep(param, state, id string) navStep {
-	return navStep{param: param, state: state, id: id}
+func newInstance(ids, param, state, ctx string) instance {
+	return instance{ids: ids, param: param, state: state, ctx: ctx}
+}
+
+// pageInstance returns the page itself, whose state is the table's receiver.
+func pageInstance(t liveTempl) instance {
+	param := ""
+	// A page without a state parameter has no state for an argument to name.
+	if p, err := t.stateParam(); err == nil {
+		param = p.Name
+	}
+	return newInstance("", param, "", "lv")
+}
+
+// nested returns the instance that a component call reaches from this one.
+func (inst instance) nested(c componentSlot, param string) (instance, error) {
+	state := c.state
+	if inst.state != "" {
+		replaced, err := gosrc.ReplaceIdent(c.state, inst.param, "("+inst.state+")")
+		if err != nil {
+			return instance{}, err
+		}
+		state = replaced
+	}
+	ids, ctx := inst.ids, inst.ctx
+	if c.id != "" {
+		ids = joinSegments(inst.ids, c.id)
+		ctx = fmt.Sprintf("%s.WithID(%q)", inst.ctx, c.id)
+	}
+	return newInstance(ids, param, state, ctx), nil
 }
 
 // inlinedEntry is a nested instance's handler, in the page's table under
 // the prefixed event name.
 type inlinedEntry struct {
-	name  string
-	steps []navStep
-	h     handlerBinding
+	name string
+	inst instance
+	h    handlerBinding
 }
 
-func newInlinedEntry(name string, steps []navStep, h handlerBinding) inlinedEntry {
-	return inlinedEntry{name: name, steps: steps, h: h}
+func newInlinedEntry(name string, inst instance, h handlerBinding) inlinedEntry {
+	return inlinedEntry{name: name, inst: inst, h: h}
 }
 #+end_src
 
@@ -2875,9 +2906,8 @@ generator's =dispatchInliner=, which =run= builds from the package's =.templ=
 files and its Go types, so the generator itself never reads the package's
 templates. It gets the entries before it decides whether to write a table at
 all, so a page without handlers of its own still gets a table for its
-instances' handlers. It writes
-the page's own entries first, without steps, and the inlined entries after
-them.
+instances' handlers. It writes the page's own entries first, for the page
+itself as the instance, and the inlined entries after them.
 
 #+caption: generateDispatchTable, with the inlined entries after the page's own
 #+begin_src go :tangle no :noweb yes inline
@@ -2886,11 +2916,11 @@ them.
 
 *** Writing an entry
 
-An entry without steps is the page's own handler, as the counter's table has
-it: the receiver is the page's state, and the ctx goes to the method as it
+An entry for the page itself is the page's own handler, as the counter's table
+has it: the receiver is the page's state, and the ctx goes to the method as it
 came.
 
-#+caption: The counter's entry for Inc, without steps
+#+caption: The counter's entry for Inc, on the page's own state
 #+begin_src go :tangle no
 		"counter:Inc": func(lv live.Ctx, _ live.Event) error {
 			c.Inc(lv)
@@ -2898,11 +2928,11 @@ came.
 		},
 #+end_src
 
-The same handler on a nested instance gets one step. The step declares the
-instance under the callee's own parameter name, and the call goes to that
-local, with the ctx for the id:
+The same handler on a nested instance gets a local first. The entry declares
+the instance's state under the callee's own parameter name, and calls the
+handler on that local, with the ctx for the id:
 
-#+caption: The board's entry for the left cell's Inc, with one step
+#+caption: The board's entry for the left cell's Inc, with a local for the cell
 #+begin_src go :tangle no
 		"Left/cell:Inc": func(lv live.Ctx, _ live.Event) error {
 			c := &b.Left
@@ -2928,24 +2958,17 @@ func dispatch(lv Ctx, state any, e Event) error {
 }
 #+end_src
 
-=generateDispatchEntry= writes both kinds of entry, with empty steps for the
-page's own handlers. It reads the handler's parameters from the event first.
-Then, per step, it declares the step's state under the step's parameter
-name, adds =.WithID(id)= to the ctx argument, and makes the step's parameter
-name the receiver, so after the last step the receiver is the instance's
-local. The entry calls the method on that local, or on the local's form field.
+=generateDispatchEntry= writes both kinds of entry. An entry first reads the
+handler's parameters from the event. For a nested instance the entry then
+declares a local for the instance's state, under the parameter name of the
+instance's template, and that local is the receiver. For the page itself the
+receiver is the table's own. The entry calls the method on the receiver, or on
+the receiver's form field, and passes the instance's ctx.
 
-Go rejects a second short declaration of a name in one scope. In a nested
-block the declaration is new while the name on its right side is still the
-outer one, because a name's scope starts after its declaration.
-
-A callee may give its state parameter the same name as its caller's, and the
-entry would then declare =c= twice, =c := &b.Left= and =c := &c.Inner=. So
-every step after the first opens a block, closed after the call and its
-=return nil=.
-
-In the two-level case a page =p= calls =mid= under =Left=, and =mid= calls
-=leaf= under =Inner=. Both state parameters are named =c=.
+The entry for an instance below the first level declares no local for the
+instance in between. In the two-level case a page =p= calls =mid= under
+=Left=, and =mid= calls =leaf= under =Inner=. Both state parameters are named
+=c=. The leaf's argument, =&c.Inner=, means the =c= of =mid=.
 
 #+caption: Three templates: a page with a mid instance and a leaf inside it, where mid and leaf name their state parameters c
 #+begin_src go :tangle no
@@ -2962,24 +2985,21 @@ templ p(lv live.Ctx, b *B) {
 }
 #+end_src
 
-The page's entry for the leaf's handler declares =c= as =&b.Left=, opens a
-block, declares a new =c= as =&c.Inner=, and calls
+The page's entry for the leaf's handler declares =c= as =&(&b.Left).Inner=,
+the leaf's argument with the state of =mid= in the place of =c=. It calls
 =c.Open(lv.WithID("Left").WithID("Inner"))=, with the same ctx as the leaf
 gets from =WithID= at render.
 
 #+caption: The page's entry for the leaf's handler, as livegen writes it
 #+begin_src go :tangle no
 		"Left/Inner/L:Open": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Left
-			{
-				c := &c.Inner
-				c.Open(lv.WithID("Left").WithID("Inner"))
-				return nil
-			}
+			c := &(&b.Left).Inner
+			c.Open(lv.WithID("Left").WithID("Inner"))
+			return nil
 		},
 #+end_src
 
-#+caption: generateDispatchEntry, with a block per step after the first
+#+caption: generateDispatchEntry, with a local for a nested instance
 #+begin_src go :tangle no :noweb yes inline
 <<generate-dispatch-entry>>
 #+end_src
@@ -2987,13 +3007,13 @@ gets from =WithID= at render.
 *** Listing the entries
 
 The inliner's =entries= lists the entries for a template by going through its
-component calls, recursively. For a callee in the map it takes the callee's
-state parameter, gets the handlers through =collectHandlerBindings=, and adds
-an entry per handler, whose name is the ids so far and the handler's event
-name, and whose steps are the steps so far plus the step to
-this callee. Then it recurses into the callee's own calls, adding the call's
-id to the ids when the call has one, so a leaf under =Inner= under =Left= gets
-=Left/Inner/L:Open=, with two steps.
+component calls, recursively. For a callee among the package's templates it
+takes the callee's state parameter, gets the handlers through
+=collectHandlerBindings=, and calls =nested= on the instance of the template
+around the call. =nested= returns the instance for that call. =entries= adds
+an entry per handler, and the entry's name is the nested instance's ids and the
+handler's event name. Then it recurses into the callee's own calls from the
+nested instance, so a leaf under =Inner= under =Left= gets =Left/Inner/L:Open=.
 
 The chain is the templates on the path from the page to this call.
 =entries= skips a callee already on the chain, since that callee
@@ -3004,12 +3024,13 @@ board's two calls of =cellPanel= both get entries.
 which =stateParam= returns an error: a template without a parameter after the
 ctx, or with a parameter that is not a pointer to a type of this package. It
 skips a callee with handlers that fail the checks of =collectHandlerBindings=
-too.
+too, and a call whose state argument =nested= rejects.
 
 #+begin_src go :tangle generator/inline.go :exports none
 package generator
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -3021,29 +3042,8 @@ import (
 #+end_src
 
 #+name: livegen-inlined-entries
-#+begin_src go :tangle generator/inline.go
-// navStep is a step from a state to a nested instance's state.
-type navStep struct {
-	param string
-	state string
-	id    string
-}
-
-func newNavStep(param, state, id string) navStep {
-	return navStep{param: param, state: state, id: id}
-}
-
-// inlinedEntry is a nested instance's handler, in the page's table under
-// the prefixed event name.
-type inlinedEntry struct {
-	name  string
-	steps []navStep
-	h     handlerBinding
-}
-
-func newInlinedEntry(name string, steps []navStep, h handlerBinding) inlinedEntry {
-	return inlinedEntry{name: name, steps: steps, h: h}
-}
+#+begin_src go :tangle generator/inline.go :noweb yes inline
+<<livegen-instance>>
 
 // dispatchInliner lists what a page's table gets for its nested instances,
 // from the package's templates and types.
@@ -3061,8 +3061,8 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry
-	var expand func(t liveTempl, ids string, steps []navStep, chain []string)
-	expand = func(t liveTempl, ids string, steps []navStep, chain []string) {
+	var expand func(t liveTempl, from instance, chain []string)
+	expand = func(t liveTempl, from instance, chain []string) {
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates[c.callee]
 			if !ok || slices.Contains(chain, c.callee) {
@@ -3076,19 +3076,17 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			if err != nil {
 				continue
 			}
-			inner := ids
-			if c.id != "" {
-				inner = joinSegments(ids, c.id)
+			inst, err := from.nested(c, state.Name)
+			if err != nil {
+				continue
 			}
-			// The entries keep next, and a sibling's append must not overwrite it.
-			next := append(slices.Clone(steps), newNavStep(state.Name, c.state, c.id))
 			for _, h := range bindings {
-				list = append(list, newInlinedEntry(joinSegments(inner, h.event()), next, h))
+				list = append(list, newInlinedEntry(joinSegments(inst.ids, h.event()), inst, h))
 			}
-			expand(callee, inner, next, append(slices.Clone(chain), c.callee))
+			expand(callee, inst, append(slices.Clone(chain), c.callee))
 		}
 	}
-	expand(t, "", nil, []string{t.name})
+	expand(t, pageInstance(t), []string{t.name})
 	return list
 }
 #+end_src
@@ -3174,9 +3172,10 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 #+end_src
 
 TestInliningNestsTwoLevels checks that an instance inside an instance gets its
-entry under both ids, with the second step in a block of its own. Without it
-livegen could leave out a second level, or write an entry that does not
-compile when the two templates name their state parameters alike.
+entry under both ids, with its state as an expression over the page's state.
+Without it livegen could leave out a second level, or write an entry that
+names the state parameter of the template in between, which the entry does not
+declare.
 
 #+name: TestInliningNestsTwoLevels
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -3185,7 +3184,7 @@ func TestInliningNestsTwoLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\t{\n\t\t\t\tc := &c.Inner\n\t\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\t\treturn nil\n\t\t\t}\n\t\t},"
+	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\treturn nil\n\t\t},"
 	if !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}

@@ -74,10 +74,10 @@ func (%v %v) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
 `, state.Name, state.Type.Text)
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), nil, state.Name, h)
+		g.generateDispatchEntry(h.event(), pageInstance(t), h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
+		g.generateDispatchEntry(in.name, in.inst, in.h)
 	}
 	g.generate(`	}
 }
@@ -86,9 +86,9 @@ func (%v %v) DispatchTable() live.DispatchTable {
 	return nil
 }
 
-// generateDispatchEntry writes the table's entry for one handler, on the
-// receiver or on the nested instance the steps lead to.
-func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv string, h handlerBinding) {
+// generateDispatchEntry writes the table's entry for a handler of the page
+// or of a nested instance.
+func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
@@ -98,7 +98,7 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	key := strconv.Quote(name)
 	g.generate(`%v: func(lv live.Ctx, %v live.Event) error {
 `, key, event)
-	args := []string{"lv"}
+	args := []string{inst.ctx}
 	for _, p := range params {
 		local, attr := qudyGensym(p.Name), strconv.Quote(p.Name)
 		err_qd := qudyGensym("err")
@@ -109,18 +109,11 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 `, local, err_qd, p.Type.Text, event, attr, err_qd, err_qd)
 		args = append(args, local)
 	}
-	for i, s := range steps {
-		if i > 0 {
-			g.generate(`	{
-`)
-		}
+	if inst.state != "" {
 		g.generate(`	%v := %v
-`, s.param, s.state)
-		if s.id != "" {
-			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
-		}
-		recv = s.param
+`, inst.param, inst.state)
 	}
+	recv := inst.param
 	target := ""
 	if h.fill != "" {
 		target = recv + "." + h.fill
@@ -146,10 +139,6 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		g.generate(`	%v
 	return nil
 `, call)
-	}
-	for range max(len(steps)-1, 0) {
-		g.generate(`	}
-`)
 	}
 	g.generate(`},
 `)

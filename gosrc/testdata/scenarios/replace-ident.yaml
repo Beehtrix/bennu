@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    the operand of a selector
+  expr: |-
+    &c.Inner
+  expectedText: |-
+    &(&b.Left).Inner
+- description: |-
+    every use
+  expr: |-
+    c.Items[c.At]
+  expectedText: |-
+    (&b.Left).Items[(&b.Left).At]
+- description: |-
+    a field of that name stays
+  expr: |-
+    &c.c
+  expectedText: |-
+    &(&b.Left).c
+- description: |-
+    a longer identifier stays
+  expr: |-
+    &cc.Inner
+  expectedText: |-
+    &cc.Inner

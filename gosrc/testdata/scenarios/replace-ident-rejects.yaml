@@ -1,0 +1,20 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a function literal
+  expr: |-
+    func() *L { return &c.Inner }()
+  expectedError: |-
+    another meaning
+- description: |-
+    a composite literal
+  expr: |-
+    pick(T{c: 1})
+  expectedError: |-
+    another meaning
+- description: |-
+    text that is not an expression
+  expr: |-
+    &c.
+  expectedError: |-
+    expected selector

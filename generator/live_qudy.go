@@ -68,10 +68,10 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), nil, state.Name, h)
+		g.generateDispatchEntry(h.event(), pageInstance(t), h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.steps, state.Name, in.h)
+		g.generateDispatchEntry(in.name, in.inst, in.h)
 	}
 	//`	}
 	//`}
@@ -79,9 +79,9 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	return nil
 }
 
-// generateDispatchEntry writes the table's entry for one handler, on the
-// receiver or on the nested instance the steps lead to.
-func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv string, h handlerBinding) {
+// generateDispatchEntry writes the table's entry for a handler of the page
+// or of a nested instance.
+func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
@@ -90,7 +90,7 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	}
 	key := strconv.Quote(name)
 	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{"lv"}
+	args := []string{inst.ctx}
 	for _, p := range params {
 		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
@@ -99,16 +99,10 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 		//`	}
 		args = append(args, local)
 	}
-	for i, s := range steps {
-		if i > 0 {
-			//`	{
-		}
-		//`	~s.param := ~s.state
-		if s.id != "" {
-			args[0] += fmt.Sprintf(".WithID(%q)", s.id)
-		}
-		recv = s.param
+	if inst.state != "" {
+		//`	~inst.param := ~inst.state
 	}
+	recv := inst.param
 	target := ""
 	if h.fill != "" {
 		target = recv + "." + h.fill
@@ -131,9 +125,6 @@ func (g *liveGenerator) generateDispatchEntry(name string, steps []navStep, recv
 	} else {
 		//`	~call
 		//`	return nil
-	}
-	for range max(len(steps)-1, 0) {
-		//`	}
 	}
 	//`},
 }

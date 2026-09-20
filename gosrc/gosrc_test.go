@@ -3,9 +3,11 @@
 package gosrc_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 
 // TestParseType takes five spellings apart: a pointer, a qualified name, a
@@ -213,6 +215,44 @@ func TestParseSelector(t *testing.T) {
 	}
 	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
 		t.Fatal("a call operand was accepted")
+	}
+}
+
+// | description                  | expr          | expectedText                  |
+// |------------------------------+---------------+-------------------------------|
+// | the operand of a selector    | ~&c.Inner~      | ~&(&b.Left).Inner~              |
+// | every use                    | ~c.Items[c.At]~ | ~(&b.Left).Items[(&b.Left).At]~ |
+// | a field of that name stays   | ~&c.c~          | ~&(&b.Left).c~                  |
+// | a longer identifier stays    | ~&cc.Inner~     | ~&cc.Inner~                     |
+func TestReplaceIdent(t *testing.T) {
+	type testCase struct{ Description, Expr, ExpectedText string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.ExpectedText {
+				t.Errorf("ReplaceIdent(%s) = %s, want %s", c.Expr, got, c.ExpectedText)
+			}
+		})
+	}
+}
+
+// | description                     | expr                            | expectedError     |
+// |---------------------------------+---------------------------------+-------------------|
+// | a function literal              | ~func() *L { return &c.Inner }()~ | another meaning   |
+// | a composite literal             | ~pick(T{c: 1})~                   | another meaning   |
+// | text that is not an expression  | ~&c.~                             | expected selector |
+func TestReplaceIdentRejects(t *testing.T) {
+	type testCase struct{ Description, Expr, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			_, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("ReplaceIdent answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
 	}
 }
 

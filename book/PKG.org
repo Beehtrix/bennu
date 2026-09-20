@@ -37,9 +37,11 @@ import (
 package gosrc_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 #+end_src
 
@@ -750,6 +752,113 @@ func TestParseSelector(t *testing.T) {
 	}
 	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
 		t.Fatal("a call operand was accepted")
+	}
+}
+#+end_src
+
+An expression copied from a template names the template's parameters. livegen
+moves such an expression into a function that declares none of them, so it
+first puts another expression in the place of a parameter's name. A function
+literal, a composite literal or a type literal may give the same name another
+meaning, so =ReplaceIdent= rejects an expression with one of them.
+
+ReplaceIdent replaces each use of an identifier in a Go expression written as text.
+
+#+name: gosrc-replace-ident
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ReplaceIdent(expr, name, with string) (string, error) {
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", expr, err)
+	}
+	selected := map[*goast.Ident]bool{}
+	var uses []*goast.Ident
+	goast.Inspect(parsed, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.FuncLit, *goast.CompositeLit, *goast.StructType, *goast.InterfaceType, *goast.FuncType:
+			err = fmt.Errorf("%s: %s may have another meaning inside a literal", expr, name)
+			return false
+		case *goast.SelectorExpr:
+			selected[n.Sel] = true
+		case *goast.Ident:
+			if n.Name == name && !selected[n] {
+				uses = append(uses, n)
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	last := 0
+	for _, id := range uses {
+		at := fset.Position(id.Pos()).Offset
+		out.WriteString(expr[last:at])
+		out.WriteString(with)
+		last = at + len(name)
+	}
+	out.WriteString(expr[last:])
+	return out.String(), nil
+}
+#+end_src
+
+Each row of the table below replaces =c= with =(&b.Left)=. The third row fails
+for a replacement in the text alone, which would change the field named =c=
+too.
+
+#+name: gosrc-replace-ident-scenarios
+#+header: :tangle gosrc/testdata/scenarios/replace-ident.yaml
+#+caption: =TestReplaceIdent=
+| description                  | expr          | expectedText                  |
+|------------------------------+---------------+-------------------------------|
+| the operand of a selector    | ~&c.Inner~      | ~&(&b.Left).Inner~              |
+| every use                    | ~c.Items[c.At]~ | ~(&b.Left).Items[(&b.Left).At]~ |
+| a field of that name stays   | ~&c.c~          | ~&(&b.Left).c~                  |
+| a longer identifier stays    | ~&cc.Inner~     | ~&cc.Inner~                     |
+
+#+name: TestReplaceIdent
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
+func TestReplaceIdent(t *testing.T) {
+	type testCase struct{ Description, Expr, ExpectedText string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.ExpectedText {
+				t.Errorf("ReplaceIdent(%s) = %s, want %s", c.Expr, got, c.ExpectedText)
+			}
+		})
+	}
+}
+#+end_src
+
+The next test checks the rejections: an expression where =c= may have another
+meaning, and text that is not an expression.
+
+#+name: gosrc-replace-ident-rejects
+#+header: :tangle gosrc/testdata/scenarios/replace-ident-rejects.yaml
+#+caption: =TestReplaceIdentRejects=
+| description                     | expr                            | expectedError     |
+|---------------------------------+---------------------------------+-------------------|
+| a function literal              | ~func() *L { return &c.Inner }()~ | another meaning   |
+| a composite literal             | ~pick(T{c: 1})~                   | another meaning   |
+| text that is not an expression  | ~&c.~                             | expected selector |
+
+#+name: TestReplaceIdentRejects
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
+func TestReplaceIdentRejects(t *testing.T) {
+	type testCase struct{ Description, Expr, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			_, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("ReplaceIdent answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
 	}
 }
 #+end_src
