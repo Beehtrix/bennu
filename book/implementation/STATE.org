@@ -61,8 +61,8 @@ type Ctx struct {
 
 	connected bool
 
-	// id is the instance's ids from WithID, joined by slashes.
-	id string
+	// id is the instance id, built by WithID.
+	id *id
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -92,6 +92,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
+		id:         pageID(),
 	}
 }
 #+end_src
@@ -187,23 +188,78 @@ An id cannot contain a slash or a colon. Slashes separate nested ids;
 the event naming operations described later reserve the colon for a method
 name. This gives those operations an unambiguous instance path.
 
+A ctx keeps its instance id as an =id=, a list of segments that starts at the
+innermost one. Each element points to the id of the component around it, and
+=Plus= creates one element and changes none. Two instances nested in one
+component therefore share that component's id, and neither can change the
+other's. =Plus= is the only way to a longer id, and it rejects a segment with
+a slash or a colon, so no id holds one. =segments= takes the segments of the
+outer id first and appends its own. Its callers get the segments from the page
+inward, so none of them sees the order inside the list. =String= joins them by
+slashes.
+
+#+name: interp-id-imports
+#+begin_src go :tangle no :exports none
+package interpreter
+
+import (
+	"errors"
+	"strings"
+)
+#+end_src
+
+#+name: interp-id
+#+caption: interpreter/id.go
+#+begin_src go :tangle no
+// id is an instance id: the segments from WithID, innermost first.
+type id struct {
+	segment string
+	outer   *id
+}
+
+// pageID returns the id of the page itself.
+func pageID() *id { return nil }
+
+// Plus returns the id of the instance that segment names inside i's.
+func (i *id) Plus(segment string) (*id, error) {
+	if strings.ContainsAny(segment, "/:") {
+		return nil, errors.New("an id cannot contain a slash or a colon")
+	}
+	return &id{segment: segment, outer: i}, nil
+}
+
+// segments returns the id's segments, from the page inward.
+func (i *id) segments() []string {
+	if i == nil {
+		return nil
+	}
+	return append(i.outer.segments(), i.segment)
+}
+
+// String joins the id's segments by slashes.
+func (i *id) String() string {
+	return strings.Join(i.segments(), "/")
+}
+#+end_src
+
+=WithID= gets the nested instance's id from =Plus=, and =ID= returns the id as
+a string.
+
 #+name: ctx-with-id
 #+caption: interpreter/ctx.go
 #+begin_src go :tangle no
-// WithID is the ctx of a nested instance, with id behind the receiver's.
+// WithID returns the ctx of the nested instance that id names.
 func (c Ctx) WithID(id string) Ctx {
-	if strings.ContainsAny(id, "/:") {
-		panic(fmt.Sprintf("live: WithID(%q): an id cannot contain a slash or a colon", id))
+	nested, err := c.id.Plus(id)
+	if err != nil {
+		panic(fmt.Sprintf("live: WithID(%q): %v", id, err))
 	}
-	if c.id != "" {
-		id = c.id + "/" + id
-	}
-	c.id = id
+	c.id = nested
 	return c
 }
 
-// ID is the instance's place on the page, empty for the page itself.
-func (c Ctx) ID() string { return c.id }
+// ID returns the instance id, empty for the page itself.
+func (c Ctx) ID() string { return c.id.String() }
 #+end_src
 
 #+name: TestWithIDJoinsTheIDs
@@ -219,6 +275,21 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 	}
 	if page.ID() != "" || left.ID() != "Left" {
 		t.Fatalf("WithID changed its receiver: page %q, left %q", page.ID(), left.ID())
+	}
+}
+#+end_src
+
+#+name: TestWithIDKeepsSiblingsApart
+#+caption: interpreter/ctx_test.go
+#+begin_src go :tangle no
+// TestWithIDKeepsSiblingsApart checks two instances nested in one ctx keep
+// their own ids.
+func TestWithIDKeepsSiblingsApart(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	left := page.WithID("Left")
+	inner, other := left.WithID("Inner"), left.WithID("Other")
+	if inner.ID() != "Left/Inner" || other.ID() != "Left/Other" {
+		t.Fatalf("the siblings got %q and %q, want Left/Inner and Left/Other", inner.ID(), other.ID())
 	}
 }
 #+end_src

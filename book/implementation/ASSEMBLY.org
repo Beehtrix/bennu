@@ -58,6 +58,12 @@
 <<ctx-with-id>>
 #+end_src
 
+#+begin_src go :tangle interpreter/id.go :noweb yes :exports none
+<<interp-id-imports>>
+
+<<interp-id>>
+#+end_src
+
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
 <<hello-templ>>
 #+end_src
@@ -242,6 +248,8 @@
 <<TestPathValue>>
 
 <<TestWithIDJoinsTheIDs>>
+
+<<TestWithIDKeepsSiblingsApart>>
 
 <<TestWithIDRejectsASeparator>>
 #+end_src

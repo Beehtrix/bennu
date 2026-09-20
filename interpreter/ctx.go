@@ -26,8 +26,8 @@ type Ctx struct {
 
 	connected bool
 
-	// id is the instance's ids from WithID, joined by slashes.
-	id string
+	// id is the instance id, built by WithID.
+	id *id
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -57,6 +57,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
+		id:         pageID(),
 	}
 }
 
@@ -84,17 +85,15 @@ func matchPath(pattern, path string) map[string]string {
 	return values
 }
 
-// WithID is the ctx of a nested instance, with id behind the receiver's.
+// WithID returns the ctx of the nested instance that id names.
 func (c Ctx) WithID(id string) Ctx {
-	if strings.ContainsAny(id, "/:") {
-		panic(fmt.Sprintf("live: WithID(%q): an id cannot contain a slash or a colon", id))
+	nested, err := c.id.Plus(id)
+	if err != nil {
+		panic(fmt.Sprintf("live: WithID(%q): %v", id, err))
 	}
-	if c.id != "" {
-		id = c.id + "/" + id
-	}
-	c.id = id
+	c.id = nested
 	return c
 }
 
-// ID is the instance's place on the page, empty for the page itself.
-func (c Ctx) ID() string { return c.id }
+// ID returns the instance id, empty for the page itself.
+func (c Ctx) ID() string { return c.id.String() }

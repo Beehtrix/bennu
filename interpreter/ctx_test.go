@@ -39,6 +39,17 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 	}
 }
 
+// TestWithIDKeepsSiblingsApart checks two instances nested in one ctx keep
+// their own ids.
+func TestWithIDKeepsSiblingsApart(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	left := page.WithID("Left")
+	inner, other := left.WithID("Inner"), left.WithID("Other")
+	if inner.ID() != "Left/Inner" || other.ID() != "Left/Other" {
+		t.Fatalf("the siblings got %q and %q, want Left/Inner and Left/Other", inner.ID(), other.ID())
+	}
+}
+
 // TestWithIDRejectsASeparator checks an id with a slash panics, since the event
 // name could not be split back.
 func TestWithIDRejectsASeparator(t *testing.T) {
