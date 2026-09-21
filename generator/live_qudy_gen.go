@@ -74,10 +74,10 @@ func (%v %v) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
 `, state.Name, state.Type.Text)
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), pageInstance(t), h)
+		g.generateDispatchEntry(pageTarget(), state.Name, h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.inst, in.h)
+		g.generateDispatchEntry(in.target, in.local, in.h)
 	}
 	g.generate(`	}
 }
@@ -87,18 +87,22 @@ func (%v %v) DispatchTable() live.DispatchTable {
 }
 
 // generateDispatchEntry writes the table's entry for a handler of the page
-// or of a nested instance.
-func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
+// or of a nested instance, with recv as the handler's receiver.
+func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := strconv.Quote(name)
+	key := strconv.Quote(h.method.At(target.id).String())
 	g.generate(`%v: func(lv live.Ctx, %v live.Event) error {
 `, key, event)
-	args := []string{inst.ctx}
+	ctx := "lv"
+	for _, segment := range target.id.Segments() {
+		ctx += ".WithID(" + strconv.Quote(segment) + ")"
+	}
+	args := []string{ctx}
 	for _, p := range params {
 		local, attr := qudyGensym(p.Name), strconv.Quote(p.Name)
 		err_qd := qudyGensym("err")
@@ -109,14 +113,13 @@ func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h hand
 `, local, err_qd, p.Type.Text, event, attr, err_qd, err_qd)
 		args = append(args, local)
 	}
-	if inst.state != "" {
+	if target.state != "" {
 		g.generate(`	%v := %v
-`, inst.param, inst.state)
+`, recv, target.state)
 	}
-	recv := inst.param
-	target := ""
+	formField := ""
 	if h.fill != "" {
-		target = recv + "." + h.fill
+		formField = recv + "." + h.fill
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
 		g.generate(`	if %v := form.Decode(&%v, %v); %v != nil {
 		return %v
@@ -124,17 +127,17 @@ func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h hand
 	if %v := form.Validate(&%v); %v != nil {
 		return %v
 	}
-`, decodeErr, target, event, decodeErr, decodeErr, ruleErr, target, ruleErr, ruleErr)
+`, decodeErr, formField, event, decodeErr, decodeErr, ruleErr, formField, ruleErr, ruleErr)
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	call := fmt.Sprintf("%s.%s(%s)", recv, h.method, strings.Join(args, ", "))
-	if target != "" {
+	call := fmt.Sprintf("%s.%s(%s)", recv, h.method.Name, strings.Join(args, ", "))
+	if formField != "" {
 		g.generate(`	return form.Update(&%v, func() {
 		%v
 	})
-`, target, call)
+`, formField, call)
 	} else {
 		g.generate(`	%v
 	return nil

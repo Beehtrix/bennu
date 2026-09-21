@@ -58,7 +58,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
-		id:         component.PageID(),
+		id:         component.NoID(),
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 
@@ -125,11 +126,11 @@ func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 type componentSlot struct {
 	excerpt
 	callee string
-	id     string
+	id     component.ID
 	state  string
 }
 
-func newComponentSlot(callee, id, state string, args excerpt) componentSlot {
+func newComponentSlot(callee string, id component.ID, state string, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
 }
 

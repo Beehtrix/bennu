@@ -93,7 +93,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
-		id:         component.PageID(),
+		id:         component.NoID(),
 	}
 }
 #+end_src
@@ -203,10 +203,11 @@ A string becomes an id in one place. =NewID= takes the segments from the page
 inward, and it rejects an empty segment and one with a slash or a colon.
 =MustID= panics on the same segments, for an id that the program itself
 writes. =ParseID= splits a joined id at its slashes and passes the parts to
-=NewID=. No segment is empty, so the zero =ID= stands for the page, and
-=PageID= returns it. =Plus= takes two ids and cannot fail: the page's id
-changes nothing on either side, and any other right side goes on top of the
-left one segment by segment.
+=NewID=. No segment is empty, so the zero =ID= is the empty id, and =NoID=
+returns it. The empty id is the page's own, and it is also the id of a
+component call without =WithID=, which adds nothing to the id around it.
+=Plus= takes two ids and cannot fail: the empty id changes nothing on either
+side, and any other right side goes on top of the left one segment by segment.
 
 =Segments= takes the segments of the outer id first and appends its own. Its
 callers get the segments from the page inward, so none of them sees the order
@@ -226,18 +227,18 @@ import (
 #+name: component-id
 #+caption: component/id.go
 #+begin_src go :tangle no
-// ID is an instance id, innermost segment first. The zero ID is the page's.
+// ID is an instance id, innermost segment first. The zero ID is empty.
 type ID struct {
 	segment string
 	outer   *ID
 }
 
-// PageID returns the id of the page itself.
-func PageID() ID { return ID{} }
+// NoID returns the empty id, which is the page's own.
+func NoID() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.
 func NewID(segments ...string) (ID, error) {
-	id := PageID()
+	id := NoID()
 	for _, segment := range segments {
 		if err := checkPart("an id", segment); err != nil {
 			return ID{}, err
@@ -270,20 +271,20 @@ func MustID(segments ...string) ID {
 // ParseID returns the id that a slash-joined string names.
 func ParseID(joined string) (ID, error) {
 	if joined == "" {
-		return PageID(), nil
+		return NoID(), nil
 	}
 	return NewID(strings.Split(joined, "/")...)
 }
 
-// isPage reports whether id is the page's.
-func (id ID) isPage() bool { return id.segment == "" }
+// IsEmpty reports whether id has no segments.
+func (id ID) IsEmpty() bool { return id.segment == "" }
 
 // Plus returns the id of other nested inside id.
 func (id ID) Plus(other ID) ID {
-	if other.isPage() {
+	if other.IsEmpty() {
 		return id
 	}
-	if id.isPage() {
+	if id.IsEmpty() {
 		return other
 	}
 	outer := id
@@ -295,7 +296,7 @@ func (id ID) Plus(other ID) ID {
 
 // Segments returns the id's segments, from the page inward.
 func (id ID) Segments() []string {
-	if id.isPage() {
+	if id.IsEmpty() {
 		return nil
 	}
 	if id.outer == nil {
@@ -333,9 +334,9 @@ could drop all but the last segment of its right side.
 #+caption: =TestPlusNestsTheRightID=
 | description                        | left       | right        | expectedText      |
 |------------------------------------+------------+--------------+-------------------|
-| the page's id on both sides        |            |              |                   |
-| the page's id on the left          |            | ~Left~       | ~Left~            |
-| the page's id on the right         | ~Left~     |              | ~Left~            |
+| the empty id on both sides         |            |              |                   |
+| the empty id on the left           |            | ~Left~       | ~Left~            |
+| the empty id on the right          | ~Left~     |              | ~Left~            |
 | a nested id, parsed and joined     | ~Left/Inner~ |            | ~Left/Inner~      |
 | one segment on the right           | ~Left~     | ~Inner~      | ~Left/Inner~      |
 | several segments on the right      | ~Left~     | ~Inner/Leaf~ | ~Left/Inner/Leaf~ |

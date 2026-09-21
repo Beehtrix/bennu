@@ -1,7 +1,7 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - description: |-
-    the page's id on both sides
+    the empty id on both sides
   left: |-
 
   right: |-
@@ -9,7 +9,7 @@
   expectedText: |-
 
 - description: |-
-    the page's id on the left
+    the empty id on the left
   left: |-
 
   right: |-
@@ -17,7 +17,7 @@
   expectedText: |-
     Left
 - description: |-
-    the page's id on the right
+    the empty id on the right
   left: |-
     Left
   right: |-

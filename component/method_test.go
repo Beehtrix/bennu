@@ -24,6 +24,9 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 			if got := m.Key(); got != c.ExpectedKey {
 				t.Errorf("Key() = %q, want %q", got, c.ExpectedKey)
 			}
+			if got := m.At(component.NoID()).String(); got != c.ExpectedKey {
+				t.Errorf("without an id the method reads %q, want %q", got, c.ExpectedKey)
+			}
 			if got := m.String(); got != c.Name {
 				t.Errorf("String() = %q, want %q", got, c.Name)
 			}

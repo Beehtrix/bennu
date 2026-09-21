@@ -68,10 +68,10 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), pageInstance(t), h)
+		g.generateDispatchEntry(pageTarget(), state.Name, h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.inst, in.h)
+		g.generateDispatchEntry(in.target, in.local, in.h)
 	}
 	//`	}
 	//`}
@@ -80,17 +80,21 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 }
 
 // generateDispatchEntry writes the table's entry for a handler of the page
-// or of a nested instance.
-func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
+// or of a nested instance, with recv as the handler's receiver.
+func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
 		event = GENSYM("e")
 	}
-	key := strconv.Quote(name)
+	key := strconv.Quote(h.method.At(target.id).String())
 	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{inst.ctx}
+	ctx := "lv"
+	for _, segment := range target.id.Segments() {
+		ctx += ".WithID(" + strconv.Quote(segment) + ")"
+	}
+	args := []string{ctx}
 	for _, p := range params {
 		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
@@ -99,27 +103,26 @@ func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h hand
 		//`	}
 		args = append(args, local)
 	}
-	if inst.state != "" {
-		//`	~inst.param := ~inst.state
+	if target.state != "" {
+		//`	~recv := ~target.state
 	}
-	recv := inst.param
-	target := ""
+	formField := ""
 	if h.fill != "" {
-		target = recv + "." + h.fill
+		formField = recv + "." + h.fill
 		decodeErr, ruleErr := GENSYM("err"), GENSYM("err")
-		//`	if ~decodeErr := form.Decode(&~target, ~event); ~decodeErr != nil {
+		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
-		//`	if ~ruleErr := form.Validate(&~target); ~ruleErr != nil {
+		//`	if ~ruleErr := form.Validate(&~formField); ~ruleErr != nil {
 		//`		return ~ruleErr
 		//`	}
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	call := fmt.Sprintf("%s.%s(%s)", recv, h.method, strings.Join(args, ", "))
-	if target != "" {
-		//`	return form.Update(&~target, func() {
+	call := fmt.Sprintf("%s.%s(%s)", recv, h.method.Name, strings.Join(args, ", "))
+	if formField != "" {
+		//`	return form.Update(&~formField, func() {
 		//`		~call
 		//`	})
 	} else {

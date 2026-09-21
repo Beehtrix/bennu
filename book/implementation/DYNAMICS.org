@@ -185,7 +185,9 @@ is what =live.For= names. The type is the handler's receiver type. For a
 handler on a form field that is the field's type, and not the type of the
 component's state, so the type is no part of the =ID=. A =Method= is a receiver
 and a method name. Its =String= is the event name, and its =Key= is the name
-without the id, which is the key in the receiver's own dispatch table.
+without the id, which is the key in the receiver's own dispatch table. =At=
+moves a method under another id, which is how livegen turns a nested
+instance's handler into a key of the page's table.
 
 =ParseMethod= reads a name back. It cuts the name at the colon, takes the last
 part before the colon as the type, and passes the parts before that one to
@@ -221,7 +223,7 @@ func NewReceiver(id ID, typ string) (Receiver, error) {
 
 // String joins the id and the type by a slash.
 func (r Receiver) String() string {
-	if r.ID.isPage() {
+	if r.ID.IsEmpty() {
 		return r.Type
 	}
 	return r.ID.String() + "/" + r.Type
@@ -243,6 +245,11 @@ func NewMethod(recv Receiver, name string) (Method, error) {
 
 // Key returns the method's key in its receiver's own dispatch table.
 func (m Method) Key() string { return m.Type + ":" + m.Name }
+
+// At returns the same method of a receiver in the component with an id.
+func (m Method) At(id ID) Method {
+	return Method{Receiver: Receiver{ID: id, Type: m.Type}, Name: m.Name}
+}
 
 // String returns the event name.
 func (m Method) String() string { return m.Receiver.String() + ":" + m.Name }
@@ -312,6 +319,9 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 			}
 			if got := m.Key(); got != c.ExpectedKey {
 				t.Errorf("Key() = %q, want %q", got, c.ExpectedKey)
+			}
+			if got := m.At(component.NoID()).String(); got != c.ExpectedKey {
+				t.Errorf("without an id the method reads %q, want %q", got, c.ExpectedKey)
 			}
 			if got := m.String(); got != c.Name {
 				t.Errorf("String() = %q, want %q", got, c.Name)

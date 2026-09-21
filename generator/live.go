@@ -205,8 +205,8 @@ func placeDirectives(src []byte, livePath string) []byte {
 // targetName is the segment naming a call's instance: its id, or its
 // state's type.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
-	if c.id != "" {
-		return c.id, nil
+	if !c.id.IsEmpty() {
+		return c.id.String(), nil
 	}
 	callee, ok := g.inliner.templates[c.callee]
 	if !ok {

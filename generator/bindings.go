@@ -6,25 +6,25 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/read"
 )
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	typeName string
-	field    string
-	method   string
-	sig      gosrc.Signature
-	fill     string
+	method component.Method // the handler without an instance id, such as cell:Inc
+	field  string
+	sig    gosrc.Signature
+	fill   string
 }
 
-func newHandlerBinding(typeName, field, method string, sig gosrc.Signature, fill string) handlerBinding {
-	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig, fill: fill}
+func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, fill string) handlerBinding {
+	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
 }
 
-// event is the binding's event name, without instance ids.
-func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
+// event returns the binding's event name, without an instance id.
+func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
@@ -42,7 +42,15 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig, fill))
+		recv, err := component.NewReceiver(component.NoID(), typeName)
+		if err != nil {
+			return nil, err
+		}
+		method, err := component.NewMethod(recv, ref.method)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, newHandlerBinding(method, ref.field, sig, fill))
 	}
 	return list, nil
 }
@@ -67,7 +75,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 		for _, h := range bindings {
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.Type)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
 				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)

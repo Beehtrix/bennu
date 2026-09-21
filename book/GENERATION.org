@@ -691,6 +691,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
@@ -1738,6 +1739,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/read"
 )
@@ -1747,19 +1749,18 @@ import (
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	typeName string
-	field    string
-	method   string
-	sig      gosrc.Signature
-	fill     string
+	method component.Method // the handler without an instance id, such as cell:Inc
+	field  string
+	sig    gosrc.Signature
+	fill   string
 }
 
-func newHandlerBinding(typeName, field, method string, sig gosrc.Signature, fill string) handlerBinding {
-	return handlerBinding{typeName: typeName, field: field, method: method, sig: sig, fill: fill}
+func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, fill string) handlerBinding {
+	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
 }
 
-// event is the binding's event name, without instance ids.
-func (h handlerBinding) event() string { return h.typeName + ":" + h.method }
+// event returns the binding's event name, without an instance id.
+func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
@@ -1777,7 +1778,15 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, _ := typ.Method(ref.method)
-		list = append(list, newHandlerBinding(typeName, ref.field, ref.method, sig, fill))
+		recv, err := component.NewReceiver(component.NoID(), typeName)
+		if err != nil {
+			return nil, err
+		}
+		method, err := component.NewMethod(recv, ref.method)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, newHandlerBinding(method, ref.field, sig, fill))
 	}
 	return list, nil
 }
@@ -1805,7 +1814,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 		for _, h := range bindings {
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typeName)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.Type)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
 				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
@@ -1853,10 +1862,10 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, h := range bindings {
-		g.generateDispatchEntry(h.event(), pageInstance(t), h)
+		g.generateDispatchEntry(pageTarget(), state.Name, h)
 	}
 	for _, in := range inlined {
-		g.generateDispatchEntry(in.name, in.inst, in.h)
+		g.generateDispatchEntry(in.target, in.local, in.h)
 	}
 	//`	}
 	//`}
@@ -1868,9 +1877,9 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 An entry maps an event's name to a function that reads the method's parameters
 from the event and calls the method. The client sends strings, so =live.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
-the live page process. The instance is the page itself for the page's own
-handlers, and [[#dispatch-inlining][Dispatch inlining]] describes the instance
-of a nested one. For a handler on a form field, the entry calls
+the live page process. The dispatch target is the page itself for the page's
+own handlers, and [[#dispatch-inlining][Dispatch inlining]] describes the
+target of a nested instance's. For a handler on a form field, the entry calls
 the method on that field, after the fill [[#forms-generation][Forms]]
 describes.
 
@@ -1884,17 +1893,21 @@ error variable in the same block, so the names of both variables come from
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live_qudy.go
 // generateDispatchEntry writes the table's entry for a handler of the page
-// or of a nested instance.
-func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h handlerBinding) {
+// or of a nested instance, with recv as the handler's receiver.
+func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	qudyGensym := newScope().fresh
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
 		event = GENSYM("e")
 	}
-	key := strconv.Quote(name)
+	key := strconv.Quote(h.method.At(target.id).String())
 	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{inst.ctx}
+	ctx := "lv"
+	for _, segment := range target.id.Segments() {
+		ctx += ".WithID(" + strconv.Quote(segment) + ")"
+	}
+	args := []string{ctx}
 	for _, p := range params {
 		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
@@ -1903,27 +1916,26 @@ func (g *liveGenerator) generateDispatchEntry(name string, inst instance, h hand
 		//`	}
 		args = append(args, local)
 	}
-	if inst.state != "" {
-		//`	~inst.param := ~inst.state
+	if target.state != "" {
+		//`	~recv := ~target.state
 	}
-	recv := inst.param
-	target := ""
+	formField := ""
 	if h.fill != "" {
-		target = recv + "." + h.fill
+		formField = recv + "." + h.fill
 		decodeErr, ruleErr := GENSYM("err"), GENSYM("err")
-		//`	if ~decodeErr := form.Decode(&~target, ~event); ~decodeErr != nil {
+		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
-		//`	if ~ruleErr := form.Validate(&~target); ~ruleErr != nil {
+		//`	if ~ruleErr := form.Validate(&~formField); ~ruleErr != nil {
 		//`		return ~ruleErr
 		//`	}
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	call := fmt.Sprintf("%s.%s(%s)", recv, h.method, strings.Join(args, ", "))
-	if target != "" {
-		//`	return form.Update(&~target, func() {
+	call := fmt.Sprintf("%s.%s(%s)", recv, h.method.Name, strings.Join(args, ", "))
+	if formField != "" {
+		//`	return form.Update(&~formField, func() {
 		//`		~call
 		//`	})
 	} else {
@@ -2326,11 +2338,11 @@ file.
 type componentSlot struct {
 	excerpt
 	callee string
-	id     string
+	id     component.ID
 	state  string
 }
 
-func newComponentSlot(callee, id, state string, args excerpt) componentSlot {
+func newComponentSlot(callee string, id component.ID, state string, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
 }
 #+end_src
@@ -2389,6 +2401,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
@@ -2423,7 +2436,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
 	for _, prev := range componentSlots(mp.slots) {
-		if id != "" && prev.id == id {
+		if !id.IsEmpty() && prev.id.String() == id.String() {
 			return fmt.Errorf("@%s: the id %q is used twice", expr, id)
 		}
 	}
@@ -2435,24 +2448,20 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// componentID reads the literal id out of ctx.WithID("id"), or "" for the
-// ctx alone.
-func componentID(arg, ctx string) (string, error) {
+// componentID reads the literal id out of ctx.WithID("id"), or no id.
+func componentID(arg, ctx string) (component.ID, error) {
 	if strings.TrimSpace(arg) == ctx {
-		return "", nil
+		return component.NoID(), nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != ctx+".WithID" || len(call.Args) != 1 {
-		return "", fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
+		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {
-		return "", fmt.Errorf("want a literal id, got %s", call.Args[0])
+		return component.ID{}, fmt.Errorf("want a literal id, got %s", call.Args[0])
 	}
-	if strings.ContainsAny(id, "/:") {
-		return "", fmt.Errorf("an id cannot contain a slash or a colon: %q", id)
-	}
-	return id, nil
+	return component.NewID(id)
 }
 #+end_src
 
@@ -2545,8 +2554,8 @@ id, or the type of the callee's state.
 // targetName is the segment naming a call's instance: its id, or its
 // state's type.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
-	if c.id != "" {
-		return c.id, nil
+	if !c.id.IsEmpty() {
+		return c.id.String(), nil
 	}
 	callee, ok := g.inliner.templates[c.callee]
 	if !ok {
@@ -2817,80 +2826,70 @@ func (b *board) DispatchTable() live.DispatchTable {
 }
 #+end_src
 
-*** Instances and entries
+*** Dispatch targets and entries
 
-An =instance= describes a nested instance from the page's entry: the ids on the
-way to it, its state as an expression over the page's state, and its ctx as an
-expression over =lv=. The page itself is an instance too, without ids and
+A =dispatchTarget= is a dispatch target as livegen resolves it, when the walk
+would resolve it at run time: the instance id, and the state as an expression
+over the page's state. The page itself is a target too, with its own id and
 without a state expression, since the table's receiver is the page's state.
 
 A call's state argument names the state parameter of the template around the
 call. For a call in the page's own template that parameter is the table's
 receiver, so livegen writes the argument into the entry without a change,
 =&b.Left=. A call one level down passes =&c.Inner=, and the page's entry
-declares no =c=. So =nested= puts the outer instance's state in the place of
+declares no =c=. So =nested= puts the outer target's state in the place of
 that name, in parentheses, and the leaf's state becomes =&(&b.Left).Inner=.
 =ReplaceIdent=, from [[file:PKG.org::#gosrc][gosrc]], rejects an argument that
 holds a function literal, a composite literal or a type literal, and such a
-call gets no instance.
+call gets no target. The id of the nested target is the outer id plus the
+call's own, through =Plus= of the =component= package.
 
-An =inlinedEntry= is a handler with its full event name, its instance, and its
-handler binding from
-[[#dispatch-table][The event dispatch table]]. livegen
-lists a page's inlined entries as such values before it writes them.
+An =inlinedEntry= is a handler with its target, the name of the entry's local,
+and its handler binding from
+[[#dispatch-table][The event dispatch table]]. The local has the name of the
+callee's state parameter. livegen lists a page's inlined entries as such
+values before it writes them.
 
-#+name: livegen-instance
+#+name: livegen-dispatch-target
 #+begin_src go :tangle no
-// instance is a nested instance as the page's dispatch entry reaches it.
-type instance struct {
-	ids   string // the ids on the way, joined as in an event name: Left/Inner
-	param string // the state parameter of the instance's template: c
-	state string // the state, as an expression over the page's state: &(&b.Left).Inner
-	ctx   string // the ctx, as an expression over lv: lv.WithID("Left").WithID("Inner")
+// dispatchTarget is the state that a dispatch entry calls its handler on.
+type dispatchTarget struct {
+	id    component.ID // the instance id, empty for the page: Left/Inner
+	state string       // the state, as an expression over the page's state: &(&b.Left).Inner
 }
 
-func newInstance(ids, param, state, ctx string) instance {
-	return instance{ids: ids, param: param, state: state, ctx: ctx}
+func newDispatchTarget(id component.ID, state string) dispatchTarget {
+	return dispatchTarget{id: id, state: state}
 }
 
-// pageInstance returns the page itself, whose state is the table's receiver.
-func pageInstance(t liveTempl) instance {
-	param := ""
-	// A page without a state parameter has no state for an argument to name.
-	if p, err := t.stateParam(); err == nil {
-		param = p.Name
-	}
-	return newInstance("", param, "", "lv")
+// pageTarget returns the page itself, whose state is the table's receiver.
+func pageTarget() dispatchTarget {
+	return newDispatchTarget(component.NoID(), "")
 }
 
-// nested returns the instance that a component call reaches from this one.
-func (inst instance) nested(c componentSlot, param string) (instance, error) {
+// nested returns the target of a component call, where param names the outer state.
+func (d dispatchTarget) nested(c componentSlot, param string) (dispatchTarget, error) {
 	state := c.state
-	if inst.state != "" {
-		replaced, err := gosrc.ReplaceIdent(c.state, inst.param, "("+inst.state+")")
+	if d.state != "" {
+		replaced, err := gosrc.ReplaceIdent(c.state, param, "("+d.state+")")
 		if err != nil {
-			return instance{}, err
+			return dispatchTarget{}, err
 		}
 		state = replaced
 	}
-	ids, ctx := inst.ids, inst.ctx
-	if c.id != "" {
-		ids = joinSegments(inst.ids, c.id)
-		ctx = fmt.Sprintf("%s.WithID(%q)", inst.ctx, c.id)
-	}
-	return newInstance(ids, param, state, ctx), nil
+	return newDispatchTarget(d.id.Plus(c.id), state), nil
 }
 
 // inlinedEntry is a nested instance's handler, in the page's table under
 // the prefixed event name.
 type inlinedEntry struct {
-	name string
-	inst instance
-	h    handlerBinding
+	target dispatchTarget
+	local  string // the entry's local for the target's state: c
+	h      handlerBinding
 }
 
-func newInlinedEntry(name string, inst instance, h handlerBinding) inlinedEntry {
-	return inlinedEntry{name: name, inst: inst, h: h}
+func newInlinedEntry(target dispatchTarget, local string, h handlerBinding) inlinedEntry {
+	return inlinedEntry{target: target, local: local, h: h}
 }
 #+end_src
 
@@ -2906,8 +2905,8 @@ generator's =dispatchInliner=, which =run= builds from the package's =.templ=
 files and its Go types, so the generator itself never reads the package's
 templates. It gets the entries before it decides whether to write a table at
 all, so a page without handlers of its own still gets a table for its
-instances' handlers. It writes the page's own entries first, for the page
-itself as the instance, and the inlined entries after them.
+instances' handlers. It writes the page's own entries first, with the page
+itself as the target, and the inlined entries after them.
 
 #+caption: generateDispatchTable, with the inlined entries after the page's own
 #+begin_src go :tangle no :noweb yes inline
@@ -2963,7 +2962,8 @@ handler's parameters from the event. For a nested instance the entry then
 declares a local for the instance's state, under the parameter name of the
 instance's template, and that local is the receiver. For the page itself the
 receiver is the table's own. The entry calls the method on the receiver, or on
-the receiver's form field, and passes the instance's ctx.
+the receiver's form field. The ctx it passes is =lv= with a =WithID= call
+for each segment of the target's id.
 
 The entry for an instance below the first level declares no local for the
 instance in between. In the two-level case a page =p= calls =mid= under
@@ -3009,11 +3009,12 @@ gets from =WithID= at render.
 The inliner's =entries= lists the entries for a template by going through its
 component calls, recursively. For a callee among the package's templates it
 takes the callee's state parameter, gets the handlers through
-=collectHandlerBindings=, and calls =nested= on the instance of the template
-around the call. =nested= returns the instance for that call. =entries= adds
-an entry per handler, and the entry's name is the nested instance's ids and the
-handler's event name. Then it recurses into the callee's own calls from the
-nested instance, so a leaf under =Inner= under =Left= gets =Left/Inner/L:Open=.
+=collectHandlerBindings=, and calls =nested= on the target of the template
+around the call. =nested= returns the target for that call. =entries= adds an
+entry per handler, and =generateDispatchEntry= later takes its key from the
+handler's method at the target's id, through =At=. Then =entries= recurses
+into the callee's own calls from the nested target, so a leaf under =Inner=
+under =Left= gets =Left/Inner/L:Open=.
 
 The chain is the templates on the path from the page to this call.
 =entries= skips a callee already on the chain, since that callee
@@ -3030,20 +3031,20 @@ too, and a call whose state argument =nested= rejects.
 package generator
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
 
 #+name: livegen-inlined-entries
 #+begin_src go :tangle generator/inline.go :noweb yes inline
-<<livegen-instance>>
+<<livegen-dispatch-target>>
 
 // dispatchInliner lists what a page's table gets for its nested instances,
 // from the package's templates and types.
@@ -3061,8 +3062,13 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry
-	var expand func(t liveTempl, from instance, chain []string)
-	expand = func(t liveTempl, from instance, chain []string) {
+	var expand func(t liveTempl, from dispatchTarget, chain []string)
+	expand = func(t liveTempl, from dispatchTarget, chain []string) {
+		param := ""
+		// A page without a state parameter has no state for an argument to name.
+		if p, err := t.stateParam(); err == nil {
+			param = p.Name
+		}
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates[c.callee]
 			if !ok || slices.Contains(chain, c.callee) {
@@ -3076,17 +3082,17 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			if err != nil {
 				continue
 			}
-			inst, err := from.nested(c, state.Name)
+			target, err := from.nested(c, param)
 			if err != nil {
 				continue
 			}
 			for _, h := range bindings {
-				list = append(list, newInlinedEntry(joinSegments(inst.ids, h.event()), inst, h))
+				list = append(list, newInlinedEntry(target, state.Name, h))
 			}
-			expand(callee, inst, append(slices.Clone(chain), c.callee))
+			expand(callee, target, append(slices.Clone(chain), c.callee))
 		}
 	}
-	expand(t, pageInstance(t), []string{t.name})
+	expand(t, pageTarget(), []string{t.name})
 	return list
 }
 #+end_src
@@ -3110,14 +3116,6 @@ map as well.
 
 #+name: livegen-package-templates
 #+begin_src go :tangle generator/inline.go
-// joinSegments joins an event name's segments with a slash.
-func joinSegments(ids, segment string) string {
-	if ids == "" {
-		return segment
-	}
-	return ids + "/" + segment
-}
-
 // packageTemplates is the package's live templates, by name.
 func packageTemplates(dir string) map[string]liveTempl {
 	templates := map[string]liveTempl{}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 
@@ -40,7 +41,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
 	for _, prev := range componentSlots(mp.slots) {
-		if id != "" && prev.id == id {
+		if !id.IsEmpty() && prev.id.String() == id.String() {
 			return fmt.Errorf("@%s: the id %q is used twice", expr, id)
 		}
 	}
@@ -52,22 +53,18 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// componentID reads the literal id out of ctx.WithID("id"), or "" for the
-// ctx alone.
-func componentID(arg, ctx string) (string, error) {
+// componentID reads the literal id out of ctx.WithID("id"), or no id.
+func componentID(arg, ctx string) (component.ID, error) {
 	if strings.TrimSpace(arg) == ctx {
-		return "", nil
+		return component.NoID(), nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != ctx+".WithID" || len(call.Args) != 1 {
-		return "", fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
+		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {
-		return "", fmt.Errorf("want a literal id, got %s", call.Args[0])
+		return component.ID{}, fmt.Errorf("want a literal id, got %s", call.Args[0])
 	}
-	if strings.ContainsAny(id, "/:") {
-		return "", fmt.Errorf("an id cannot contain a slash or a colon: %q", id)
-	}
-	return id, nil
+	return component.NewID(id)
 }

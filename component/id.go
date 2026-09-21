@@ -8,18 +8,18 @@ import (
 	"strings"
 )
 
-// ID is an instance id, innermost segment first. The zero ID is the page's.
+// ID is an instance id, innermost segment first. The zero ID is empty.
 type ID struct {
 	segment string
 	outer   *ID
 }
 
-// PageID returns the id of the page itself.
-func PageID() ID { return ID{} }
+// NoID returns the empty id, which is the page's own.
+func NoID() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.
 func NewID(segments ...string) (ID, error) {
-	id := PageID()
+	id := NoID()
 	for _, segment := range segments {
 		if err := checkPart("an id", segment); err != nil {
 			return ID{}, err
@@ -52,20 +52,20 @@ func MustID(segments ...string) ID {
 // ParseID returns the id that a slash-joined string names.
 func ParseID(joined string) (ID, error) {
 	if joined == "" {
-		return PageID(), nil
+		return NoID(), nil
 	}
 	return NewID(strings.Split(joined, "/")...)
 }
 
-// isPage reports whether id is the page's.
-func (id ID) isPage() bool { return id.segment == "" }
+// IsEmpty reports whether id has no segments.
+func (id ID) IsEmpty() bool { return id.segment == "" }
 
 // Plus returns the id of other nested inside id.
 func (id ID) Plus(other ID) ID {
-	if other.isPage() {
+	if other.IsEmpty() {
 		return id
 	}
-	if id.isPage() {
+	if id.IsEmpty() {
 		return other
 	}
 	outer := id
@@ -77,7 +77,7 @@ func (id ID) Plus(other ID) ID {
 
 // Segments returns the id's segments, from the page inward.
 func (id ID) Segments() []string {
-	if id.isPage() {
+	if id.IsEmpty() {
 		return nil
 	}
 	if id.outer == nil {

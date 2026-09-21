@@ -23,7 +23,7 @@ func NewReceiver(id ID, typ string) (Receiver, error) {
 
 // String joins the id and the type by a slash.
 func (r Receiver) String() string {
-	if r.ID.isPage() {
+	if r.ID.IsEmpty() {
 		return r.Type
 	}
 	return r.ID.String() + "/" + r.Type
@@ -45,6 +45,11 @@ func NewMethod(recv Receiver, name string) (Method, error) {
 
 // Key returns the method's key in its receiver's own dispatch table.
 func (m Method) Key() string { return m.Type + ":" + m.Name }
+
+// At returns the same method of a receiver in the component with an id.
+func (m Method) At(id ID) Method {
+	return Method{Receiver: Receiver{ID: id, Type: m.Type}, Name: m.Name}
+}
 
 // String returns the event name.
 func (m Method) String() string { return m.Receiver.String() + ":" + m.Name }
