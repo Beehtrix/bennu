@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -59,7 +60,7 @@ func mountWalk(live.Ctx) (*walk, error) {
 }
 
 func walkComponent(lv live.Ctx, w *walk) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		walkPage(lv, w).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return walkPageTree(lv, w)

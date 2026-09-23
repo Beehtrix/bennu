@@ -2605,6 +2605,7 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -2626,7 +2627,7 @@ func mountBoard(live.Ctx) (*board, error) {
 }
 
 func boardComponent(lv live.Ctx, b *board) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		boardPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return boardPageTree(lv, b)
@@ -3251,6 +3252,7 @@ import (
 	"io"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -3303,7 +3305,7 @@ func mountWalk(live.Ctx) (*walk, error) {
 }
 
 func walkComponent(lv live.Ctx, w *walk) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		walkPage(lv, w).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return walkPageTree(lv, w)
@@ -3404,7 +3406,7 @@ func (b *inlinedBoard) DispatchTable() live.DispatchTable {
 }
 
 func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<p>board</p>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {

@@ -216,12 +216,13 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
 func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		thermostatPage(lv, t).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return thermostatPageTree(lv, t)
@@ -232,7 +233,7 @@ func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 #+end_src
 
 =thermostatPage= supplies the HTML renderer, and =thermostatPageTree= supplies
-the tree renderer. =MustComponent= unwraps the result of =NewComponent=,
+the tree renderer. =component.Must= unwraps the result of =component.New=,
 panicking if construction fails. The methods on =Thermostat= remain ordinary
 Go methods; generated dispatch code calls them when events arrive.
 

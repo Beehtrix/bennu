@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -12,7 +13,7 @@ import (
 type hello struct{}
 
 func helloComponent(lv live.Ctx, _ *hello) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		helloPage(lv).Render,
 		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
 	))

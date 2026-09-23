@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
@@ -53,7 +54,7 @@ func (s *signup) Save(lv live.Ctx) {
 func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
 
 func signupComponent(lv live.Ctx, s *signup) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		signupPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupPageTree(lv, s)
@@ -73,7 +74,7 @@ func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
 func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
 
 func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		signupOnSubmitPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupOnSubmitPageTree(lv, s)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/tree"
@@ -24,7 +25,7 @@ import (
 type greeting struct{}
 
 func greetingPage(live.Ctx, *greeting) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
@@ -663,7 +664,7 @@ func (b *pingBoard) DispatchTarget(id string) (any, bool) {
 }
 
 func pingBoardPage(live.Ctx, *pingBoard) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<p>board</p>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {
@@ -868,7 +869,7 @@ func (b *inlinedBoard) DispatchTable() live.DispatchTable {
 }
 
 func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
-	return live.MustComponent(live.NewComponent(func(ctx context.Context, w io.Writer) error {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<p>board</p>")
 		return err
 	}, func(context.Context) (*tree.Tree, error) {

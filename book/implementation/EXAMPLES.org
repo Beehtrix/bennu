@@ -50,6 +50,7 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -57,7 +58,7 @@ import (
 type hello struct{}
 
 func helloComponent(lv live.Ctx, _ *hello) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		helloPage(lv).Render,
 		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
 	))
@@ -288,6 +289,7 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -322,7 +324,7 @@ operation by pairing the generated renderers for the current state.
 #+caption: Pairing the counter renderers.
 #+begin_src go :tangle no
 func counterComponent(lv live.Ctx, c *counter) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		counterPage(lv, c).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return counterPageTree(lv, c)
@@ -610,6 +612,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
@@ -746,7 +749,7 @@ message red.
 func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
 
 func signupComponent(lv live.Ctx, s *signup) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		signupPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupPageTree(lv, s)
@@ -994,7 +997,7 @@ func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
 func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
 
 func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		signupOnSubmitPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupOnSubmitPageTree(lv, s)

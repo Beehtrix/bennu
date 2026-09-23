@@ -6,6 +6,7 @@ package fixtures
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -20,7 +21,7 @@ func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
 
 // ProbePage is the probe's component.
 func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
-	return live.MustComponent(live.NewComponent(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
 		return probePageTree(lv, p)
 	}))
 }
@@ -41,7 +42,7 @@ func (s *Setter) Set(lv live.Ctx, n int) {
 
 // SetterPage is the setter's component.
 func SetterPage(lv live.Ctx, s *Setter) live.Component {
-	return live.MustComponent(live.NewComponent(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
 		return setterPageTree(lv, s)
 	}))
 }
@@ -62,7 +63,7 @@ func (c *Clicker) Ping(lv live.Ctx) {
 
 // ClickerPage is the clicker's component.
 func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
-	return live.MustComponent(live.NewComponent(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
 		return clickerPageTree(lv, c)
 	}))
 }

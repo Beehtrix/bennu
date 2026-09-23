@@ -18,7 +18,7 @@
 <<counter-join-spec>>
 #+end_src
 
-#+begin_src go :tangle live/component.go :noweb yes :exports none
+#+begin_src go :tangle component/component.go :noweb yes :exports none
 <<source-live-component-go-1>>
 
 <<component-type>>
@@ -32,7 +32,7 @@
 <<component-render-tree>>
 #+end_src
 
-#+begin_src go :tangle live/component_test.go :noweb yes :exports none
+#+begin_src go :tangle component/component_test.go :noweb yes :exports none
 <<source-live-component-test-go-7>>
 
 <<TestNewRequiresCompleteComponent>>
@@ -42,6 +42,10 @@
 
 #+begin_src go :tangle live/app.go :noweb yes :exports none
 <<app-file>>
+#+end_src
+
+#+begin_src go :tangle live/component.go :noweb yes :exports none
+<<live-component>>
 #+end_src
 
 #+begin_src go :tangle live/ctx.go :noweb yes :exports none

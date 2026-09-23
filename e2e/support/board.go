@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -26,7 +27,7 @@ func mountBoard(live.Ctx) (*board, error) {
 }
 
 func boardComponent(lv live.Ctx, b *board) live.Component {
-	return live.MustComponent(live.NewComponent(
+	return component.Must(component.New(
 		boardPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return boardPageTree(lv, b)
