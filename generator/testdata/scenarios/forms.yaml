@@ -5,12 +5,12 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
   want: |-
-    "Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {
-    			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
-    				return err_g1
+    "Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+    			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+    				return err_qd2
     			}
-    			if err_g2 := form.Validate(&s.MyForm); err_g2 != nil {
-    				return err_g2
+    			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+    				return err_qd3
     			}
     			return form.Update(&s.MyForm, func() {
     				s.MyForm.Validate(lv)
@@ -21,13 +21,13 @@
   template: |-
     templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    "Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {
+    "Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
     			s := &b.Left
-    			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
-    				return err_g1
+    			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+    				return err_qd2
     			}
-    			if err_g2 := form.Validate(&s.MyForm); err_g2 != nil {
-    				return err_g2
+    			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+    				return err_qd3
     			}
     			return form.Update(&s.MyForm, func() {
     				s.MyForm.Validate(lv.WithID("Left"))
@@ -37,12 +37,12 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
   want: |-
-    "S:Save": func(lv live.Ctx, e_g1 live.Event) error {
-    			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
-    				return err_g1
+    "S:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+    			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+    				return err_qd2
     			}
-    			if err_g2 := form.Validate(&s.MyForm); err_g2 != nil {
-    				return err_g2
+    			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+    				return err_qd3
     			}
     			return form.Update(&s.MyForm, func() {
     				s.Save(lv)

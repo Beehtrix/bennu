@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -122,24 +121,6 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
 	return nil
-}
-
-// quoteAll writes statics as a Go string literal list.
-func quoteAll(statics []string) string {
-	quoted := make([]string, len(statics))
-	for i, s := range statics {
-		quoted[i] = strconv.Quote(s)
-	}
-	return strings.Join(quoted, ", ")
-}
-
-// paramList writes parameters the way a signature lists them.
-func paramList(params []gosrc.Param) string {
-	list := make([]string, len(params))
-	for i, p := range params {
-		list[i] = p.String()
-	}
-	return strings.Join(list, ", ")
 }
 
 // renderTreeFuncName is the tree rendering function's name for a template:

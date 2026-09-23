@@ -8,9 +8,9 @@ import (
 )
 
 func attrsPageTree(lv live.Ctx, class string, href string, checked bool) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>"})
-	t_g1.Set(0, tree.Text(/*line e2e/support/attrs.templ:8:13*/class/*line e2e/support/attrs_live.go:12:107*/))
-	t_g1.Set(1, tree.Text(live.URL(/*line e2e/support/attrs.templ:8:28*/href/*line e2e/support/attrs_live.go:13:115*/)))
-	t_g1.Set(2, tree.If(/*line e2e/support/attrs.templ:9:20*/checked/*line e2e/support/attrs_live.go:14:107*/, " checked"))
-	return t_g1, nil
+	t_qd1 := tree.New([]string{"<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>"})
+	t_qd1.Set(0, tree.Text(/*line e2e/support/attrs.templ:8:13*/class/*line e2e/support/attrs_live.go:12:108*/))
+	t_qd1.Set(1, tree.Text(live.URL(/*line e2e/support/attrs.templ:8:28*/href/*line e2e/support/attrs_live.go:13:116*/)))
+	t_qd1.Set(2, tree.If(/*line e2e/support/attrs.templ:9:20*/checked/*line e2e/support/attrs_live.go:14:108*/, " checked"))
+	return t_qd1, nil
 }

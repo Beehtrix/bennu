@@ -4,49 +4,76 @@
 
 //go:build !qudy || generate
 
+//line slots_qudy.go:5
 package generator
 
-import "strconv"
+import "fmt"
 
 // setValue writes the statement that sets slot i to a value.
+//
+//line slots_qudy.go:10
 func setValue(g *liveGenerator, tree string, i int, v value) {
-	g.generate(`%v.Set(%v, `, tree, i)
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:11
+	qudyOut(`%v.Set(%v, `, tree, i)
+//line slots_qudy.go:12
 	v.write(g)
-	g.generate(`)
+//line slots_qudy.go:12
+	qudyOut(`)
 `)
+//line slots_qudy.go:14
 }
 
 func (s textSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:17
 	text := g.marked(s.excerpt)
-	g.generate(`tree.Text(%v)`, text)
+//line slots_qudy.go:18
+	qudyOut(`tree.Text(%v)`, text)
+//line slots_qudy.go:19
 }
 
 func (s argSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:22
 	arg := g.marked(s.excerpt)
-	g.generate(`tree.Text(live.Arg[%v](%v))`, s.typ.Text, arg)
+//line slots_qudy.go:23
+	qudyOut(`tree.Text(live.Arg[%v](%v))`, s.typ.Text, arg)
+//line slots_qudy.go:24
 }
 
 func (s urlSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:27
 	url := g.marked(s.excerpt)
-	g.generate(`tree.Text(live.URL(%v))`, url)
+//line slots_qudy.go:28
+	qudyOut(`tree.Text(live.URL(%v))`, url)
+//line slots_qudy.go:29
 }
 
 func (s boolAttrSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:32
 	cond := g.marked(s.excerpt)
-	attr := strconv.Quote(" " + s.name)
-	g.generate(`tree.If(%v, %v)`, cond, attr)
+	attr := " " + s.name
+//line slots_qudy.go:34
+	qudyOut(`tree.If(%v, %q)`, cond, fmt.Sprint(attr))
+//line slots_qudy.go:35
 }
 
-func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	qudyGensym := sc.fresh
+func (s componentSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:38
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	child_qd := qudyGensym("child")
 	err_qd := qudyGensym("err")
-	g.generate(`%v, %v := %v(%v)
+//line slots_qudy.go:40
+	qudyOut(`%v, %v := %v(%v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, child_qd, err_qd, renderTree, args, err_qd, err_qd, tree, i, child_qd)
+`, /*line slots_qudy.go:40*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:41*/, err_qd /*line slots_qudy.go:42*/, err_qd /*line slots_qudy.go:44*/, tree, i, child_qd)
+//line slots_qudy.go:45
 }

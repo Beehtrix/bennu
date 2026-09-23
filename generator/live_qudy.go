@@ -4,13 +4,13 @@
 
 package generator
 
-//go:generate qudy -emit g.generate -o live_qudy_gen.go live_qudy.go
+//go:generate qudy -runtime -emit g.generate -o live_qudy_gen.go live_qudy.go
 
 import (
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
+
+	"github.com/bilus/live-templ/component"
 )
 
 // generateHeader writes the package clause and the imports.
@@ -21,8 +21,7 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 	//`
 	//`import (
 	for _, p := range imports {
-		path := strconv.Quote(p)
-		//`	~path
+		//`	~"p
 	}
 	//`)
 	//`
@@ -34,14 +33,13 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	if err != nil {
 		return err
 	}
-	sc := newScope()
-	local := sc.fresh("t")
-	name, params := renderTreeFuncName(t.name), paramList(t.params)
-	statics := quoteAll(t.statics)
-	//`func ~name(~params) (*tree.Tree, error) {
-	//`	~local := tree.New([]string{~statics})
+	defer qudyScope()()
+	local := qudyGensym("t")
+	name := renderTreeFuncName(t.name)
+	//`func ~name(~@t.params) (*tree.Tree, error) {
+	//`	~local := tree.New([]string{~@"t.statics})
 	for i, s := range slots {
-		s.set(g, sc, local, i)
+		s.set(g, local, i)
 	}
 	//`	return ~local, nil
 	//`}
@@ -79,25 +77,30 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	return nil
 }
 
-// generateDispatchEntry writes the table's entry for a handler of the page
-// or of a nested instance, with recv as the handler's receiver.
+// nestedCtx returns the ctx of the component with id, over ctx.
+func (g *liveGenerator) nestedCtx(ctx string, id component.ID) string {
+	return qudyCapture(func() {
+		//`~ctx\
+		for _, segment := range id.Segments() {
+			//`.WithID(~"segment)\
+		}
+	})
+}
+
+// generateDispatchEntry writes the table's entry for a handler, called on recv.
 func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
-	qudyGensym := newScope().fresh
+	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
-		event = GENSYM("e")
+		event = qudyGensym("e")
 	}
-	key := strconv.Quote(h.method.At(target.id).String())
-	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	ctx := "lv"
-	for _, segment := range target.id.Segments() {
-		ctx += ".WithID(" + strconv.Quote(segment) + ")"
-	}
-	args := []string{ctx}
+	key := h.method.At(target.id)
+	//`~"key: func(lv live.Ctx, ~event live.Event) error {
+	args := []string{g.nestedCtx("lv", target.id)}
 	for _, p := range params {
-		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
-		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
+		local := qudyGensym(p.Name)
+		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)
 		//`	if err# != nil {
 		//`		return err#
 		//`	}
@@ -109,7 +112,7 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	formField := ""
 	if h.fill != "" {
 		formField = recv + "." + h.fill
-		decodeErr, ruleErr := GENSYM("err"), GENSYM("err")
+		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
 		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
@@ -120,13 +123,12 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	call := fmt.Sprintf("%s.%s(%s)", recv, h.method.Name, strings.Join(args, ", "))
 	if formField != "" {
 		//`	return form.Update(&~formField, func() {
-		//`		~call
+		//`		~recv.~h.method.Name(~@args)
 		//`	})
 	} else {
-		//`	~call
+		//`	~recv.~h.method.Name(~@args)
 		//`	return nil
 	}
 	//`},
@@ -156,8 +158,7 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
 	for i, c := range calls {
-		id := strconv.Quote(names[i])
-		//`	case ~id:
+		//`	case ~"{names[i]}:
 		//`		return ~c.state, true
 	}
 	//`	}

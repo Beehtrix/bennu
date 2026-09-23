@@ -23,13 +23,13 @@
   template: |-
     templ p(lv live.Ctx) { <h1>{ s }</h1> }
   want: |-
-    t_g1.Set(0, tree.Text(s))
+    t_qd1.Set(0, tree.Text(s))
 - name: |-
     a parameter named t
   template: |-
     templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }
   want: |-
-    t_g1 := tree.New
+    t_qd1 := tree.New
 - name: |-
     slot splits the statics
   template: |-
@@ -111,11 +111,11 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    child_g1, err_g1 := childTree(lv.WithID("Left"), &b.Left)
-    	if err_g1 != nil {
-    		return nil, err_g1
+    child_qd2, err_qd3 := childTree(lv.WithID("Left"), &b.Left)
+    	if err_qd3 != nil {
+    		return nil, err_qd3
     	}
-    	t_g1.Set(0, child_g1)
+    	t_qd1.Set(0, child_qd2)
 - name: |-
     a component call passes its other arguments along
   template: |-
@@ -151,7 +151,7 @@
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
-    child_g1, err_g1 := childTree(lv, &b.Left)
+    child_qd2, err_qd3 := childTree(lv, &b.Left)
 - name: |-
     a callee's type named by a call without WithID
   template: |-

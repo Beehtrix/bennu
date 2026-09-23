@@ -4,9 +4,7 @@
 
 package generator
 
-//go:generate qudy -emit g.generate -o slots_qudy_gen.go slots_qudy.go
-
-import "strconv"
+//go:generate qudy -runtime -emit g.generate -o slots_qudy_gen.go slots_qudy.go
 
 // setValue writes the statement that sets slot i to a value.
 func setValue(g *liveGenerator, tree string, i int, v value) {
@@ -32,12 +30,11 @@ func (s urlSlot) write(g *liveGenerator) {
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	cond := g.marked(s.excerpt)
-	attr := strconv.Quote(" " + s.name)
-	//`tree.If(~cond, ~attr)\
+	attr := " " + s.name
+	//`tree.If(~cond, ~"attr)\
 }
 
-func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	qudyGensym := sc.fresh
+func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	//`child#, err# := ~renderTree(~args)

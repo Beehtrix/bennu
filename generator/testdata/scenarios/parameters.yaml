@@ -7,7 +7,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }
   want: |-
-    n_g1, err_g1 := live.Param[int](e_g1, "n")
+    n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
 - name: |-
     the entry passes the bound value
   state: |-
@@ -15,7 +15,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }
   want: |-
-    c.Add(lv, n_g1)
+    c.Add(lv, n_qd2)
 - name: |-
     the attribute may come first
   state: |-
@@ -23,7 +23,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-value-n="5" phx-click={ live.On(lv, c.Add) }>hi</b> }
   want: |-
-    c.Add(lv, n_g1)
+    c.Add(lv, n_qd2)
 - name: |-
     two parameters bind in order
   state: |-
@@ -31,7 +31,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }
   want: |-
-    c.Move(lv, x_g1, y_g1)
+    c.Move(lv, x_qd2, y_qd4)
 - name: |-
     two handlers on one element share its values
   state: |-
@@ -39,7 +39,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }
   want: |-
-    c.Key(lv, k_g1)
+    c.Key(lv, k_qd2)
 - name: |-
     a handler without parameters ignores the event
   state: |-

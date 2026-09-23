@@ -8,13 +8,13 @@ import (
 )
 
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<div id=\"walk\">", "</div>"})
-	child_g1, err_g1 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:12:138*/)
-	if err_g1 != nil {
-		return nil, err_g1
+	t_qd1 := tree.New([]string{"<div id=\"walk\">", "</div>"})
+	child_qd2, err_qd3 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:12:140*/)
+	if err_qd3 != nil {
+		return nil, err_qd3
 	}
-	t_g1.Set(0, child_g1)
-	return t_g1, nil
+	t_qd1.Set(0, child_qd2)
+	return t_qd1, nil
 }
 
 // DispatchTarget is the nested instance an id names, for the dispatch walk.

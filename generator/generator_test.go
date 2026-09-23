@@ -57,9 +57,9 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			fmt.Fprintf(&want, "\tt_g1 := tree.New([]string{%s})\n", quoted(tc.statics))
+			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", quoted(tc.statics))
 			for i, expr := range tc.slots {
-				fmt.Fprintf(&want, "\tt_g1.Set(%d, tree.Text(%s))\n", i, expr)
+				fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
 			}
 			if !strings.Contains(withoutDirectives(out), want.String()) {
 				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())

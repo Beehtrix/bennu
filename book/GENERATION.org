@@ -53,8 +53,8 @@ import (
 )
 
 func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<h1>Hello, world!</h1>"})
-	return t_g1, nil
+	t_qd1 := tree.New([]string{"<h1>Hello, world!</h1>"})
+	return t_qd1, nil
 }
 #+end_src
 
@@ -339,7 +339,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -376,15 +375,21 @@ calls =generate= with a format string of its own. A qudy template is a Go
 file. A comment there that opens with a backtick is an output line: a line of
 the generated file, written the way it looks in that file. In an output line,
 =~name= inserts the value of a Go variable, and =name#= inserts a gensym, a
-generated name for a local of the generated function. The rest of the emitter
-is ordinary Go. It runs in livegen, and it computes the values for the output
-lines.
+generated name for a local of the generated function. =~"name= inserts the
+value as a Go string literal, and =~@names= splices a slice, with a comma
+between its elements. The two combine: =~@"names= writes a list of string
+literals. The rest of the emitter is ordinary Go. It runs in livegen, and it
+computes the values for the output lines.
 
 The qudy templates of a Go file are in a second file beside it. The second
 file has =_qudy= in its name: =slots_qudy.go= has the qudy templates of
 =slots.go=. The qudy command compiles =slots_qudy.go= into
 =slots_qudy_gen.go=, where each run of output lines is a call to =generate=.
-The repository includes =slots_qudy_gen.go=, so building livegen needs no qudy.
+With =-runtime= the command also writes =qudy_runtime.go=, a file that every
+qudy template of the package shares. It declares =qudyCapture=, which runs a
+function and returns its output lines as a string, so an emitter can write a
+piece of an expression and another emitter can insert it by name. The
+repository includes both generated files, so building livegen needs no qudy.
 
 =slots_qudy.go= starts with a build constraint, and its =//go:generate=
 directive follows the package clause. A normal build sets neither the =qudy=
@@ -401,11 +406,7 @@ of =slots_qudy_gen.go=, so =go generate= runs the directive once.
 
 package generator
 
-//go:generate qudy -emit g.generate -o slots_qudy_gen.go slots_qudy.go
-#+end_src
-
-#+begin_src go :tangle generator/slots_qudy.go :exports none
-import "strconv"
+//go:generate qudy -runtime -emit g.generate -o slots_qudy_gen.go slots_qudy.go
 #+end_src
 
 =live_qudy.go= has the qudy templates of =live.go= and starts the same way.
@@ -415,13 +416,13 @@ import "strconv"
 
 package generator
 
-//go:generate qudy -emit g.generate -o live_qudy_gen.go live_qudy.go
+//go:generate qudy -runtime -emit g.generate -o live_qudy_gen.go live_qudy.go
 
 import (
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
+
+	"github.com/bilus/live-templ/component"
 )
 #+end_src
 
@@ -488,8 +489,7 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 	//`
 	//`import (
 	for _, p := range imports {
-		path := strconv.Quote(p)
-		//`	~path
+		//`	~"p
 	}
 	//`)
 	//`
@@ -585,14 +585,13 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	if err != nil {
 		return err
 	}
-	sc := newScope()
-	local := sc.fresh("t")
-	name, params := renderTreeFuncName(t.name), paramList(t.params)
-	statics := quoteAll(t.statics)
-	//`func ~name(~params) (*tree.Tree, error) {
-	//`	~local := tree.New([]string{~statics})
+	defer qudyScope()()
+	local := qudyGensym("t")
+	name := renderTreeFuncName(t.name)
+	//`func ~name(~@t.params) (*tree.Tree, error) {
+	//`	~local := tree.New([]string{~@"t.statics})
 	for i, s := range slots {
-		s.set(g, sc, local, i)
+		s.set(g, local, i)
 	}
 	//`	return ~local, nil
 	//`}
@@ -601,31 +600,11 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 }
 #+end_src
 
-=quoteAll= writes statics as a list of string literals in valid Go syntax.
-
-#+begin_src go :tangle generator/live.go
-// quoteAll writes statics as a Go string literal list.
-func quoteAll(statics []string) string {
-	quoted := make([]string, len(statics))
-	for i, s := range statics {
-		quoted[i] = strconv.Quote(s)
-	}
-	return strings.Join(quoted, ", ")
-}
-#+end_src
-
-=paramList= writes parameters the way a signature lists them.
-
-#+begin_src go :tangle generator/live.go
-// paramList writes parameters the way a signature lists them.
-func paramList(params []gosrc.Param) string {
-	list := make([]string, len(params))
-	for i, p := range params {
-		list[i] = p.String()
-	}
-	return strings.Join(list, ", ")
-}
-#+end_src
+The output lines above splice two lists. =~@"t.statics= writes the statics as
+string literals with a comma between them. =~@t.params= does the same for the
+parameters, without the quotes: a =gosrc.Param= has a =String= method, which
+returns the parameter the way a signature lists it, and qudy writes a value
+with such a method through it.
 
 The generated tree rendering functions are named based on the original template
 name. For example, =helloPage= becomes =helloPageTree=.
@@ -720,7 +699,7 @@ func (f excerpt) source() excerpt { return f }
 // the tree rendering function, and comes from a excerpt of the template.
 type slot interface {
 	source() excerpt
-	set(g *liveGenerator, sc *gensym, tree string, i int)
+	set(g *liveGenerator, tree string, i int)
 }
 
 // value is a slot whose Go expression writes itself.
@@ -731,7 +710,7 @@ type textSlot struct{ excerpt }
 
 func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
-func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s textSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
@@ -742,14 +721,14 @@ type argSlot struct {
 
 func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
-func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s argSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // urlSlot renders a URL attribute's value through templ's sanitizer.
 type urlSlot struct{ excerpt }
 
 func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
-func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s urlSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
@@ -762,7 +741,7 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 	return boolAttrSlot{excerpt: f, name: name}
 }
 
-func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
@@ -807,8 +786,8 @@ func (s urlSlot) write(g *liveGenerator) {
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	cond := g.marked(s.excerpt)
-	attr := strconv.Quote(" " + s.name)
-	//`tree.If(~cond, ~attr)\
+	attr := " " + s.name
+	//`tree.If(~cond, ~"attr)\
 }
 #+end_src
 
@@ -1395,9 +1374,9 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			fmt.Fprintf(&want, "\tt_g1 := tree.New([]string{%s})\n", quoted(tc.statics))
+			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", quoted(tc.statics))
 			for i, expr := range tc.slots {
-				fmt.Fprintf(&want, "\tt_g1.Set(%d, tree.Text(%s))\n", i, expr)
+				fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
 			}
 			if !strings.Contains(withoutDirectives(out), want.String()) {
 				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())
@@ -1422,8 +1401,8 @@ file with two templates puts them on one line.
 | one element                                            | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"<h1>hi</h1>"~                                                                                                                                                                         |
 | nested elements                                        | ~templ p(lv live.Ctx) { <div><b>hi</b></div> }~                                                                                                              | ~"<div><b>hi</b></div>"~                                                                                                                                                                |
 | constant attribute                                     | ~templ p(lv live.Ctx) { <div id="x">hi</div> }~                                                                                                              | ~"<div id=\"x\">hi</div>"~                                                                                                                                                              |
-| one slot                                               | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~t_g1.Set(0, tree.Text(s))~                                                                                                                                                             |
-| a parameter named t                                    | ~templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }~                                                                                                            | ~t_g1 := tree.New~                                                                                                                                                                      |
+| one slot                                               | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~t_qd1.Set(0, tree.Text(s))~                                                                                                                                                             |
+| a parameter named t                                    | ~templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }~                                                                                                            | ~t_qd1 := tree.New~                                                                                                                                                                      |
 | slot splits the statics                                | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~[]string{"<h1>", "</h1>"}~                                                                                                                                                             |
 | parameters reach the signature                         | ~templ p(lv live.Ctx, n int) { <h1>{ n }</h1> }~                                                                                                             | ~func pTree(lv live.Ctx, n int)~                                                                                                                                                        |
 | the imports the signature names                        | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"github.com/bilus/live-templ/live"~                                                                                                                                                    |
@@ -1436,11 +1415,11 @@ file with two templates puts them on one line.
 | a URL attribute goes through the sanitizer             | ~templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }~                                                                                                     | ~tree.Text(live.URL(u))~                                                                                                                                                                |
 | a boolean attribute comes and goes with its expression | ~templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }~                                                                                                   | ~tree.If(b, " checked")~                                                                                                                                                                |
 | a constant boolean attribute                           | ~templ p(lv live.Ctx) { <input checked/> }~                                                                                                                  | ~"<input checked>"~                                                                                                                                                                     |
-| a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | ~child_g1, err_g1 := childTree(lv.WithID("Left"), &b.Left)\n\tif err_g1 != nil {\n\t\treturn nil, err_g1\n\t}\n\tt_g1.Set(0, child_g1)~                                                 |
+| a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | ~child_qd2, err_qd3 := childTree(lv.WithID("Left"), &b.Left)\n\tif err_qd3 != nil {\n\t\treturn nil, err_qd3\n\t}\n\tt_qd1.Set(0, child_qd2)~                                                 |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("Left"), &b.Left, "title")~                                                                                                                                        |
 | the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}~ |
 | an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | ~"Left/C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID("Left"))\n\t\t\treturn nil\n\t\t},~                                                   |
-| a component call without WithID                        | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                  | ~child_g1, err_g1 := childTree(lv, &b.Left)~                                                                                                                                            |
+| a component call without WithID                        | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                  | ~child_qd2, err_qd3 := childTree(lv, &b.Left)~                                                                                                                                            |
 | a callee's type named by a call without WithID         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                  | ~case "C":\n\t\treturn &b.Left, true~                                                                                                                                                   |
 
 =checkGenerated= matches livegen's output against a row of a success table,
@@ -1883,34 +1862,49 @@ target of a nested instance's. For a handler on a form field, the entry calls
 the method on that field, after the fill [[#forms-generation][Forms]]
 describes.
 
-The entry's locals are gensyms, from a =gensym= of the entry's own. An output
-line gets a gensym with =err#=. The Go code of a qudy template gets one from
-qudy's built-in =GENSYM=: a parameter's local goes into the call's arguments as
+The entry's locals are gensyms. Each entry is a function of its own in the
+generated file, so =generateDispatchEntry= opens a scope with =qudyScope=,
+and the numbering starts at one in every entry. An output line gets a gensym
+with =err#=. The Go code of a qudy template gets one from a
+call of =qudyGensym=: a parameter's local goes into the call's arguments as
 well, so the Go code needs the local's name. The two form checks each declare an
 error variable in the same block, so the names of both variables come from
-=GENSYM= too.
+=qudyGensym= too.
+
+=nestedCtx= returns the ctx of a nested instance for an output line of the
+entry: the entry's own ctx, with a =WithID= call for each segment of the id. A
+chain of calls is no list with commas, so no splice fits, and =nestedCtx= runs
+its output lines inside =qudyCapture=, which returns them as a string.
+
+#+name: livegen-entry-helpers
+#+begin_src go :tangle generator/live_qudy.go
+// nestedCtx returns the ctx of the component with id, over ctx.
+func (g *liveGenerator) nestedCtx(ctx string, id component.ID) string {
+	return qudyCapture(func() {
+		//`~ctx\
+		for _, segment := range id.Segments() {
+			//`.WithID(~"segment)\
+		}
+	})
+}
+#+end_src
 
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live_qudy.go
-// generateDispatchEntry writes the table's entry for a handler of the page
-// or of a nested instance, with recv as the handler's receiver.
+// generateDispatchEntry writes the table's entry for a handler, called on recv.
 func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
-	qudyGensym := newScope().fresh
+	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
-		event = GENSYM("e")
+		event = qudyGensym("e")
 	}
-	key := strconv.Quote(h.method.At(target.id).String())
-	//`~key: func(lv live.Ctx, ~event live.Event) error {
-	ctx := "lv"
-	for _, segment := range target.id.Segments() {
-		ctx += ".WithID(" + strconv.Quote(segment) + ")"
-	}
-	args := []string{ctx}
+	key := h.method.At(target.id)
+	//`~"key: func(lv live.Ctx, ~event live.Event) error {
+	args := []string{g.nestedCtx("lv", target.id)}
 	for _, p := range params {
-		local, attr := GENSYM(p.Name), strconv.Quote(p.Name)
-		//`	~local, err# := live.Param[~p.Type.Text](~event, ~attr)
+		local := qudyGensym(p.Name)
+		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)
 		//`	if err# != nil {
 		//`		return err#
 		//`	}
@@ -1922,7 +1916,7 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	formField := ""
 	if h.fill != "" {
 		formField = recv + "." + h.fill
-		decodeErr, ruleErr := GENSYM("err"), GENSYM("err")
+		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
 		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
@@ -1933,13 +1927,12 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	call := fmt.Sprintf("%s.%s(%s)", recv, h.method.Name, strings.Join(args, ", "))
 	if formField != "" {
 		//`	return form.Update(&~formField, func() {
-		//`		~call
+		//`		~recv.~h.method.Name(~@args)
 		//`	})
 	} else {
-		//`	~call
+		//`	~recv.~h.method.Name(~@args)
 		//`	return nil
 	}
 	//`},
@@ -2256,11 +2249,11 @@ The parameter cases add the state type's Go source, on one line.
 #+header: :tangle generator/testdata/scenarios/parameters.yaml
 | name                                                  | state                                                                                                | template                                                                                                                                     | want                                                                      |
 |-------------------------------------------------------+------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------|
-| a parameter binds from its attribute                  | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~n_g1, err_g1 := live.Param[int](e_g1, "n")~                              |
-| the entry passes the bound value                      | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~c.Add(lv, n_g1)~                                                         |
-| the attribute may come first                          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-value-n="5" phx-click={ live.On(lv, c.Add) }>hi</b> }~                                                  | ~c.Add(lv, n_g1)~                                                         |
-| two parameters bind in order                          | ~type C struct{}; func (c *C) Move(lv live.Ctx, x int, y string) {}~                                 | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }~                                 | ~c.Move(lv, x_g1, y_g1)~                                                  |
-| two handlers on one element share its values          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, k string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_g1)~                                                         |
+| a parameter binds from its attribute                  | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                              |
+| the entry passes the bound value                      | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~c.Add(lv, n_qd2)~                                                         |
+| the attribute may come first                          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-value-n="5" phx-click={ live.On(lv, c.Add) }>hi</b> }~                                                  | ~c.Add(lv, n_qd2)~                                                         |
+| two parameters bind in order                          | ~type C struct{}; func (c *C) Move(lv live.Ctx, x int, y string) {}~                                 | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }~                                 | ~c.Move(lv, x_qd2, y_qd4)~                                                  |
+| two handlers on one element share its values          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, k string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~                                                         |
 | a handler without parameters ignores the event        | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~                                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                  | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~                        |
 | a method the scan cannot see is called as written     | ~type B struct{}; func (b *B) Reset(lv live.Ctx) {}; type C struct{ B }~                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Reset) }>hi</b> }~                                                                | ~c.Reset(lv)~                                                             |
 | an expression opens a slot inside the attribute       | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})~ |
@@ -2349,15 +2342,14 @@ func newComponentSlot(callee string, id component.ID, state string, args excerpt
 
 =set= is a qudy template. The callee's tree rendering function returns a tree
 and an error, so the statements need two locals. A template may call several
-components, so both locals are gensyms. qudy looks for the name =qudyGensym=:
-a qudy template that declares it chooses its own gensyms, and these come from
-the =gensym= of the tree rendering function. =marked= puts the arguments
-between a line directive to the template and one back.
+components, so both locals are gensyms, numbered in the scope of the tree
+rendering function that =set= writes into (see
+[[#generated-locals][Naming the generated locals]]). =marked= puts the
+arguments between a line directive to the template and one back.
 
 #+name: livegen-component-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
-func (s componentSlot) set(g *liveGenerator, sc *gensym, tree string, i int) {
-	qudyGensym := sc.fresh
+func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	//`child#, err# := ~renderTree(~args)
@@ -2471,11 +2463,11 @@ of the join chapter allows:
 
 #+caption: One call in the board's tree rendering function, as livegen writes it into e2e/support/board_live.go
 #+begin_src go :tangle no
-	child_g1, err_g1 := cellPanelTree(lv.WithID("Left"), &b.Left)
-	if err_g1 != nil {
-		return nil, err_g1
+	child_qd2, err_qd3 := cellPanelTree(lv.WithID("Left"), &b.Left)
+	if err_qd3 != nil {
+		return nil, err_qd3
 	}
-	t_g1.Set(0, child_g1)
+	t_qd1.Set(0, child_qd2)
 #+end_src
 
 =generateDispatchTarget= writes the method from the template's component
@@ -2534,8 +2526,7 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
 	for i, c := range calls {
-		id := strconv.Quote(names[i])
-		//`	case ~id:
+		//`	case ~"{names[i]}:
 		//`		return ~c.state, true
 	}
 	//`	}
@@ -3519,12 +3510,12 @@ the method, and the entry does not declare a local.
 
 #+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
-		"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {
-			if err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {
-				return err_g1
+		"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+				return err_qd2
 			}
-			if err_g2 := form.Validate(&s.MyForm); err_g2 != nil {
-				return err_g2
+			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+				return err_qd3
 			}
 			return form.Update(&s.MyForm, func() {
 				s.MyForm.Validate(lv)
@@ -3708,9 +3699,9 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 #+header: :tangle generator/testdata/scenarios/forms.yaml
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv)\n\t\t\t})\n\t\t},~               |
-| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv.WithID("Left"))\n\t\t\t})~ |
-| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_g1 live.Event) error {\n\t\t\tif err_g1 := form.Decode(&s.MyForm, e_g1); err_g1 != nil {\n\t\t\t\treturn err_g1\n\t\t\t}\n\t\t\tif err_g2 := form.Validate(&s.MyForm); err_g2 != nil {\n\t\t\t\treturn err_g2\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.Save(lv)\n\t\t\t})~                                                              |
+| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv)\n\t\t\t})\n\t\t},~               |
+| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv.WithID("Left"))\n\t\t\t})~ |
+| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.Save(lv)\n\t\t\t})~                                                              |
 | a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | ~"S:Save": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Save(lv)~                                                                                                                                                                   |
 | the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
 | a for that is not live.For is a text slot                                       | ~templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~tree.New([]string{"<label for=\"", "\">x</label>"})~                                                                                                                                                                                   |
@@ -3770,31 +3761,27 @@ func TestFormEntriesCompile(t *testing.T) {
 }
 #+end_src
 
-** Keeping generater symbols unique
+** Naming the generated locals
+:PROPERTIES:
+:CUSTOM_ID: generated-locals
+:END:
 
-All generated variables' must have non-clashing names and =fresh= returns a unique
-name each time it's called. For example for =t= as a base name, the first would be
-=t_g1=, the second =t_g2=, etc.
+livegen names the locals of the code it writes: the tree, a nested tree and
+its error, an event, and each bound parameter. Such a name must differ from
+every other name in the generated function, the parameters of the template
+included, so each one is a gensym: the wanted name and a numbered suffix,
+=t_qd1=. qudy's runtime file, =generator/qudy_runtime.go=, supplies
+=qudyGensym= with one counter for the whole run of livegen.
 
-#+begin_src go :tangle generator/gensym.go :exports none
-package generator
-
-import "fmt"
-#+end_src
-
-#+name: livegen-gensym
-#+begin_src go :tangle generator/gensym.go
-// gensym numbers the locals inside one generated function.
-type gensym struct{ counts map[string]int }
-
-func newScope() *gensym { return &gensym{counts: make(map[string]int)} }
-
-// fresh generates the next name for base: t_g1, then t_g2.
-func (s *gensym) fresh(base string) string {
-	s.counts[base]++
-	return fmt.Sprintf("%s_g%d", base, s.counts[base])
-}
-#+end_src
+A run of livegen writes every =_live.go= file of the tree, and a counter for
+the whole run would renumber a file whenever a template in another file
+gained a local. So each emitter that writes a generated function opens a
+scope of the generated program with =defer qudyScope()()=: the tree rendering
+function in =generateTreeFunc=, and each entry of a dispatch table in
+=generateDispatchEntry=. The numbering starts at one in every scope, and the
+scope's end restores the count, so a change in one template renumbers nothing
+outside its own functions. An emitter that writes into such a function, as
+=set= does for a component slot, opens no scope of its own and numbers on.
 
 ** The compile-time checks
 

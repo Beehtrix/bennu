@@ -32,7 +32,7 @@ func (f excerpt) source() excerpt { return f }
 // the tree rendering function, and comes from a excerpt of the template.
 type slot interface {
 	source() excerpt
-	set(g *liveGenerator, sc *gensym, tree string, i int)
+	set(g *liveGenerator, tree string, i int)
 }
 
 // value is a slot whose Go expression writes itself.
@@ -43,7 +43,7 @@ type textSlot struct{ excerpt }
 
 func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
-func (s textSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s textSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
@@ -54,14 +54,14 @@ type argSlot struct {
 
 func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
-func (s argSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s argSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // urlSlot renders a URL attribute's value through templ's sanitizer.
 type urlSlot struct{ excerpt }
 
 func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
-func (s urlSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s urlSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
@@ -74,7 +74,7 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 	return boolAttrSlot{excerpt: f, name: name}
 }
 
-func (s boolAttrSlot) set(g *liveGenerator, _ *gensym, tree string, i int) { setValue(g, tree, i, s) }
+func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }

@@ -8,10 +8,10 @@ import (
 )
 
 func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
-	t_g1.Set(0, tree.Text(/*line e2e/support/board.templ:8:24*/c.Count/*line e2e/support/board_live.go:12:109*/))
-	t_g1.Set(1, tree.Text(/*line e2e/support/board.templ:9:22*/live.On(lv, c.Inc)/*line e2e/support/board_live.go:13:120*/))
-	return t_g1, nil
+	t_qd1 := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
+	t_qd1.Set(0, tree.Text(/*line e2e/support/board.templ:8:24*/c.Count/*line e2e/support/board_live.go:12:110*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/board.templ:9:22*/live.On(lv, c.Inc)/*line e2e/support/board_live.go:13:121*/))
+	return t_qd1, nil
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -26,18 +26,18 @@ func (c *cell) DispatchTable() live.DispatchTable {
 }
 
 func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
-	t_g1 := tree.New([]string{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"})
-	child_g1, err_g1 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:30:141*/)
-	if err_g1 != nil {
-		return nil, err_g1
+	t_qd1 := tree.New([]string{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"})
+	child_qd2, err_qd3 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:30:143*/)
+	if err_qd3 != nil {
+		return nil, err_qd3
 	}
-	t_g1.Set(0, child_g1)
-	child_g2, err_g2 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:35:143*/)
-	if err_g2 != nil {
-		return nil, err_g2
+	t_qd1.Set(0, child_qd2)
+	child_qd4, err_qd5 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:35:145*/)
+	if err_qd5 != nil {
+		return nil, err_qd5
 	}
-	t_g1.Set(1, child_g2)
-	return t_g1, nil
+	t_qd1.Set(1, child_qd4)
+	return t_qd1, nil
 }
 
 // DispatchTable maps the template's event names to the functions that
