@@ -173,3 +173,27 @@
 * 2026-09-19
 - *The =fragment= package.*
   - Decided against jennifer and dave/dst.
+
+* 2026-09-20
+- *qudy, a template compiler for Go generators, extracted into its own module.*
+  - Decided on output lines as backtick comments, so a template stays a Go file.
+  - Decided on template-engine and Go-spec terms, with "gensym" and "emit" as loans.
+- The sum type generator moved to qudy's examples.
+- *Every emitter of livegen is a qudy template, one =_qudy.go= file per Go file.*
+  - Decided against fragments. The =fragment= package stays without a caller.
+- Decided that an inlined entry reaches a nested component through one expression, without blocks.
+- *I cleaned up id- and event name generation logic (`component` package).*
+  - Decided on an id as a list of segments with =Plus=, over a string.
+  - The runtime and livegen build and parse event names through =component=.
+  - A malformed event name from the client fails once, at the socket.
+
+* 2026-09-21
+- livegen's templates use qudy's runtime file: captured helpers, =~"= literals and =~@= splices.
+
+* 2026-09-23
+- qudy's runtime numbers livegen's gensyms scoped per generated function.
+- =Component= moved into the =component= package. =live= keeps an alias.
+
+* 2026-09-24
+- =gosrc.ParseCall= supports literal arguments.
+- Removed =fragment= package.
