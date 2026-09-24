@@ -7,12 +7,16 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_thermostat is in thermostat_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_thermostat
+
 func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"Current temperature: ", "°F <button phx-click=\"", "\">+</button> <button phx-click=\"", "\" phx-value-degrees=\"68\">68</button> <button phx-click=\"", "\" phx-value-degrees=\"72\">72</button>"})
-	t_qd1.Set(0, tree.Text(/*line examples/thermostat/thermostat.templ:8:28*/t.Temperature/*line examples/thermostat/thermostat_live.go:12:142*/))
-	t_qd1.Set(1, tree.Text(/*line examples/thermostat/thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line examples/thermostat/thermostat_live.go:13:158*/))
-	t_qd1.Set(2, tree.Text(/*line examples/thermostat/thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:14:159*/))
-	t_qd1.Set(3, tree.Text(/*line examples/thermostat/thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:15:159*/))
+	t_qd1.Set(0, tree.Text(/*line examples/thermostat/thermostat.templ:8:28*/t.Temperature/*line examples/thermostat/thermostat_live.go:16:142*/))
+	t_qd1.Set(1, tree.Text(/*line examples/thermostat/thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line examples/thermostat/thermostat_live.go:17:158*/))
+	t_qd1.Set(2, tree.Text(/*line examples/thermostat/thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:18:159*/))
+	t_qd1.Set(3, tree.Text(/*line examples/thermostat/thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line examples/thermostat/thermostat_live.go:19:159*/))
 	return t_qd1, nil
 }
 

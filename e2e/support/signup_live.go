@@ -8,18 +8,22 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_signup is in signup_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_signup
+
 func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:8:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:13:128*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line e2e/support/signup_live.go:14:135*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:111*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:15:125*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:9:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:16:128*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:10:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:17:130*/))
-	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:11:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:18:127*/))
-	t_qd1.Set(6, tree.Text(/*line e2e/support/signup.templ:12:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:19:128*/))
-	t_qd1.Set(7, tree.If(/*line e2e/support/signup.templ:13:57*/s.Profile.Agree/*line e2e/support/signup_live.go:20:119*/, " checked"))
-	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:14:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:21:130*/))
-	t_qd1.Set(9, tree.Text(/*line e2e/support/signup.templ:17:18*/s.Saved/*line e2e/support/signup_live.go:22:113*/))
+	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:8:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:17:128*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line e2e/support/signup_live.go:18:135*/))
+	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:111*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:19:125*/))
+	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:9:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:20:128*/))
+	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:10:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:21:130*/))
+	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:11:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:22:127*/))
+	t_qd1.Set(6, tree.Text(/*line e2e/support/signup.templ:12:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:23:128*/))
+	t_qd1.Set(7, tree.If(/*line e2e/support/signup.templ:13:57*/s.Profile.Agree/*line e2e/support/signup_live.go:24:119*/, " checked"))
+	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:14:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:25:130*/))
+	t_qd1.Set(9, tree.Text(/*line e2e/support/signup.templ:17:18*/s.Saved/*line e2e/support/signup_live.go:26:113*/))
 	return t_qd1, nil
 }
 
@@ -54,15 +58,15 @@ func (s *signup) DispatchTable() live.DispatchTable {
 
 func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<form id=\"signup\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:57:129*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:58:125*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:59:129*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:23:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:60:130*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:24:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:61:127*/))
-	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:25:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:62:128*/))
-	t_qd1.Set(6, tree.If(/*line e2e/support/signup.templ:26:57*/s.Profile.Agree/*line e2e/support/signup_live.go:63:119*/, " checked"))
-	t_qd1.Set(7, tree.Text(/*line e2e/support/signup.templ:27:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:64:130*/))
-	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:30:18*/s.Saved/*line e2e/support/signup_live.go:65:113*/))
+	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:61:129*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:62:125*/))
+	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:63:129*/))
+	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:23:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:64:130*/))
+	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:24:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:65:127*/))
+	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:25:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:66:128*/))
+	t_qd1.Set(6, tree.If(/*line e2e/support/signup.templ:26:57*/s.Profile.Agree/*line e2e/support/signup_live.go:67:119*/, " checked"))
+	t_qd1.Set(7, tree.Text(/*line e2e/support/signup.templ:27:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:68:130*/))
+	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:30:18*/s.Saved/*line e2e/support/signup_live.go:69:113*/))
 	return t_qd1, nil
 }
 

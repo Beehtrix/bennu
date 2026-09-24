@@ -8,6 +8,7 @@ package generator
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/bilus/live-templ/component"
@@ -24,6 +25,11 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 		//`	~"p
 	}
 	//`)
+	//`
+	guard, templFile := guardName(g.templPath), filepath.Base(outputName(g.templPath, "_templ.go"))
+	//`// ~guard is in ~templFile as livegen wrote it. A stock templ generate
+	//`// drops it, so run livegen instead.
+	//`var _ = ~guard
 	//`
 }
 

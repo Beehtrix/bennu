@@ -49,6 +49,12 @@
   want: |-
     "github.com/bilus/live-templ/live"
 - name: |-
+    the reference to livegen's guard
+  template: |-
+    templ p(lv live.Ctx) { <h1>hi</h1> }
+  want: |-
+    var _ = livegen_p
+- name: |-
     live.On opens a slot for the event name
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }

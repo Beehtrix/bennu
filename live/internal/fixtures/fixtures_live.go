@@ -7,9 +7,13 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_fixtures is in fixtures_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_fixtures
+
 func probePageTree(lv live.Ctx, p *CtxProbe) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">probe</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:8:22*/live.On(lv, p.Right)/*line live/internal/fixtures/fixtures_live.go:12:151*/))
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:8:22*/live.On(lv, p.Right)/*line live/internal/fixtures/fixtures_live.go:16:151*/))
 	return t_qd1, nil
 }
 
@@ -26,8 +30,8 @@ func (p *CtxProbe) DispatchTable() live.DispatchTable {
 
 func setterPageTree(lv live.Ctx, s *Setter) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<button phx-click=\"", "\" phx-value-n=\"", "\">set</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:12:22*/live.On(lv, s.Set)/*line live/internal/fixtures/fixtures_live.go:29:150*/))
-	t_qd1.Set(1, tree.Text(live.Arg[int](/*line live/internal/fixtures/fixtures.templ:12:57*/s.N/*line live/internal/fixtures/fixtures_live.go:30:149*/)))
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:12:22*/live.On(lv, s.Set)/*line live/internal/fixtures/fixtures_live.go:33:150*/))
+	t_qd1.Set(1, tree.Text(live.Arg[int](/*line live/internal/fixtures/fixtures.templ:12:57*/s.N/*line live/internal/fixtures/fixtures_live.go:34:149*/)))
 	return t_qd1, nil
 }
 
@@ -48,8 +52,8 @@ func (s *Setter) DispatchTable() live.DispatchTable {
 
 func clickerPageTree(lv live.Ctx, c *Clicker) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">", "</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:22*/live.On(lv, c.Ping)/*line live/internal/fixtures/fixtures_live.go:51:151*/))
-	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:46*/c.Pings/*line live/internal/fixtures/fixtures_live.go:52:139*/))
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:22*/live.On(lv, c.Ping)/*line live/internal/fixtures/fixtures_live.go:55:151*/))
+	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:46*/c.Pings/*line live/internal/fixtures/fixtures_live.go:56:139*/))
 	return t_qd1, nil
 }
 

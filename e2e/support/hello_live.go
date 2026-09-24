@@ -7,6 +7,10 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_hello is in hello_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_hello
+
 func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<h1>Hello, world!</h1>"})
 	return t_qd1, nil

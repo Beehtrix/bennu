@@ -229,3 +229,15 @@ func TestCompileContract(t *testing.T) {
 		})
 	}
 }
+
+// TestAStockRegenerationFailsToCompile generates the forms fixture, writes its
+// =_templ.go= again the way the templ command does, and checks that the build
+// fails on livegen's guard. Without it the guard could vanish from one file, or
+// the reference from the other, and a stock regeneration would pass unnoticed.
+func TestAStockRegenerationFailsToCompile(t *testing.T) {
+	dir := generateFixture(t, "forms")
+	stockTemplGenerate(t, filepath.Join(dir, "p.templ"))
+	if out := buildFixture(t, dir); !strings.Contains(out, "undefined: livegen_p") {
+		t.Fatalf("the compiler said %q, want undefined: livegen_p", out)
+	}
+}

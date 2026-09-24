@@ -3,6 +3,7 @@
 package generator_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	templgen "github.com/a-h/templ/generator"
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/generator"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
@@ -118,6 +121,12 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 // compileFixture generates a fixture in its own module and returns the compiler's output.
 func compileFixture(t *testing.T, name string) string {
 	t.Helper()
+	return buildFixture(t, generateFixture(t, name))
+}
+
+// generateFixture copies a fixture into a module of its own and runs livegen there.
+func generateFixture(t *testing.T, name string) string {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
@@ -138,10 +147,32 @@ func compileFixture(t *testing.T, name string) string {
 	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}
+	return dir
+}
+
+// buildFixture returns the compiler's output for a fixture's module.
+func buildFixture(t *testing.T, dir string) string {
+	t.Helper()
 	build := exec.Command("go", "build", ".")
 	build.Dir = dir
 	out, _ := build.CombinedOutput()
 	return string(out)
+}
+
+// stockTemplGenerate writes a template's _templ.go the way the templ command does.
+func stockTemplGenerate(t *testing.T, path string) {
+	t.Helper()
+	tf, err := parser.Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if _, err := templgen.Generate(tf, &b, templgen.WithFileName(path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(strings.TrimSuffix(path, ".templ")+"_templ.go", b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // goDirective is the go line of the module's go.mod.

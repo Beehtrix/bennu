@@ -130,6 +130,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
@@ -303,8 +304,7 @@ source.
 
 #+name: livegen-run-templ
 #+begin_src go :tangle generator/generator.go
-// runTemplGenerator returns the Go source templ generates for the file,
-// formatted.
+// runTemplGenerator returns templ's Go source for the file, with livegen's guard.
 func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 	var b bytes.Buffer
 	opts := []templgen.GenerateOpt{
@@ -314,11 +314,35 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 	if _, err := templgen.Generate(tf, &b, opts...); err != nil {
 		return nil, fmt.Errorf("templ generator: %w", err)
 	}
+	guard, live := guardName(path), filepath.Base(outputName(path, "_live.go"))
+	fmt.Fprintf(&b, "\n// %s guards the file livegen wrote. A stock templ generate drops the\n// guard, and %s stops compiling, so run livegen instead.\nvar %s struct{}\n", guard, live, guard)
 	src, err := format.Source(b.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("format templ source: %w", err)
 	}
 	return src, nil
+}
+#+end_src
+
+templ's language server runs templ's generator on save, and the templ command
+does the same on request. Either one writes =_templ.go= without livegen's
+transforms. So livegen guards every =_templ.go= it writes with a declaration named
+after the file, =livegen_board= for =board.templ=, and =_live.go= refers to that name.
+A regeneration without livegen drops the guard, and the package stops compiling
+with =undefined: livegen_board=. The comment above the reference tells the
+developer to run livegen.
+
+#+name: livegen-guard-name
+#+begin_src go :tangle generator/generator.go
+// guardName returns livegen's guard for a template's files: livegen_board for board.templ.
+func guardName(templatePath string) string {
+	base := strings.TrimSuffix(filepath.Base(templatePath), filepath.Ext(templatePath))
+	return "livegen_" + strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, base)
 }
 #+end_src
 
@@ -420,6 +444,7 @@ package generator
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/bilus/live-templ/component"
@@ -477,7 +502,8 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 #+end_src
 
 The file's head is the same for every template file: the marker comment Go
-tools honor, the package clause copied from the template file, and the imports.
+tools honor, the package clause copied from the template file, the imports,
+and a reference to livegen's guard in the file templ's generator wrote.
 
 #+name: livegen-generate-header
 #+begin_src go :tangle generator/live_qudy.go
@@ -492,6 +518,11 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 		//`	~"p
 	}
 	//`)
+	//`
+	guard, templFile := guardName(g.templPath), filepath.Base(outputName(g.templPath, "_templ.go"))
+	//`// ~guard is in ~templFile as livegen wrote it. A stock templ generate
+	//`// drops it, so run livegen instead.
+	//`var _ = ~guard
 	//`
 }
 #+end_src
@@ -1194,6 +1225,7 @@ import (
 package generator_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1203,6 +1235,8 @@ import (
 	"strings"
 	"testing"
 
+	templgen "github.com/a-h/templ/generator"
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/generator"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
@@ -1406,6 +1440,7 @@ file with two templates puts them on one line.
 | slot splits the statics                                | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~[]string{"<h1>", "</h1>"}~                                                                                                                                                             |
 | parameters reach the signature                         | ~templ p(lv live.Ctx, n int) { <h1>{ n }</h1> }~                                                                                                             | ~func pTree(lv live.Ctx, n int)~                                                                                                                                                        |
 | the imports the signature names                        | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"github.com/bilus/live-templ/live"~                                                                                                                                                    |
+| the reference to livegen's guard                      | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                       | ~var _ = livegen_p~
 | live.On opens a slot for the event name                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.New([]string{"<b phx-click=\"", "\">hi</b>"})~                                                                                                                                    |
 | the event name slot calls On with the template's ctx   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
 | the ctx by another name                                | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~tree.Text(live.On(l, c.Inc))~                                                                                                                                                          |
@@ -3874,16 +3909,22 @@ func (t *T) Pick(lv live.Ctx, n int) {}
 #+end_src
 
 A fixture directory holds a template and the Go source it names.
-=compileFixture= copies it into a module of its own, which replaces live-templ
-with this checkout, runs livegen there and returns what the Go compiler
-reports: nothing when the result compiled. =goDirective= copies the go line of
-this module's go.mod, and the fixture module builds under the same language
-version.
+=generateFixture= copies it into a module of its own, which replaces live-templ
+with this checkout, and runs livegen there. =buildFixture= returns what the Go
+compiler reports for that module: nothing when the result compiled.
+=compileFixture= does both. =goDirective= copies the go line of this module's
+go.mod, and the fixture module builds under the same language version.
 
 #+name: compile-fixture
 #+begin_src go :tangle generator/helpers_test.go
 // compileFixture generates a fixture in its own module and returns the compiler's output.
 func compileFixture(t *testing.T, name string) string {
+	t.Helper()
+	return buildFixture(t, generateFixture(t, name))
+}
+
+// generateFixture copies a fixture into a module of its own and runs livegen there.
+func generateFixture(t *testing.T, name string) string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
@@ -3905,10 +3946,32 @@ func compileFixture(t *testing.T, name string) string {
 	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}
+	return dir
+}
+
+// buildFixture returns the compiler's output for a fixture's module.
+func buildFixture(t *testing.T, dir string) string {
+	t.Helper()
 	build := exec.Command("go", "build", ".")
 	build.Dir = dir
 	out, _ := build.CombinedOutput()
 	return string(out)
+}
+
+// stockTemplGenerate writes a template's _templ.go the way the templ command does.
+func stockTemplGenerate(t *testing.T, path string) {
+	t.Helper()
+	tf, err := parser.Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if _, err := templgen.Generate(tf, &b, templgen.WithFileName(path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(strings.TrimSuffix(path, ".templ")+"_templ.go", b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // goDirective is the go line of the module's go.mod.
@@ -3939,7 +4002,7 @@ compiler reports for it.
 | missing  | ~t.Missing undefined~                                                                                 |
 | mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]~ |
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
-| mismatch | ~p_live.go:23:6: t.Missing undefined~                                                                 |
+| mismatch | ~p_live.go:27:6: t.Missing undefined~                                                                 |
 
 TestCompileContract compiles the fixtures and matches the compiler's messages:
 too many arguments for the promoted method without =lv=, an undefined method
@@ -3964,6 +4027,22 @@ func TestCompileContract(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+#+end_src
+
+TestAStockRegenerationFailsToCompile generates the forms fixture, writes its
+=_templ.go= again the way the templ command does, and checks that the build
+fails on livegen's guard. Without it the guard could vanish from one file, or
+the reference from the other, and a stock regeneration would pass unnoticed.
+
+#+name: TestAStockRegenerationFailsToCompile
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestAStockRegenerationFailsToCompile(t *testing.T) {
+	dir := generateFixture(t, "forms")
+	stockTemplGenerate(t, filepath.Join(dir, "p.templ"))
+	if out := buildFixture(t, dir); !strings.Contains(out, "undefined: livegen_p") {
+		t.Fatalf("the compiler said %q, want undefined: livegen_p", out)
 	}
 }
 #+end_src

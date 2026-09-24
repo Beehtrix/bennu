@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
@@ -97,8 +98,7 @@ func skipped(name string) bool {
 		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
-// runTemplGenerator returns the Go source templ generates for the file,
-// formatted.
+// runTemplGenerator returns templ's Go source for the file, with livegen's guard.
 func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 	var b bytes.Buffer
 	opts := []templgen.GenerateOpt{
@@ -108,9 +108,22 @@ func runTemplGenerator(tf *parser.TemplateFile, path string) ([]byte, error) {
 	if _, err := templgen.Generate(tf, &b, opts...); err != nil {
 		return nil, fmt.Errorf("templ generator: %w", err)
 	}
+	guard, live := guardName(path), filepath.Base(outputName(path, "_live.go"))
+	fmt.Fprintf(&b, "\n// %s guards the file livegen wrote. A stock templ generate drops the\n// guard, and %s stops compiling, so run livegen instead.\nvar %s struct{}\n", guard, live, guard)
 	src, err := format.Source(b.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("format templ source: %w", err)
 	}
 	return src, nil
+}
+
+// guardName returns livegen's guard for a template's files: livegen_board for board.templ.
+func guardName(templatePath string) string {
+	base := strings.TrimSuffix(filepath.Base(templatePath), filepath.Ext(templatePath))
+	return "livegen_" + strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, base)
 }

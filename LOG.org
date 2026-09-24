@@ -197,3 +197,4 @@
 * 2026-09-24
 - =gosrc.ParseCall= supports literal arguments.
 - Removed =fragment= package.
+- Every =_templ.go= holds livegen's guard, and =_live.go= refers to it, so a stock regeneration fails to compile.

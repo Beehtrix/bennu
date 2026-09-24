@@ -7,9 +7,13 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_walk is in walk_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_walk
+
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"walk\">", "</div>"})
-	child_qd2, err_qd3 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:12:140*/)
+	child_qd2, err_qd3 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:16:140*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}

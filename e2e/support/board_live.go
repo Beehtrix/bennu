@@ -7,10 +7,14 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
+// livegen_board is in board_templ.go as livegen wrote it. A stock templ generate
+// drops it, so run livegen instead.
+var _ = livegen_board
+
 func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/board.templ:8:24*/c.Count/*line e2e/support/board_live.go:12:110*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/board.templ:9:22*/live.On(lv, c.Inc)/*line e2e/support/board_live.go:13:121*/))
+	t_qd1.Set(0, tree.Text(/*line e2e/support/board.templ:8:24*/c.Count/*line e2e/support/board_live.go:16:110*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/board.templ:9:22*/live.On(lv, c.Inc)/*line e2e/support/board_live.go:17:121*/))
 	return t_qd1, nil
 }
 
@@ -27,12 +31,12 @@ func (c *cell) DispatchTable() live.DispatchTable {
 
 func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"})
-	child_qd2, err_qd3 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:30:143*/)
+	child_qd2, err_qd3 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:34:143*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
-	child_qd4, err_qd5 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:35:145*/)
+	child_qd4, err_qd5 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:39:145*/)
 	if err_qd5 != nil {
 		return nil, err_qd5
 	}
