@@ -78,7 +78,7 @@ type DispatchTable map[string]func(lv Ctx, e Event) error
 type dispatcher interface{ DispatchTable() DispatchTable }
 
 // dispatch runs the entry the event's name has in the page's table, or
-// the handler of the nested instance the name leads to.
+// the handler of the nested component the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
 	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
@@ -119,7 +119,7 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 // compile error.
 func Arg[T read.Readable](v T) T { return v }
 
-// parent is a state with nested instances, reached by id through
+// parent is a state with nested components, reached by id through
 // DispatchTarget.
 type parent interface{ DispatchTarget(id string) (any, bool) }
 
@@ -152,11 +152,11 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 func target(state any, segment string, event component.Method) (any, error) {
 	p, ok := state.(parent)
 	if !ok {
-		return nil, fmt.Errorf("live: event %s: %T has no nested instances", event, state)
+		return nil, fmt.Errorf("live: event %s: %T has no nested components", event, state)
 	}
 	next, ok := p.DispatchTarget(segment)
 	if !ok {
-		return nil, fmt.Errorf("live: event %s: no instance %q in %T", event, segment, p)
+		return nil, fmt.Errorf("live: event %s: no component %q in %T", event, segment, p)
 	}
 	return next, nil
 }

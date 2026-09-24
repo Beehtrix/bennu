@@ -27,7 +27,7 @@ type Ctx struct {
 
 	connected bool
 
-	// id is the instance id, built by WithID.
+	// id is the component id, built by WithID.
 	id component.ID
 }
 
@@ -86,11 +86,11 @@ func matchPath(pattern, path string) map[string]string {
 	return values
 }
 
-// WithID returns the ctx of the nested instance that id names.
+// WithID returns the ctx of the nested component that id names.
 func (c Ctx) WithID(id string) Ctx {
 	c.id = c.id.Plus(component.MustID(id))
 	return c
 }
 
-// ID returns the instance id, the page's own for a ctx without WithID.
+// ID returns the component id, the page's own for a ctx without WithID.
 func (c Ctx) ID() component.ID { return c.id }

@@ -39,7 +39,7 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 	}
 }
 
-// TestWithIDKeepsSiblingsApart checks two instances nested in one ctx keep
+// TestWithIDKeepsSiblingsApart checks two components nested in one ctx keep
 // their own ids.
 func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)

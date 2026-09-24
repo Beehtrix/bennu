@@ -247,11 +247,11 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 			return err
 		}
 		if slices.Contains(names[:i], names[i]) {
-			return fmt.Errorf("@%s: two instances of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
+			return fmt.Errorf("@%s: two components of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
 		}
 	}
 //line live_qudy.go:157
-	qudyOut(`// DispatchTarget is the nested instance an id names, for the dispatch walk.
+	qudyOut(`// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (%v %v) DispatchTarget(id string) (any, bool) {
 	switch id {
 `, /*line live_qudy.go:158*/ state.Name, state.Type.Text)

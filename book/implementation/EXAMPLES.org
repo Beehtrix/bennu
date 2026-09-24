@@ -9,7 +9,7 @@ operations in a particular order. The examples follow that order from both
 sides of the connection.
 
 Hello establishes the initial HTML and connected tree. The counter adds a
-state change. Two cells add instance identity, and signup adds the difference
+state change. Two cells add component identity, and signup adds the difference
 between input text and typed state. Each case uses the same rendering and
 event cycle.
 
@@ -565,11 +565,11 @@ test('counter: the dynamic slots join quietly', async ({ page }) => {
 [fn:counter-join] [[counter-join-spec]]
 
 
-** Two instances of a component
+** Two components of one type
 
 A board has two cells with the same Go type. A method name alone cannot tell
 which cell should receive a click. The template derives a context for each
-position, so the instance id becomes part of the event name.
+position, so the component id becomes part of the event name.
 
 #+caption: Two cells in the board template.
 #+begin_src go :tangle no :noweb yes inline

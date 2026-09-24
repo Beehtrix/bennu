@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// cell is a nested instance's state: one count.
+// cell is a nested component's state: one count.
 type cell struct {
 	Count int
 }

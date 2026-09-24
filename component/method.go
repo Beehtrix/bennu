@@ -44,7 +44,9 @@ func NewMethod(recv Receiver, name string) (Method, error) {
 }
 
 // Key returns the method's key in its receiver's own dispatch table.
-func (m Method) Key() string { return m.Type + ":" + m.Name }
+func (m Method) Key() string {
+	return m.Type + ":" + m.Name
+}
 
 // At returns the same method of a receiver in the component with an id.
 func (m Method) At(id ID) Method {
@@ -52,7 +54,9 @@ func (m Method) At(id ID) Method {
 }
 
 // String returns the event name.
-func (m Method) String() string { return m.Receiver.String() + ":" + m.Name }
+func (m Method) String() string {
+	return fmt.Sprintf("%s:%s", m.Receiver, m.Name)
+}
 
 // ParseMethod returns the method that an event name names.
 func ParseMethod(name string) (Method, error) {

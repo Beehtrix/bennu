@@ -636,7 +636,7 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 	}
 }
 
-// pinger is a nested instance's state, with one handler that records
+// pinger is a nested component's state, with one handler that records
 // the id it ran under.
 type pinger struct{ ran chan string }
 
@@ -649,7 +649,7 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 	}}
 }
 
-// pingBoard is a page state with two nested instances, and the
+// pingBoard is a page state with two nested components, and the
 // DispatchTarget method livegen would write for it.
 type pingBoard struct{ Left, Right pinger }
 
@@ -672,11 +672,11 @@ func pingBoardPage(live.Ctx, *pingBoard) live.Component {
 	}))
 }
 
-// TestEventReachesANestedInstance checks that =Right/pinger:Ping= runs a handler under
+// TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
 // a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
 // walk could run the handler under the page's ctx, whose id is empty, and the
-// handler would not have the id of its own instance.
-func TestEventReachesANestedInstance(t *testing.T) {
+// handler would not have the id of its own component.
+func TestEventReachesANestedComponent(t *testing.T) {
 	ran := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -701,11 +701,11 @@ func TestEventReachesANestedInstance(t *testing.T) {
 	}
 }
 
-// TestAnIDNamingNoInstanceCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
+// TestAnIDNamingNoComponentCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
 // like a name missing from the table, so the client rejoins the page. Without
 // it the walk could ignore a wrong id, against the rule of the event handling
 // chapter that an unhandled name crashes the process.
-func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
+func TestAnIDNamingNoComponentCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
@@ -722,7 +722,7 @@ func TestAnIDNamingNoInstanceCrashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("an id naming no instance answered %s, want phx_error", got)
+		t.Fatalf("an id naming no component answered %s, want phx_error", got)
 	}
 }
 
@@ -856,7 +856,7 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 }
 
 // inlinedBoard is a page state whose table holds an entry for a nested
-// instance under the prefixed name, as livegen inlines it, and no
+// component under the prefixed name, as livegen inlines it, and no
 // DispatchTarget.
 type inlinedBoard struct{ Right pinger }
 
@@ -878,7 +878,7 @@ func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
 }
 
 // TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
-// an entry in the page's table runs there, with the instance's ctx, and that
+// an entry in the page's table runs there, with the component's ctx, and that
 // the page does not need =DispatchTarget= for it. Without it =dispatch= could
 // walk before its lookup of the full name, and the inlined entry would be dead
 // code.

@@ -8,13 +8,13 @@ import (
 	"strings"
 )
 
-// ID is an instance id, innermost segment first. The zero ID is empty.
+// ID is a component id, innermost segment first. The zero ID is empty.
 type ID struct {
 	segment string
 	outer   *ID
 }
 
-// NoID returns the empty id, which is the page's own.
+// NoID returns the empty id, which is used as a page ID.
 func NoID() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.

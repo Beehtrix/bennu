@@ -122,7 +122,7 @@ func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 }
 
 // componentSlot renders another template's tree in the slot, and names
-// the instance.
+// the component.
 type componentSlot struct {
 	excerpt
 	callee string

@@ -12,8 +12,8 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// hand is a nested instance's state whose component is written by hand,
-// so livegen inlines nothing for it.
+// hand is a nested component's state with a hand-written Component, so
+// livegen inlines nothing.
 type hand struct {
 	Count int
 }

@@ -327,9 +327,9 @@
 
 <<board-fixture>>
 
-<<TestEventReachesANestedInstance>>
+<<TestEventReachesANestedComponent>>
 
-<<TestAnIDNamingNoInstanceCrashes>>
+<<TestAnIDNamingNoComponentCrashes>>
 
 <<TestEventRunsTheHandler>>
 

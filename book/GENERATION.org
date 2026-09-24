@@ -354,7 +354,7 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner // lists what a page's table gets for its nested instances
+	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 }
 
@@ -1481,8 +1481,8 @@ livegen rejects each template of the next table with a message that contains
 | the style attribute                      | ~templ p(lv live.Ctx, s string) { <b style={ s }>x</b> }~                                                                                  | not supported yet                |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
-| an unreadable callee without WithID      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                                            | name the instance with lv.WithID |
-| two instances of one type without WithID | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div> }~ | two instances of C               |
+| an unreadable callee without WithID      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                                            | name the component with lv.WithID |
+| two components of one type without WithID | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div> }~ | two components of C               |
 | an id from an expression                 | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                                             | literal id                       |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
@@ -1605,7 +1605,7 @@ on a form field. A form event's handler also gets a decode target (see
 template parameter. The call's first
 argument must be the template's own ctx, since the tree rendering function
 passes that ctx along, and the attribute's value is a slot rather than a
-static, because the instance's id is a render-time value.
+static, because the component's id is a render-time value.
 =parseHandlerCallArgs= reads the two arguments by position, so no other code
 counts them.
 
@@ -1728,7 +1728,7 @@ import (
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method component.Method // the handler without an instance id, such as cell:Inc
+	method component.Method // the handler without a component id, such as cell:Inc
 	field  string
 	sig    gosrc.Signature
 	fill   string
@@ -1738,7 +1738,7 @@ func newHandlerBinding(method component.Method, field string, sig gosrc.Signatur
 	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
 }
 
-// event returns the binding's event name, without an instance id.
+// event returns the binding's event name, without a component id.
 func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
@@ -1814,7 +1814,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 #+end_src
 
 =generateDispatchTable= writes nothing for a template without handlers of its own
-and without inlined entries, which [[#dispatch-inlining][Dispatch inlining]] adds for nested instances.
+and without inlined entries, which [[#dispatch-inlining][Dispatch inlining]] adds for nested components.
 =collectHandlerBindings= rejects a template that binds one method on two form
 fields of one type. The generator writes the tree rendering function first.
 When the generator types that function's slots, it rejects a template that
@@ -1858,7 +1858,7 @@ from the event and calls the method. The client sends strings, so =live.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
 the live page process. The dispatch target is the page itself for the page's
 own handlers, and [[#dispatch-inlining][Dispatch inlining]] describes the
-target of a nested instance's. For a handler on a form field, the entry calls
+target of a nested component's. For a handler on a form field, the entry calls
 the method on that field, after the fill [[#forms-generation][Forms]]
 describes.
 
@@ -1871,7 +1871,7 @@ well, so the Go code needs the local's name. The two form checks each declare an
 error variable in the same block, so the names of both variables come from
 =qudyGensym= too.
 
-=nestedCtx= returns the ctx of a nested instance for an output line of the
+=nestedCtx= returns the ctx of a nested component for an output line of the
 entry: the entry's own ctx, with a =WithID= call for each segment of the id. A
 chain of calls is no list with commas, so no splice fits, and =nestedCtx= runs
 its output lines inside =qudyCapture=, which returns them as a string.
@@ -2327,7 +2327,7 @@ file.
 #+name: livegen-component-slot
 #+begin_src go :tangle generator/slots.go
 // componentSlot renders another template's tree in the slot, and names
-// the instance.
+// the component.
 type componentSlot struct {
 	excerpt
 	callee string
@@ -2476,7 +2476,7 @@ the literal id and the state argument. For a template without calls it
 writes nothing.
 
 =generateTemplateCode= calls it for every template, after the tree rendering
-function and the table, so a nested instance's state type gets the method,
+function and the table, so a nested component's state type gets the method,
 like the page's.
 
 A template with calls needs a state parameter after the ctx, a pointer to a
@@ -2488,9 +2488,9 @@ The receiver is the state parameter under its own name and type. Each case
 quotes the id and copies the state argument. For the one call above, livegen
 writes this:
 
-#+caption: A page state's DispatchTarget for one nested instance
+#+caption: A page state's DispatchTarget for one nested component
 #+begin_src go :tangle no
-// DispatchTarget is the nested instance an id names, for the dispatch walk.
+// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (b *board) DispatchTarget(id string) (any, bool) {
 	switch id {
 	case "Left":
@@ -2519,10 +2519,10 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 			return err
 		}
 		if slices.Contains(names[:i], names[i]) {
-			return fmt.Errorf("@%s: two instances of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
+			return fmt.Errorf("@%s: two components of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
 		}
 	}
-	//`// DispatchTarget is the nested instance an id names, for the dispatch walk.
+	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
 	for i, c := range calls {
@@ -2537,12 +2537,12 @@ func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
 }
 #+end_src
 
-=targetName= names a call's instance for the dispatch walk: the call's literal
+=targetName= names a call's component for the dispatch walk: the call's literal
 id, or the type of the callee's state.
 
 #+name: livegen-target-name
 #+begin_src go :tangle generator/live.go
-// targetName is the segment naming a call's instance: its id, or its
+// targetName is the segment naming a call's component: its id, or its
 // state's type.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	if !c.id.IsEmpty() {
@@ -2550,7 +2550,7 @@ func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	}
 	callee, ok := g.inliner.templates[c.callee]
 	if !ok {
-		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the instance with lv.WithID", c.callee, c.callee)
+		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
 	}
 	state, err := callee.stateParam()
 	if err != nil {
@@ -2565,10 +2565,10 @@ nests the callee's tree" and "the DispatchTarget method", and the rows after
 them check the rejections. =TestParameters= checks the directives around the
 arguments.
 
-*** Two instances of one type
+*** Two components of one type
 
 What if two calls render the same template? The board renders the cell twice,
-so the type does not tell the two instances apart, and each call passes its
+so the type does not tell the two components apart, and each call passes its
 own id through =WithID=. The event names differ, =Left/cell:Inc= and
 =Right/cell:Inc=, and a click on the right cell reaches the right cell's
 handler. livegen rejects two calls of one type without =WithID=.
@@ -2610,7 +2610,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// cell is a nested instance's state: one count.
+// cell is a nested component's state: one count.
 type cell struct {
 	Count int
 }
@@ -2636,12 +2636,12 @@ func boardComponent(lv live.Ctx, b *board) live.Component {
 }
 #+end_src
 
-=DispatchTarget= gets a case per call, and nothing else tells the instances
+=DispatchTarget= gets a case per call, and nothing else tells the components
 apart:
 
 #+caption: The board's DispatchTarget method, as livegen writes it into e2e/support/board_live.go
 #+begin_src go :tangle no
-// DispatchTarget is the nested instance an id names, for the dispatch walk.
+// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (b *board) DispatchTarget(id string) (any, bool) {
 	switch id {
 	case "Left":
@@ -2693,7 +2693,7 @@ func TestBoardTreeMatchesRender(t *testing.T) {
 TestBoardDispatchTargetNamesTheCells checks that the generated method on the
 board returns =&b.Right= for ="Right"= and does not return a cell for
 ="Middle"=. Without it the method could return the wrong field, and the walk
-would run a handler on the wrong instance.
+would run a handler on the wrong component.
 
 #+name: TestBoardDispatchTargetNamesTheCells
 #+begin_src go :tangle e2e/support/board_test.go :comments org
@@ -2716,9 +2716,9 @@ right and not on the left.
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
-// Two instances of one component type on a page: a click on the right
+// Two components of one type on a page: a click on the right
 // one reaches the right one and nothing else.
-test('board: a click reaches the instance it names', async ({ page }) => {
+test('board: a click reaches the component it names', async ({ page }) => {
   const resp = await page.goto('/board');
   expect(resp.status()).toBe(200);
   await syncLV(page);
@@ -2748,7 +2748,7 @@ such an entry an inlined entry. The package's templates, below, defines a
 readable template: a template in the page's directory that templ's parser and
 =parseLiveTemplate= accept.
 
-Such an entry reaches the instance's state through a local =c= declared as
+Such an entry reaches the component's state through a local =c= declared as
 =&b.Left= and calls =c.Inc=, the cell's hand-written method. It does not use
 the cell's table.
 
@@ -2768,12 +2768,12 @@ Such a callee's events go through the walk, with the =DispatchTarget= the page
 has for all its calls.
 
 A template that reaches itself does not get inlined entries either: its
-instances can nest to any depth, and a table holds a fixed set of names, so
+components can nest to any depth, and a table holds a fixed set of names, so
 only the walk covers every depth.
 
 A callee whose state parameter is missing after the ctx, or is not a pointer
 to a type of this package, does not get inlined entries either: an entry
-declares the instance under that parameter's name, and the handlers'
+declares the component under that parameter's name, and the handlers'
 signatures come from its type.
 
 {{{missing(A callee in another package is not inlined either: the parser of
@@ -2821,7 +2821,7 @@ func (b *board) DispatchTable() live.DispatchTable {
 *** Dispatch targets and entries
 
 A =dispatchTarget= is a dispatch target as livegen resolves it, when the walk
-would resolve it at run time: the instance id, and the state as an expression
+would resolve it at run time: the component id, and the state as an expression
 over the page's state. The page itself is a target too, with its own id and
 without a state expression, since the table's receiver is the page's state.
 
@@ -2846,7 +2846,7 @@ values before it writes them.
 #+begin_src go :tangle no
 // dispatchTarget is the state that a dispatch entry calls its handler on.
 type dispatchTarget struct {
-	id    component.ID // the instance id, empty for the page: Left/Inner
+	id    component.ID // the component id, empty for the page: Left/Inner
 	state string       // the state, as an expression over the page's state: &(&b.Left).Inner
 }
 
@@ -2872,7 +2872,7 @@ func (d dispatchTarget) nested(c componentSlot, param string) (dispatchTarget, e
 	return newDispatchTarget(d.id.Plus(c.id), state), nil
 }
 
-// inlinedEntry is a nested instance's handler, in the page's table under
+// inlinedEntry is a nested component's handler, in the page's table under
 // the prefixed event name.
 type inlinedEntry struct {
 	target dispatchTarget
@@ -2897,7 +2897,7 @@ generator's =dispatchInliner=, which =run= builds from the package's =.templ=
 files and its Go types, so the generator itself never reads the package's
 templates. It gets the entries before it decides whether to write a table at
 all, so a page without handlers of its own still gets a table for its
-instances' handlers. It writes the page's own entries first, with the page
+components' handlers. It writes the page's own entries first, with the page
 itself as the target, and the inlined entries after them.
 
 #+caption: generateDispatchTable, with the inlined entries after the page's own
@@ -2919,8 +2919,8 @@ came.
 		},
 #+end_src
 
-The same handler on a nested instance gets a local first. The entry declares
-the instance's state under the callee's own parameter name, and calls the
+The same handler on a nested component gets a local first. The entry declares
+the component's state under the callee's own parameter name, and calls the
 handler on that local, with the ctx for the id:
 
 #+caption: The board's entry for the left cell's Inc, with a local for the cell
@@ -2940,7 +2940,7 @@ the event to =dispatchNested=, which reaches the cell through
 #+caption: dispatch, from the event handling chapter
 #+begin_src go :tangle no
 // dispatch runs the entry the event's name has in the page's table, or
-// the handler of the nested instance the name leads to.
+// the handler of the nested component the name leads to.
 func dispatch(lv Ctx, state any, e Event) error {
 	if handler, ok := entry(state, e.Name); ok {
 		return handler(lv, e)
@@ -2950,19 +2950,19 @@ func dispatch(lv Ctx, state any, e Event) error {
 #+end_src
 
 =generateDispatchEntry= writes both kinds of entry. An entry first reads the
-handler's parameters from the event. For a nested instance the entry then
-declares a local for the instance's state, under the parameter name of the
-instance's template, and that local is the receiver. For the page itself the
+handler's parameters from the event. For a nested component the entry then
+declares a local for the component's state, under the parameter name of the
+component's template, and that local is the receiver. For the page itself the
 receiver is the table's own. The entry calls the method on the receiver, or on
 the receiver's form field. The ctx it passes is =lv= with a =WithID= call
 for each segment of the target's id.
 
-The entry for an instance below the first level declares no local for the
-instance in between. In the two-level case a page =p= calls =mid= under
+The entry for a component below the first level declares no local for the
+component in between. In the two-level case a page =p= calls =mid= under
 =Left=, and =mid= calls =leaf= under =Inner=. Both state parameters are named
 =c=. The leaf's argument, =&c.Inner=, means the =c= of =mid=.
 
-#+caption: Three templates: a page with a mid instance and a leaf inside it, where mid and leaf name their state parameters c
+#+caption: Three templates: a page with a mid component and a leaf inside it, where mid and leaf name their state parameters c
 #+begin_src go :tangle no
 templ leaf(lv live.Ctx, c *L) {
 	<b phx-click={ live.On(lv, c.Open) }>x</b>
@@ -2991,7 +2991,7 @@ gets from =WithID= at render.
 		},
 #+end_src
 
-#+caption: generateDispatchEntry, with a local for a nested instance
+#+caption: generateDispatchEntry, with a local for a nested component
 #+begin_src go :tangle no :noweb yes inline
 <<generate-dispatch-entry>>
 #+end_src
@@ -3038,7 +3038,7 @@ import (
 #+begin_src go :tangle generator/inline.go :noweb yes inline
 <<livegen-dispatch-target>>
 
-// dispatchInliner lists what a page's table gets for its nested instances,
+// dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
 	templates map[string]liveTempl // the package's live templates, by name
@@ -3050,7 +3050,7 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 	return dispatchInliner{templates: packageTemplates(pkg.Path), pkg: pkg}
 }
 
-// entries lists the entries for the handlers of every nested instance a
+// entries lists the entries for the handlers of every nested component a
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry
@@ -3161,7 +3161,7 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 }
 #+end_src
 
-TestInliningNestsTwoLevels checks that an instance inside an instance gets its
+TestInliningNestsTwoLevels checks that a component inside a component gets its
 entry under both ids, with its state as an expression over the page's state.
 Without it livegen could leave out a second level, or write an entry that
 names the state parameter of the template in between, which the entry does not
@@ -3257,8 +3257,8 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// hand is a nested instance's state whose component is written by hand,
-// so livegen inlines nothing for it.
+// hand is a nested component's state with a hand-written Component, so
+// livegen inlines nothing.
 type hand struct {
 	Count int
 }
@@ -3375,7 +3375,7 @@ const { syncLV } = require('../utils');
 
 // The hand's component is written by hand, so livegen inlined nothing and
 // the click reaches the hand through the generated DispatchTarget.
-test('walk: a click reaches a nested instance through the walk', async ({ page }) => {
+test('walk: a click reaches a nested component through the walk', async ({ page }) => {
   const resp = await page.goto('/walk');
   expect(resp.status()).toBe(200);
   await syncLV(page);
@@ -3393,7 +3393,7 @@ test('walk: a click reaches a nested instance through the walk', async ({ page }
 #+name: inlined-board-fixture
 #+begin_src go :tangle live/join_test.go
 // inlinedBoard is a page state whose table holds an entry for a nested
-// instance under the prefixed name, as livegen inlines it, and no
+// component under the prefixed name, as livegen inlines it, and no
 // DispatchTarget.
 type inlinedBoard struct{ Right pinger }
 
@@ -3416,7 +3416,7 @@ func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
 #+end_src
 
 TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
-an entry in the page's table runs there, with the instance's ctx, and that
+an entry in the page's table runs there, with the component's ctx, and that
 the page does not need =DispatchTarget= for it. Without it =dispatch= could
 walk before its lookup of the full name, and the inlined entry would be dead
 code.
@@ -3589,7 +3589,7 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 }
 #+end_src
 
-An inlined entry fills and calls the field of the instance's local. For a
+An inlined entry fills and calls the field of the component's local. For a
 panel in =b.Left= with the form field =MyForm=, the entry declares =s= as
 =&b.Left=, decodes into =s.MyForm= and calls
 =s.MyForm.Validate(lv.WithID("Left"))=.

@@ -138,7 +138,7 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 	}
 }
 
-// TestInliningNestsTwoLevels checks that an instance inside an instance gets its
+// TestInliningNestsTwoLevels checks that a component inside a component gets its
 // entry under both ids, with its state as an expression over the page's state.
 // Without it livegen could leave out a second level, or write an entry that
 // names the state parameter of the template in between, which the entry does not

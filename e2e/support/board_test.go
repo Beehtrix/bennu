@@ -31,7 +31,7 @@ func TestBoardTreeMatchesRender(t *testing.T) {
 // TestBoardDispatchTargetNamesTheCells checks that the generated method on the
 // board returns =&b.Right= for ="Right"= and does not return a cell for
 // ="Middle"=. Without it the method could return the wrong field, and the walk
-// would run a handler on the wrong instance.
+// would run a handler on the wrong component.
 func TestBoardDispatchTargetNamesTheCells(t *testing.T) {
 	b := &board{}
 	if right, ok := b.DispatchTarget("Right"); !ok || right != &b.Right {

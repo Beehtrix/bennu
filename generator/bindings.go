@@ -13,7 +13,7 @@ import (
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method component.Method // the handler without an instance id, such as cell:Inc
+	method component.Method // the handler without a component id, such as cell:Inc
 	field  string
 	sig    gosrc.Signature
 	fill   string
@@ -23,7 +23,7 @@ func newHandlerBinding(method component.Method, field string, sig gosrc.Signatur
 	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
 }
 
-// event returns the binding's event name, without an instance id.
+// event returns the binding's event name, without a component id.
 func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.

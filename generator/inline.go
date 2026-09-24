@@ -15,7 +15,7 @@ import (
 
 // dispatchTarget is the state that a dispatch entry calls its handler on.
 type dispatchTarget struct {
-	id    component.ID // the instance id, empty for the page: Left/Inner
+	id    component.ID // the component id, empty for the page: Left/Inner
 	state string       // the state, as an expression over the page's state: &(&b.Left).Inner
 }
 
@@ -41,7 +41,7 @@ func (d dispatchTarget) nested(c componentSlot, param string) (dispatchTarget, e
 	return newDispatchTarget(d.id.Plus(c.id), state), nil
 }
 
-// inlinedEntry is a nested instance's handler, in the page's table under
+// inlinedEntry is a nested component's handler, in the page's table under
 // the prefixed event name.
 type inlinedEntry struct {
 	target dispatchTarget
@@ -53,7 +53,7 @@ func newInlinedEntry(target dispatchTarget, local string, h handlerBinding) inli
 	return inlinedEntry{target: target, local: local, h: h}
 }
 
-// dispatchInliner lists what a page's table gets for its nested instances,
+// dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
 	templates map[string]liveTempl // the package's live templates, by name
@@ -65,7 +65,7 @@ func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
 	return dispatchInliner{templates: packageTemplates(pkg.Path), pkg: pkg}
 }
 
-// entries lists the entries for the handlers of every nested instance a
+// entries lists the entries for the handlers of every nested component a
 // template reaches.
 func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	var list []inlinedEntry

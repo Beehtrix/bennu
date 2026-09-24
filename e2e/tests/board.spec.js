@@ -3,9 +3,9 @@
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
-// Two instances of one component type on a page: a click on the right
+// Two components of one type on a page: a click on the right
 // one reaches the right one and nothing else.
-test('board: a click reaches the instance it names', async ({ page }) => {
+test('board: a click reaches the component it names', async ({ page }) => {
   const resp = await page.goto('/board');
   expect(resp.status()).toBe(200);
   await syncLV(page);

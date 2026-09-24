@@ -89,13 +89,13 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   rejects: |-
-    name the instance with lv.WithID
+    name the component with lv.WithID
 - name: |-
-    two instances of one type without WithID
+    two components of one type without WithID
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Right)</div> }
   rejects: |-
-    two instances of C
+    two components of C
 - name: |-
     an id from an expression
   template: |-

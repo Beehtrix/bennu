@@ -57,7 +57,7 @@ func (b *board) DispatchTable() live.DispatchTable {
 	}
 }
 
-// DispatchTarget is the nested instance an id names, for the dispatch walk.
+// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (b *board) DispatchTarget(id string) (any, bool) {
 	switch id {
 	case "Left":

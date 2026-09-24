@@ -46,8 +46,5 @@ func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
 // RenderTree generates the render tree from the markup; the join
 // payload sent over a WebSocket is built from it.
 func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
-	if c.renderTree == nil {
-		return nil, errors.New("component: no tree")
-	}
 	return c.renderTree(ctx)
 }

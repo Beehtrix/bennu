@@ -22,7 +22,7 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner // lists what a page's table gets for its nested instances
+	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 }
 
@@ -183,7 +183,7 @@ func placeDirectives(src []byte, livePath string) []byte {
 	return []byte(text)
 }
 
-// targetName is the segment naming a call's instance: its id, or its
+// targetName is the segment naming a call's component: its id, or its
 // state's type.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	if !c.id.IsEmpty() {
@@ -191,7 +191,7 @@ func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	}
 	callee, ok := g.inliner.templates[c.callee]
 	if !ok {
-		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the instance with lv.WithID", c.callee, c.callee)
+		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
 	}
 	state, err := callee.stateParam()
 	if err != nil {

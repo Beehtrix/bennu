@@ -17,7 +17,7 @@ func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
 	return t_qd1, nil
 }
 
-// DispatchTarget is the nested instance an id names, for the dispatch walk.
+// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (w *walk) DispatchTarget(id string) (any, bool) {
 	switch id {
 	case "Hand":
