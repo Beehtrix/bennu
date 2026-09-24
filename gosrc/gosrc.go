@@ -268,9 +268,10 @@ type Call struct {
 	Args []string
 }
 
-// ParseCall reads a call expression written as text, "pkg.F(a, b)".
+// ParseCall reads a call written as text, and copies its parts from that text.
 func ParseCall(expr string) (Call, error) {
-	parsed, err := goparser.ParseExpr(expr)
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
 	if err != nil {
 		return Call{}, fmt.Errorf("%s: %w", expr, err)
 	}
@@ -278,9 +279,12 @@ func ParseCall(expr string) (Call, error) {
 	if !ok {
 		return Call{}, fmt.Errorf("%s: not a call", expr)
 	}
-	c := Call{Fun: types.ExprString(call.Fun)}
+	text := func(n goast.Node) string {
+		return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
+	}
+	c := Call{Fun: text(call.Fun)}
 	for _, arg := range call.Args {
-		c.Args = append(c.Args, types.ExprString(arg))
+		c.Args = append(c.Args, text(arg))
 	}
 	return c, nil
 }

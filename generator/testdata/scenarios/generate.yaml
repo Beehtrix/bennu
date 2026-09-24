@@ -123,6 +123,13 @@
   want: |-
     childTree(lv.WithID("Left"), &b.Left, "title")
 - name: |-
+    a state argument with a function literal
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }
+  want: |-
+    case "Left":
+    		return pick(func() *C { return &b.Left }), true
+- name: |-
     the DispatchTarget method
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }

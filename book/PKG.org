@@ -639,12 +639,19 @@ type Call struct {
 }
 #+end_src
 
-ParseCall reads a call expression written as text, "pkg.F(a, b)".
+A call expression arrives as text, "pkg.F(a, b)", and livegen copies its
+arguments into the generated file. So =ParseCall= takes the callee and each
+argument out of the text by position, and an argument keeps its spacing and
+its literals. A printer for the syntax tree would shorten a function literal
+to "(func() T literal)".
+
+ParseCall reads a call written as text, and copies its parts from that text.
 
 #+name: gosrc-parse-call
 #+begin_src go :tangle gosrc/gosrc.go :comments org
 func ParseCall(expr string) (Call, error) {
-	parsed, err := goparser.ParseExpr(expr)
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
 	if err != nil {
 		return Call{}, fmt.Errorf("%s: %w", expr, err)
 	}
@@ -652,33 +659,48 @@ func ParseCall(expr string) (Call, error) {
 	if !ok {
 		return Call{}, fmt.Errorf("%s: not a call", expr)
 	}
-	c := Call{Fun: types.ExprString(call.Fun)}
+	text := func(n goast.Node) string {
+		return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
+	}
+	c := Call{Fun: text(call.Fun)}
 	for _, arg := range call.Args {
-		c.Args = append(c.Args, types.ExprString(arg))
+		c.Args = append(c.Args, text(arg))
 	}
 	return c, nil
 }
 #+end_src
 
-TestParseCall takes a call apart, keeps an argument as written, and rejects a
-selector.
+Each row of the next table takes a call apart and compares the callee and the
+arguments, joined by a semicolon. Without the last two rows, a printer for the
+syntax tree could replace the source text of a literal.
+
+#+name: gosrc-parse-call-scenarios
+#+header: :tangle gosrc/testdata/scenarios/parse-call.yaml
+#+caption: =TestParseCall=
+| description                       | expr                                      | expectedFun | expectedArgs                            |
+|-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
+| a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
+| an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
+| a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
+| a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 
 #+name: TestParseCall
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
 func TestParseCall(t *testing.T) {
-	call, err := gosrc.ParseCall("live.On(c.Inc)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if call.Fun != "live.On" || len(call.Args) != 1 || call.Args[0] != "c.Inc" {
-		t.Fatalf("ParseCall(live.On(c.Inc)) = %+v", call)
-	}
-	call, err = gosrc.ParseCall("f(a, b+1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(call.Args) != 2 || call.Args[1] != "b + 1" {
-		t.Fatalf("ParseCall(f(a, b+1)) = %+v, want the arguments as written", call)
+	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			call, err := gosrc.ParseCall(c.Expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if call.Fun != c.ExpectedFun {
+				t.Errorf("the callee reads %q, want %q", call.Fun, c.ExpectedFun)
+			}
+			if got := strings.Join(call.Args, "; "); got != c.ExpectedArgs {
+				t.Errorf("the arguments read %q, want %q", got, c.ExpectedArgs)
+			}
+		})
 	}
 	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
 		t.Fatal("a selector was accepted as a call")

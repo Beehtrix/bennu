@@ -171,22 +171,27 @@ func TestParseParams(t *testing.T) {
 	}
 }
 
-// TestParseCall takes a call apart, keeps an argument as written, and rejects a
-// selector.
+// | description                       | expr                                      | expectedFun | expectedArgs                            |
+// |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
+// | a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
+// | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
+// | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
+// | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 func TestParseCall(t *testing.T) {
-	call, err := gosrc.ParseCall("live.On(c.Inc)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if call.Fun != "live.On" || len(call.Args) != 1 || call.Args[0] != "c.Inc" {
-		t.Fatalf("ParseCall(live.On(c.Inc)) = %+v", call)
-	}
-	call, err = gosrc.ParseCall("f(a, b+1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(call.Args) != 2 || call.Args[1] != "b + 1" {
-		t.Fatalf("ParseCall(f(a, b+1)) = %+v, want the arguments as written", call)
+	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			call, err := gosrc.ParseCall(c.Expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if call.Fun != c.ExpectedFun {
+				t.Errorf("the callee reads %q, want %q", call.Fun, c.ExpectedFun)
+			}
+			if got := strings.Join(call.Args, "; "); got != c.ExpectedArgs {
+				t.Errorf("the arguments read %q, want %q", got, c.ExpectedArgs)
+			}
+		})
 	}
 	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
 		t.Fatal("a selector was accepted as a call")
