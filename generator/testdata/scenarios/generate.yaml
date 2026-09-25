@@ -270,3 +270,9 @@
     templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
   want: |-
     ui.CounterTree(lv.WithID("UI"), &b.UI)
+- name: |-
+    a plain call renders the callee's markup
+  template: |-
+    templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }
+  want: |-
+    markup_qd2, err_qd3 := live.Markup(lv, badge(3))

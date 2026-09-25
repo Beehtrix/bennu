@@ -77,3 +77,19 @@ if %v != nil {
 `, /*line slots_qudy.go:40*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:41*/, err_qd /*line slots_qudy.go:42*/, err_qd /*line slots_qudy.go:44*/, tree, i, child_qd)
 //line slots_qudy.go:45
 }
+
+func (s plainSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:48
+	call := g.marked(s.excerpt)
+	markup_qd := qudyGensym("markup")
+	err_qd := qudyGensym("err")
+//line slots_qudy.go:49
+	qudyOut(`%v, %v := live.Markup(%v, %v)
+if %v != nil {
+	return nil, %v
+}
+%v.Set(%v, %v)
+`, /*line slots_qudy.go:49*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:50*/, err_qd /*line slots_qudy.go:51*/, err_qd /*line slots_qudy.go:53*/, tree, i, markup_qd)
+//line slots_qudy.go:54
+}

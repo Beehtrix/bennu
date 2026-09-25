@@ -366,6 +366,7 @@ package generator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"reflect"
@@ -579,6 +580,9 @@ other templates may share, so only the type's first template writes them (see
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	templ, err := parseLiveTemplate(t)
+	if errors.Is(err, errPlainTemplate) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -857,8 +861,10 @@ context, and no other parameters, while the counter's template adds its state.
 
 The first step separates the name and the parameter list. It will use them for
 generating the render tree function. The list is parsed once, by =gosrc=, and
-kept parsed: the signature, the checks and the state parameter all read it. It
-exits with an error if the first parameter isn't =live.Ctx=.
+kept parsed: the signature, the checks and the state parameter all read it. A
+template whose first parameter isn't =live.Ctx= is a plain template, so
+=parseLiveTemplate= reports =errPlainTemplate=, and livegen leaves the
+template to templ (see [[#plain-calls][Plain calls]]).
 
 #+name: generate-tree-templ
 #+begin_src go :tangle no
@@ -871,12 +877,15 @@ if templ.params, err = gosrc.ParseParams(strings.TrimSuffix(list, ")")); err != 
 	return templ, fmt.Errorf("template %s: %w", name, err)
 }
 if !leadsWithCtx(templ.params) {
-	return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", name)
+	return templ, fmt.Errorf("template %s: %w", name, errPlainTemplate)
 }
 #+end_src
 
 #+name: livegen-leads-with-ctx
 #+begin_src go :tangle generator/templ.go
+// errPlainTemplate marks a template without live.Ctx first, a plain templ template.
+var errPlainTemplate = errors.New("the first parameter is not live.Ctx")
+
 // ctxType is live.Ctx.
 var ctxType = gosrc.TypeRef{
 	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),
@@ -1504,6 +1513,7 @@ file with two templates puts them on one line.
 | an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | <<generate-an-id-from-an-expression-gives-a-case-by-its-value-want>> |
 | a call with children to a template of the file         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
 | a template from another package keeps its package      | ~templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithID("UI"), &b.UI)~ |
+| a plain call renders the callee's markup               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }~                                                            | ~markup_qd2, err_qd3 := live.Markup(lv, badge(3))~ |
 
 #+name: generate-each-handler-once-sorted-want
 #+begin_src go -i :exports none
@@ -1662,7 +1672,6 @@ livegen rejects each template of the next table with a message that contains
 #+header: :tangle generator/testdata/scenarios/generate-rejects.yaml
 | name                                     | template                                                                                                                                   | rejects                          |
 |------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------|
-| a template without lv                    | ~templ p() { <h1>hi</h1> }~                                                                                                                | first parameter must be live.Ctx |
 | On without lv                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }~                                                                    | want a live.On(lv, method) call  |
 | On with another lv                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }~                                                             | the template's first parameter   |
 | an event attribute that is not a method  | ~templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }~                                                                                       | want a method of the template's state |
@@ -1684,6 +1693,7 @@ livegen rejects each template of the next table with a message that contains
 | a component call without a state         | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
 | a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
+| a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
 
 TestGenerateRejects checks that livegen rejects each template with the row's reason.
 
@@ -2648,6 +2658,13 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if err != nil || !isTemplateName(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template, maybe of another package", expr)
 	}
+	if !mp.isLiveCall(call) {
+		if len(n.Children) > 0 {
+			return fmt.Errorf("@%s: children are not supported yet for a plain call", expr)
+		}
+		mp.openSlot(newPlainSlot(mp.lv, newExcerpt(expr, n.Expression.Range.From)))
+		return nil
+	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
@@ -2676,6 +2693,15 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
+}
+
+// isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
+func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	first := strings.TrimSpace(call.Args[0])
+	return first == mp.lv || strings.HasPrefix(first, mp.lv+".WithID(")
 }
 
 // isTemplateName reports whether a callee names a template, as name or pkg.Name.
@@ -2796,6 +2822,135 @@ func targetName(c componentSlot) (string, error) {
 nests the callee's tree" and "the DispatchTarget method", and the rows after
 them check the rejections. =TestParameters= checks the directives around the
 arguments.
+
+*** Plain calls
+:PROPERTIES:
+:CUSTOM_ID: plain-calls
+:END:
+
+A call whose first argument is not =lv=, alone or with =WithID=, is a plain
+templ call, such as =@badge(3)=. Its callee may be a plain template, a Go
+function or a template of another package, and livegen needs none of their
+signatures. The dead render gets the callee's markup from templ. The live
+tree gets the same markup through =live.Markup=, which renders the component
+with =lv= as its context, so a plain slot holds the component's HTML as one
+value. livegen rejects a plain call with children for now, since the live
+tree would need the children's markup too.
+
+A template whose first parameter is not =live.Ctx= is a plain template.
+livegen leaves it to templ, writes no tree rendering function for it, and
+accepts it beside the live templates of a file.
+
+#+caption: generator/slots.go
+#+begin_src go :tangle generator/slots.go
+// plainSlot renders the markup of a plain templ call in the slot.
+type plainSlot struct {
+	excerpt
+	lv string // the template's lv, the context of the render
+}
+
+func newPlainSlot(lv string, call excerpt) plainSlot {
+	return plainSlot{excerpt: call, lv: lv}
+}
+#+end_src
+
+=set= writes the call between line directives, so a compile error in its
+arguments points at the template.
+
+#+caption: generator/slots_qudy.go
+#+begin_src go :tangle generator/slots_qudy.go
+func (s plainSlot) set(g *liveGenerator, tree string, i int) {
+	call := g.marked(s.excerpt)
+	//`markup#, err# := live.Markup(~{s.lv}, ~call)
+	//`if err# != nil {
+	//`	return nil, err#
+	//`}
+	//`~{tree}.Set(~i, markup#)
+}
+#+end_src
+
+=live.Markup= lives in the =live= package, since the generated code calls it.
+
+#+begin_src go :tangle live/markup.go :exports none
+package live
+
+import (
+	"context"
+	"strings"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+caption: live/markup.go
+#+begin_src go :tangle live/markup.go
+// Markup renders a plain templ component as the markup of a tree's slot.
+func Markup(ctx context.Context, c templ.Component) (tree.Markup, error) {
+	var b strings.Builder
+	if err := c.Render(ctx, &b); err != nil {
+		return "", err
+	}
+	return tree.Raw(b.String()), nil
+}
+#+end_src
+
+#+begin_src go :tangle live/markup_test.go :exports none
+package live_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+TestMarkup checks that Markup returns a component's markup, or its error.
+
+#+name: TestMarkup
+#+begin_src go :tangle live/markup_test.go :comments org
+func TestMarkup(t *testing.T) {
+	badge := templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<i>3</i>")
+		return err
+	})
+	got, err := live.Markup(t.Context(), badge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != tree.Raw("<i>3</i>") {
+		t.Errorf("Markup gave %q, want <i>3</i>", got)
+	}
+	broken := templ.ComponentFunc(func(context.Context, io.Writer) error { return errors.New("broken") })
+	if _, err := live.Markup(t.Context(), broken); err == nil {
+		t.Error("Markup hid the component's error")
+	}
+}
+#+end_src
+
+=TestGenerate= checks the plain slot in its row "a plain call renders the
+callee's markup", and the rejection row "a plain call with children" checks
+the rejection.
+
+TestAPlainTemplateGetsNoTreeFunction checks that livegen leaves a template without live.Ctx to templ.
+
+#+name: TestAPlainTemplateGetsNoTreeFunction
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestAPlainTemplateGetsNoTreeFunction(t *testing.T) {
+	out, err := livegen(t, "templ badge(n int) {\n\t<i>{ n }</i>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@badge(3)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "badgeTree") || !strings.Contains(out, "func pTree(") {
+		t.Fatalf("livegen wrote %s, want a tree function for p alone", out)
+	}
+}
+#+end_src
 
 *** Two components of one type
 

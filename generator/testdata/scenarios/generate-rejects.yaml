@@ -1,12 +1,6 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - name: |-
-    a template without lv
-  template: |-
-    templ p() { <h1>hi</h1> }
-  rejects: |-
-    first parameter must be live.Ctx
-- name: |-
     On without lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }
@@ -132,3 +126,9 @@
     templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }
   rejects: |-
     maybe of another package
+- name: |-
+    a plain call with children
+  template: |-
+    templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }
+  rejects: |-
+    not supported yet for a plain call

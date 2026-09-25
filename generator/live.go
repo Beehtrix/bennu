@@ -4,6 +4,7 @@ package generator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"reflect"
@@ -103,6 +104,9 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	templ, err := parseLiveTemplate(t)
+	if errors.Is(err, errPlainTemplate) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

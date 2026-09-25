@@ -34,7 +34,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 		return templ, fmt.Errorf("template %s: %w", name, err)
 	}
 	if !leadsWithCtx(templ.params) {
-		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", name)
+		return templ, fmt.Errorf("template %s: %w", name, errPlainTemplate)
 	}
 	m := newMarkupParser(templ.params[0].Name, outsideParams(templ.params))
 	if err := m.parse(t.Children, nil); err != nil {
@@ -44,6 +44,9 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 
 	return templ, nil
 }
+
+// errPlainTemplate marks a template without live.Ctx first, a plain templ template.
+var errPlainTemplate = errors.New("the first parameter is not live.Ctx")
 
 // ctxType is live.Ctx.
 var ctxType = gosrc.TypeRef{

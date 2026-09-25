@@ -121,6 +121,17 @@ func TestParametersRejects(t *testing.T) {
 	})
 }
 
+// TestAPlainTemplateGetsNoTreeFunction checks that livegen leaves a template without live.Ctx to templ.
+func TestAPlainTemplateGetsNoTreeFunction(t *testing.T) {
+	out, err := livegen(t, "templ badge(n int) {\n\t<i>{ n }</i>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@badge(3)</div>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "badgeTree") || !strings.Contains(out, "func pTree(") {
+		t.Fatalf("livegen wrote %s, want a tree function for p alone", out)
+	}
+}
+
 // TestInliningReachesASiblingFile checks that a callee in another file of the
 // directory gets its handlers inlined into the page's table. Without it livegen
 // could read only the page's own file.

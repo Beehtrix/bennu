@@ -29,6 +29,13 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if err != nil || !isTemplateName(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template, maybe of another package", expr)
 	}
+	if !mp.isLiveCall(call) {
+		if len(n.Children) > 0 {
+			return fmt.Errorf("@%s: children are not supported yet for a plain call", expr)
+		}
+		mp.openSlot(newPlainSlot(mp.lv, newExcerpt(expr, n.Expression.Range.From)))
+		return nil
+	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
@@ -57,6 +64,15 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
+}
+
+// isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
+func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	first := strings.TrimSpace(call.Args[0])
+	return first == mp.lv || strings.HasPrefix(first, mp.lv+".WithID(")
 }
 
 // isTemplateName reports whether a callee names a template, as name or pkg.Name.

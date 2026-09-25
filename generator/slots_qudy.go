@@ -43,3 +43,12 @@ func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	//`}
 	//`~{tree}.Set(~i, child#)
 }
+
+func (s plainSlot) set(g *liveGenerator, tree string, i int) {
+	call := g.marked(s.excerpt)
+	//`markup#, err# := live.Markup(~{s.lv}, ~call)
+	//`if err# != nil {
+	//`	return nil, err#
+	//`}
+	//`~{tree}.Set(~i, markup#)
+}
