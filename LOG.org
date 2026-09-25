@@ -211,3 +211,4 @@
 - Multiple .templ files can share one state type.
 - The id table's small gaps pass: parentheses, expression ids, children, other parameters.
 - *Every generated component call gets its own id, and naming by type is gone.*
+- Decided that live component calls always write =lv=, and a call without it is plain templ.

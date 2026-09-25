@@ -11,5 +11,5 @@ templ child(lv live.Ctx, c *C) {
 }
 
 templ p(lv live.Ctx, s *S) {
-	<div>@child(&s.Left)</div>
+	<div>@child(lv, &s.Left)</div>
 }

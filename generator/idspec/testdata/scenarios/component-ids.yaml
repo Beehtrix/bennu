@@ -1,13 +1,13 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - name: |-
-    lv left out, callee in the file
+    a plain templ call
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@badge(3)</div> }
   events: |-
-    Left/C:Inc
+
   routes: |-
-    Left
+
   rejects: |-
 
 - name: |-
@@ -31,16 +31,6 @@
   rejects: |-
 
 - name: |-
-    callee in another file, lv left out
-  template: |-
-    templ page(lv live.Ctx, b *B) { <div>@other(&b.Far)</div> }
-  events: |-
-    Far/O:Inc
-  routes: |-
-    Far
-  rejects: |-
-
-- name: |-
     callee in another file
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }
@@ -51,16 +41,6 @@
   rejects: |-
 
 - name: |-
-    callee written in Go, lv left out
-  template: |-
-    templ page(lv live.Ctx, b *B) { <div>@hand(&b.Hand)</div> }
-  events: |-
-    Hand/H:Inc
-  routes: |-
-    Hand
-  rejects: |-
-
-- name: |-
     callee written in Go
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@hand(lv, &b.Hand)</div> }
@@ -68,16 +48,6 @@
     Hand/H:Inc
   routes: |-
     Hand
-  rejects: |-
-
-- name: |-
-    callee in another package, lv left out
-  template: |-
-    templ page(lv live.Ctx, b *B) { <div>@ui.Counter(&b.UI)</div> }
-  events: |-
-    UI/Tally:Inc
-  routes: |-
-    UI
   rejects: |-
 
 - name: |-
@@ -93,7 +63,7 @@
 - name: |-
     call with children
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left) { <i>x</i> }</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }
   events: |-
     Left/C:Inc
   routes: |-
@@ -103,7 +73,7 @@
 - name: |-
     nested field
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.LP.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
     LP.Inner/C:Inc
   routes: |-
@@ -113,7 +83,7 @@
 - name: |-
     pointer field
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(b.Ptr)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.Ptr)</div> }
   events: |-
     Ptr/C:Inc
   routes: |-
@@ -123,7 +93,7 @@
 - name: |-
     promoted field
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div> }
   events: |-
     Inner/C:Inc
   routes: |-
@@ -133,7 +103,7 @@
 - name: |-
     promoted field by its full path
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Base.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Base.Inner)</div> }
   events: |-
     Base.Inner/C:Inc
   routes: |-
@@ -143,7 +113,7 @@
 - name: |-
     field named like its type
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.C)</div> }
   events: |-
     C/C:Inc
   routes: |-
@@ -153,7 +123,7 @@
 - name: |-
     method call
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.Cell())</div> }
   events: |-
     Cell()/C:Inc
   routes: |-
@@ -163,7 +133,7 @@
 - name: |-
     slice element
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Items[0])</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }
   events: |-
     Items[0]/C:Inc
   routes: |-
@@ -173,7 +143,7 @@
 - name: |-
     field in parentheses
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&(b.Left))</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }
   events: |-
     Left/C:Inc
   routes: |-
@@ -183,7 +153,7 @@
 - name: |-
     map element
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(b.M["k"])</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }
   events: |-
     M["k"]/C:Inc
   routes: |-
@@ -193,7 +163,7 @@
 - name: |-
     state from another template parameter
   template: |-
-    templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(extra)</div> }
+    templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(lv, extra)</div> }
   events: |-
 
   routes: |-
@@ -203,7 +173,7 @@
 - name: |-
     the page's own state
   template: |-
-    templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(b)</div></main> }
+    templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }
   events: |-
     B:Save, @summary/B:Save
   routes: |-
@@ -263,7 +233,7 @@
 - name: |-
     two fields
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Right)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Right)</div> }
   events: |-
     Left/C:Inc, Right/C:Inc
   routes: |-
@@ -273,7 +243,7 @@
 - name: |-
     two fields with the same last name
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.LP.Inner)</div><div>@cell(&b.RP.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div><div>@cell(lv, &b.RP.Inner)</div> }
   events: |-
     LP.Inner/C:Inc, RP.Inner/C:Inc
   routes: |-
@@ -283,7 +253,7 @@
 - name: |-
     one field, promoted and by its full path
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div><div>@cell(&b.Base.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div><div>@cell(lv, &b.Base.Inner)</div> }
   events: |-
     Inner/C:Inc, Base.Inner/C:Inc
   routes: |-
@@ -293,7 +263,7 @@
 - name: |-
     one field, two callees
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Left)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Left)</div> }
   events: |-
     Left/C:Inc, Left~2/C:Inc
   routes: |-
@@ -303,7 +273,7 @@
 - name: |-
     two callees on one state type
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Right)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Right)</div> }
   events: |-
     Left/C:Inc, Right/C:Inc
   routes: |-
@@ -313,7 +283,7 @@
 - name: |-
     one call twice
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Left)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Left)</div> }
   events: |-
     Left/C:Inc, Left~2/C:Inc
   routes: |-
@@ -323,7 +293,7 @@
 - name: |-
     an id written by hand equal to a field
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(&b.Left)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(lv, &b.Left)</div> }
   events: |-
     #Left/C:Inc, Left/C:Inc
   routes: |-
@@ -333,7 +303,7 @@
 - name: |-
     an id written by hand equal to a field path
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(&b.LP.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
     #LP.Inner/C:Inc, LP.Inner/C:Inc
   routes: |-
@@ -343,7 +313,7 @@
 - name: |-
     one state by field and by method
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(b.Cell())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, b.Cell())</div> }
   events: |-
     Left/C:Inc, Cell()/C:Inc
   routes: |-
@@ -353,7 +323,7 @@
 - name: |-
     two by method, one type
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@cell(b.Other())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@cell(lv, b.Other())</div> }
   events: |-
     Cell()/C:Inc, Other()/C:Inc
   routes: |-
@@ -363,7 +333,7 @@
 - name: |-
     two by method, two types
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@dee(b.Dee())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@dee(lv, b.Dee())</div> }
   events: |-
     Cell()/C:Inc, Dee()/D:Dec
   routes: |-
@@ -373,7 +343,7 @@
 - name: |-
     a field named like a sibling's type
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div><div>@cell(b.Cell())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.C)</div><div>@cell(lv, b.Cell())</div> }
   events: |-
     C/C:Inc, Cell()/C:Inc
   routes: |-
@@ -383,7 +353,7 @@
 - name: |-
     two parents, one child field
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@mid(&b.RP)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@mid(lv, &b.RP)</div> }
   events: |-
     LP/Inner/C:Inc, RP/Inner/C:Inc
   routes: |-
@@ -393,7 +363,7 @@
 - name: |-
     a parent and a direct path to its child
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@cell(&b.LP.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@cell(lv, &b.LP.Inner)</div> }
   events: |-
     LP/Inner/C:Inc, LP.Inner/C:Inc
   routes: |-
@@ -403,7 +373,7 @@
 - name: |-
     parent by method, sibling with the child's id
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@mid(b.Pairs())</div><div>@cell(&b.Inner)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@mid(lv, b.Pairs())</div><div>@cell(lv, &b.Inner)</div> }
   events: |-
     Pairs()/Inner/C:Inc, Inner/C:Inc
   routes: |-
@@ -413,7 +383,7 @@
 - name: |-
     parent and child by method
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div> }
   events: |-
     Pairs()/InnerPtr()/C:Inc
   routes: |-
@@ -423,7 +393,7 @@
 - name: |-
     parent and child by method, sibling by method
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }
   events: |-
     Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc
   routes: |-
@@ -433,7 +403,7 @@
 - name: |-
     parent by field, child and sibling by method
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }
+    templ page(lv live.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }
   events: |-
     LP/InnerPtr()/C:Inc, Cell()/C:Inc
   routes: |-
@@ -455,7 +425,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) {
     	if b.On {
-    		<div>@cell(&b.Left)</div>
+    		<div>@cell(lv, &b.Left)</div>
     	}
     }
   events: |-
@@ -469,9 +439,9 @@
   template: |-
     templ page(lv live.Ctx, b *B) {
     	if b.On {
-    		<div>@cell(&b.Left)</div>
+    		<div>@cell(lv, &b.Left)</div>
     	} else {
-    		<div>@view(&b.Left)</div>
+    		<div>@view(lv, &b.Left)</div>
     	}
     }
   events: |-
@@ -485,7 +455,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) {
     	for i := range b.Items {
-    		<div>@cell(&b.Items[i])</div>
+    		<div>@cell(lv, &b.Items[i])</div>
     	}
     }
   events: |-
@@ -500,7 +470,7 @@
     templ page(lv live.Ctx, b *B) {
     	for i := range b.Grid {
     		for j := range b.Grid[i] {
-    			<div>@cell(&b.Grid[i][j])</div>
+    			<div>@cell(lv, &b.Grid[i][j])</div>
     		}
     	}
     }

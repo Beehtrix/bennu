@@ -29,13 +29,19 @@
   file: |-
     p.templ
   template: |-
-    templ mid(lv live.Ctx, p *Pair) { <div>@cell(&p.Inner)</div> }
+    templ mid(lv live.Ctx, p *Pair) { <div>@cell(lv, &p.Inner)</div> }
 - name: |-
     midT
   file: |-
     p.templ
   template: |-
-    templ midT(lv live.Ctx, p *Pair) { <div>@cell(p.InnerPtr())</div> }
+    templ midT(lv live.Ctx, p *Pair) { <div>@cell(lv, p.InnerPtr())</div> }
+- name: |-
+    badge
+  file: |-
+    p.templ
+  template: |-
+    templ badge(n int) { <i>{ n }</i> }
 - name: |-
     other
   file: |-

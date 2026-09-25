@@ -12,10 +12,10 @@ templ cellPanel(lv live.Ctx, c *cell) {
 templ boardPage(lv live.Ctx, b *board) {
 	<div id="board">
 		<div id="left">
-			@cellPanel(&b.Left)
+			@cellPanel(lv, &b.Left)
 		</div>
 		<div id="right">
-			@cellPanel(&b.Right)
+			@cellPanel(lv, &b.Right)
 		</div>
 	</div>
 }
