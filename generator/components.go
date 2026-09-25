@@ -26,8 +26,8 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || !token.IsIdentifier(call.Fun) {
-		return fmt.Errorf("@%s: want a call of a template in this package", expr)
+	if err != nil || !isTemplateName(call.Fun) {
+		return fmt.Errorf("@%s: want a call of a template, maybe of another package", expr)
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -57,6 +57,15 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
+}
+
+// isTemplateName reports whether a callee names a template, as name or pkg.Name.
+func isTemplateName(fun string) bool {
+	pkg, name, qualified := strings.Cut(fun, ".")
+	if !qualified {
+		return token.IsIdentifier(fun)
+	}
+	return token.IsIdentifier(pkg) && token.IsIdentifier(name)
 }
 
 // componentID reads a literal id or a key expression from lv.WithID.

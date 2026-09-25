@@ -1503,6 +1503,7 @@ file with two templates puts them on one line.
 | a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~                                                 | <<generate-a-field-in-parentheses-gets-the-field-s-id-want>> |
 | an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | <<generate-an-id-from-an-expression-gives-a-case-by-its-value-want>> |
 | a call with children to a template of the file         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
+| a template from another package keeps its package      | ~templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithID("UI"), &b.UI)~ |
 
 #+name: generate-each-handler-once-sorted-want
 #+begin_src go -i :exports none
@@ -1682,7 +1683,7 @@ livegen rejects each template of the next table with a message that contains
 | one id, two states in two templates      | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | names another state |
 | a component call without a state         | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
-| a component from another package         | ~templ p(lv live.Ctx, b *B) { <div>@ui.child(lv.WithID("Left"), &b.Left)</div> }~                                                          | this package                     |
+| a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
 
 TestGenerateRejects checks that livegen rejects each template with the row's reason.
 
@@ -2602,10 +2603,17 @@ page's table gets no inlined entries for the component. Every call has an id
 by then, so livegen never names a component after its type. The second
 argument is the state, copied into the generated code as written. The dispatch methods see
 only the template's state parameter, so livegen rejects a state argument that
-uses any other parameter. livegen also rejects a template from another
-package, and a call with children unless the callee is a template of the
-package. A template cannot render ={ children... }= yet, so such a callee
-renders no children, and neither does the page's tree.
+uses any other parameter.
+
+A template from another package, =@ui.Counter(lv, &b.UI)=, works the same
+way. Its tree rendering function carries the package, =ui.CounterTree=, and
+the generated file keeps the template file's import of =ui=. livegen reads no
+templates of other packages, so the page's table gets no inlined entries for
+such a component, and the walk reaches it through =DispatchTarget=. A callee
+with more than one dot is rejected. livegen also rejects a call with children
+unless the callee is a template of the package. A template cannot render
+={ children... }= yet, so such a callee renders no children, and neither does
+the page's tree.
 
 #+begin_src go :tangle generator/components.go :exports none
 package generator
@@ -2637,8 +2645,8 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || !token.IsIdentifier(call.Fun) {
-		return fmt.Errorf("@%s: want a call of a template in this package", expr)
+	if err != nil || !isTemplateName(call.Fun) {
+		return fmt.Errorf("@%s: want a call of a template, maybe of another package", expr)
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -2668,6 +2676,15 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
+}
+
+// isTemplateName reports whether a callee names a template, as name or pkg.Name.
+func isTemplateName(fun string) bool {
+	pkg, name, qualified := strings.Cut(fun, ".")
+	if !qualified {
+		return token.IsIdentifier(fun)
+	}
+	return token.IsIdentifier(pkg) && token.IsIdentifier(name)
 }
 
 // componentID reads a literal id or a key expression from lv.WithID.

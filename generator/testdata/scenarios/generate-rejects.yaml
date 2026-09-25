@@ -127,8 +127,8 @@
   rejects: |-
     not supported yet
 - name: |-
-    a component from another package
+    a callee with two dots
   template: |-
-    templ p(lv live.Ctx, b *B) { <div>@ui.child(lv.WithID("Left"), &b.Left)</div> }
+    templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }
   rejects: |-
-    this package
+    maybe of another package

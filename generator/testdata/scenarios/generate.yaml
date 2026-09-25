@@ -264,3 +264,9 @@
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }
   want: |-
     childTree(lv.WithID("Left"), &b.Left)
+- name: |-
+    a template from another package keeps its package
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
+  want: |-
+    ui.CounterTree(lv.WithID("UI"), &b.UI)
