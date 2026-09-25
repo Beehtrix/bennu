@@ -9,6 +9,7 @@
 #+INCLUDE: "book/CONFORMANCE.org"
 #+INCLUDE: "book/VOCABULARY.org"
 #+INCLUDE: "book/PHOENIX.org"
+#+INCLUDE: "book/TEMPL.org"
 
 #+begin_export latex
 \addtocontents{toc}{\protect\setcounter{tocdepth}{1}}

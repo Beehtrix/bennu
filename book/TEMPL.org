@@ -1,0 +1,15 @@
+* Differences from templ
+:PROPERTIES:
+:CUSTOM_ID: templ-differences
+:END:
+
+livetempl reads templ files, but it will never support a few of templ's
+features. This chapter lists them, each with a replacement.
+
+** The implicit =ctx= variable
+
+templ components can read the implicit =ctx= variable, often for a value that
+HTTP middleware put into the request's context. livetempl does not support it,
+because the request's context exists only during the dead render, not in the
+websocket connection. Use =live.WithSession= to pass per-request values, and
+read them with =lv.Session(key)=, as in [[#session-values][Reading session values]].
