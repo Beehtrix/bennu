@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a use
+  expr: |-
+    &extra.Inner
+  expected: |-
+    true
+- description: |-
+    a use in a call
+  expr: |-
+    pick(extra)
+  expected: |-
+    true
+- description: |-
+    a field of that name
+  expr: |-
+    &b.extra
+  expected: |-
+    false
+- description: |-
+    a longer name
+  expr: |-
+    &extras.Inner
+  expected: |-
+    false
+- description: |-
+    a key of a composite literal
+  expr: |-
+    &T{extra: 1}
+  expected: |-
+    false

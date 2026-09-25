@@ -97,11 +97,11 @@
   rejects: |-
     two components of C
 - name: |-
-    an id from an expression
+    a state from another parameter
   template: |-
-    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }
+    templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
   rejects: |-
-    literal id
+    uses the parameter extra
 - name: |-
     an id with a slash
   template: |-

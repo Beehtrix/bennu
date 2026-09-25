@@ -3,6 +3,7 @@
 package gosrc_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,28 +199,27 @@ func TestParseCall(t *testing.T) {
 	}
 }
 
-// TestParseSelector takes a selector apart, keeps a dotted operand as a path of
-// names, and rejects an identifier and a call operand.
 func TestParseSelector(t *testing.T) {
-	sel, err := gosrc.ParseSelector("c.Inc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sel.Path) != 1 || sel.Path[0] != "c" || sel.Sel != "Inc" {
-		t.Fatalf("ParseSelector(c.Inc) = %+v", sel)
-	}
-	sel, err = gosrc.ParseSelector("c.Sub.Inc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sel.Path) != 2 || sel.Path[0] != "c" || sel.Path[1] != "Sub" || sel.Sel != "Inc" {
-		t.Fatalf("ParseSelector(c.Sub.Inc) = %+v, want the path c, Sub", sel)
-	}
-	if _, err := gosrc.ParseSelector("inc"); err == nil {
-		t.Fatal("an identifier was accepted as a selector")
-	}
-	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
-		t.Fatal("a call operand was accepted")
+	type testCase struct{ Description, Expr, Expected, Ptr, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-selector.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			sel, err := gosrc.ParseSelector(c.Expr)
+			if c.ExpectedError != "" {
+				if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+					t.Fatalf("ParseSelector answered %v, want a rejection naming %q", err, c.ExpectedError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(append(sel.Path, sel.Sel), "."); got != c.Expected {
+				t.Errorf("ParseSelector(%s) reads %s, want %s", c.Expr, got, c.Expected)
+			}
+			if got := strconv.FormatBool(sel.Ptr); got != c.Ptr {
+				t.Errorf("ParseSelector(%s) has Ptr %s, want %s", c.Expr, got, c.Ptr)
+			}
+		})
 	}
 }
 
@@ -258,6 +258,24 @@ func TestReplaceIdentRejects(t *testing.T) {
 				t.Fatalf("ReplaceIdent answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
+	}
+}
+
+func TestUsesIdent(t *testing.T) {
+	type testCase struct{ Description, Expr, Expected string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/uses-ident.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.UsesIdent(c.Expr, "extra")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("UsesIdent(%s) = %v, want %s", c.Expr, got, c.Expected)
+			}
+		})
+	}
+	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
+		t.Fatal("text that is not an expression was accepted")
 	}
 }
 

@@ -289,33 +289,45 @@ func ParseCall(expr string) (Call, error) {
 	return c, nil
 }
 
-// Selector is a selector expression: the chain of names the operand is made of,
-// and the selected name. "c.Sub.Inc" yields the path c, Sub and the name Inc.
+// Selector holds the parts of a selector expression, and any & before it.
 type Selector struct {
-	Path []string
-	Sel  string
+	Path []string // the names before the last dot, like c.Sub
+	Sel  string   // the name after the last dot, like Inc
+	Ptr  bool     // the expression takes the address, like &c.Sub.Inc
 }
 
-// ParseSelector parses a selector expression written as text. An operand that
-// is not a chain of names, a call or an index, is rejected.
+func newSelector(path []string, sel string, ptr bool) Selector {
+	return Selector{Path: path, Sel: sel, Ptr: ptr}
+}
+
+// ParseSelector parses a selector expression written as text, with an optional & and parentheses.
 func ParseSelector(expr string) (Selector, error) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
 		return Selector{}, fmt.Errorf("%s: %w", expr, err)
 	}
-	sel, ok := parsed.(*goast.SelectorExpr)
+	return selectorOf(expr, parsed)
+}
+
+// selectorOf reads a parsed expression as a Selector, through parentheses and one &.
+func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
+	x, ptr := goast.Unparen(parsed), false
+	if u, ok := x.(*goast.UnaryExpr); ok && u.Op == token.AND {
+		x, ptr = goast.Unparen(u.X), true
+	}
+	sel, ok := x.(*goast.SelectorExpr)
 	if !ok {
 		return Selector{}, fmt.Errorf("%s: not a selector", expr)
 	}
 	var path []string
-	for x := sel.X; ; {
+	for x := goast.Unparen(sel.X); ; {
 		switch e := x.(type) {
 		case *goast.Ident:
 			path = append([]string{e.Name}, path...)
-			return Selector{Path: path, Sel: sel.Sel.Name}, nil
+			return newSelector(path, sel.Sel.Name, ptr), nil
 		case *goast.SelectorExpr:
 			path = append([]string{e.Sel.Name}, path...)
-			x = e.X
+			x = goast.Unparen(e.X)
 		default:
 			return Selector{}, fmt.Errorf("%s: the operand is not a chain of names", expr)
 		}
@@ -358,6 +370,30 @@ func ReplaceIdent(expr, name, with string) (string, error) {
 	}
 	out.WriteString(expr[last:])
 	return out.String(), nil
+}
+
+// UsesIdent reports whether a Go expression written as text uses an identifier.
+func UsesIdent(expr, name string) (bool, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", expr, err)
+	}
+	fields := map[*goast.Ident]bool{}
+	used := false
+	goast.Inspect(parsed, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.SelectorExpr:
+			fields[n.Sel] = true
+		case *goast.KeyValueExpr:
+			if key, ok := n.Key.(*goast.Ident); ok {
+				fields[key] = true
+			}
+		case *goast.Ident:
+			used = used || (n.Name == name && !fields[n])
+		}
+		return !used
+	})
+	return used, nil
 }
 
 // Import is an import declaration.

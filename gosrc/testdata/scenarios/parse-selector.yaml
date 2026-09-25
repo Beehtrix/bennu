@@ -1,0 +1,112 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a method value
+  expr: |-
+    c.Inc
+  expected: |-
+    c.Inc
+  ptr: |-
+    false
+  expectedError: |-
+
+- description: |-
+    a dotted operand
+  expr: |-
+    c.Sub.Inc
+  expected: |-
+    c.Sub.Inc
+  ptr: |-
+    false
+  expectedError: |-
+
+- description: |-
+    the address of a field
+  expr: |-
+    &b.Left
+  expected: |-
+    b.Left
+  ptr: |-
+    true
+  expectedError: |-
+
+- description: |-
+    parentheses around the selector
+  expr: |-
+    &(b.Left)
+  expected: |-
+    b.Left
+  ptr: |-
+    true
+  expectedError: |-
+
+- description: |-
+    parentheses around the address
+  expr: |-
+    (&b.Left)
+  expected: |-
+    b.Left
+  ptr: |-
+    true
+  expectedError: |-
+
+- description: |-
+    parentheses in the chain
+  expr: |-
+    (b).Left
+  expected: |-
+    b.Left
+  ptr: |-
+    false
+  expectedError: |-
+
+- description: |-
+    the address of a nested field
+  expr: |-
+    &b.LP.Inner
+  expected: |-
+    b.LP.Inner
+  ptr: |-
+    true
+  expectedError: |-
+
+- description: |-
+    a name alone
+  expr: |-
+    inc
+  expected: |-
+
+  ptr: |-
+
+  expectedError: |-
+    not a selector
+- description: |-
+    a call operand
+  expr: |-
+    f().Inc
+  expected: |-
+
+  ptr: |-
+
+  expectedError: |-
+    not a chain of names
+- description: |-
+    a method call
+  expr: |-
+    b.Cell()
+  expected: |-
+
+  ptr: |-
+
+  expectedError: |-
+    not a selector
+- description: |-
+    an element of a slice
+  expr: |-
+    &b.Items[0]
+  expected: |-
+
+  ptr: |-
+
+  expectedError: |-
+    not a selector

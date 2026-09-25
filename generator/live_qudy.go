@@ -160,7 +160,7 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
 	for _, c := range cases {
-		//`	case ~"{c.name}:
+		//`	case ~{c.label()}:
 		//`		return ~c.state, true
 	}
 	//`	}

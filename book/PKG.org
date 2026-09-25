@@ -37,6 +37,7 @@ import (
 package gosrc_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -708,19 +709,31 @@ func TestParseCall(t *testing.T) {
 }
 #+end_src
 
-Selector is a selector expression: the chain of names the operand is made of,
-and the selected name. "c.Sub.Inc" yields the path c, Sub and the name Inc.
+A selector may stand behind an =&=, as a component call's state argument
+does, =&b.Left=. =Ptr= records the =&=, so a caller that wants a method value
+can reject one: Go takes no address of a method value.
+
+Selector holds the parts of a selector expression, and any & before it.
 
 #+name: gosrc-selector
 #+begin_src go :tangle gosrc/gosrc.go :comments org
 type Selector struct {
-	Path []string
-	Sel  string
+	Path []string // the names before the last dot, like c.Sub
+	Sel  string   // the name after the last dot, like Inc
+	Ptr  bool     // the expression takes the address, like &c.Sub.Inc
+}
+
+func newSelector(path []string, sel string, ptr bool) Selector {
+	return Selector{Path: path, Sel: sel, Ptr: ptr}
 }
 #+end_src
 
-ParseSelector parses a selector expression written as text. An operand that
-is not a chain of names, a call or an index, is rejected.
+Parentheses change nothing in Go, so =ParseSelector= ignores them around the
+expression, around the operand of the =&= and around each name of the chain:
+=&(b.Left)=, =(&b.Left)= and =(b).Left= read like =&b.Left= and =b.Left=. An
+operand that is not a chain of names, such as a call or an index, is rejected.
+
+ParseSelector parses a selector expression written as text, with an optional & and parentheses.
 
 #+name: gosrc-parse-selector
 #+begin_src go :tangle gosrc/gosrc.go :comments org
@@ -729,19 +742,33 @@ func ParseSelector(expr string) (Selector, error) {
 	if err != nil {
 		return Selector{}, fmt.Errorf("%s: %w", expr, err)
 	}
-	sel, ok := parsed.(*goast.SelectorExpr)
+	return selectorOf(expr, parsed)
+}
+#+end_src
+
+=selectorOf= does the reading. It drops the parentheses, takes one =&= into
+=Ptr=, and walks the chain of names down to the first one.
+
+#+begin_src go :tangle gosrc/gosrc.go
+// selectorOf reads a parsed expression as a Selector, through parentheses and one &.
+func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
+	x, ptr := goast.Unparen(parsed), false
+	if u, ok := x.(*goast.UnaryExpr); ok && u.Op == token.AND {
+		x, ptr = goast.Unparen(u.X), true
+	}
+	sel, ok := x.(*goast.SelectorExpr)
 	if !ok {
 		return Selector{}, fmt.Errorf("%s: not a selector", expr)
 	}
 	var path []string
-	for x := sel.X; ; {
+	for x := goast.Unparen(sel.X); ; {
 		switch e := x.(type) {
 		case *goast.Ident:
 			path = append([]string{e.Name}, path...)
-			return Selector{Path: path, Sel: sel.Sel.Name}, nil
+			return newSelector(path, sel.Sel.Name, ptr), nil
 		case *goast.SelectorExpr:
 			path = append([]string{e.Sel.Name}, path...)
-			x = e.X
+			x = goast.Unparen(e.X)
 		default:
 			return Selector{}, fmt.Errorf("%s: the operand is not a chain of names", expr)
 		}
@@ -749,31 +776,49 @@ func ParseSelector(expr string) (Selector, error) {
 }
 #+end_src
 
-TestParseSelector takes a selector apart, keeps a dotted operand as a path of
-names, and rejects an identifier and a call operand.
+Each row of the next table reads a selector, or rejects an expression that
+is not one.
+
+#+name: gosrc-parse-selector-scenarios
+#+header: :tangle gosrc/testdata/scenarios/parse-selector.yaml
+#+caption: =TestParseSelector=
+| description                      | expr          | expected     | ptr     | expectedError        |
+|----------------------------------+---------------+--------------+---------+----------------------|
+| a method value                   | ~c.Inc~       | ~c.Inc~      | ~false~ |                      |
+| a dotted operand                 | ~c.Sub.Inc~   | ~c.Sub.Inc~  | ~false~ |                      |
+| the address of a field           | ~&b.Left~     | ~b.Left~     | ~true~  |                      |
+| parentheses around the selector  | ~&(b.Left)~   | ~b.Left~     | ~true~  |                      |
+| parentheses around the address   | ~(&b.Left)~   | ~b.Left~     | ~true~  |                      |
+| parentheses in the chain         | ~(b).Left~    | ~b.Left~     | ~false~ |                      |
+| the address of a nested field    | ~&b.LP.Inner~ | ~b.LP.Inner~ | ~true~  |                      |
+| a name alone                     | ~inc~         |              |         | not a selector       |
+| a call operand                   | ~f().Inc~     |              |         | not a chain of names |
+| a method call                    | ~b.Cell()~    |              |         | not a selector       |
+| an element of a slice            | ~&b.Items[0]~ |              |         | not a selector       |
 
 #+name: TestParseSelector
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseSelector(t *testing.T) {
-	sel, err := gosrc.ParseSelector("c.Inc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sel.Path) != 1 || sel.Path[0] != "c" || sel.Sel != "Inc" {
-		t.Fatalf("ParseSelector(c.Inc) = %+v", sel)
-	}
-	sel, err = gosrc.ParseSelector("c.Sub.Inc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sel.Path) != 2 || sel.Path[0] != "c" || sel.Path[1] != "Sub" || sel.Sel != "Inc" {
-		t.Fatalf("ParseSelector(c.Sub.Inc) = %+v, want the path c, Sub", sel)
-	}
-	if _, err := gosrc.ParseSelector("inc"); err == nil {
-		t.Fatal("an identifier was accepted as a selector")
-	}
-	if _, err := gosrc.ParseSelector("f().Inc"); err == nil {
-		t.Fatal("a call operand was accepted")
+	type testCase struct{ Description, Expr, Expected, Ptr, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-selector.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			sel, err := gosrc.ParseSelector(c.Expr)
+			if c.ExpectedError != "" {
+				if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+					t.Fatalf("ParseSelector answered %v, want a rejection naming %q", err, c.ExpectedError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(append(sel.Path, sel.Sel), "."); got != c.Expected {
+				t.Errorf("ParseSelector(%s) reads %s, want %s", c.Expr, got, c.Expected)
+			}
+			if got := strconv.FormatBool(sel.Ptr); got != c.Ptr {
+				t.Errorf("ParseSelector(%s) has Ptr %s, want %s", c.Expr, got, c.Ptr)
+			}
+		})
 	}
 }
 #+end_src
@@ -881,6 +926,73 @@ func TestReplaceIdentRejects(t *testing.T) {
 				t.Fatalf("ReplaceIdent answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
+	}
+}
+#+end_src
+
+A state argument may use only the template's state parameter, since the
+dispatch methods see nothing else. =UsesIdent= finds the other parameters. It
+skips a field name, after a dot or before a colon in a composite literal, so
+=&b.extra= does not use =extra=.
+
+UsesIdent reports whether a Go expression written as text uses an identifier.
+
+#+name: gosrc-uses-ident
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func UsesIdent(expr, name string) (bool, error) {
+	parsed, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", expr, err)
+	}
+	fields := map[*goast.Ident]bool{}
+	used := false
+	goast.Inspect(parsed, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.SelectorExpr:
+			fields[n.Sel] = true
+		case *goast.KeyValueExpr:
+			if key, ok := n.Key.(*goast.Ident); ok {
+				fields[key] = true
+			}
+		case *goast.Ident:
+			used = used || (n.Name == name && !fields[n])
+		}
+		return !used
+	})
+	return used, nil
+}
+#+end_src
+
+Each row of the next table asks whether an expression uses =extra=.
+
+#+name: gosrc-uses-ident-scenarios
+#+header: :tangle gosrc/testdata/scenarios/uses-ident.yaml
+#+caption: =TestUsesIdent=
+| description                   | expr            | expected |
+|-------------------------------+-----------------+----------|
+| a use                         | ~&extra.Inner~  | ~true~   |
+| a use in a call               | ~pick(extra)~   | ~true~   |
+| a field of that name          | ~&b.extra~      | ~false~  |
+| a longer name                 | ~&extras.Inner~ | ~false~  |
+| a key of a composite literal  | ~&T{extra: 1}~  | ~false~  |
+
+#+name: TestUsesIdent
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestUsesIdent(t *testing.T) {
+	type testCase struct{ Description, Expr, Expected string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/uses-ident.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.UsesIdent(c.Expr, "extra")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("UsesIdent(%s) = %v, want %s", c.Expr, got, c.Expected)
+			}
+		})
+	}
+	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
+		t.Fatal("text that is not an expression was accepted")
 	}
 }
 #+end_src

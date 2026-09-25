@@ -209,3 +209,4 @@
   - Custom ids written with =WithID= start with =#=  to separate them from automatically generated ones.
   - Exhaustive tests for id generation (failing).
 - Multiple .templ files can share one state type.
+- The id table's small gaps pass: parentheses, expression ids, children, other parameters.

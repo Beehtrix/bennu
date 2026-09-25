@@ -71,7 +71,7 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil || len(sel.Path) > 2 {
+	if err != nil || sel.Ptr || len(sel.Path) > 2 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
 	field := ""

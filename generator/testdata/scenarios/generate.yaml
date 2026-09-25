@@ -226,3 +226,23 @@
     		return &b.Left, true
     	case "Right":
     		return &b.Right, true
+- name: |-
+    a field in parentheses gets the field's id
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&(b.Left))</div> }
+  want: |-
+    case "Left":
+    		return &(b.Left), true
+- name: |-
+    an id from an expression gives a case by its value
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }
+  want: |-
+    case "#" + b.Name:
+    		return &b.Left, true
+- name: |-
+    a call with children to a template of the file
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left) { <i>y</i> }</div> }
+  want: |-
+    childTree(lv.WithID("Left"), &b.Left)

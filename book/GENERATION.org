@@ -371,6 +371,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -581,6 +582,9 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
+	if err := g.checkChildren(templ); err != nil {
+		return err
+	}
 	if err := g.generateTreeFunc(templ); err != nil {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
@@ -592,6 +596,16 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 		return err
 	}
 	return g.generateDispatchTarget(group)
+}
+
+// checkChildren rejects children for a callee without a template in the package.
+func (g *liveGenerator) checkChildren(t liveTempl) error {
+	for _, c := range componentSlots(t.slots) {
+		if _, ok := g.inliner.templates.lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.name, c.callee)
+		}
+	}
+	return nil
 }
 #+end_src
 
@@ -886,7 +900,7 @@ and collecting the source elements (the elements with event handlers).
 
 #+name: parse-template-body
 #+begin_src go :tangle no
-m := newMarkupParser(templ.params[0].Name)
+m := newMarkupParser(templ.params[0].Name, outsideParams(templ.params))
 if err := m.parse(t.Children, nil); err != nil {
 	return templ, fmt.Errorf("template %s: %w", templ.name, err)
 }
@@ -901,15 +915,30 @@ The generator uses a =markupParser= for that.
 // elements.
 type markupParser struct {
 	// lv is the name of the template's lv parameter.
-	lv      string
+	lv string
+	// outside holds the names of lv and of the parameters after the state.
+	outside []string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
 
-// newMarkupParser is a parser for a template whose lv parameter is lv.
-func newMarkupParser(lv string) markupParser { return markupParser{lv: lv} }
+// newMarkupParser returns a parser for a template's lv name and outside names.
+func newMarkupParser(lv string, outside []string) markupParser {
+	return markupParser{lv: lv, outside: outside}
+}
+
+// outsideParams returns the names of lv and of the parameters after the state.
+func outsideParams(params []gosrc.Param) []string {
+	var names []string
+	for i, p := range params {
+		if i != 1 {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
 #+end_src
 
 To start parsing, you call the =parse= method. We will go through its code in a
@@ -1469,6 +1498,9 @@ file with two templates puts them on one line.
 | a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~          | ~case "#Left":\n\t\treturn &b.Right, true\n\tcase "Left":\n\t\treturn &b.Left, true~                                                                                              |
 | two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | ~// DispatchTable maps the event names of cell and view to the functions that\n// bind their values and call their methods.\nfunc (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Inc(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)~ |
 | two templates on one state type share one DispatchTarget | ~templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(&s.Right)</div> }~ | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true~ |
+| a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&(b.Left))</div> }~                                                 | ~case "Left":\n\t\treturn &(b.Left), true~ |
+| an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | ~case "#" + b.Name:\n\t\treturn &b.Left, true~ |
+| a call with children to a template of the file         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
 
 =checkGenerated= matches livegen's output against a row of a success table,
 and =checkRejected= matches livegen's error against a row of a rejection
@@ -1531,7 +1563,7 @@ livegen rejects each template of the next table with a message that contains
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
 | an unreadable callee without an id       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                                            | name the component with lv.WithID |
 | two components of one type without an id | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | two components of C               |
-| an id from an expression                 | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                                             | literal id                       |
+| a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
 | one event, two handlers in two templates | ~templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | has another handler |
@@ -1699,7 +1731,7 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil || len(sel.Path) > 2 {
+	if err != nil || sel.Ptr || len(sel.Path) > 2 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
 	field := ""
@@ -2393,13 +2425,15 @@ file.
 // the component.
 type componentSlot struct {
 	excerpt
-	callee string
-	id     component.ID
-	state  string
+	callee   string
+	id       component.ID
+	key      string // an id from an expression, as Go source: "#" + b.Key
+	state    string
+	children bool // the call passes children
 }
 
-func newComponentSlot(callee string, id component.ID, state string, args excerpt) componentSlot {
-	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
+func newComponentSlot(callee string, id component.ID, key, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 #+end_src
 
@@ -2438,17 +2472,22 @@ func componentSlots(slots []slot) []componentSlot {
 
 The parser reads the call, its arguments by position through
 =parseComponentCallArgs=. The first argument is the template's =lv=, alone or
-with =WithID= and a literal id. The sugar transform has put a =#= in front of a
-literal id, and has given a call on a field the field's path as its id, so a
-written id never equals the id of a field (see
-[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). livegen writes the id into the generated code,
-so an id is unique within a template. A call without an id, one whose state
-argument is not a field, is named by its callee's state type, which livegen
-reads from the callee's template. The second argument is the state,
-copied into the generated code as written, so it must name a value reachable
-from the receiver. A call with children, a template from another package, and
-an id from an expression are rejected. An expression id belongs to keyed
-loops, in livegen7.
+with =WithID= and an id, a literal or an expression. The sugar transform has
+put a =#= in front of a written id, and has given a call on a field the
+field's path as its id, so a written id never equals the id of a field (see
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). livegen writes a literal
+id into the generated code and checks that the id is unique within the
+template. An id from an expression gets its value at run time, so
+=DispatchTarget= compares the walk's segment with the expression, and the
+page's table gets no inlined entries for the component. A call without an id,
+one whose state argument is not a field, is named by its callee's state type,
+which livegen reads from the callee's template. The second argument is the
+state, copied into the generated code as written. The dispatch methods see
+only the template's state parameter, so livegen rejects a state argument that
+uses any other parameter. livegen also rejects a template from another
+package, and a call with children unless the callee is a template of the
+package. A template cannot render ={ children... }= yet, so such a callee
+renders no children, and neither does the page's tree.
 
 #+begin_src go :tangle generator/components.go :exports none
 package generator
@@ -2479,9 +2518,6 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 // consumeComponentCall opens a slot for a call of another template.
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
-	if len(n.Children) > 0 {
-		return fmt.Errorf("@%s: children are not supported yet", expr)
-	}
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !token.IsIdentifier(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template in this package", expr)
@@ -2490,7 +2526,16 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
 	}
-	id, err := componentID(lvArg, mp.lv)
+	for _, name := range mp.outside {
+		used, err := gosrc.UsesIdent(state, name)
+		if err != nil {
+			return fmt.Errorf("@%s: %w", expr, err)
+		}
+		if used {
+			return fmt.Errorf("@%s: the state argument uses the parameter %s, but the dispatch methods see only the state", expr, name)
+		}
+	}
+	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -2503,24 +2548,25 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at := n.Expression.Range.From
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
-	mp.openSlot(newComponentSlot(call.Fun, id, state, newExcerpt(argText, at)))
+	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
 }
 
-// componentID reads the literal id out of lv.WithID("id"), or no id.
-func componentID(arg, lv string) (component.ID, error) {
+// componentID reads a literal id or a key expression from lv.WithID.
+func componentID(arg, lv string) (component.ID, string, error) {
 	if strings.TrimSpace(arg) == lv {
-		return component.NoID(), nil
+		return component.NoID(), "", nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return component.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {
-		return component.ID{}, fmt.Errorf("want a literal id, got %s", call.Args[0])
+		return component.NoID(), strings.TrimSpace(call.Args[0]), nil
 	}
-	return component.NewID(id)
+	parsed, err := component.NewID(id)
+	return parsed, "", err
 }
 #+end_src
 
@@ -2583,7 +2629,7 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
 	for _, c := range cases {
-		//`	case ~"{c.name}:
+		//`	case ~{c.label()}:
 		//`		return ~c.state, true
 	}
 	//`	}
@@ -2599,9 +2645,11 @@ id, or the type of the callee's state.
 
 #+name: livegen-target-name
 #+begin_src go :tangle generator/live.go
-// targetName is the segment naming a call's component: its id, or its
-// state's type.
+// targetName returns the id, the key or the state's type naming a call's component.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
+	if c.key != "" {
+		return c.key, nil
+	}
 	if !c.id.IsEmpty() {
 		return c.id.String(), nil
 	}
@@ -3124,7 +3172,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 		}
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates.lookup(c.callee)
-			if !ok || slices.Contains(chain, c.callee) {
+			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
 			state, err := callee.stateParam()
@@ -3718,12 +3766,21 @@ repeated case with the same state is a copy.
 // targetCase is one case of a state type's DispatchTarget, from one template.
 type targetCase struct {
 	template string // the template the call is in: boardPage
-	name     string // the segment the case answers: Left
+	name     string // the segment the case answers, Left, or a key, "#" + b.Key
+	key      bool   // the name is a key expression
 	state    string // the nested state, over the receiver: &b.Left
 }
 
-func newTargetCase(template, name, state string) targetCase {
-	return targetCase{template: template, name: name, state: state}
+func newTargetCase(template, name string, key bool, state string) targetCase {
+	return targetCase{template: template, name: name, key: key, state: state}
+}
+
+// label returns the quoted name, or the key expression itself.
+func (c targetCase) label() string {
+	if c.key {
+		return c.name
+	}
+	return strconv.Quote(c.name)
 }
 
 // targetCases lists a state type's DispatchTarget cases from each template on the type.
@@ -3756,7 +3813,13 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 			if err != nil {
 				return nil, fmt.Errorf("template %s: %w", t.name, err)
 			}
-			if list, err = addCase(list, newTargetCase(t.name, names[i], nested)); err != nil {
+			name := names[i]
+			if c.key != "" {
+				if name, err = renameState(name, state.Name, owner); err != nil {
+					return nil, fmt.Errorf("template %s: %w", t.name, err)
+				}
+			}
+			if list, err = addCase(list, newTargetCase(t.name, name, c.key != "", nested)); err != nil {
 				return nil, err
 			}
 		}

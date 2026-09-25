@@ -36,7 +36,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	if !leadsWithCtx(templ.params) {
 		return templ, fmt.Errorf("template %s: the first parameter must be live.Ctx", name)
 	}
-	m := newMarkupParser(templ.params[0].Name)
+	m := newMarkupParser(templ.params[0].Name, outsideParams(templ.params))
 	if err := m.parse(t.Children, nil); err != nil {
 		return templ, fmt.Errorf("template %s: %w", templ.name, err)
 	}
@@ -66,15 +66,30 @@ func leadsWithCtx(params []gosrc.Param) bool {
 // elements.
 type markupParser struct {
 	// lv is the name of the template's lv parameter.
-	lv      string
+	lv string
+	// outside holds the names of lv and of the parameters after the state.
+	outside []string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
 
-// newMarkupParser is a parser for a template whose lv parameter is lv.
-func newMarkupParser(lv string) markupParser { return markupParser{lv: lv} }
+// newMarkupParser returns a parser for a template's lv name and outside names.
+func newMarkupParser(lv string, outside []string) markupParser {
+	return markupParser{lv: lv, outside: outside}
+}
+
+// outsideParams returns the names of lv and of the parameters after the state.
+func outsideParams(params []gosrc.Param) []string {
+	var names []string
+	for i, p := range params {
+		if i != 1 {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
 
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 

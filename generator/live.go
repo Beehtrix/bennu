@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -105,6 +106,9 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
+	if err := g.checkChildren(templ); err != nil {
+		return err
+	}
 	if err := g.generateTreeFunc(templ); err != nil {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
@@ -116,6 +120,16 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 		return err
 	}
 	return g.generateDispatchTarget(group)
+}
+
+// checkChildren rejects children for a callee without a template in the package.
+func (g *liveGenerator) checkChildren(t liveTempl) error {
+	for _, c := range componentSlots(t.slots) {
+		if _, ok := g.inliner.templates.lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.name, c.callee)
+		}
+	}
+	return nil
 }
 
 // renderTreeFuncName is the tree rendering function's name for a template:
@@ -178,9 +192,11 @@ func placeDirectives(src []byte, livePath string) []byte {
 	return []byte(text)
 }
 
-// targetName is the segment naming a call's component: its id, or its
-// state's type.
+// targetName returns the id, the key or the state's type naming a call's component.
 func (g *liveGenerator) targetName(c componentSlot) (string, error) {
+	if c.key != "" {
+		return c.key, nil
+	}
 	if !c.id.IsEmpty() {
 		return c.id.String(), nil
 	}
@@ -286,12 +302,21 @@ func andList(names []string) string {
 // targetCase is one case of a state type's DispatchTarget, from one template.
 type targetCase struct {
 	template string // the template the call is in: boardPage
-	name     string // the segment the case answers: Left
+	name     string // the segment the case answers, Left, or a key, "#" + b.Key
+	key      bool   // the name is a key expression
 	state    string // the nested state, over the receiver: &b.Left
 }
 
-func newTargetCase(template, name, state string) targetCase {
-	return targetCase{template: template, name: name, state: state}
+func newTargetCase(template, name string, key bool, state string) targetCase {
+	return targetCase{template: template, name: name, key: key, state: state}
+}
+
+// label returns the quoted name, or the key expression itself.
+func (c targetCase) label() string {
+	if c.key {
+		return c.name
+	}
+	return strconv.Quote(c.name)
 }
 
 // targetCases lists a state type's DispatchTarget cases from each template on the type.
@@ -324,7 +349,13 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 			if err != nil {
 				return nil, fmt.Errorf("template %s: %w", t.name, err)
 			}
-			if list, err = addCase(list, newTargetCase(t.name, names[i], nested)); err != nil {
+			name := names[i]
+			if c.key != "" {
+				if name, err = renameState(name, state.Name, owner); err != nil {
+					return nil, fmt.Errorf("template %s: %w", t.name, err)
+				}
+			}
+			if list, err = addCase(list, newTargetCase(t.name, name, c.key != "", nested)); err != nil {
 				return nil, err
 			}
 		}

@@ -360,8 +360,8 @@ every attribute of a template whose first parameter is not =live.Ctx=. The
 transform adds =lv= to a component call only when the callee is a live
 template of the same file and the call's first argument is neither =lv=
 nor a =WithID= call on =lv=. A call whose first argument is =lv= alone,
-written or inserted, and whose state argument is a field gets the field's
-path as the component's id: =&b.Left= gives =lv.WithID("Left")=, and
+written or inserted, and whose state argument is a field, maybe behind =&=
+and parentheses, gets the field's path as the component's id: =&b.Left= gives =lv.WithID("Left")=, and
 =&b.Left.Inner= gives =lv.WithID("Left.Inner")=. The path joins the field
 names with dots, so two fields with the same last name get different ids,
 and a slash still separates a component from a component inside it. So a
@@ -369,8 +369,9 @@ nested component needs no =WithID= by hand. A call whose state argument is
 not a field, such as a method call, keeps =lv= alone, and the generator
 names the component after the type of the callee's state. An id written
 with =WithID= gets a =#= in front: =lv.WithID("Left")= becomes
-=lv.WithID("#Left")=. A Go identifier cannot contain =#=, so a written id
-never equals the id of a field. The transform adds no =#= to an empty id,
+=lv.WithID("#Left")=, and an id from an expression, =lv.WithID(b.Key)=,
+becomes =lv.WithID("#" + b.Key)=. A Go identifier cannot contain =#=, so a
+written id never equals the id of a field. The transform adds no =#= to an empty id,
 and the generator rejects an empty id. {{{missing(A call of a live template from
 another file needs =lv= written out\, since the transform reads one file at a time. Such a call gets the id from its field the same way.)}}}
 
@@ -421,10 +422,12 @@ the transform needs a method's parameters, and the transformed template.
 | a call with lv gets the field's id                |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~
 | a nested field names the component by its path   |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }~
 | the path is the one the call writes               |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Base.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Base.Inner"), &b.Base.Inner)</div> }~
+| a field in parentheses names the component by its path |                                                            | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &(b.Left))</div> }~ |
 | two fields with the same last name get two ids    |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div><div>@child(&b.Right.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }~
 | a state argument that is not a field gets no id   |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~        |
 | a written id gets a # in front                    |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }~
 | an empty written id stays as written              |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ |
+| an id from an expression gets a # in front        |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Key), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#" + b.Key), &b.Left)</div> }~ |
 | a written id never equals the id of a field       |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Right)</div><div>@child(lv.WithID("Left"), &b.Left)</div> }~
 | a written id never equals the path of a field     |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(&b.Left.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left.Inner"), &b.Right)</div><div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }~ |
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
@@ -505,10 +508,10 @@ func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
 	return liveTemplate{lv: lv, params: params}
 }
 
-// hasParam reports whether a selector starts at one of the template's parameters.
+// hasParam reports whether a selector without & starts at a template parameter.
 func (t liveTemplate) hasParam(selector string) bool {
 	sel, err := gosrc.ParseSelector(selector)
-	if err != nil {
+	if err != nil || sel.Ptr {
 		return false
 	}
 	for _, p := range t.params {
@@ -690,7 +693,7 @@ after =lv=, or every parameter of a method without =lv=.
 // methodValueParams returns the value parameters of the method named by a selector.
 func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil {
+	if err != nil || sel.Ptr {
 		return nil, false
 	}
 	var typ gosrc.Type
@@ -729,7 +732,8 @@ transform and the generator find the same handler attributes, and the
 generator reads an untouched template as written. =withLv= inserts =lv=
 into a call of a live template of the file. For a callee in any file, it
 then gives a call with =lv= alone the path of its field argument as the id,
-and puts =#= in front of a literal id written with =WithID=.
+and puts =#= in front of an id written with =WithID=, a literal or an
+expression.
 
 #+name: sugar-rules
 #+begin_src go :tangle transform/sugar.go
@@ -777,19 +781,23 @@ func withLv(expr, lv string, lvs map[string]string) string {
 	return expr[:at] + lv + `.WithID("` + path + `")` + expr[at+len(lv):]
 }
 
-// markExplicitID puts # in front of the literal id in lv.WithID("id").
+// markExplicitID puts # in front of the id in lv.WithID, literal or not.
 func markExplicitID(expr string, at int, first, lv string) string {
 	call, err := gosrc.ParseCall(first)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
 		return expr
 	}
-	lit := strings.TrimSpace(call.Args[0])
-	id, err := strconv.Unquote(lit)
-	if err != nil || id == "" {
+	arg := strings.TrimSpace(call.Args[0])
+	offset := at + strings.Index(expr[at:], arg)
+	id, err := strconv.Unquote(arg)
+	switch {
+	case err != nil:
+		return expr[:offset] + `"#" + ` + arg + expr[offset+len(arg):]
+	case id == "":
 		return expr
+	default:
+		return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(arg):]
 	}
-	offset := at + strings.Index(expr[at:], lit)
-	return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(lit):]
 }
 
 // leadsWithLv reports whether the arguments start with lv, alone or with WithID.
@@ -803,7 +811,7 @@ func leadsWithLv(args []string, lv string) bool {
 
 // fieldPath returns a field argument's names after the first, joined by dots.
 func fieldPath(arg string) (string, bool) {
-	sel, err := gosrc.ParseSelector(strings.TrimPrefix(strings.TrimSpace(arg), "&"))
+	sel, err := gosrc.ParseSelector(arg)
 	if err != nil {
 		return "", false
 	}

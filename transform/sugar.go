@@ -57,10 +57,10 @@ func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
 	return liveTemplate{lv: lv, params: params}
 }
 
-// hasParam reports whether a selector starts at one of the template's parameters.
+// hasParam reports whether a selector without & starts at a template parameter.
 func (t liveTemplate) hasParam(selector string) bool {
 	sel, err := gosrc.ParseSelector(selector)
-	if err != nil {
+	if err != nil || sel.Ptr {
 		return false
 	}
 	for _, p := range t.params {
@@ -215,7 +215,7 @@ func hasAttribute(e *parser.Element, key string) bool {
 // methodValueParams returns the value parameters of the method named by a selector.
 func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
-	if err != nil {
+	if err != nil || sel.Ptr {
 		return nil, false
 	}
 	var typ gosrc.Type
@@ -292,19 +292,23 @@ func withLv(expr, lv string, lvs map[string]string) string {
 	return expr[:at] + lv + `.WithID("` + path + `")` + expr[at+len(lv):]
 }
 
-// markExplicitID puts # in front of the literal id in lv.WithID("id").
+// markExplicitID puts # in front of the id in lv.WithID, literal or not.
 func markExplicitID(expr string, at int, first, lv string) string {
 	call, err := gosrc.ParseCall(first)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
 		return expr
 	}
-	lit := strings.TrimSpace(call.Args[0])
-	id, err := strconv.Unquote(lit)
-	if err != nil || id == "" {
+	arg := strings.TrimSpace(call.Args[0])
+	offset := at + strings.Index(expr[at:], arg)
+	id, err := strconv.Unquote(arg)
+	switch {
+	case err != nil:
+		return expr[:offset] + `"#" + ` + arg + expr[offset+len(arg):]
+	case id == "":
 		return expr
+	default:
+		return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(arg):]
 	}
-	offset := at + strings.Index(expr[at:], lit)
-	return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(lit):]
 }
 
 // leadsWithLv reports whether the arguments start with lv, alone or with WithID.
@@ -318,7 +322,7 @@ func leadsWithLv(args []string, lv string) bool {
 
 // fieldPath returns a field argument's names after the first, joined by dots.
 func fieldPath(arg string) (string, bool) {
-	sel, err := gosrc.ParseSelector(strings.TrimPrefix(strings.TrimSpace(arg), "&"))
+	sel, err := gosrc.ParseSelector(arg)
 	if err != nil {
 		return "", false
 	}

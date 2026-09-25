@@ -25,9 +25,6 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 // consumeComponentCall opens a slot for a call of another template.
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
-	if len(n.Children) > 0 {
-		return fmt.Errorf("@%s: children are not supported yet", expr)
-	}
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !token.IsIdentifier(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template in this package", expr)
@@ -36,7 +33,16 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
 	}
-	id, err := componentID(lvArg, mp.lv)
+	for _, name := range mp.outside {
+		used, err := gosrc.UsesIdent(state, name)
+		if err != nil {
+			return fmt.Errorf("@%s: %w", expr, err)
+		}
+		if used {
+			return fmt.Errorf("@%s: the state argument uses the parameter %s, but the dispatch methods see only the state", expr, name)
+		}
+	}
+	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -49,22 +55,23 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at := n.Expression.Range.From
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
-	mp.openSlot(newComponentSlot(call.Fun, id, state, newExcerpt(argText, at)))
+	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
 	return nil
 }
 
-// componentID reads the literal id out of lv.WithID("id"), or no id.
-func componentID(arg, lv string) (component.ID, error) {
+// componentID reads a literal id or a key expression from lv.WithID.
+func componentID(arg, lv string) (component.ID, string, error) {
 	if strings.TrimSpace(arg) == lv {
-		return component.NoID(), nil
+		return component.NoID(), "", nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return component.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {
-		return component.ID{}, fmt.Errorf("want a literal id, got %s", call.Args[0])
+		return component.NoID(), strings.TrimSpace(call.Args[0]), nil
 	}
-	return component.NewID(id)
+	parsed, err := component.NewID(id)
+	return parsed, "", err
 }

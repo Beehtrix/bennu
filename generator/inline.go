@@ -78,7 +78,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 		}
 		for _, c := range componentSlots(t.slots) {
 			callee, ok := in.templates.lookup(c.callee)
-			if !ok || slices.Contains(chain, c.callee) {
+			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
 			state, err := callee.stateParam()

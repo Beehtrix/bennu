@@ -263,9 +263,9 @@ func (%v %v) DispatchTarget(id string) (any, bool) {
 //line live_qudy.go:162
 	for _, c := range cases {
 //line live_qudy.go:163
-		qudyOut(`	case %q:
+		qudyOut(`	case %v:
 		return %v, true
-`, /*line live_qudy.go:163*/ fmt.Sprint(c.name) /*line live_qudy.go:164*/, c.state)
+`, /*line live_qudy.go:163*/ c.label() /*line live_qudy.go:164*/, c.state)
 //line live_qudy.go:165
 	}
 //line live_qudy.go:166

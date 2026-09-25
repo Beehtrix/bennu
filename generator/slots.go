@@ -125,13 +125,15 @@ func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 // the component.
 type componentSlot struct {
 	excerpt
-	callee string
-	id     component.ID
-	state  string
+	callee   string
+	id       component.ID
+	key      string // an id from an expression, as Go source: "#" + b.Key
+	state    string
+	children bool // the call passes children
 }
 
-func newComponentSlot(callee string, id component.ID, state string, args excerpt) componentSlot {
-	return componentSlot{excerpt: args, callee: callee, id: id, state: state}
+func newComponentSlot(callee string, id component.ID, key, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 
 // componentSlots is the template's component calls, in tree order.
