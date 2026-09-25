@@ -1482,27 +1482,139 @@ file with two templates puts them on one line.
 | a sugared handler gets lv                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~tree.Text(live.On(lv, c.Inc))~
 | a sugared component call gets lv and the field's id    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~                                                        | ~childTree(lv.WithID("Left"), &b.Left)~
 | the dispatch table                                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~func (c *C) DispatchTable() live.DispatchTable~                                                                                                                                        |
-| each handler once, sorted                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Inc": func(~                                                                       |
+| each handler once, sorted                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }~ | <<generate-each-handler-once-sorted-want>> |
 | an attribute expression opens a slot inside the quotes | ~templ p(lv live.Ctx, s string) { <p class={ s }>x</p> }~                                                                                                    | ~tree.New([]string{"<p class=\"", "\">x</p>"})~                                                                                                                                         |
 | a URL attribute goes through the sanitizer             | ~templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }~                                                                                                     | ~tree.Text(live.URL(u))~                                                                                                                                                                |
 | a boolean attribute comes and goes with its expression | ~templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }~                                                                                                   | ~tree.If(b, " checked")~                                                                                                                                                                |
 | a constant boolean attribute                           | ~templ p(lv live.Ctx) { <input checked/> }~                                                                                                                  | ~"<input checked>"~                                                                                                                                                                     |
-| a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | ~child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)\n\tif err_qd3 != nil {\n\t\treturn nil, err_qd3\n\t}\n\tt_qd1.Set(0, child_qd2)~                                                 |
+| a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
 | a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }~                                                    | ~case "#Left":\n\t\treturn pick(func() *C { return &b.Left }), true~
-| the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "#Left":\n\t\treturn &b.Left, true\n\tcase "#Right":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}~ |
-| an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | ~"#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID("#Left"))\n\t\t\treturn nil\n\t\t},~                                                   |
+| the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | <<generate-the-dispatchtarget-method-want>> |
+| an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | <<generate-an-inlined-entry-for-a-callee-in-the-file-want>> |
 | a method call as the state gets its text as the id    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())~                                                                                                                                            |
-| a method call's text names the DispatchTarget case     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~case "Cell()":\n\t\treturn b.Cell(), true~                                                                                                                                                   |
-| two method calls of one type get two ids               | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | ~case "Cell()":\n\t\treturn b.Cell(), true\n\tcase "Other()":\n\t\treturn b.Other(), true~ |
-| one call twice gets a count                            | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div><div>@child(&b.Left)</div> }~ | =case "Left":\n\t\treturn &b.Left, true\n\tcase "Left~2":\n\t\treturn &b.Left, true= |
-| a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div> }~                                               | ~case "Left.Inner":\n\t\treturn &b.Left.Inner, true~                                                                                                                                  |
-| a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~          | ~case "#Left":\n\t\treturn &b.Right, true\n\tcase "Left":\n\t\treturn &b.Left, true~                                                                                              |
-| two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | ~// DispatchTable maps the event names of cell and view to the functions that\n// bind their values and call their methods.\nfunc (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Inc(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)~ |
-| two templates on one state type share one DispatchTarget | ~templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(&s.Right)</div> }~ | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true~ |
-| a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&(b.Left))</div> }~                                                 | ~case "Left":\n\t\treturn &(b.Left), true~ |
-| an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | ~case "#" + b.Name:\n\t\treturn &b.Left, true~ |
+| a method call's text names the DispatchTarget case     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | <<generate-a-method-call-s-text-names-the-dispatchtarget-case-want>> |
+| two method calls of one type get two ids               | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | <<generate-two-method-calls-of-one-type-get-two-ids-want>> |
+| one call twice gets a count                            | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div><div>@child(&b.Left)</div> }~ | <<generate-one-call-twice-gets-a-count-want>> |
+| a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div> }~                                               | <<generate-a-nested-field-s-path-names-the-component-want>> |
+| a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~          | <<generate-a-written-id-and-a-field-s-id-side-by-side-want>> |
+| two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | <<generate-two-templates-on-one-state-type-share-one-table-want>> |
+| two templates on one state type share one DispatchTarget | ~templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(&s.Right)</div> }~ | <<generate-two-templates-on-one-state-type-share-one-dispatchtarget-want>> |
+| a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&(b.Left))</div> }~                                                 | <<generate-a-field-in-parentheses-gets-the-field-s-id-want>> |
+| an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | <<generate-an-id-from-an-expression-gives-a-case-by-its-value-want>> |
 | a call with children to a template of the file         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
+
+#+name: generate-each-handler-once-sorted-want
+#+begin_src go -i :exports none
+"C:Dec": func(lv live.Ctx, _ live.Event) error {
+			c.Dec(lv)
+			return nil
+		},
+		"C:Inc": func(
+#+end_src
+
+#+name: generate-a-component-call-nests-the-callee-s-tree-want
+#+begin_src go -i :exports none
+child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)
+	if err_qd3 != nil {
+		return nil, err_qd3
+	}
+	t_qd1.Set(0, child_qd2)
+#+end_src
+
+#+name: generate-the-dispatchtarget-method-want
+#+begin_src go -i :exports none
+func (b *B) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "#Left":
+		return &b.Left, true
+	case "#Right":
+		return &b.Right, true
+	}
+	return nil, false
+}
+#+end_src
+
+#+name: generate-an-inlined-entry-for-a-callee-in-the-file-want
+#+begin_src go -i :exports none
+"#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
+			c := &b.Left
+			c.Inc(lv.WithID("#Left"))
+			return nil
+		},
+#+end_src
+
+#+name: generate-a-method-call-s-text-names-the-dispatchtarget-case-want
+#+begin_src go -i :exports none
+case "Cell()":
+		return b.Cell(), true
+#+end_src
+
+#+name: generate-two-method-calls-of-one-type-get-two-ids-want
+#+begin_src go -i :exports none
+case "Cell()":
+		return b.Cell(), true
+	case "Other()":
+		return b.Other(), true
+#+end_src
+
+#+name: generate-one-call-twice-gets-a-count-want
+#+begin_src go -i :exports none
+case "Left":
+		return &b.Left, true
+	case "Left~2":
+		return &b.Left, true
+#+end_src
+
+#+name: generate-a-nested-field-s-path-names-the-component-want
+#+begin_src go -i :exports none
+case "Left.Inner":
+		return &b.Left.Inner, true
+#+end_src
+
+#+name: generate-a-written-id-and-a-field-s-id-side-by-side-want
+#+begin_src go -i :exports none
+case "#Left":
+		return &b.Right, true
+	case "Left":
+		return &b.Left, true
+#+end_src
+
+#+name: generate-two-templates-on-one-state-type-share-one-table-want
+#+begin_src go -i :exports none
+// DispatchTable maps the event names of cell and view to the functions that
+// bind their values and call their methods.
+func (c *C) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"C:Inc": func(lv live.Ctx, _ live.Event) error {
+			c.Inc(lv)
+			return nil
+		},
+		"C:Dec": func(lv live.Ctx, _ live.Event) error {
+			c.Dec(lv)
+#+end_src
+
+#+name: generate-two-templates-on-one-state-type-share-one-dispatchtarget-want
+#+begin_src go -i :exports none
+func (b *B) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Left":
+		return &b.Left, true
+	case "Right":
+		return &b.Right, true
+#+end_src
+
+#+name: generate-a-field-in-parentheses-gets-the-field-s-id-want
+#+begin_src go -i :exports none
+case "Left":
+		return &(b.Left), true
+#+end_src
+
+#+name: generate-an-id-from-an-expression-gives-a-case-by-its-value-want
+#+begin_src go -i :exports none
+case "#" + b.Name:
+		return &b.Left, true
+#+end_src
 
 =checkGenerated= matches livegen's output against a row of a success table,
 and =checkRejected= matches livegen's error against a row of a rejection
@@ -2344,7 +2456,7 @@ The parameter cases add the state type's Go source, on one line.
 | two parameters bind in order                          | ~type C struct{}; func (c *C) Move(lv live.Ctx, x int, y string) {}~                                 | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }~                                 | ~c.Move(lv, x_qd2, y_qd4)~                                                  |
 | two handlers on one element share its values          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, k string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~                                                         |
 | a handler without parameters ignores the event        | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~                                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                  | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~                        |
-| a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | ~"C:Tick": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Tick()~ |
+| a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | <<parameters-a-handler-without-lv-want>> |
 | a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                          |
 | the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~tree.Text(live.Arg[int](/*line~                                         |
 | a method the scan cannot see is called as written     | ~type B struct{}; func (b *B) Reset(lv live.Ctx) {}; type C struct{ B }~                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Reset) }>hi</b> }~                                                                | ~c.Reset(lv)~                                                             |
@@ -2353,6 +2465,12 @@ The parameter cases add the state type's Go source, on one line.
 | the directives return to the generated file           | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~c.N/*line~                                                               |
 | a component call's arguments carry directives         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }~                                                               | ~p.templ:5:42*/lv.WithID("#Left"), &c.Left/*line~                          |
 | an expression is left to the compiler                 | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }~                                           | ~live.Arg[int](~                                                          |
+
+#+name: parameters-a-handler-without-lv-want
+#+begin_src go -i :exports none
+"C:Tick": func(lv live.Ctx, _ live.Event) error {
+			c.Tick()
+#+end_src
 
 TestParameters checks what livegen writes to bind =phx-value= attributes to
 handler parameters.
@@ -3969,10 +4087,50 @@ error containing the row's rejection text.
 | parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }~                                            | ~Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |
 | parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }~                                                | ~LP/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |
 | inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |
-| an if around a call                                | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t}\n}~                                                 | ~Left/C:Inc~                             | ~Left~                                   |         |
-| an if and an else on one field                     | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t} else {\n\t\t<div>@view(&b.Left)</div>\n\t}\n}~      |                                          | ~Left, Left~                             |         |
-| a for over a slice                                 | ~templ page(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<div>@cell(&b.Items[i])</div>\n\t}\n}~                              |                                          | ~Items.0, Items.1~                       |         |
-| a for inside a for                                 | ~templ page(lv live.Ctx, b *B) {\n\tfor i := range b.Grid {\n\t\tfor j := range b.Grid[i] {\n\t\t\t<div>@cell(&b.Grid[i][j])</div>\n\t\t}\n\t}\n}~ |                                | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |
+| an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         |
+| an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         |
+| a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> |                                          | ~Items.0, Items.1~                       |         |
+| a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> |                                | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |
+
+#+name: component-ids-an-if-around-a-call-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	if b.On {
+		<div>@cell(&b.Left)</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-an-if-and-an-else-on-one-field-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	if b.On {
+		<div>@cell(&b.Left)</div>
+	} else {
+		<div>@view(&b.Left)</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-for-over-a-slice-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i := range b.Items {
+		<div>@cell(&b.Items[i])</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-for-inside-a-for-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i := range b.Grid {
+		for j := range b.Grid[i] {
+			<div>@cell(&b.Grid[i][j])</div>
+		}
+	}
+}
+#+end_src
 
 The test writes the page and the callees into =p.templ=, except =other=,
 which goes into =other.templ=. Every page gets =cell=, since every package
@@ -5046,13 +5204,69 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 #+header: :tangle generator/testdata/scenarios/forms.yaml
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv)\n\t\t\t})\n\t\t},~               |
-| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | ~"#Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\ts := &b.Left\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.MyForm.Validate(lv.WithID("#Left"))\n\t\t\t})~ |
-| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | ~"S:Save": func(lv live.Ctx, e_qd1 live.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {\n\t\t\t\treturn err_qd2\n\t\t\t}\n\t\t\tif err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {\n\t\t\t\treturn err_qd3\n\t\t\t}\n\t\t\treturn form.Update(&s.MyForm, func() {\n\t\t\t\ts.Save(lv)\n\t\t\t})~                                                              |
-| a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | ~"S:Save": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Save(lv)~                                                                                                                                                                   |
+| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
+| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | <<forms-an-inlined-entry-fills-the-local-s-field-and-calls-its-method-want>> |
+| a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | <<forms-a-page-handler-fills-the-form-for-names-want>> |
+| a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | <<forms-a-page-handler-without-for-fills-nothing-want>> |
 | the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
 | a for that is not live.For is a text slot                                       | ~templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~tree.New([]string{"<label for=\"", "\">x</label>"})~                                                                                                                                                                                   |
-| a click on a form field's handler fills nothing                                 | ~templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | ~"Profile:Validate": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.MyForm.Validate(lv)~                                                                                                                                              |
+| a click on a form field's handler fills nothing                                 | ~templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
+
+#+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
+#+begin_src go -i :exports none
+"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&s.MyForm, func() {
+				s.MyForm.Validate(lv)
+			})
+		},
+#+end_src
+
+#+name: forms-an-inlined-entry-fills-the-local-s-field-and-calls-its-method-want
+#+begin_src go -i :exports none
+"#Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+			s := &b.Left
+			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&s.MyForm, func() {
+				s.MyForm.Validate(lv.WithID("#Left"))
+			})
+#+end_src
+
+#+name: forms-a-page-handler-fills-the-form-for-names-want
+#+begin_src go -i :exports none
+"S:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&s.MyForm, func() {
+				s.Save(lv)
+			})
+#+end_src
+
+#+name: forms-a-page-handler-without-for-fills-nothing-want
+#+begin_src go -i :exports none
+"S:Save": func(lv live.Ctx, _ live.Event) error {
+			s.Save(lv)
+#+end_src
+
+#+name: forms-a-click-on-a-form-field-s-handler-fills-nothing-want
+#+begin_src go -i :exports none
+"Profile:Validate": func(lv live.Ctx, _ live.Event) error {
+			s.MyForm.Validate(lv)
+#+end_src
 
 TestFormHandlers checks livegen's entries for handlers on form fields.
 
