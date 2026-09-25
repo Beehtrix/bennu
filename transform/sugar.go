@@ -15,7 +15,7 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
-// Sugar returns the transform that writes lv into handlers and component calls.
+// Sugar returns the transform that writes lv into handlers and ids into live calls.
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		lvs := lvNames(tf)
@@ -39,7 +39,7 @@ func Sugar() Transform {
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
 			if current.lv != "" {
-				n.Expression.Value = withLv(n.Expression.Value, current, lvs)
+				n.Expression.Value = withID(n.Expression.Value, current)
 			}
 			return walkCall(n)
 		}
@@ -276,34 +276,23 @@ func isOnCall(expr string) bool {
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withLv writes lv first, with a derived id or a marked written id.
-func withLv(expr string, t liveTemplate, lvs map[string]string) string {
+// withID gives a live call its derived id, or marks the written one.
+func withID(expr string, t liveTemplate) string {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil {
+	if err != nil || len(call.Args) == 0 {
 		return expr
 	}
 	lv := t.lv
-	args := call.Args
 	open := strings.IndexByte(expr, '(')
-	if lvs[call.Fun] != "" && !leadsWithLv(args, lv) {
-		if len(args) == 0 {
-			return expr[:open+1] + lv + expr[open+1:]
-		}
-		expr = expr[:open+1] + lv + ", " + expr[open+1:]
-		args = append([]string{lv}, args...)
-	}
-	if len(args) == 0 {
-		return expr
-	}
 	rest := expr[open+1:]
 	at := open + 1 + len(rest) - len(strings.TrimLeft(rest, " \t\n"))
-	if strings.TrimSpace(args[0]) != lv {
-		return markExplicitID(expr, at, args[0], lv)
+	if strings.TrimSpace(call.Args[0]) != lv {
+		return markExplicitID(expr, at, call.Args[0], lv)
 	}
-	if len(args) < 2 {
+	if len(call.Args) < 2 {
 		return expr
 	}
-	id := t.segment(call.Fun, args[1])
+	id := t.segment(call.Fun, call.Args[1])
 	return expr[:at] + lv + ".WithID(" + strconv.Quote(id) + ")" + expr[at+len(lv):]
 }
 
@@ -324,13 +313,4 @@ func markExplicitID(expr string, at int, first, lv string) string {
 	default:
 		return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(arg):]
 	}
-}
-
-// leadsWithLv reports whether the arguments start with lv, alone or with WithID.
-func leadsWithLv(args []string, lv string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	first := strings.TrimSpace(args[0])
-	return first == lv || strings.HasPrefix(first, lv+".WithID(")
 }

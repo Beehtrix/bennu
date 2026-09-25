@@ -2520,11 +2520,11 @@ dispatch table, as the counter's did. How could a template render another
 template's tree, and how would a click inside it reach the right handler?
 
 A template calls another template with templ's =@= syntax, and a live template
-passes it =lv= and a state: =@cellPanel(lv, &b.Cell)=. =lv= may stay out
-of the call, =@cellPanel(&b.Cell)=, and the sugar transform
-([[file:TRANSFORMS.org::#sugar][=lv=, written once]]) puts it in before
-livegen reads the call, with the field's name as the component's id:
-=@cellPanel(lv.WithID("Cell"), &b.Cell)=. The cell's button holds
+passes it =lv= and a state: =@cellPanel(lv, &b.Cell)=. A call without =lv= is
+a plain templ call. Before livegen reads a live call, the sugar transform
+([[file:TRANSFORMS.org::#sugar][=lv=, written once]]) gives it the field's
+name as the component's id: =@cellPanel(lv.WithID("Cell"), &b.Cell)=. The
+cell's button holds
 =Cell/cell:Inc=, and
 [[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]
 reaches the cell by that id, through a =DispatchTarget= method on the page's
@@ -3463,8 +3463,8 @@ walk page of the e2e tests shows the runtime's side with generated code: its
 one call names =handPanel=, a component written by hand in a Go file, so
 =packageTemplates= never sees a template for it, the page's table gets no
 entry, and a click walks through the generated =DispatchTarget= to the
-hand's own table. =handPanel= is no template of the file, so the call writes
-=lv= itself, and the sugar transform adds the id =Hand= from the field.
+hand's own table. The call writes =lv=, as every live call does, and the
+sugar transform adds the id =Hand= from the field.
 
 #+name: walk-templ
 #+begin_src go :tangle e2e/support/walk.templ

@@ -56,8 +56,8 @@ func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 
 =Pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
 function, so a caller cannot change the list at run time. The sugar transform
-runs first, so every later transform and both generators see a template with
-=lv= written out.
+runs first, so every later transform and both generators see each handler as
+a =live.On= call and each live call with its id.
 
 #+name: transform-pipeline
 #+begin_src go :tangle transform/transform.go
@@ -344,23 +344,24 @@ func TestCheckboxHiddenInput(t *testing.T) {
 :CUSTOM_ID: sugar
 :END:
 
-A live template names =lv= in every handler attribute and every component
-call: =phx-click={ live.On(lv, c.Inc) }= and =@cellPanel(lv, &b.Left)=.
-=lv= is always the template's first parameter, so writing it out tells the
-reader nothing new. The sugar transform lets the template leave =lv= out:
-=phx-click={ c.Inc }= and =@cellPanel(&b.Left)= mean the same as the forms
-above, and the transform writes =lv= in before anything reads the tree.
+A live template names =lv= in every handler attribute:
+=phx-click={ live.On(lv, c.Inc) }=. =lv= is always the template's first
+parameter, so writing it out tells the reader nothing new. The sugar
+transform lets a handler leave =lv= out: =phx-click={ c.Inc }= means the same
+as the form above, and the transform writes =lv= in before anything reads the
+tree.
 templ's generator reads the rewritten tree too, so the dead render and the
 live tree evaluate the same expressions.
 
 A handler attribute is a =phx-*= expression attribute other than
 =phx-value-*=. The generator uses the same rule to find handlers. An
 expression that already is a =live.On= call stays as written, and so does
-every attribute of a template whose first parameter is not =live.Ctx=. The
-transform adds =lv= to a component call only when the callee is a live
-template of the same file and the call's first argument is neither =lv=
-nor a =WithID= call on =lv=. A call whose first argument is =lv= alone,
-written or inserted, gets an id from its state argument: the argument's text
+every attribute of a template whose first parameter is not =live.Ctx=.
+
+A component call always writes =lv= itself, so =@cellPanel(lv, &b.Left)= is a
+live call in any file, package or module. A call without =lv= is a plain
+templ call, and its template can use no live features. A live call whose
+first argument is =lv= alone gets an id from its state argument: the argument's text
 after the state parameter and its dot, formatted by gofmt, without =&= and
 parentheses. So =&b.Left= gives =lv.WithID("Left")=, =&b.Left.Inner= gives
 =lv.WithID("Left.Inner")=, and =b.Cell()= gives =lv.WithID("Cell()")=. A
@@ -376,8 +377,7 @@ with =WithID= gets a =#= in front: =lv.WithID("Left")= becomes
 =lv.WithID("#Left")=, and an id from an expression, =lv.WithID(b.Key)=,
 becomes =lv.WithID("#" + b.Key)=. No derived id starts with =#=, so a
 written id never equals a derived one. The transform adds no =#= to an empty id,
-and the generator rejects an empty id. {{{missing(A call of a live template from
-another file needs =lv= written out\, since the transform reads one file at a time. Such a call gets its id the same way.)}}}
+and the generator rejects an empty id.
 
 A handler may also be written as a call. The transform drops a first
 argument that names the template's =lv=, so =c.Inc(lv)= and =c.Inc()= both
@@ -397,7 +397,7 @@ the element already has a =phx-value= attribute for one of the values.
 The transform changes a sugared expression's text and keeps the expression's
 position, so a compile error inside the expression still points at the
 template's line, and the column shifts by the length of the inserted text,
-such as =live.On(lv, = for a handler or =lv.WithID("Left"), = for a component
+such as =live.On(lv, = for a handler or =.WithID("Left")= for a component
 call. A value from a
 call keeps the argument's own position.
 
@@ -405,7 +405,7 @@ call keeps the argument's own position.
 *Phoenix vs livetempl:* Phoenix names a handler with a string attribute,
 =phx-click="inc"=, and has no =lv=. livetempl names the Go method itself and
 needs =lv= to tell nested components apart. The sugar transform, which
-has no Phoenix counterpart, writes =lv= in.
+has no Phoenix counterpart, writes =lv= into a handler.
 #+end_aside
 
 Each row of the next table gives a template, the Go source of the state when
@@ -451,8 +451,8 @@ the transform needs a method's parameters, and the transformed template.
 The transform reads the =lv= parameter of every live template in the file
 first, then walks the file. The override for a template stores that
 template's =lv= and parameters, the override for an element rewrites the
-element's handler attributes, and the override for a component call adds
-=lv=.
+element's handler attributes, and the override for a component call gives a
+live call its id.
 
 #+begin_src go :tangle transform/sugar.go :exports none
 package transform
@@ -473,7 +473,7 @@ import (
 
 #+name: sugar
 #+begin_src go :tangle transform/sugar.go
-// Sugar returns the transform that writes lv into handlers and component calls.
+// Sugar returns the transform that writes lv into handlers and ids into live calls.
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		lvs := lvNames(tf)
@@ -497,7 +497,7 @@ func Sugar() Transform {
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
 			if current.lv != "" {
-				n.Expression.Value = withLv(n.Expression.Value, current, lvs)
+				n.Expression.Value = withID(n.Expression.Value, current)
 			}
 			return walkCall(n)
 		}
@@ -753,10 +753,9 @@ func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) (
 
 =isHandlerKey= and =isOnCall= apply the generator's own tests, so the
 transform and the generator find the same handler attributes, and the
-generator reads an untouched template as written. =withLv= inserts =lv=
-into a call of a live template of the file. For a callee in any file, it
-then gives a call with =lv= alone its id from =segment=, and puts =#= in
-front of an id written with =WithID=, a literal or an expression. =segment=
+generator reads an untouched template as written. =withID= gives a call with
+=lv= alone its id from =segment=, and puts =#= in front of an id written with
+=WithID=, a literal or an expression. =segment=
 reads the state argument through =gosrc.ParsePrimary=, and counts the ids of
 the template, so a repeated id gets its count.
 
@@ -773,34 +772,23 @@ func isOnCall(expr string) bool {
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withLv writes lv first, with a derived id or a marked written id.
-func withLv(expr string, t liveTemplate, lvs map[string]string) string {
+// withID gives a live call its derived id, or marks the written one.
+func withID(expr string, t liveTemplate) string {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil {
+	if err != nil || len(call.Args) == 0 {
 		return expr
 	}
 	lv := t.lv
-	args := call.Args
 	open := strings.IndexByte(expr, '(')
-	if lvs[call.Fun] != "" && !leadsWithLv(args, lv) {
-		if len(args) == 0 {
-			return expr[:open+1] + lv + expr[open+1:]
-		}
-		expr = expr[:open+1] + lv + ", " + expr[open+1:]
-		args = append([]string{lv}, args...)
-	}
-	if len(args) == 0 {
-		return expr
-	}
 	rest := expr[open+1:]
 	at := open + 1 + len(rest) - len(strings.TrimLeft(rest, " \t\n"))
-	if strings.TrimSpace(args[0]) != lv {
-		return markExplicitID(expr, at, args[0], lv)
+	if strings.TrimSpace(call.Args[0]) != lv {
+		return markExplicitID(expr, at, call.Args[0], lv)
 	}
-	if len(args) < 2 {
+	if len(call.Args) < 2 {
 		return expr
 	}
-	id := t.segment(call.Fun, args[1])
+	id := t.segment(call.Fun, call.Args[1])
 	return expr[:at] + lv + ".WithID(" + strconv.Quote(id) + ")" + expr[at+len(lv):]
 }
 
@@ -823,14 +811,6 @@ func markExplicitID(expr string, at int, first, lv string) string {
 	}
 }
 
-// leadsWithLv reports whether the arguments start with lv, alone or with WithID.
-func leadsWithLv(args []string, lv string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	first := strings.TrimSpace(args[0])
-	return first == lv || strings.HasPrefix(first, lv+".WithID(")
-}
 
 #+end_src
 
