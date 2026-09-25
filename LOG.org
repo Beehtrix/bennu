@@ -207,3 +207,4 @@
   - A nested component takes its id from its field, so =@cellPanel(&b.Left)=.
   - Field ids use the whole path to the field in the structure.
   - Custom ids written with =WithID= start with =#=  to separate them from automatically generated ones.
+  - Exhaustive tests for id generation (failing).

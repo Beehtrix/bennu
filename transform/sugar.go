@@ -300,7 +300,7 @@ func markExplicitID(expr string, at int, first, lv string) string {
 	}
 	lit := strings.TrimSpace(call.Args[0])
 	id, err := strconv.Unquote(lit)
-	if err != nil {
+	if err != nil || id == "" {
 		return expr
 	}
 	offset := at + strings.Index(expr[at:], lit)

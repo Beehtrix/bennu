@@ -3508,6 +3508,913 @@ func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
 }
 #+end_src
 
+** Component ids, case by case
+:PROPERTIES:
+:CUSTOM_ID: component-ids
+:END:
+
+An event reaches one component through its id, so two components must never
+share an id, even when the state arguments of the two components point to the
+same value. The first table below lists every way a template can call a
+component, with the expected events and routes of each page, or the expected
+rejection. Some rows describe behavior missing from livegen today. Those rows
+fail until livegen supports the missing behavior, and =todo.org= lists the
+work under "Every row of the component id table passes".
+
+The test for a row puts the row's page template into a package of its own,
+together with =cell=, the other callees named in the row's template,
+=state.go= and the probe. The test runs livegen on the package, and =go test=
+compiles the package and runs the probe. The probe serves the page and reads
+the event names from the dead render and from the live tree, and the two
+lists must be equal. The probe collects the names twice, with =On= false and
+then true, so both branches of an =if= add their events. Then the probe sends
+each event to a freshly mounted page over the websocket and records each
+field with a changed counter.
+
+For a row without a rejection, the test checks three things: the probe
+reports no errors, no two events share a name, and the list of routes, one
+per event in page order, equals the row's list. The route of an event lists
+the path of each counter changed by the event, joined by =+=, with =b= for the
+page's own counter, or =none= without a changed counter. When a row lists
+events, the test also checks the page's event names against the list, in
+order. When a row lists no events, the test does not check the event names.
+For a row with a rejection, the test checks only that livegen fails with an
+error containing the row's rejection text.
+
+#+name: component-ids
+#+header: :tangle generator/idspec/testdata/scenarios/component-ids.yaml
+#+caption: =TestComponentIDs=
+| name                                               | template                                                                                                                            | events                                   | routes                                   | rejects |
+|----------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------+------------------------------------------+---------|
+| lv left out, callee in the file                    | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div> }~                                                                        | ~Left/C:Inc~                             | ~Left~                                   |         |
+| lv written                                         | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }~                                                                    | ~Left/C:Inc~                             | ~Left~                                   |         |
+| an id written by hand                              | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }~                                                        | ~#L/C:Inc~                               | ~Left~                                   |         |
+| callee in another file, lv left out                | ~templ page(lv live.Ctx, b *B) { <div>@other(&b.Far)</div> }~                                                                        | ~Far/O:Inc~                              | ~Far~                                    |         |
+| callee in another file                             | ~templ page(lv live.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }~                                                                    | ~Far/O:Inc~                              | ~Far~                                    |         |
+| callee written in Go, lv left out                  | ~templ page(lv live.Ctx, b *B) { <div>@hand(&b.Hand)</div> }~                                                                        | ~Hand/H:Inc~                             | ~Hand~                                   |         |
+| callee written in Go                               | ~templ page(lv live.Ctx, b *B) { <div>@hand(lv, &b.Hand)</div> }~                                                                    | ~Hand/H:Inc~                             | ~Hand~                                   |         |
+| callee in another package, lv left out             | ~templ page(lv live.Ctx, b *B) { <div>@ui.Counter(&b.UI)</div> }~                                                                    | ~UI/Tally:Inc~                           | ~UI~                                     |         |
+| callee in another package                          | ~templ page(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                | ~UI/Tally:Inc~                           | ~UI~                                     |         |
+| call with children                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left) { <i>x</i> }</div> }~                                                           | ~Left/C:Inc~                             | ~Left~                                   |         |
+| nested field                                       | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.LP.Inner)</div> }~                                                                    | ~LP.Inner/C:Inc~                         | ~LP.Inner~                               |         |
+| pointer field                                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Ptr)</div> }~                                                                          | ~Ptr/C:Inc~                              | ~Ptr~                                    |         |
+| promoted field                                     | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div> }~                                                                       | ~Inner/C:Inc~                            | ~Base.Inner~                             |         |
+| promoted field by its full path                    | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Base.Inner)</div> }~                                                                  | ~Base.Inner/C:Inc~                       | ~Base.Inner~                             |         |
+| field named like its type                          | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div> }~                                                                           | ~C/C:Inc~                                | ~C~                                      |         |
+| method call                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div> }~                                                                       |                                          | ~Left~                                   |         |
+| slice element                                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Items[0])</div> }~                                                                    |                                          | ~Items.0~                                |         |
+| field in parentheses                               | ~templ page(lv live.Ctx, b *B) { <div>@cell(&(b.Left))</div> }~                                                                      | ~Left/C:Inc~                             | ~Left~                                   |         |
+| map element                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.M["k"])</div> }~                                                                       |                                          | ~M.k~                                    |         |
+| state from another template parameter              | ~templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(extra)</div> }~                                                                |                                          |                                          | extra   |
+| the page's own state                               | ~templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(b)</div></main> }~                                         |                                          | ~b, b~                                   |         |
+| an empty id                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         |                                          |                                          | empty   |
+| an id with a slash                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }~                                                      |                                          |                                          | slash   |
+| an id with a colon                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }~                                                      |                                          |                                          | colon   |
+| an id from an expression                           | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(b.Key), &b.Left)</div> }~                                                      | ~#k/C:Inc~                               | ~Left~                                   |         |
+| two ids chained                                    | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a").WithID("b"), &b.Left)</div> }~                                            |                                          |                                          | WithID  |
+| two fields                                         | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |
+| two fields with the same last name                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.LP.Inner)</div><div>@cell(&b.RP.Inner)</div> }~                                       | ~LP.Inner/C:Inc, RP.Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |
+| one field, promoted and by its full path           | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div><div>@cell(&b.Base.Inner)</div> }~                                        | ~Inner/C:Inc, Base.Inner/C:Inc~          | ~Base.Inner, Base.Inner~                 |         |
+| one field, two callees                             | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Left)</div> }~                                               |                                          | ~Left, Left~                             |         |
+| two callees on one state type                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |
+| one call twice                                     | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Left)</div> }~                                               |                                          | ~Left, Left~                             |         |
+| an id written by hand equal to a field             | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(&b.Left)</div> }~                           | ~#Left/C:Inc, Left/C:Inc~                | ~Right, Left~                            |         |
+| an id written by hand equal to a field path        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(&b.LP.Inner)</div> }~                   | ~#LP.Inner/C:Inc, LP.Inner/C:Inc~        | ~Right, LP.Inner~                        |         |
+| one state by field and by method                   | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(b.Cell())</div> }~                                              |                                          | ~Left, Left~                             |         |
+| two by method, one type                            | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@cell(b.Other())</div> }~                                            |                                          | ~Left, Right~                            |         |
+| two by method, two types                           | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@dee(b.Dee())</div> }~                                               |                                          | ~Left, Down~                             |         |
+| a field named like a sibling's type                | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div><div>@cell(b.Cell())</div> }~                                                 |                                          | ~C, Left~                                |         |
+| two parents, one child field                       | ~templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@mid(&b.RP)</div> }~                                                     | ~LP/Inner/C:Inc, RP/Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |
+| a parent and a direct path to its child            | ~templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@cell(&b.LP.Inner)</div> }~                                              | ~LP/Inner/C:Inc, LP.Inner/C:Inc~         | ~LP.Inner, LP.Inner~                     |         |
+| parent by method, sibling with the child's id      | ~templ page(lv live.Ctx, b *B) { <div>@mid(b.Pairs())</div><div>@cell(&b.Inner)</div> }~                                             |                                          | ~LP.Inner, Base.Inner~                   |         |
+| parent and child by method                         | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div> }~                                                                      |                                          | ~LP.Inner~                               |         |
+| parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }~                                            |                                          | ~LP.Inner, Left~                         |         |
+| parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }~                                                |                                          | ~LP.Inner, Left~                         |         |
+| inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |
+| an if around a call                                | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t}\n}~                                                 | ~Left/C:Inc~                             | ~Left~                                   |         |
+| an if and an else on one field                     | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t} else {\n\t\t<div>@view(&b.Left)</div>\n\t}\n}~      |                                          | ~Left, Left~                             |         |
+| a for over a slice                                 | ~templ page(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<div>@cell(&b.Items[i])</div>\n\t}\n}~                              |                                          | ~Items.0, Items.1~                       |         |
+| a for inside a for                                 | ~templ page(lv live.Ctx, b *B) {\n\tfor i := range b.Grid {\n\t\tfor j := range b.Grid[i] {\n\t\t\t<div>@cell(&b.Grid[i][j])</div>\n\t\t}\n\t}\n}~ |                                | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |
+
+The test writes the page and the callees into =p.templ=, except =other=,
+which goes into =other.templ=. Every page gets =cell=, since every package
+gets =state.go=, and =handPairTree= in =state.go= calls =cellTree=. =mid= and
+=midT= also render =cell=. A page gets any other callee only when the row's
+template calls that callee. livegen writes a =DispatchTable= method on the
+state type of each template, so two templates on one state type still give a
+compile error. Only the rows that test such a pair get =view= or =summary=.
+
+#+name: component-id-callees
+#+header: :tangle generator/idspec/testdata/scenarios/callees.yaml
+#+caption: The callees of =TestComponentIDs=
+| name    | file        | template                                                                  |
+|---------+-------------+---------------------------------------------------------------------------|
+| cell    | p.templ     | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>c</b> }~          |
+| view    | p.templ     | ~templ view(lv live.Ctx, c *C) { <i phx-click={ c.Inc }>v</i> }~          |
+| dee     | p.templ     | ~templ dee(lv live.Ctx, d *D) { <u phx-click={ d.Dec }>d</u> }~           |
+| summary | p.templ     | ~templ summary(lv live.Ctx, b *B) { <s phx-click={ b.Save }>s</s> }~      |
+| mid     | p.templ     | ~templ mid(lv live.Ctx, p *Pair) { <div>@cell(&p.Inner)</div> }~          |
+| midT    | p.templ     | ~templ midT(lv live.Ctx, p *Pair) { <div>@cell(p.InnerPtr())</div> }~     |
+| other   | other.templ | ~templ other(lv live.Ctx, o *O) { <em phx-click={ o.Inc }>o</em> }~       |
+
+*** The fixture
+
+Each fixture type with a handler counts the handler's calls in a field =N=,
+so the probe finds the field changed by an event. =B= holds a field or a
+method for each kind of state argument in the table: plain, nested and
+promoted fields, a pointer, a slice, a grid, a map, fields of types from a Go
+component and from another package, and methods that return a counter.
+=PageComponent= builds the page's =live.Component= from the generated =page=
+and =pageTree=, in the same way as the e2e pages.
+
+#+begin_src go :tangle generator/idspec/testdata/fixture/state.go :exports none
+package p
+
+import (
+	"context"
+	"io"
+
+	"fixture/ui"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+caption: generator/idspec/testdata/fixture/state.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/state.go
+// C counts calls of Inc in N.
+type C struct{ N int }
+
+func (c *C) Inc(lv live.Ctx) { c.N++ }
+
+// D counts calls of Dec in N.
+type D struct{ N int }
+
+func (d *D) Dec(lv live.Ctx) { d.N++ }
+
+// O counts calls of Inc in N.
+type O struct{ N int }
+
+func (o *O) Inc(lv live.Ctx) { o.N++ }
+
+// Pair holds a counter in the field Inner.
+type Pair struct{ Inner C }
+
+// InnerPtr returns the inner counter.
+func (p *Pair) InnerPtr() *C { return &p.Inner }
+
+// Base holds Inner, a field promoted into B.
+type Base struct{ Inner C }
+
+// B holds the page's state, with fields and methods for the table's state arguments.
+type B struct {
+	N           int
+	On          bool
+	Key         string
+	Left, Right C
+	LP, RP      Pair
+	Base
+	C     C
+	Down  D
+	Far   O
+	Items []C
+	Grid  [][]C
+	Ptr   *C
+	M     map[string]*C
+	Hand  H
+	HP    HP
+	UI    ui.Tally
+}
+
+// Save counts calls on the page's own state.
+func (b *B) Save(lv live.Ctx) { b.N++ }
+
+// Cell returns the left counter.
+func (b *B) Cell() *C { return &b.Left }
+
+// Other returns the right counter.
+func (b *B) Other() *C { return &b.Right }
+
+// Dee returns the counter of type D.
+func (b *B) Dee() *D { return &b.Down }
+
+// Pairs returns the left pair.
+func (b *B) Pairs() *Pair { return &b.LP }
+
+// NewB returns a page state with every counter at zero.
+func NewB(on bool) *B {
+	return &B{
+		On:    on,
+		Key:   "k",
+		Items: make([]C, 2),
+		Grid:  [][]C{make([]C, 2), make([]C, 2)},
+		Ptr:   &C{},
+		M:     map[string]*C{"k": {}},
+	}
+}
+
+// PageComponent returns the page's component, built from page and pageTree.
+func PageComponent(lv live.Ctx, b *B) live.Component {
+	return component.Must(component.New(
+		page(lv, b).Render,
+		func(context.Context) (*tree.Tree, error) { return pageTree(lv, b) },
+	))
+}
+#+end_src
+
+=hand= and =handPair= are components written in Go. =hand= renders its own
+button. =handPair= renders the generated =cell= under the id =Inner=, and the
+=DispatchTarget= method of =HP= returns =&hp.Inner= for the id =Inner=.
+
+#+caption: The Go components of generator/idspec/testdata/fixture/state.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/state.go
+// H holds the count of a component written in Go.
+type H struct{ N int }
+
+func (h *H) Inc(lv live.Ctx) { h.N++ }
+
+// DispatchTable maps H's one event name to Inc.
+func (h *H) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"H:Inc": func(lv live.Ctx, _ live.Event) error {
+		h.Inc(lv)
+		return nil
+	}}
+}
+
+// handTree renders H's button with its event name.
+func handTree(lv live.Ctx, h *H) (*tree.Tree, error) {
+	t := tree.New([]string{`<b phx-click="`, `">h</b>`})
+	t.Set(0, tree.Text(live.On(lv, h.Inc)))
+	return t, nil
+}
+
+// hand renders H's markup for the dead render.
+func hand(lv live.Ctx, h *H) templ.Component { return markup(handTree(lv, h)) }
+
+// HP holds a counter for cell under the id Inner, in a Go component.
+type HP struct{ Inner C }
+
+// DispatchTarget returns the counter for the id Inner.
+func (hp *HP) DispatchTarget(id string) (any, bool) {
+	if id == "Inner" {
+		return &hp.Inner, true
+	}
+	return nil, false
+}
+
+// handPairTree nests the generated cell's tree under the id Inner.
+func handPairTree(lv live.Ctx, hp *HP) (*tree.Tree, error) {
+	inner, err := cellTree(lv.WithID("Inner"), &hp.Inner)
+	if err != nil {
+		return nil, err
+	}
+	t := tree.New([]string{"<div>", "</div>"})
+	t.Set(0, inner)
+	return t, nil
+}
+
+// handPair renders HP's markup for the dead render.
+func handPair(lv live.Ctx, hp *HP) templ.Component { return markup(handPairTree(lv, hp)) }
+
+// markup renders a tree's markup, or fails with the tree's error.
+func markup(t *tree.Tree, err error) templ.Component {
+	return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
+		if err != nil {
+			return err
+		}
+		_, werr := w.Write(t.MarshalHTML())
+		return werr
+	})
+}
+#+end_src
+
+The package =ui= holds =ui.Counter=, the callee from another package, and
+=ui.Tally=, the state type of =ui.Counter=.
+
+#+caption: generator/idspec/testdata/fixture/ui/tally.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/ui/tally.go
+package ui
+
+import "github.com/bilus/live-templ/live"
+
+// Tally counts calls of Inc in N.
+type Tally struct{ N int }
+
+func (t *Tally) Inc(lv live.Ctx) { t.N++ }
+#+end_src
+
+#+caption: generator/idspec/testdata/fixture/ui/counter.templ
+#+begin_src go :tangle generator/idspec/testdata/fixture/ui/counter.templ
+package ui
+
+import "github.com/bilus/live-templ/live"
+
+templ Counter(lv live.Ctx, t *Tally) {
+	<i phx-click={ t.Inc }>u</i>
+}
+#+end_src
+
+*** The probe
+
+The probe runs as a test in each case's package. The probe serves the page
+with =App.Handler=, collects the event names, sends each event, and writes the
+findings to =report.json=. The probe imports the page's package as
+=fixture/page=, and =writeCase= replaces that path with the case's import
+path.
+
+#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go :exports none
+package p_test
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	p "fixture/page"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/live"
+	"github.com/gorilla/websocket"
+)
+#+end_src
+
+The server mounts a fresh state for the dead render and for each join, and
+before each dead render the probe sets the =On= value of the next mounted
+state.
+
+#+caption: generator/idspec/testdata/fixture/probe_test.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+var (
+	// mu guards nextOn and lastState against the server's goroutines.
+	mu sync.Mutex
+	// nextOn holds the On value of the next mounted state.
+	nextOn bool
+	// lastState holds the most recently mounted state.
+	lastState *p.B
+)
+
+// mount builds a fresh page state with the chosen On value.
+func mount(live.Ctx) (*p.B, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	lastState = p.NewB(nextOn)
+	return lastState, nil
+}
+
+// choose sets the On value for the next mount.
+func choose(on bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	nextOn = on
+}
+
+// latest returns the most recently mounted state.
+func latest() *p.B {
+	mu.Lock()
+	defer mu.Unlock()
+	return lastState
+}
+
+// report holds the page's event names, the changed fields of each, and errors.
+type report struct {
+	Events []string `json:"events"`
+	Routes []string `json:"routes"`
+	Errors []string `json:"errors"`
+}
+
+func newReport(events, routes, errs []string) report {
+	return report{Events: events, Routes: routes, Errors: errs}
+}
+#+end_src
+
+=TestProbe= collects the names with =On= false first. From the pass with
+=On= true, =TestProbe= adds only the names missing from the first pass, so a
+component in both passes appears once in the list. Two components with one
+name in the same pass give an error.
+
+#+caption: generator/idspec/testdata/fixture/probe_test.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+// TestProbe writes report.json with the page's events and their routes.
+func TestProbe(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/page", p.PageComponent, mount))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	events, ons, errs := []string{}, []bool{}, []string{}
+	for _, on := range []bool{false, true} {
+		names, err := pageEvents(t, srv, on)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		if name, ok := repeated(names); ok {
+			errs = append(errs, fmt.Sprintf("with On %v two components share the event %s", on, name))
+		}
+		earlier := slices.Clone(events)
+		for _, name := range names {
+			if !slices.Contains(earlier, name) {
+				events = append(events, name)
+				ons = append(ons, on)
+			}
+		}
+	}
+	routes := []string{}
+	for i, name := range events {
+		route, err := routeOf(srv, name, ons[i])
+		if err != nil {
+			errs = append(errs, err.Error())
+		}
+		routes = append(routes, route)
+	}
+	data, err := json.Marshal(newReport(events, routes, errs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("report.json", data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// eventName matches the event name in a phx-click attribute.
+var eventName = regexp.MustCompile(`phx-click="([^"]*)"`)
+
+// pageEvents returns the dead render's event names after comparing them with the live tree's.
+func pageEvents(t *testing.T, srv *httptest.Server, on bool) ([]string, error) {
+	body, err := deadRender(srv, on)
+	if err != nil {
+		return nil, err
+	}
+	dead := eventsIn(body)
+	lv := interpreter.NewCtx(t.Context(), "/page", &url.URL{Path: "/page"}, nil, false)
+	tr, err := p.PageComponent(lv, p.NewB(on)).RenderTree(t.Context())
+	if err != nil {
+		return nil, err
+	}
+	if inTree := eventsIn(string(tr.MarshalHTML())); !slices.Equal(dead, inTree) {
+		return nil, fmt.Errorf("with On %v the dead render has %v and the live tree %v", on, dead, inTree)
+	}
+	return dead, nil
+}
+
+// repeated returns the first name that appears twice in the list.
+func repeated(names []string) (string, bool) {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			return name, true
+		}
+		seen[name] = true
+	}
+	return "", false
+}
+
+// eventsIn returns the event names in the markup, in order.
+func eventsIn(markup string) []string {
+	names := []string{}
+	for _, m := range eventName.FindAllStringSubmatch(markup, -1) {
+		names = append(names, m[1])
+	}
+	return names
+}
+
+// deadRender returns the body of the page's dead render with the On value.
+func deadRender(srv *httptest.Server, on bool) (string, error) {
+	choose(on)
+	resp, err := http.Get(srv.URL + "/page")
+	if err != nil {
+		return "", err
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err = errors.Join(err, resp.Body.Close()); err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the dead render answered %s: %s", resp.Status, body)
+	}
+	return string(body), nil
+}
+#+end_src
+
+=routeOf= joins a fresh page, sends the event, and waits for the next frame.
+When the next frame's event is not =phx_reply=, the probe records the route
+=crash=. After the reply, =changed= walks the state and lists the path of
+each counter other than zero, with =b= for the page's own counter.
+
+#+caption: generator/idspec/testdata/fixture/probe_test.go
+#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+// routeOf sends the event to a freshly joined page and returns the changed fields.
+func routeOf(srv *httptest.Server, name string, on bool) (string, error) {
+	conn, id, err := join(srv, on)
+	if err != nil {
+		return "", err
+	}
+	route, err := send(conn, id, name)
+	return route, errors.Join(err, conn.Close())
+}
+
+// send sends the event over the connection and returns the changed fields.
+func send(conn *websocket.Conn, id, name string) (string, error) {
+	frame := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":%q,"value":{}}]`, id, name)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
+		return "", err
+	}
+	reply, err := replyEvent(conn)
+	if err != nil {
+		return "", err
+	}
+	if reply != `"phx_reply"` {
+		return "crash", fmt.Errorf("the event %s got %s", name, reply)
+	}
+	return changed(latest()), nil
+}
+
+// join mounts the page over a websocket, returning the connection and the view's id.
+func join(srv *httptest.Server, on bool) (*websocket.Conn, string, error) {
+	body, err := deadRender(srv, on)
+	if err != nil {
+		return nil, "", err
+	}
+	id, session := match(`id="(phx-[^"]+)"`, body), match(`data-phx-session="([^"]+)"`, body)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	msg := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/page")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+		return nil, "", errors.Join(err, conn.Close())
+	}
+	if _, err := replyEvent(conn); err != nil {
+		return nil, "", errors.Join(err, conn.Close())
+	}
+	return conn, id, nil
+}
+
+// replyEvent returns the event of the next frame, waiting five seconds at most.
+func replyEvent(conn *websocket.Conn) (string, error) {
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return "", err
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		return "", err
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		return "", err
+	}
+	return string(frame[3]), nil
+}
+
+// match returns the pattern's first group in the body, or nothing.
+func match(pattern, body string) string {
+	m := regexp.MustCompile(pattern).FindStringSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// changed returns the paths of the changed counters, joined by +, or none.
+func changed(b *p.B) string {
+	counts := map[string]int{}
+	countersOf(reflect.ValueOf(b), "", counts)
+	paths := []string{}
+	for path, n := range counts {
+		if n != 0 {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return "none"
+	}
+	sort.Strings(paths)
+	return strings.Join(paths, "+")
+}
+
+// countersOf records each counter N by its struct's field path, b for the page.
+func countersOf(v reflect.Value, path string, counts map[string]int) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			countersOf(v.Elem(), path, counts)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			field := v.Type().Field(i)
+			switch {
+			case !field.IsExported():
+			case field.Name == "N":
+				counts[cmp.Or(path, "b")] = int(v.Field(i).Int())
+			default:
+				countersOf(v.Field(i), below(path, field.Name), counts)
+			}
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			countersOf(v.Index(i), below(path, strconv.Itoa(i)), counts)
+		}
+	case reflect.Map:
+		for _, key := range v.MapKeys() {
+			countersOf(v.MapIndex(key), below(path, fmt.Sprint(key)), counts)
+		}
+	}
+}
+
+// below returns the path of a field or an element under the path.
+func below(path, name string) string {
+	if path == "" {
+		return name
+	}
+	return path + "." + name
+}
+#+end_src
+
+*** The test
+
+=TestComponentIDs= creates one module with a package per row, so a single
+=go test= run compiles every page. When livegen rejects one of a row's
+templates, the test deletes the row's package, so =go test= does not compile
+the row. For a row without a rejection, the subtest reads the row's
+=report.json=. Without a report, the subtest fails and shows the output of
+=go test= for the row's package.
+
+#+begin_src go :tangle generator/idspec/doc.go :exports none
+// Package idspec runs the table of component ids as a test.
+package idspec
+#+end_src
+
+#+begin_src go :tangle generator/idspec/idspec_test.go :exports none
+package idspec_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/generator"
+	"github.com/bilus/live-templ/internal/scenarios"
+)
+#+end_src
+
+#+name: TestComponentIDs
+#+caption: generator/idspec/idspec_test.go
+#+begin_src go :tangle generator/idspec/idspec_test.go
+// TestComponentIDs checks each row's rejection, events and routes.
+func TestComponentIDs(t *testing.T) {
+	type testCase struct{ Name, Template, Events, Routes, Rejects string }
+	type callee struct{ Name, File, Template string }
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	cases := scenarios.Read[testCase](t, "testdata/scenarios/component-ids.yaml")
+	callees := scenarios.Read[callee](t, "testdata/scenarios/callees.yaml")
+	module := fixtureModule(t)
+	rejections := make([]error, len(cases))
+	for i, c := range cases {
+		bodies := map[string]string{}
+		for _, k := range callees {
+			if k.Name == "cell" || strings.Contains(c.Template, "@"+k.Name+"(") {
+				bodies[k.File] += k.Template + "\n\n"
+			}
+		}
+		bodies["p.templ"] += c.Template + "\n"
+		dir := filepath.Join(module, caseDir(i))
+		writeCase(t, dir, bodies, strconv.Quote("fixture/"+caseDir(i)))
+		if rejections[i] = generateAll(dir); rejections[i] != nil {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	runGo(t, module, "mod", "tidy")
+	out := goTest(t, module)
+	for i, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if c.Rejects != "" {
+				if err := rejections[i]; err == nil || !strings.Contains(err.Error(), c.Rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %q", err, c.Rejects)
+				}
+				return
+			}
+			if err := rejections[i]; err != nil {
+				t.Fatalf("livegen rejected the page: %v", err)
+			}
+			data, err := os.ReadFile(filepath.Join(module, caseDir(i), "report.json"))
+			if err != nil {
+				t.Fatalf("the probe did not run:\n%s", outputFor(out, caseDir(i)))
+			}
+			var got struct{ Events, Routes, Errors []string }
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Errors) > 0 {
+				t.Errorf("the probe found: %s", strings.Join(got.Errors, "; "))
+			}
+			if name, ok := duplicate(got.Events); ok {
+				t.Errorf("two components share the event %s in %v", name, got.Events)
+			}
+			if want := list(c.Events); want != nil && !slices.Equal(got.Events, want) {
+				t.Errorf("the page's events are %v, want %v", got.Events, want)
+			}
+			if want := list(c.Routes); !slices.Equal(got.Routes, want) {
+				t.Errorf("the events change %v, want %v", got.Routes, want)
+			}
+		})
+	}
+}
+#+end_src
+
+The module replaces =live-templ= with this checkout and holds the package
+=ui=, which livegen generates once for all the cases.
+
+#+caption: generator/idspec/idspec_test.go
+#+begin_src go :tangle generator/idspec/idspec_test.go
+// fixtureModule creates the module for the cases and generates the package ui.
+func fixtureModule(t *testing.T) string {
+	t.Helper()
+	module := t.TempDir()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goLine(t, root), root)
+	writeFile(t, filepath.Join(module, "go.mod"), gomod)
+	ui := filepath.Join(module, "ui")
+	if err := os.MkdirAll(ui, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tally.go", "counter.templ"} {
+		writeFile(t, filepath.Join(ui, name), readFile(t, filepath.Join("testdata", "fixture", "ui", name)))
+	}
+	if err := generator.Generate(filepath.Join(ui, "counter.templ")); err != nil {
+		t.Fatalf("livegen rejected the ui package: %v", err)
+	}
+	return module
+}
+
+// writeCase writes a case's package: state.go, the probe and the templates.
+func writeCase(t *testing.T, dir string, bodies map[string]string, importPath string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "state.go"), readFile(t, filepath.Join("testdata", "fixture", "state.go")))
+	probe := strings.ReplaceAll(readFile(t, filepath.Join("testdata", "fixture", "probe_test.go")), `"fixture/page"`, importPath)
+	writeFile(t, filepath.Join(dir, "probe_test.go"), probe)
+	for name, body := range bodies {
+		writeFile(t, filepath.Join(dir, name), templHeader(body)+body)
+	}
+}
+
+// templHeader returns the package clause and imports for a template file's body.
+func templHeader(body string) string {
+	imports := `import "github.com/bilus/live-templ/live"`
+	if strings.Contains(body, "ui.") {
+		imports = "import (\n\t\"fixture/ui\"\n\t\"github.com/bilus/live-templ/live\"\n)"
+	}
+	return "package p\n\n" + imports + "\n\n"
+}
+
+// generateAll runs livegen over each .templ file and returns the first error.
+func generateAll(dir string) error {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.templ"))
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := generator.Generate(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runGo runs go with the arguments in the directory, or fails the test.
+func runGo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// goTest runs every case's probe and returns go's output, including failures.
+func goTest(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("go", "test", "-count=1", "./...")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("go test: %v", err)
+	}
+	return string(out)
+}
+
+// outputFor returns go's output lines about the case's package.
+func outputFor(out, pkg string) string {
+	about := regexp.MustCompile(`fixture/` + pkg + `(\s|$)`)
+	var lines []string
+	in := false
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "ok") || strings.HasPrefix(line, "FAIL") || strings.HasPrefix(line, "?") {
+			in = about.MatchString(line)
+		}
+		if in {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// caseDir returns the package directory of the case at the index.
+func caseDir(i int) string { return fmt.Sprintf("c%02d", i+1) }
+
+// list splits a comma-separated cell, or returns nothing for an empty one.
+func list(cell string) []string {
+	if strings.TrimSpace(cell) == "" {
+		return nil
+	}
+	parts := strings.Split(cell, ",")
+	for i, part := range parts {
+		parts[i] = strings.TrimSpace(part)
+	}
+	return parts
+}
+
+// duplicate returns the first name that appears twice in the list.
+func duplicate(names []string) (string, bool) {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			return name, true
+		}
+		seen[name] = true
+	}
+	return "", false
+}
+
+// goLine returns the go line of the go.mod in the directory.
+func goLine(t *testing.T, root string) string {
+	t.Helper()
+	for _, line := range strings.Split(readFile(t, filepath.Join(root, "go.mod")), "\n") {
+		if strings.HasPrefix(line, "go ") {
+			return line
+		}
+	}
+	t.Fatal("no go line in the module's go.mod")
+	return ""
+}
+
+// readFile returns a file's text, or fails the test.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// writeFile writes a file's text, or fails the test.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+#+end_src
+
 ** Forms
 :PROPERTIES:
 :CUSTOM_ID: forms-generation

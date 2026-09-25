@@ -113,6 +113,14 @@
   want: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }
 - name: |-
+    an empty written id stays as written
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }
+- name: |-
     a written id never equals the id of a field
   state: |-
 

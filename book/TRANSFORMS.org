@@ -370,7 +370,8 @@ not a field, such as a method call, keeps =lv= alone, and the generator
 names the component after the type of the callee's state. An id written
 with =WithID= gets a =#= in front: =lv.WithID("Left")= becomes
 =lv.WithID("#Left")=. A Go identifier cannot contain =#=, so a written id
-never equals the id of a field. {{{missing(A call of a live template from
+never equals the id of a field. The transform adds no =#= to an empty id,
+and the generator rejects an empty id. {{{missing(A call of a live template from
 another file needs =lv= written out\, since the transform reads one file at a time. Such a call gets the id from its field the same way.)}}}
 
 A handler may also be written as a call. The transform drops a first
@@ -423,6 +424,7 @@ the transform needs a method's parameters, and the transformed template.
 | two fields with the same last name get two ids    |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div><div>@child(&b.Right.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }~
 | a state argument that is not a field gets no id   |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~        |
 | a written id gets a # in front                    |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }~
+| an empty written id stays as written              |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(""), &b.Left)</div> }~ |
 | a written id never equals the id of a field       |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Right)</div><div>@child(lv.WithID("Left"), &b.Left)</div> }~
 | a written id never equals the path of a field     |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(&b.Left.Inner)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left.Inner"), &b.Right)</div><div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }~ |
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
@@ -783,7 +785,7 @@ func markExplicitID(expr string, at int, first, lv string) string {
 	}
 	lit := strings.TrimSpace(call.Args[0])
 	id, err := strconv.Unquote(lit)
-	if err != nil {
+	if err != nil || id == "" {
 		return expr
 	}
 	offset := at + strings.Index(expr[at:], lit)
