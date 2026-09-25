@@ -32,7 +32,7 @@ func (t Transform) Apply(tf *parser.TemplateFile) error {
 
 // Pipeline returns every transform, in the order ApplyAll applies them.
 func Pipeline() []Transform {
-	return []Transform{CheckboxHiddenInput()}
+	return []Transform{Sugar(), CheckboxHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.

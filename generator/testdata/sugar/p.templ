@@ -1,0 +1,13 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ child(lv live.Ctx, c *C) {
+	<b phx-click={ c.Inc }>x</b>
+}
+
+templ p(lv live.Ctx, s *S) {
+	<div>@child(&s.Left)</div>
+}

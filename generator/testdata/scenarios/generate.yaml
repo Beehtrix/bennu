@@ -73,6 +73,18 @@
   want: |-
     tree.Text(live.On(l, c.Inc))
 - name: |-
+    a sugared handler gets the ctx
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
+  want: |-
+    tree.Text(live.On(lv, c.Inc))
+- name: |-
+    a sugared component call gets the ctx
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
+  want: |-
+    childTree(lv, &b.Left)
+- name: |-
     the dispatch table
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }

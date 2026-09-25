@@ -1444,6 +1444,8 @@ file with two templates puts them on one line.
 | live.On opens a slot for the event name                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.New([]string{"<b phx-click=\"", "\">hi</b>"})~                                                                                                                                    |
 | the event name slot calls On with the template's ctx   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
 | the ctx by another name                                | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~tree.Text(live.On(l, c.Inc))~                                                                                                                                                          |
+| a sugared handler gets the ctx                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~tree.Text(live.On(lv, c.Inc))~
+| a sugared component call gets the ctx                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~                                                        | ~childTree(lv, &b.Left)~
 | the dispatch table                                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~func (c *C) DispatchTable() live.DispatchTable~                                                                                                                                        |
 | each handler once, sorted                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Inc": func(~                                                                       |
 | an attribute expression opens a slot inside the quotes | ~templ p(lv live.Ctx, s string) { <p class={ s }>x</p> }~                                                                                                    | ~tree.New([]string{"<p class=\"", "\">x</p>"})~                                                                                                                                         |
@@ -1506,9 +1508,9 @@ livegen rejects each template of the next table with a message that contains
 | a template without lv                    | ~templ p() { <h1>hi</h1> }~                                                                                                                | first parameter must be live.Ctx |
 | On without the ctx                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }~                                                                    | want a live.On(lv, method) call  |
 | On with another ctx                      | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }~                                                             | the template's ctx               |
-| an event attribute that is not live.On   | ~templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }~                                                                                       | want a live.On(lv, method) call  |
-| live.On around something else            | ~templ p(lv live.Ctx) { <b phx-click={ "x" + live.On(lv, c.Inc) }>hi</b> }~                                                                | want a live.On(lv, method) call  |
-| a call that is not On                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.Off(c.Inc) }>hi</b> }~                                                                   | want a live.On(lv, method) call  |
+| an event attribute that is not a method  | ~templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }~                                                                                       | want a method of the template's state |
+| live.On around something else            | ~templ p(lv live.Ctx) { <b phx-click={ "x" + live.On(lv, c.Inc) }>hi</b> }~                                                                | want a method of the template's state |
+| a call that is not On                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.Off(c.Inc) }>hi</b> }~                                                                   | want a method of the template's state |
 | On around something that is not a method | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, inc) }>hi</b> }~                                                                        | want a method                    |
 | a handler not on the state parameter     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, lv.Inc) }>hi</b> }~                                                               | want a method of c               |
 | a handler on a field                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }~                                                            | embeds form.Form                 |
@@ -2347,7 +2349,10 @@ dispatch table, as the counter's did. How could a template render another
 template's tree, and how would a click inside it reach the right handler?
 
 A template calls another template with templ's =@= syntax, and a live template
-passes it a ctx and a state: =@cellPanel(lv, &b.Cell)=. The cell's button holds
+passes it a ctx and a state: =@cellPanel(lv, &b.Cell)=. The ctx may stay out
+of the call, =@cellPanel(&b.Cell)=, and the sugar transform
+([[file:TRANSFORMS.org::#sugar][The ctx, written once]]) puts it in before
+livegen reads the call. The cell's button holds
 =cell:Inc=, and
 [[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]
 reaches the cell by its type, through a =DispatchTarget= method on the page's

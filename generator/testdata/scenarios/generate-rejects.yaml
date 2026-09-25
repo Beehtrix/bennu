@@ -19,23 +19,23 @@
   rejects: |-
     the template's ctx
 - name: |-
-    an event attribute that is not live.On
+    an event attribute that is not a method
   template: |-
     templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }
   rejects: |-
-    want a live.On(lv, method) call
+    want a method of the template's state
 - name: |-
     live.On around something else
   template: |-
     templ p(lv live.Ctx) { <b phx-click={ "x" + live.On(lv, c.Inc) }>hi</b> }
   rejects: |-
-    want a live.On(lv, method) call
+    want a method of the template's state
 - name: |-
     a call that is not On
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.Off(c.Inc) }>hi</b> }
   rejects: |-
-    want a live.On(lv, method) call
+    want a method of the template's state
 - name: |-
     On around something that is not a method
   template: |-

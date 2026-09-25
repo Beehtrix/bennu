@@ -1,0 +1,74 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a handler gains the ctx
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
+- name: |-
+    the ctx by another name
+  template: |-
+    templ p(l live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
+  want: |-
+    templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>x</b> }
+- name: |-
+    a handler on a form field gains the ctx
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }
+  want: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
+- name: |-
+    an explicit live.On stays as written
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
+- name: |-
+    a phx-value attribute stays as written
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
+- name: |-
+    a template without a ctx stays as written
+  template: |-
+    templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
+  want: |-
+    templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
+- name: |-
+    a component call gains the ctx
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+- name: |-
+    a component call without arguments gains the ctx
+  template: |-
+    templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child()</div> }
+  want: |-
+    templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child(lv)</div> }
+- name: |-
+    a call with the ctx stays as written
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+- name: |-
+    a call with an id stays as written
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+- name: |-
+    a call of a template without a ctx stays as written
+  template: |-
+    templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }
+  want: |-
+    templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }
+- name: |-
+    a call of a template in another file stays as written
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }
+  want: |-
+    templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }

@@ -14,7 +14,10 @@ method's receiver type and the method's name, joined by a colon, =counter:Inc=.
 A typo in the method is a compile-time error. =live.For= builds a form field's
 identity by the same rule, for the forms chapter. Both build a value from the
 =component= package and return its text (see
-[[#event-name-value][The event name as a value]]).
+[[#event-name-value][The event name as a value]]). A template may write
+=phx-click={ c.Inc }= and leave the ctx to the sugar transform of
+[[file:TRANSFORMS.org::#sugar][The ctx, written once]], which puts
+=live.On(lv, c.Inc)= in its place before livegen reads the template.
 
 #+name: source-live-event-go-1
 #+begin_src go :tangle no :exports none

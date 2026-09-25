@@ -198,3 +198,4 @@
 - =gosrc.ParseCall= supports literal arguments.
 - Removed =fragment= package.
 - Every =_templ.go= holds livegen's guard, and =_live.go= refers to it, so a stock regeneration fails to compile.
+- *A template may leave the ctx out of a handler and a component call. The sugar transform writes it in.*

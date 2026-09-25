@@ -1,0 +1,25 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package transform_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/transform"
+)
+
+// TestSugar checks each row's transformed template against its wanted template.
+func TestSugar(t *testing.T) {
+	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			tf := parse(t, c.Template)
+			if err := transform.Sugar().Apply(tf); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
+				t.Errorf("transformed to\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}

@@ -11,3 +11,10 @@ func TestGenerateAppliesTheTransforms(t *testing.T) {
 		checkGenerated(t, c, withoutDirectives(out), err)
 	})
 }
+
+// TestSugarCompiles checks that the sugar fixture's generated files build.
+func TestSugarCompiles(t *testing.T) {
+	if out := compileFixture(t, "sugar"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
+}
