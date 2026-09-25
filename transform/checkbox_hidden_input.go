@@ -5,11 +5,12 @@ package transform
 import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/live-templ/gosrc"
 )
 
 // CheckboxHiddenInput puts a hidden false input before each named checkbox.
 func CheckboxHiddenInput() Transform {
-	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile) error {
+	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {

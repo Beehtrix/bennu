@@ -51,9 +51,9 @@ func (r handlerRef) String() string {
 	return r.receiver + "." + r.field + "." + r.method
 }
 
-// parseHandlerCallArgs splits a live.On call's arguments: the ctx and
-// the method, false for any other count.
-func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
+// parseHandlerCallArgs splits a live.On call's arguments: lv and
+// the method, false otherwise.
+func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 	if len(call.Args) != 2 {
 		return "", "", false
 	}
@@ -61,14 +61,14 @@ func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
 }
 
 // handlerRefOf reads a live.On call's handler with its decode target.
-func handlerRefOf(element, event, expr, ctx string, target *decodeTarget) (handlerRef, error) {
+func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, ctx)
+		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, lv)
 	}
-	if strings.TrimSpace(first) != ctx {
-		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	if strings.TrimSpace(first) != lv {
+		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || len(sel.Path) > 2 {
@@ -92,14 +92,14 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 	return decodeTarget{receiver: receiver, field: field}
 }
 
-// decodeTargetOf reads the form field out of a live.For call with the template's ctx.
-func decodeTargetOf(expr, ctx string) (decodeTarget, error) {
+// decodeTargetOf reads the form field out of a live.For call with the template's lv.
+func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
-		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, ctx)
+		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, lv)
 	}
-	if strings.TrimSpace(call.Args[0]) != ctx {
-		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	if strings.TrimSpace(call.Args[0]) != lv {
+		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
 	if err != nil || len(sel.Path) != 1 {

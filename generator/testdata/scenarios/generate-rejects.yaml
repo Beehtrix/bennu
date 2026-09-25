@@ -7,17 +7,17 @@
   rejects: |-
     first parameter must be live.Ctx
 - name: |-
-    On without the ctx
+    On without lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }
   rejects: |-
     want a live.On(lv, method) call
 - name: |-
-    On with another ctx
+    On with another lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }
   rejects: |-
-    the template's ctx
+    the template's first parameter
 - name: |-
     an event attribute that is not a method
   template: |-

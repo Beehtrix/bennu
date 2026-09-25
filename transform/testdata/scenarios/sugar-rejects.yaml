@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    more arguments than parameters
+  state: |-
+    type C struct{}; func (c *C) Inc(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }
+  expectedError: |-
+    takes 0 values, not 1
+- name: |-
+    a method missing from the scan
+  state: |-
+    type C struct{}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }
+  expectedError: |-
+    cannot find the parameters
+- name: |-
+    the same value from the element and the call
+  state: |-
+    type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }
+  expectedError: |-
+    both give phx-value-n

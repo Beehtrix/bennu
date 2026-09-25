@@ -198,4 +198,8 @@
 - =gosrc.ParseCall= supports literal arguments.
 - Removed =fragment= package.
 - Every =_templ.go= holds livegen's guard, and =_live.go= refers to it, so a stock regeneration fails to compile.
-- *A template may leave the ctx out of a handler and a component call. The sugar transform writes it in.*
+- *A template may leave =lv= out of a handler and a component call. The sugar transform writes it in.*
+
+* 2026-09-25
+- *A handler may be a call: =c.Set(lv, 345)= binds the value by the parameter's name.*
+- A handler without a lv takes its values the same way, and gets no lv as an argument.

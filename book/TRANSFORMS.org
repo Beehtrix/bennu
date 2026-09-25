@@ -15,7 +15,8 @@ the same way.
 
 A =Transform= changes the template AST in place. It has a callback, containing the
 transformation, and a name, used for error reporting. You apply a transform by
-calling its =Apply= method.
+calling its =Apply= method, with the scan of the package, for a rewrite that
+depends on a Go declaration.
 
 #+begin_src go :tangle transform/transform.go :exports none
 // Package transform rewrites parsed templates before livegen generates code.
@@ -25,13 +26,14 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
 
 #+name: transform-type
 #+begin_src go :tangle transform/transform.go
 // RewriteFn rewrites a parsed template file in place.
-type RewriteFn func(tf *parser.TemplateFile) error
+type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package) error
 
 // Transform is one named rewrite of a template before generation.
 type Transform struct {
@@ -44,8 +46,8 @@ func newTransform(name string, rewriteFn RewriteFn) Transform {
 }
 
 // Apply rewrites the file, and names the transform in an error.
-func (t Transform) Apply(tf *parser.TemplateFile) error {
-	if err := t.rewriteFn(tf); err != nil {
+func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
+	if err := t.rewriteFn(tf, pkg); err != nil {
 		return fmt.Errorf("transform %s: %w", t.name, err)
 	}
 	return nil
@@ -55,7 +57,7 @@ func (t Transform) Apply(tf *parser.TemplateFile) error {
 =Pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
 function, so a caller cannot change the list at run time. The sugar transform
 runs first, so every later transform and both generators see a template with
-its ctx written out.
+=lv= written out.
 
 #+name: transform-pipeline
 #+begin_src go :tangle transform/transform.go
@@ -65,9 +67,9 @@ func Pipeline() []Transform {
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
-func ApplyAll(tf *parser.TemplateFile) error {
+func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
 	for _, t := range Pipeline() {
-		if err := t.Apply(tf); err != nil {
+		if err := t.Apply(tf, pkg); err != nil {
 			return err
 		}
 	}
@@ -113,14 +115,35 @@ func TestGenerateAppliesTheTransforms(t *testing.T) {
 package transform_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 )
 
 // transformCase is a row of a transform's table.
-type transformCase struct{ Name, Template, Want string }
+type transformCase struct{ Name, State, Template, Want string }
+
+// packageOf scans the state's source as a package, or returns an empty package.
+func packageOf(t *testing.T, state string) gosrc.Package {
+	t.Helper()
+	if state == "" {
+		return gosrc.Package{}
+	}
+	dir := t.TempDir()
+	src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
 
 // parse parses the template as the only declaration of a file.
 func parse(t *testing.T, template string) *parser.TemplateFile {
@@ -132,7 +155,7 @@ func parse(t *testing.T, template string) *parser.TemplateFile {
 	return tf
 }
 
-// format is the file as templ's formatter writes it.
+// format returns the file's text from templ's formatter.
 func format(t *testing.T, tf *parser.TemplateFile) string {
 	t.Helper()
 	var b strings.Builder
@@ -198,6 +221,7 @@ package transform
 import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
 
@@ -205,7 +229,7 @@ import (
 #+begin_src go :tangle transform/checkbox_hidden_input.go
 // CheckboxHiddenInput puts a hidden false input before each named checkbox.
 func CheckboxHiddenInput() Transform {
-	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile) error {
+	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
@@ -290,6 +314,7 @@ package transform_test
 import (
 	"testing"
 
+	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/transform"
 )
@@ -303,7 +328,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.CheckboxHiddenInput().Apply(tf); err != nil {
+			if err := transform.CheckboxHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -314,61 +339,89 @@ func TestCheckboxHiddenInput(t *testing.T) {
 }
 #+end_src
 
-** The ctx, written once
+** =lv=, written once
 :PROPERTIES:
 :CUSTOM_ID: sugar
 :END:
 
-A live template names its ctx in every handler attribute and every component
-call: =phx-click={ live.On(lv, c.Inc) }= and =@cellPanel(lv, &b.Left)=. The
-ctx is the template's first parameter, so the call tells the reader nothing
-new. The sugar transform lets the template leave the ctx out:
+A live template names =lv= in every handler attribute and every component
+call: =phx-click={ live.On(lv, c.Inc) }= and =@cellPanel(lv, &b.Left)=.
+=lv= is always the template's first parameter, so writing it out tells the
+reader nothing new. The sugar transform lets the template leave =lv= out:
 =phx-click={ c.Inc }= and =@cellPanel(&b.Left)= mean the same as the forms
-above, and the transform writes the ctx in before anything reads the tree.
-templ's generator reads the tree too, so the dead render and the live tree
-get the same value.
+above, and the transform writes =lv= in before anything reads the tree.
+templ's generator reads the rewritten tree too, so the dead render and the
+live tree evaluate the same expressions.
 
-A handler attribute is a =phx-*= attribute other than =phx-value-*=. The
-generator treats the same set as handlers. An expression that already is a
-=live.On= call stays as written, and so does every attribute of a template
-whose first parameter is not =live.Ctx=. The transform adds the ctx to a
-component call only when its callee is a live template of the same file and
-its first argument is neither the ctx nor a =WithID= call on it. {{{missing(A call of a live template in
-another file keeps its ctx written out\, since the transform sees one file.)}}}
+A handler attribute is a =phx-*= expression attribute other than
+=phx-value-*=. The generator uses the same rule to find handlers. An
+expression that already is a =live.On= call stays as written, and so does
+every attribute of a template whose first parameter is not =live.Ctx=. The
+transform adds =lv= to a component call only when the callee is a live
+template of the same file and the call's first argument is neither =lv=
+nor a =WithID= call on =lv=. {{{missing(A call of a live template from
+another file needs =lv= written out\, since the transform reads one file at a time.)}}}
 
-The transform changes a sugared expression's text and keeps its position, so
-a compile error inside the expression still points at the template's line,
-and the column shifts by the length of the prefix.
+A handler may also be written as a call. The transform drops a first
+argument that names the template's =lv=, so =c.Inc(lv)= and =c.Inc()= both
+become =live.On(lv, c.Inc)=. The arguments after =lv= fill the handler's
+parameters after =lv=, in order: =c.Set(lv, 345)= becomes
+=live.On(lv, c.Set)=, and the element gains the attribute
+=phx-value-n={ 345 }=, where =n= is the parameter's name in the method's
+declaration, from the scan of the package. The value stays in the template's
+markup, and the generator binds the value like any other =phx-value=
+attribute (see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]).
+A handler without an =lv= parameter takes values the same way, as in
+=c.Set(345)=, and the generator calls such a handler without =lv=. The
+transform fails when a call passes values to a method missing from the scan,
+when a call has more values than the method has value parameters, and when
+the element already has a =phx-value= attribute for one of the values.
+
+The transform changes a sugared expression's text and keeps the expression's
+position, so a compile error inside the expression still points at the
+template's line, and the column shifts by the length of the inserted text:
+=live.On(lv, = for a handler and =lv, = for a component call. A value from a
+call keeps the argument's own position.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix names a handler with a string attribute,
-=phx-click="inc"=, and has no ctx. livetempl names the Go method itself and
-uses the ctx to tell nested components apart, so the sugar writes in the ctx,
-which has no Phoenix counterpart.
+=phx-click="inc"=, and has no =lv=. livetempl names the Go method itself and
+needs =lv= to tell nested components apart. The sugar transform, which
+has no Phoenix counterpart, writes =lv= in.
 #+end_aside
 
-Each row of the next table gives a template and its transformed version.
+Each row of the next table gives a template, the Go source of the state when
+the transform needs a method's parameters, and the transformed template.
 
 #+name: sugar-scenarios
 #+header: :tangle transform/testdata/scenarios/sugar.yaml
-| name                                              | template                                                                                                  | want                                                                                                             |
-|---------------------------------------------------+-----------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
-| a handler gains the ctx                           | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
-| the ctx by another name                           | ~templ p(l live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                              | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>x</b> }~                                         |
-| a handler on a form field gains the ctx           | ~templ p(lv live.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }~                           | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                     |
-| an explicit live.On stays as written              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
-| a phx-value attribute stays as written            | ~templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                             | ~templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                                    |
-| a template without a ctx stays as written         | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                          | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                                 |
-| a component call gains the ctx                    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~        |
-| a component call without arguments gains the ctx  | ~templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child()</div> }~                        | ~templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child(lv)</div> }~                             |
-| a call with the ctx stays as written              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~        |
-| a call with an id stays as written                | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ |
-| a call of a template without a ctx stays as written | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
-| a call of a template in another file stays as written | ~templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }~                                            | ~templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }~                                                        |
+| name                                              | state                                                            | template                                                                                                  | want                                                                                                             |
+|---------------------------------------------------+------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
+| a handler gains lv                                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
+| lv by another name                                |                                                                  | ~templ p(l live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                              | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>x</b> }~                                         |
+| a handler on a form field gains lv                |                                                                  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }~                           | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                     |
+| an explicit live.On stays as written              |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
+| a phx-value attribute stays as written            |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                             | ~templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }~                                                    |
+| a template without lv stays as written            |                                                                  | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                          | ~templ p(c *C) { <b phx-click={ c.Inc }>x</b> }~                                                                 |
+| a component call gains lv                         |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~        |
+| a component call without arguments gains lv       |                                                                  | ~templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child()</div> }~                        | ~templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child(lv)</div> }~                             |
+| a call with lv stays as written                   |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~        |
+| a call with an id stays as written                |                                                                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~ |
+| a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
+| a call of a template in another file stays as written |                                                                  | ~templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }~                                            | ~templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }~                                                        |
+| a call with lv alone is the method                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
+| a call without arguments is the method            |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
+| an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
+| an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv live.Ctx, by int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
+| two arguments name two parameters                 | ~type C struct{}; func (c *C) Move(lv live.Ctx, x, y int) {}~    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }~                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }~  |
+| a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
+| a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv live.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }~       |
 
-The transform reads the ctx parameter of every live template in the file
+The transform reads the =lv= parameter of every live template in the file
 first, then walks the file. The override for a template stores that
-template's ctx, and the overrides for an attribute and for a call use it.
+template's =lv= and parameters, the override for an element rewrites the
+element's handler attributes, and the override for a component call adds
+=lv=.
 
 #+begin_src go :tangle transform/sugar.go :exports none
 package transform
@@ -388,62 +441,93 @@ import (
 
 #+name: sugar
 #+begin_src go :tangle transform/sugar.go
-// Sugar writes the ctx into a handler attribute and a component call without one.
+// Sugar returns the transform that writes lv into handlers and component calls.
 func Sugar() Transform {
-	return newTransform("sugar", func(tf *parser.TemplateFile) error {
-		ctxs := ctxParams(tf)
-		ctx := ""
+	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		lvs := lvNames(tf)
+		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			name, _ := signature(n.Expression.Value)
-			ctx = ctxs[name]
+			name, params := signature(n.Expression.Value)
+			current = newLiveTemplate(lvs[name], params)
 			return walkTemplate(n)
 		}
-		walkAttribute := v.ExpressionAttribute
-		v.ExpressionAttribute = func(n *parser.ExpressionAttribute) error {
-			if ctx != "" && isHandlerKey(n.Key.String()) && !isOnCall(n.Expression.Value) {
-				n.Expression.Value = fmt.Sprintf("%s.On(%s, %s)", livePkgName, ctx, n.Expression.Value)
+		walkElement := v.Element
+		v.Element = func(n *parser.Element) error {
+			if current.lv != "" {
+				if err := desugarHandlers(n, current, pkg); err != nil {
+					return err
+				}
 			}
-			return walkAttribute(n)
+			return walkElement(n)
 		}
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
-			if ctx != "" {
-				n.Expression.Value = withCtx(n.Expression.Value, ctx, ctxs)
+			if current.lv != "" {
+				n.Expression.Value = withLv(n.Expression.Value, current.lv, lvs)
 			}
 			return walkCall(n)
 		}
 		return tf.Visit(v)
 	})
 }
+
+// liveTemplate holds the lv name and the parameters of the template being walked.
+type liveTemplate struct {
+	lv     string
+	params []gosrc.Param
+}
+
+func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
+	return liveTemplate{lv: lv, params: params}
+}
+
+// hasParam reports whether a selector starts at one of the template's parameters.
+func (t liveTemplate) hasParam(selector string) bool {
+	sel, err := gosrc.ParseSelector(selector)
+	if err != nil {
+		return false
+	}
+	for _, p := range t.params {
+		if p.Name == sel.Path[0] {
+			return true
+		}
+	}
+	return false
+}
 #+end_src
 
-A live template is a template whose first parameter is =live.Ctx=, as the
-generator defines it. =ctxParams= maps each live template of the file to the
-name of that parameter.
+The generator defines a live template as a template whose first parameter
+is =live.Ctx=. =lvNames= maps each live template of the file to the name
+of that parameter.
 
-#+name: sugar-ctx-params
+#+name: sugar-lv-names
 #+begin_src go :tangle transform/sugar.go
 var (
 	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
 	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
 )
 
-// ctxParams returns the ctx parameter's name of each live template in the file.
-func ctxParams(tf *parser.TemplateFile) map[string]string {
-	ctxs := map[string]string{}
+// isCtx reports whether a parameter has type live.Ctx.
+func isCtx(p gosrc.Param) bool {
+	return p.Type.Pkg == livePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+}
+
+// lvNames returns the lv parameter's name of each live template in the file.
+func lvNames(tf *parser.TemplateFile) map[string]string {
+	lvs := map[string]string{}
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
 		name, params := signature(t.Expression.Value)
-		if len(params) > 0 && params[0].Type.Pkg == livePkgName && params[0].Type.Name == ctxTypeName {
-			ctxs[name] = params[0].Name
+		if len(params) > 0 && isCtx(params[0]) {
+			lvs[name] = params[0].Name
 		}
 	}
-	return ctxs
+	return lvs
 }
 
 // signature splits a template's signature into its name and its parameters.
@@ -460,13 +544,171 @@ func signature(text string) (string, []gosrc.Param) {
 }
 #+end_src
 
-The attribute rule and the call rule are the generator's own, so when the
-transform leaves a template alone, the generator reads that template as its
-author wrote it.
+=desugarHandlers= rewrites each handler attribute of an element. A method
+value becomes a =live.On= call. A call on a template parameter drops a
+leading =lv= argument, and each remaining argument becomes a =phx-value=
+attribute after the handler attribute, named after the parameter in the same
+position. Each value keeps its position in the template, so an error about a
+value points at the argument. A call on anything else, such as
+=live.Off(c.Inc)=, becomes the method argument of a =live.On= call, and the
+generator rejects the result.
+
+#+name: sugar-handlers
+#+begin_src go :tangle transform/sugar.go
+// desugarHandlers rewrites the element's handler attributes to live.On calls.
+func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
+	var attrs []parser.Attribute
+	for _, a := range e.Attributes {
+		attrs = append(attrs, a)
+		x, ok := a.(*parser.ExpressionAttribute)
+		if !ok || !isHandlerKey(x.Key.String()) || isOnCall(x.Expression.Value) {
+			continue
+		}
+		call, err := gosrc.ParseCall(x.Expression.Value)
+		if err != nil || !t.hasParam(call.Fun) {
+			x.Expression.Value = onCall(t.lv, x.Expression.Value)
+			continue
+		}
+		args := call.Args
+		if len(args) > 0 && strings.TrimSpace(args[0]) == t.lv {
+			args = args[1:]
+		}
+		values, err := valueAttributes(x, call.Fun, args, t, pkg)
+		if err != nil {
+			return fmt.Errorf("%s: %w", x.Expression.Value, err)
+		}
+		for _, v := range values {
+			if hasAttribute(e, v.Key.String()) {
+				return fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
+			}
+		}
+		x.Expression.Value = onCall(t.lv, call.Fun)
+		for _, v := range values {
+			attrs = append(attrs, v)
+		}
+	}
+	e.Attributes = attrs
+	return nil
+}
+
+// onCall returns the live.On call for a method value.
+func onCall(lv, method string) string {
+	return fmt.Sprintf("%s.On(%s, %s)", livePkgName, lv, method)
+}
+
+// valueAttributes returns a phx-value attribute for each argument of a handler call.
+func valueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	params, ok := methodValueParams(method, t.params, pkg)
+	if !ok {
+		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
+	}
+	if len(args) > len(params) {
+		return nil, fmt.Errorf("%s takes %d values, not %d", method, len(params), len(args))
+	}
+	var attrs []*parser.ExpressionAttribute
+	text, from := x.Expression.Value, len(method)
+	for i, arg := range args {
+		offset := from + strings.Index(text[from:], arg)
+		from = offset + len(arg)
+		attrs = append(attrs, &parser.ExpressionAttribute{
+			Key:        parser.ConstantAttributeKey{Name: "phx-value-" + params[i].Name},
+			Expression: parser.Expression{Value: arg, Range: rangeIn(x.Expression, offset, len(arg))},
+		})
+	}
+	return attrs, nil
+}
+
+// rangeIn returns the range of a slice of the expression's text.
+func rangeIn(x parser.Expression, offset, length int) parser.Range {
+	from := advance(x.Range.From, x.Value[:offset])
+	return parser.Range{From: from, To: advance(from, x.Value[offset:offset+length])}
+}
+
+// advance moves a position past the text.
+func advance(p parser.Position, text string) parser.Position {
+	p.Index += int64(len(text))
+	lines := strings.Count(text, "\n")
+	if lines == 0 {
+		p.Col += uint32(len(text))
+		return p
+	}
+	p.Line += uint32(lines)
+	p.Col = uint32(len(text) - strings.LastIndexByte(text, '\n') - 1)
+	return p
+}
+
+// hasAttribute reports whether the element has an attribute with the key.
+func hasAttribute(e *parser.Element, key string) bool {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			if a.Key.String() == key {
+				return true
+			}
+		case *parser.ExpressionAttribute:
+			if a.Key.String() == key {
+				return true
+			}
+		}
+	}
+	return false
+}
+#+end_src
+
+=methodValueParams= follows the method's selector through the scan. The
+selector's first name is a template parameter, each later name is a field,
+and the last name is the method. =methodValueParams= returns the parameters
+after =lv=, or every parameter of a method without =lv=.
+
+#+name: sugar-method-params
+#+begin_src go :tangle transform/sugar.go
+// methodValueParams returns the value parameters of the method named by a selector.
+func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
+	sel, err := gosrc.ParseSelector(method)
+	if err != nil {
+		return nil, false
+	}
+	var typ gosrc.Type
+	found := false
+	for _, p := range params {
+		if p.Name == sel.Path[0] {
+			typ, found = pkg.Type(p.Type)
+		}
+	}
+	for _, name := range sel.Path[1:] {
+		if !found {
+			break
+		}
+		field, ok := typ.Field(name)
+		if !ok {
+			return nil, false
+		}
+		typ, found = pkg.Type(field.Type)
+	}
+	if !found {
+		return nil, false
+	}
+	sig, ok := typ.Method(sel.Sel)
+	if !ok {
+		return nil, false
+	}
+	if len(sig.Params) > 0 && isCtx(sig.Params[0]) {
+		return sig.Params[1:], true
+	}
+	return sig.Params, true
+}
+#+end_src
+
+=isHandlerKey= and =isOnCall= apply the generator's own tests, so the
+transform and the generator find the same handler attributes, and the
+generator reads an untouched template as written.
 
 #+name: sugar-rules
 #+begin_src go :tangle transform/sugar.go
-// isHandlerKey reports whether an attribute key names a handler.
+// isHandlerKey reports whether an attribute with this key holds a handler.
 func isHandlerKey(key string) bool {
 	return strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-")
 }
@@ -474,26 +716,26 @@ func isHandlerKey(key string) bool {
 // isOnCall reports whether an expression is a live.On call.
 func isOnCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
-	return err == nil && call.Fun == livePkgName+".On"
+	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withCtx returns the call with the ctx as its first argument.
-func withCtx(expr, ctx string, ctxs map[string]string) string {
+// withLv returns a live template's call with lv as the call's first argument.
+func withLv(expr, lv string, lvs map[string]string) string {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || ctxs[call.Fun] == "" {
+	if err != nil || lvs[call.Fun] == "" {
 		return expr
 	}
 	if len(call.Args) > 0 {
 		first := strings.TrimSpace(call.Args[0])
-		if first == ctx || strings.HasPrefix(first, ctx+".WithID(") {
+		if first == lv || strings.HasPrefix(first, lv+".WithID(") {
 			return expr
 		}
 	}
 	open := strings.IndexByte(expr, '(')
 	if len(call.Args) == 0 {
-		return expr[:open+1] + ctx + expr[open+1:]
+		return expr[:open+1] + lv + expr[open+1:]
 	}
-	return expr[:open+1] + ctx + ", " + expr[open+1:]
+	return expr[:open+1] + lv + ", " + expr[open+1:]
 }
 #+end_src
 
@@ -501,6 +743,7 @@ func withCtx(expr, ctx string, ctxs map[string]string) string {
 package transform_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/internal/scenarios"
@@ -508,7 +751,7 @@ import (
 )
 #+end_src
 
-TestSugar checks each row's transformed template against its wanted template.
+TestSugar checks that each row's template transforms to the row's wanted template.
 
 #+name: TestSugar
 #+begin_src go :tangle transform/sugar_test.go :comments org
@@ -516,7 +759,7 @@ func TestSugar(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.Sugar().Apply(tf); err != nil {
+			if err := transform.Sugar().Apply(tf, packageOf(t, c.State)); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -527,9 +770,38 @@ func TestSugar(t *testing.T) {
 }
 #+end_src
 
+Each row of the next table gives a rejected call and part of its error message.
+
+#+name: sugar-rejects
+#+header: :tangle transform/testdata/scenarios/sugar-rejects.yaml
+#+caption: =TestSugarRejects=
+| name                                   | state                                                   | template                                                                          | expectedError          |
+|----------------------------------------+---------------------------------------------------------+-----------------------------------------------------------------------------------+------------------------|
+| more arguments than parameters         | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~      | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }~              | takes 0 values, not 1  |
+| a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
+| the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
+
+TestSugarRejects checks that each row's call fails with the row's error.
+
+#+name: TestSugarRejects
+#+begin_src go :tangle transform/sugar_test.go :comments org
+func TestSugarRejects(t *testing.T) {
+	type testCase struct{ Name, State, Template, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/sugar-rejects.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			err := transform.Sugar().Apply(parse(t, c.Template), packageOf(t, c.State))
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("Sugar answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
+	}
+}
+#+end_src
+
 The generated files of a sugared template compile like those of an explicit
-one. The sugar fixture has a nested component with a sugared handler, and a
-sugared call of that component.
+one. In the sugar fixture, =child= has three sugared handlers: a method
+value, a call with a value, and a call of a handler without =lv=. The page
+=p= calls =child= without =lv=.
 
 #+caption: generator/testdata/sugar/p.templ
 #+begin_src go :tangle generator/testdata/sugar/p.templ
@@ -539,6 +811,8 @@ import "github.com/bilus/live-templ/live"
 
 templ child(lv live.Ctx, c *C) {
 	<b phx-click={ c.Inc }>x</b>
+	<b phx-click={ c.Set(lv, 3) }>y</b>
+	<b phx-click={ c.Tick() }>z</b>
 }
 
 templ p(lv live.Ctx, s *S) {
@@ -552,10 +826,14 @@ package fixture
 
 import "github.com/bilus/live-templ/live"
 
-// C is a nested component's state with one handler.
+// C is a nested component's state with three handlers.
 type C struct{ N int }
 
 func (c *C) Inc(lv live.Ctx) { c.N++ }
+
+func (c *C) Set(lv live.Ctx, n int) { c.N = n }
+
+func (c *C) Tick() { c.N++ }
 
 // S is a page state with one nested C.
 type S struct{ Left C }

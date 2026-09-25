@@ -16,12 +16,17 @@ import (
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/transform"
 )
 
 // Generate writes the generated Go files in the same directory as the template.
 func Generate(templatePath string) error {
-	tf, err := parseTemplate(templatePath)
+	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
+	if err != nil {
+		return err
+	}
+	tf, err := parseTemplate(templatePath, pkg)
 	if err != nil {
 		return err
 	}
@@ -34,7 +39,7 @@ func Generate(templatePath string) error {
 	}
 
 	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath).run(tf)
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
 	if err != nil {
 		return err
 	}
@@ -45,12 +50,12 @@ func Generate(templatePath string) error {
 }
 
 // parseTemplate parses a template file and applies every transform to it.
-func parseTemplate(path string) (*parser.TemplateFile, error) {
+func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error) {
 	tf, err := parser.Parse(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := transform.ApplyAll(tf); err != nil {
+	if err := transform.ApplyAll(tf, pkg); err != nil {
 		return nil, err
 	}
 	return tf, nil

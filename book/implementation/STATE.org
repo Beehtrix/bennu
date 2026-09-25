@@ -191,7 +191,7 @@ colon for a method name. This gives those operations an unambiguous component
 id.
 
 The id has a package of its own, =component=, because three packages need it:
-the interpreter for the ctx, =live= for event names, and livegen for the keys
+the interpreter for =Ctx=, =live= for event names, and livegen for the keys
 of its dispatch tables. =component= imports none of them.
 
 An =ID= is a list of segments that starts at the innermost one. Each element
@@ -400,25 +400,25 @@ func TestNewIDRejects(t *testing.T) {
 #+end_src
 
 =WithID= adds the id of its argument to the receiver's, and =ID= returns the
-ctx's id.
+receiver's id.
 
 #+name: ctx-with-id
 #+caption: interpreter/ctx.go
 #+begin_src go :tangle no
-// WithID returns the ctx of the nested component that id names.
+// WithID returns the Ctx of the nested component with the id.
 func (c Ctx) WithID(id string) Ctx {
 	c.id = c.id.Plus(component.MustID(id))
 	return c
 }
 
-// ID returns the component id, the page's own for a ctx without WithID.
+// ID returns the component id, the page's own for a Ctx without WithID.
 func (c Ctx) ID() component.ID { return c.id }
 #+end_src
 
 #+name: TestWithIDJoinsTheIDs
 #+caption: interpreter/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDJoinsTheIDs checks a nested ctx's id is the ids joined by slashes,
+// TestWithIDJoinsTheIDs checks a nested component's id is the ids joined by slashes,
 // the page's is empty, and =WithID= leaves its receiver as it was.
 func TestWithIDJoinsTheIDs(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
@@ -435,7 +435,7 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 #+name: TestWithIDKeepsSiblingsApart
 #+caption: interpreter/ctx_test.go
 #+begin_src go :tangle no
-// TestWithIDKeepsSiblingsApart checks two components nested in one ctx keep
+// TestWithIDKeepsSiblingsApart checks two components nested in one Ctx keep
 // their own ids.
 func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)

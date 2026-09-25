@@ -16,11 +16,12 @@ type handlerBinding struct {
 	method component.Method // the handler without a component id, such as cell:Inc
 	field  string
 	sig    gosrc.Signature
+	lv     bool // the entry passes lv, also for a method missing from the scan
 	fill   string
 }
 
-func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, fill string) handlerBinding {
-	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
+func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // event returns the binding's event name, without a component id.
@@ -41,7 +42,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if ref.target != nil {
 			fill = ref.target.field
 		}
-		sig, _ := typ.Method(ref.method)
+		sig, found := typ.Method(ref.method)
 		recv, err := component.NewReceiver(component.NoID(), typeName)
 		if err != nil {
 			return nil, err
@@ -50,7 +51,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, fill))
+		list = append(list, newHandlerBinding(method, ref.field, sig, !found || leadsWithCtx(sig.Params), fill))
 	}
 	return list, nil
 }
@@ -107,13 +108,12 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 	return valueBinding{element: element, method: method, param: param, value: value}
 }
 
-// valueParams is the parameters a handler takes from phx-value
-// attributes.
+// valueParams returns the parameters a handler takes from phx-value attributes.
 func valueParams(sig gosrc.Signature) []gosrc.Param {
-	if len(sig.Params) == 0 {
-		return nil
+	if leadsWithCtx(sig.Params) {
+		return sig.Params[1:]
 	}
-	return sig.Params[1:]
+	return sig.Params
 }
 
 // bindable reports whether livegen can bind a parameter of this type.
@@ -130,9 +130,6 @@ func parses(value string, typ gosrc.TypeRef) error {
 // valueBindings pairs a handler's value parameters with the element's
 // values.
 func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]valueBinding, error) {
-	if len(sig.Params) == 0 || sig.Params[0].Type != ctxType {
-		return nil, fmt.Errorf("%s: the first parameter must be lv live.Ctx", method)
-	}
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
 		if !bindable(p.Type) {

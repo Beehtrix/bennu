@@ -61,25 +61,25 @@
   want: |-
     tree.New([]string{"<b phx-click=\"", "\">hi</b>"})
 - name: |-
-    the event name slot calls On with the template's ctx
+    the event name slot calls On with the template's lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
   want: |-
     tree.Text(live.On(lv, c.Inc))
 - name: |-
-    the ctx by another name
+    lv by another name
   template: |-
     templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }
   want: |-
     tree.Text(live.On(l, c.Inc))
 - name: |-
-    a sugared handler gets the ctx
+    a sugared handler gets lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
     tree.Text(live.On(lv, c.Inc))
 - name: |-
-    a sugared component call gets the ctx
+    a sugared component call gets lv
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
   want: |-

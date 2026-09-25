@@ -13,9 +13,9 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// parseComponentCallArgs splits a component call's arguments: the ctx,
+// parseComponentCallArgs splits a component call's arguments: lv,
 // the state, then the rest, false without the first two.
-func parseComponentCallArgs(call gosrc.Call) (ctx, state string, rest []string, ok bool) {
+func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, ok bool) {
 	if len(call.Args) < 2 {
 		return "", "", nil, false
 	}
@@ -32,11 +32,11 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if err != nil || !token.IsIdentifier(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template in this package", expr)
 	}
-	ctxArg, state, _, ok := parseComponentCallArgs(call)
+	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
-		return fmt.Errorf("@%s: want %s.WithID(\"id\") and the state as arguments", expr, mp.ctx)
+		return fmt.Errorf("@%s: want %s.WithID(\"id\") and the state as arguments", expr, mp.lv)
 	}
-	id, err := componentID(ctxArg, mp.ctx)
+	id, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -53,14 +53,14 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// componentID reads the literal id out of ctx.WithID("id"), or no id.
-func componentID(arg, ctx string) (component.ID, error) {
-	if strings.TrimSpace(arg) == ctx {
+// componentID reads the literal id out of lv.WithID("id"), or no id.
+func componentID(arg, lv string) (component.ID, error) {
+	if strings.TrimSpace(arg) == lv {
 		return component.NoID(), nil
 	}
 	call, err := gosrc.ParseCall(arg)
-	if err != nil || call.Fun != ctx+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
+	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
+		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", lv)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {

@@ -1,74 +1,154 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - name: |-
-    a handler gains the ctx
+    a handler gains lv
+  state: |-
+
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
 - name: |-
-    the ctx by another name
+    lv by another name
+  state: |-
+
   template: |-
     templ p(l live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
     templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>x</b> }
 - name: |-
-    a handler on a form field gains the ctx
+    a handler on a form field gains lv
+  state: |-
+
   template: |-
     templ p(lv live.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }
   want: |-
     templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
 - name: |-
     an explicit live.On stays as written
+  state: |-
+
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
   want: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
 - name: |-
     a phx-value attribute stays as written
+  state: |-
+
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
   want: |-
     templ p(lv live.Ctx, c *C) { <b phx-value-n={ c.N }>x</b> }
 - name: |-
-    a template without a ctx stays as written
+    a template without lv stays as written
+  state: |-
+
   template: |-
     templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
     templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
 - name: |-
-    a component call gains the ctx
+    a component call gains lv
+  state: |-
+
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
   want: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
 - name: |-
-    a component call without arguments gains the ctx
+    a component call without arguments gains lv
+  state: |-
+
   template: |-
     templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child()</div> }
   want: |-
     templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child(lv)</div> }
 - name: |-
-    a call with the ctx stays as written
+    a call with lv stays as written
+  state: |-
+
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
 - name: |-
     a call with an id stays as written
+  state: |-
+
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
 - name: |-
-    a call of a template without a ctx stays as written
+    a call of a template without lv stays as written
+  state: |-
+
   template: |-
     templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }
   want: |-
     templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }
 - name: |-
     a call of a template in another file stays as written
+  state: |-
+
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }
   want: |-
     templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }
+- name: |-
+    a call with lv alone is the method
+  state: |-
+
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
+- name: |-
+    a call without arguments is the method
+  state: |-
+
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
+- name: |-
+    an argument becomes a phx-value attribute
+  state: |-
+    type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+- name: |-
+    an argument may be an expression
+  state: |-
+    type C struct{ By int }; func (c *C) Inc(lv live.Ctx, by int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }
+- name: |-
+    two arguments name two parameters
+  state: |-
+    type C struct{}; func (c *C) Move(lv live.Ctx, x, y int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }
+- name: |-
+    a handler without lv takes its values the same way
+  state: |-
+    type C struct{}; func (c *C) Set(n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+- name: |-
+    a handler on a form field takes a value
+  state: |-
+    type F struct{ form.Form }; func (f *F) Save(lv live.Ctx, n int) {}; type S struct{ MyForm F }
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }
+  want: |-
+    templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }

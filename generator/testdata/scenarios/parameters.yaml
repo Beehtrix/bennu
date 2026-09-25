@@ -49,6 +49,31 @@
   want: |-
     "C:Inc": func(lv live.Ctx, _ live.Event) error {
 - name: |-
+    a handler without lv
+  state: |-
+    type C struct{}; func (c *C) Tick() {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }
+  want: |-
+    "C:Tick": func(lv live.Ctx, _ live.Event) error {
+    			c.Tick()
+- name: |-
+    a sugared call binds its value
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }
+  want: |-
+    n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+- name: |-
+    the value of a sugared call goes into the tree
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }
+  want: |-
+    tree.Text(live.Arg[int](/*line
+- name: |-
     a method the scan cannot see is called as written
   state: |-
     type B struct{}; func (b *B) Reset(lv live.Ctx) {}; type C struct{ B }

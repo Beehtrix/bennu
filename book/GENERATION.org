@@ -135,6 +135,7 @@ import (
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/transform"
 )
 #+end_src
@@ -159,7 +160,11 @@ example.
 #+begin_src go :tangle generator/generator.go
 // Generate writes the generated Go files in the same directory as the template.
 func Generate(templatePath string) error {
-	tf, err := parseTemplate(templatePath)
+	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
+	if err != nil {
+		return err
+	}
+	tf, err := parseTemplate(templatePath, pkg)
 	if err != nil {
 		return err
 	}
@@ -172,7 +177,7 @@ func Generate(templatePath string) error {
 	}
 
 	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath).run(tf)
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
 	if err != nil {
 		return err
 	}
@@ -183,18 +188,22 @@ func Generate(templatePath string) error {
 }
 #+end_src
 
-=parseTemplate= parses a template and applies every transform to it. =Generate=
-and the inlining scan both call it, so both read the transformed tree.
+=Generate= scans the package first, since a transform may need a Go
+declaration: the sugar transform reads a handler's parameter names from the
+scan. =parseTemplate= parses a template and applies every transform to it
+with that scan. =Generate= calls =parseTemplate=, and so does
+=packageTemplates=, the parse of the package's templates for inlining, so
+both read the transformed tree.
 
 #+name: parse-template
 #+begin_src go :tangle generator/generator.go
 // parseTemplate parses a template file and applies every transform to it.
-func parseTemplate(path string) (*parser.TemplateFile, error) {
+func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error) {
 	tf, err := parser.Parse(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := transform.ApplyAll(tf); err != nil {
+	if err := transform.ApplyAll(tf, pkg); err != nil {
 		return nil, err
 	}
 	return tf, nil
@@ -359,7 +368,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -382,10 +390,10 @@ type liveGenerator struct {
 	buf       bytes.Buffer
 }
 
-// newLiveGenerator is the generator for a template file and the _live.go
-// file beside it.
-func newLiveGenerator(templPath, livePath string) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath}
+// newLiveGenerator returns the generator for a template and its _live.go,
+// over the package scan.
+func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
 }
 
 // generate writes formatted text to the file.
@@ -451,8 +459,8 @@ import (
 )
 #+end_src
 
-=run= scans the Go files in the template's directory, collects information about
-the declared types, and generates the source code, formats it, and updates the line directives.
+=run= builds the dispatch inliner from the scan of the package, generates
+the source code, formats it, and updates the line directives.
 
 #+caption: A line directive
 #+begin_example
@@ -460,18 +468,13 @@ the declared types, and generates the source code, formats it, and updates the l
 #+end_example
 
 In case you're wondering, the last bit has a simple explanation. Formatting may
-change line numbers, so the only option is to not set them in stone them until
-that happens.
+change line numbers, so =run= writes the line directives after formatting.
 
 #+name: livegen-run-live-templ
 #+begin_src go :tangle generator/live.go
 // run generates the file for a parsed template file that has live
 // templates.
 func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	var err error
-	if g.pkg, err = gosrc.Parse(filepath.Dir(g.templPath)); err != nil {
-		return nil, err
-	}
 	g.inliner = newDispatchInliner(g.pkg)
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)
@@ -895,16 +898,16 @@ The generator uses a =markupParser= for that.
 // markupParser parses template markup into statics, slots and source
 // elements.
 type markupParser struct {
-	// ctx is the name of the template's ctx parameter.
-	ctx     string
+	// lv is the name of the template's lv parameter.
+	lv      string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
 
-// newMarkupParser is a parser for a template whose ctx parameter is ctx.
-func newMarkupParser(ctx string) markupParser { return markupParser{ctx: ctx} }
+// newMarkupParser is a parser for a template whose lv parameter is lv.
+func newMarkupParser(lv string) markupParser { return markupParser{lv: lv} }
 #+end_src
 
 To start parsing, you call the =parse= method. We will go through its code in a
@@ -1111,7 +1114,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 		if !ok || attr.Key.String() != "for" || !isFormCall(attr.Expression.Value) {
 			continue
 		}
-		t, err := decodeTargetOf(attr.Expression.Value, mp.ctx)
+		t, err := decodeTargetOf(attr.Expression.Value, mp.lv)
 		if err != nil {
 			return nil, err
 		}
@@ -1148,7 +1151,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.ctx, target)
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
 				if err != nil {
 					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -1442,10 +1445,10 @@ file with two templates puts them on one line.
 | the imports the signature names                        | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"github.com/bilus/live-templ/live"~                                                                                                                                                    |
 | the reference to livegen's guard                      | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                       | ~var _ = livegen_p~
 | live.On opens a slot for the event name                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.New([]string{"<b phx-click=\"", "\">hi</b>"})~                                                                                                                                    |
-| the event name slot calls On with the template's ctx   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
-| the ctx by another name                                | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~tree.Text(live.On(l, c.Inc))~                                                                                                                                                          |
-| a sugared handler gets the ctx                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~tree.Text(live.On(lv, c.Inc))~
-| a sugared component call gets the ctx                  | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~                                                        | ~childTree(lv, &b.Left)~
+| the event name slot calls On with the template's lv    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
+| lv by another name                                     | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~tree.Text(live.On(l, c.Inc))~                                                                                                                                                          |
+| a sugared handler gets lv                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~tree.Text(live.On(lv, c.Inc))~
+| a sugared component call gets lv                       | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }~                                                        | ~childTree(lv, &b.Left)~
 | the dispatch table                                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~func (c *C) DispatchTable() live.DispatchTable~                                                                                                                                        |
 | each handler once, sorted                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Inc": func(~                                                                       |
 | an attribute expression opens a slot inside the quotes | ~templ p(lv live.Ctx, s string) { <p class={ s }>x</p> }~                                                                                                    | ~tree.New([]string{"<p class=\"", "\">x</p>"})~                                                                                                                                         |
@@ -1506,8 +1509,8 @@ livegen rejects each template of the next table with a message that contains
 | name                                     | template                                                                                                                                   | rejects                          |
 |------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------|
 | a template without lv                    | ~templ p() { <h1>hi</h1> }~                                                                                                                | first parameter must be live.Ctx |
-| On without the ctx                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }~                                                                    | want a live.On(lv, method) call  |
-| On with another ctx                      | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }~                                                             | the template's ctx               |
+| On without lv                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }~                                                                    | want a live.On(lv, method) call  |
+| On with another lv                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(other, c.Inc) }>hi</b> }~                                                             | the template's first parameter   |
 | an event attribute that is not a method  | ~templ p(lv live.Ctx) { <b phx-click={ y }>hi</b> }~                                                                                       | want a method of the template's state |
 | live.On around something else            | ~templ p(lv live.Ctx) { <b phx-click={ "x" + live.On(lv, c.Inc) }>hi</b> }~                                                                | want a method of the template's state |
 | a call that is not On                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.Off(c.Inc) }>hi</b> }~                                                                   | want a method of the template's state |
@@ -1641,8 +1644,8 @@ receiver and the method of a =live.On= call, and the field's name for a handler
 on a form field. A form event's handler also gets a decode target (see
 [[#forms-generation][Forms]]). From the reference, livegen finds the event's
 template parameter. The call's first
-argument must be the template's own ctx, since the tree rendering function
-passes that ctx along, and the attribute's value is a slot rather than a
+argument must be the template's own =lv=, since the tree rendering function
+passes =lv= along, and the attribute's value is a slot rather than a
 static, because the component's id is a render-time value.
 =parseHandlerCallArgs= reads the two arguments by position, so no other code
 counts them.
@@ -1667,9 +1670,9 @@ func (r handlerRef) String() string {
 	return r.receiver + "." + r.field + "." + r.method
 }
 
-// parseHandlerCallArgs splits a live.On call's arguments: the ctx and
-// the method, false for any other count.
-func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
+// parseHandlerCallArgs splits a live.On call's arguments: lv and
+// the method, false otherwise.
+func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 	if len(call.Args) != 2 {
 		return "", "", false
 	}
@@ -1677,14 +1680,14 @@ func parseHandlerCallArgs(call gosrc.Call) (ctx, method string, ok bool) {
 }
 
 // handlerRefOf reads a live.On call's handler with its decode target.
-func handlerRefOf(element, event, expr, ctx string, target *decodeTarget) (handlerRef, error) {
+func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, ctx)
+		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, lv)
 	}
-	if strings.TrimSpace(first) != ctx {
-		return handlerRef{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	if strings.TrimSpace(first) != lv {
+		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || len(sel.Path) > 2 {
@@ -1716,14 +1719,14 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 	return decodeTarget{receiver: receiver, field: field}
 }
 
-// decodeTargetOf reads the form field out of a live.For call with the template's ctx.
-func decodeTargetOf(expr, ctx string) (decodeTarget, error) {
+// decodeTargetOf reads the form field out of a live.For call with the template's lv.
+func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
-		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, ctx)
+		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, lv)
 	}
-	if strings.TrimSpace(call.Args[0]) != ctx {
-		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's ctx, first", expr, ctx)
+	if strings.TrimSpace(call.Args[0]) != lv {
+		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
 	if err != nil || len(sel.Path) != 1 {
@@ -1769,11 +1772,12 @@ type handlerBinding struct {
 	method component.Method // the handler without a component id, such as cell:Inc
 	field  string
 	sig    gosrc.Signature
+	lv     bool // the entry passes lv, also for a method missing from the scan
 	fill   string
 }
 
-func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, fill string) handlerBinding {
-	return handlerBinding{method: method, field: field, sig: sig, fill: fill}
+func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // event returns the binding's event name, without a component id.
@@ -1794,7 +1798,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if ref.target != nil {
 			fill = ref.target.field
 		}
-		sig, _ := typ.Method(ref.method)
+		sig, found := typ.Method(ref.method)
 		recv, err := component.NewReceiver(component.NoID(), typeName)
 		if err != nil {
 			return nil, err
@@ -1803,7 +1807,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, fill))
+		list = append(list, newHandlerBinding(method, ref.field, sig, !found || leadsWithCtx(sig.Params), fill))
 	}
 	return list, nil
 }
@@ -1909,17 +1913,17 @@ well, so the Go code needs the local's name. The two form checks each declare an
 error variable in the same block, so the names of both variables come from
 =qudyGensym= too.
 
-=nestedCtx= returns the ctx of a nested component for an output line of the
-entry: the entry's own ctx, with a =WithID= call for each segment of the id. A
-chain of calls is no list with commas, so no splice fits, and =nestedCtx= runs
+=nestedLv= returns the =lv= of a nested component for an output line of the
+entry: the entry's own =lv=, with a =WithID= call for each segment of the id. A
+chain of calls is no list with commas, so no splice fits, and =nestedLv= runs
 its output lines inside =qudyCapture=, which returns them as a string.
 
 #+name: livegen-entry-helpers
 #+begin_src go :tangle generator/live_qudy.go
-// nestedCtx returns the ctx of the component with id, over ctx.
-func (g *liveGenerator) nestedCtx(ctx string, id component.ID) string {
+// nestedLv returns the lv of the component with id, over lv.
+func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 	return qudyCapture(func() {
-		//`~ctx\
+		//`~lv\
 		for _, segment := range id.Segments() {
 			//`.WithID(~"segment)\
 		}
@@ -1939,7 +1943,10 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	}
 	key := h.method.At(target.id)
 	//`~"key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{g.nestedCtx("lv", target.id)}
+	var args []string
+	if h.lv {
+		args = append(args, g.nestedLv("lv", target.id))
+	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)
@@ -1986,9 +1993,10 @@ would not compile.)}}}
 :CUSTOM_ID: handler-parameters
 :END:
 
-A handler's parameters after =lv= take their values from =phx-value= attributes
-named after them: =phx-value-degrees= fills =degrees=. Value bindings capture the
-relationship between the attribute and the method parameter it fills.
+The parameters after =lv=, or every parameter of a handler without =lv=,
+take values from the =phx-value= attributes of the same names:
+=phx-value-degrees= fills =degrees=. A value binding pairs a handler
+parameter with the =phx-value= attribute of the same name.
 
 
 #+name: livegen-value-binding
@@ -2006,13 +2014,12 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 	return valueBinding{element: element, method: method, param: param, value: value}
 }
 
-// valueParams is the parameters a handler takes from phx-value
-// attributes.
+// valueParams returns the parameters a handler takes from phx-value attributes.
 func valueParams(sig gosrc.Signature) []gosrc.Param {
-	if len(sig.Params) == 0 {
-		return nil
+	if leadsWithCtx(sig.Params) {
+		return sig.Params[1:]
 	}
-	return sig.Params[1:]
+	return sig.Params
 }
 #+end_src
 
@@ -2045,9 +2052,6 @@ attributes that correspond to no parameters, an error is reported.
 // valueBindings pairs a handler's value parameters with the element's
 // values.
 func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]valueBinding, error) {
-	if len(sig.Params) == 0 || sig.Params[0].Type != ctxType {
-		return nil, fmt.Errorf("%s: the first parameter must be lv live.Ctx", method)
-	}
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
 		if !bindable(p.Type) {
@@ -2293,6 +2297,9 @@ The parameter cases add the state type's Go source, on one line.
 | two parameters bind in order                          | ~type C struct{}; func (c *C) Move(lv live.Ctx, x int, y string) {}~                                 | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }~                                 | ~c.Move(lv, x_qd2, y_qd4)~                                                  |
 | two handlers on one element share its values          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, k string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~                                                         |
 | a handler without parameters ignores the event        | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~                                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                  | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~                        |
+| a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | ~"C:Tick": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Tick()~ |
+| a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                          |
+| the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~tree.Text(live.Arg[int](/*line~                                         |
 | a method the scan cannot see is called as written     | ~type B struct{}; func (b *B) Reset(lv live.Ctx) {}; type C struct{ B }~                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Reset) }>hi</b> }~                                                                | ~c.Reset(lv)~                                                             |
 | an expression opens a slot inside the attribute       | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})~ |
 | an expression gets a witness for the parameter's type | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~tree.Text(live.Arg[int](/*line~                                          |
@@ -2324,7 +2331,6 @@ livegen rejects each binding of the next table with a message that contains
 | an attribute no handler takes                      | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5" phx-value-x="1">hi</b> }~                      | no handler takes phx-value-x        |
 | a literal of the wrong type                        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="five">hi</b> }~                                   | Add wants int                       |
 | a type livegen cannot bind                         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n []int) {}~                                          | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                      | cannot bind                         |
-| a handler without lv                               | ~type C struct{}; func (c *C) Add(n int) {}~                                                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                      | first parameter must be lv live.Ctx |
 | one expression for two handlers of different types | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, n string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }~ | Add wants int, Key wants string     |
 
 TestParametersRejects checks that livegen rejects each binding with the row's reason.
@@ -2349,9 +2355,9 @@ dispatch table, as the counter's did. How could a template render another
 template's tree, and how would a click inside it reach the right handler?
 
 A template calls another template with templ's =@= syntax, and a live template
-passes it a ctx and a state: =@cellPanel(lv, &b.Cell)=. The ctx may stay out
+passes it =lv= and a state: =@cellPanel(lv, &b.Cell)=. =lv= may stay out
 of the call, =@cellPanel(&b.Cell)=, and the sugar transform
-([[file:TRANSFORMS.org::#sugar][The ctx, written once]]) puts it in before
+([[file:TRANSFORMS.org::#sugar][=lv=, written once]]) puts it in before
 livegen reads the call. The cell's button holds
 =cell:Inc=, and
 [[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]
@@ -2415,7 +2421,7 @@ func componentSlots(slots []slot) []componentSlot {
 #+end_src
 
 The parser reads the call, its arguments by position through
-=parseComponentCallArgs=. The first argument is the template's ctx, alone or
+=parseComponentCallArgs=. The first argument is the template's =lv=, alone or
 with =WithID= and a literal id. livegen writes the id into the generated code,
 so an id is unique within a template, and a call without an id is named by its
 callee's state type, which livegen reads from the callee's template. The second argument is the state,
@@ -2441,9 +2447,9 @@ import (
 
 #+name: livegen-component-call
 #+begin_src go :tangle generator/components.go
-// parseComponentCallArgs splits a component call's arguments: the ctx,
+// parseComponentCallArgs splits a component call's arguments: lv,
 // the state, then the rest, false without the first two.
-func parseComponentCallArgs(call gosrc.Call) (ctx, state string, rest []string, ok bool) {
+func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, ok bool) {
 	if len(call.Args) < 2 {
 		return "", "", nil, false
 	}
@@ -2460,11 +2466,11 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if err != nil || !token.IsIdentifier(call.Fun) {
 		return fmt.Errorf("@%s: want a call of a template in this package", expr)
 	}
-	ctxArg, state, _, ok := parseComponentCallArgs(call)
+	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
-		return fmt.Errorf("@%s: want %s.WithID(\"id\") and the state as arguments", expr, mp.ctx)
+		return fmt.Errorf("@%s: want %s.WithID(\"id\") and the state as arguments", expr, mp.lv)
 	}
-	id, err := componentID(ctxArg, mp.ctx)
+	id, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -2481,14 +2487,14 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	return nil
 }
 
-// componentID reads the literal id out of ctx.WithID("id"), or no id.
-func componentID(arg, ctx string) (component.ID, error) {
-	if strings.TrimSpace(arg) == ctx {
+// componentID reads the literal id out of lv.WithID("id"), or no id.
+func componentID(arg, lv string) (component.ID, error) {
+	if strings.TrimSpace(arg) == lv {
 		return component.NoID(), nil
 	}
 	call, err := gosrc.ParseCall(arg)
-	if err != nil || call.Fun != ctx+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", ctx)
+	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
+		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", lv)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {
@@ -2520,7 +2526,7 @@ writes nothing.
 function and the table, so a nested component's state type gets the method,
 like the page's.
 
-A template with calls needs a state parameter after the ctx, a pointer to a
+A template with calls needs a state parameter after =lv=, a pointer to a
 type of this package: the method's receiver is that parameter. livegen fails
 with the template's name in the error when the template does not have the
 parameter.
@@ -2812,7 +2818,7 @@ A template that reaches itself does not get inlined entries either: its
 components can nest to any depth, and a table holds a fixed set of names, so
 only the walk covers every depth.
 
-A callee whose state parameter is missing after the ctx, or is not a pointer
+A callee whose state parameter is missing after =lv=, or is not a pointer
 to a type of this package, does not get inlined entries either: an entry
 declares the component under that parameter's name, and the handlers'
 signatures come from its type.
@@ -2835,8 +2841,8 @@ cell has one handler. Each entry declares =c= as the call's state argument,
 The name =c= is the state parameter's name in the cell's own template,
 =cellPanel(lv live.Ctx, c *cell)=.
 
-Each entry calls the handler with the ctx for its id, =lv.WithID("Left")= in
-the left cell's entry. That is the same ctx the walk would derive for the id,
+Each entry calls the handler with the =lv= for its id, =lv.WithID("Left")= in
+the left cell's entry. That is the same =lv= the walk would derive for the id,
 so the handler gets the same id whether the entry or the walk runs it.
 
 #+caption: The board's dispatch table, as livegen writes it into e2e/support/board_live.go
@@ -2949,7 +2955,7 @@ itself as the target, and the inlined entries after them.
 *** Writing an entry
 
 An entry for the page itself is the page's own handler, as the counter's table
-has it: the receiver is the page's state, and the ctx goes to the method as it
+has it: the receiver is the page's state, and =lv= goes to the method as it
 came.
 
 #+caption: The counter's entry for Inc, on the page's own state
@@ -2962,7 +2968,7 @@ came.
 
 The same handler on a nested component gets a local first. The entry declares
 the component's state under the callee's own parameter name, and calls the
-handler on that local, with the ctx for the id:
+handler on that local, with the =lv= for the id:
 
 #+caption: The board's entry for the left cell's Inc, with a local for the cell
 #+begin_src go :tangle no
@@ -2991,12 +2997,15 @@ func dispatch(lv Ctx, state any, e Event) error {
 #+end_src
 
 =generateDispatchEntry= writes both kinds of entry. An entry first reads the
-handler's parameters from the event. For a nested component the entry then
-declares a local for the component's state, under the parameter name of the
-component's template, and that local is the receiver. For the page itself the
-receiver is the table's own. The entry calls the method on the receiver, or on
-the receiver's form field. The ctx it passes is =lv= with a =WithID= call
-for each segment of the target's id.
+values of the handler's parameters from the event. For a nested component the
+entry then declares a local for the component's state, under the parameter
+name of the component's template, and that local is the receiver. For the
+page itself the receiver is the receiver of =DispatchTable=. The entry calls
+the method on the receiver, or on the receiver's form field. As =lv=, the
+entry passes =lv= with a =WithID= call for each segment of the target's id.
+A handler whose first parameter is not =live.Ctx= gets none. A handler missing
+from the scan gets =lv=. If the method takes no =lv= or does not exist,
+the compiler rejects the call.
 
 The entry for a component below the first level declares no local for the
 component in between. In the two-level case a page =p= calls =mid= under
@@ -3020,7 +3029,7 @@ templ p(lv live.Ctx, b *B) {
 
 The page's entry for the leaf's handler declares =c= as =&(&b.Left).Inner=,
 the leaf's argument with the state of =mid= in the place of =c=. It calls
-=c.Open(lv.WithID("Left").WithID("Inner"))=, with the same ctx as the leaf
+=c.Open(lv.WithID("Left").WithID("Inner"))=, with the same =lv= as the leaf
 gets from =WithID= at render.
 
 #+caption: The page's entry for the leaf's handler, as livegen writes it
@@ -3056,7 +3065,7 @@ board's two calls of =cellPanel= both get entries.
 
 =entries= also skips a callee missing from the map, and a callee for
 which =stateParam= returns an error: a template without a parameter after the
-ctx, or with a parameter that is not a pointer to a type of this package. It
+=lv=, or with a parameter that is not a pointer to a type of this package. It
 skips a callee with handlers that fail the checks of =collectHandlerBindings=
 too, and a call whose state argument =nested= rejects.
 
@@ -3088,7 +3097,7 @@ type dispatchInliner struct {
 
 // newDispatchInliner reads the package's templates from its path.
 func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
-	return dispatchInliner{templates: packageTemplates(pkg.Path), pkg: pkg}
+	return dispatchInliner{templates: packageTemplates(pkg), pkg: pkg}
 }
 
 // entries lists the entries for the handlers of every nested component a
@@ -3150,9 +3159,9 @@ map as well.
 #+name: livegen-package-templates
 #+begin_src go :tangle generator/inline.go
 // packageTemplates is the package's live templates, by name.
-func packageTemplates(dir string) map[string]liveTempl {
+func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
 	templates := map[string]liveTempl{}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(pkg.Path)
 	if err != nil {
 		return templates
 	}
@@ -3160,7 +3169,7 @@ func packageTemplates(dir string) map[string]liveTempl {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
 			continue
 		}
-		tf, err := parseTemplate(filepath.Join(dir, entry.Name()))
+		tf, err := parseTemplate(filepath.Join(pkg.Path, entry.Name()), pkg)
 		if err != nil {
 			continue
 		}
@@ -3457,7 +3466,7 @@ func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
 #+end_src
 
 TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
-an entry in the page's table runs there, with the component's ctx, and that
+an entry in the page's table runs there, with the component's =lv=, and that
 the page does not need =DispatchTarget= for it. Without it =dispatch= could
 walk before its lookup of the full name, and the inlined entry would be dead
 code.
@@ -3777,7 +3786,7 @@ contains =rejects=.
 | for naming a field that is not a form       | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Notes) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
 | for naming another form than the handler's  | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.Other) } phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
 | for on another receiver                     | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, x.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
-| for without the ctx                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                    | want a live.For(lv, field) call        |
+| for without lv                              | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                    | want a live.For(lv, field) call        |
 | one method bound on two forms               | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> <form for={ live.For(lv, s.Other) } phx-submit={ live.On(lv, s.Save) }></form> }~ | bound on two forms                     |
 | one method bound on a form and on a button  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
 
@@ -3854,9 +3863,7 @@ package fixture
 
 type base struct{}
 
-// Reset lacks the lv parameter every handler takes. It reaches T through
-// the embedding, which the scan does not follow, so the compiler is the
-// check.
+// Reset takes no lv and is promoted to T through base.
 func (b *base) Reset() {}
 
 type T struct{ base }
@@ -3877,8 +3884,7 @@ templ p(lv live.Ctx, t *T) {
 #+begin_src go :tangle generator/testdata/missing/state.go
 package fixture
 
-// T has no Missing method, and no scan can prove a method absent: it may
-// be promoted from an embedded struct the scan does not follow.
+// T has no Missing method.
 type T struct{}
 #+end_src
 

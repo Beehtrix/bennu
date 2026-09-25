@@ -65,16 +65,16 @@ func leadsWithCtx(params []gosrc.Param) bool {
 // markupParser parses template markup into statics, slots and source
 // elements.
 type markupParser struct {
-	// ctx is the name of the template's ctx parameter.
-	ctx     string
+	// lv is the name of the template's lv parameter.
+	lv      string
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	cur     strings.Builder
 }
 
-// newMarkupParser is a parser for a template whose ctx parameter is ctx.
-func newMarkupParser(ctx string) markupParser { return markupParser{ctx: ctx} }
+// newMarkupParser is a parser for a template whose lv parameter is lv.
+func newMarkupParser(lv string) markupParser { return markupParser{lv: lv} }
 
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }
 
@@ -166,7 +166,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 		if !ok || attr.Key.String() != "for" || !isFormCall(attr.Expression.Value) {
 			continue
 		}
-		t, err := decodeTargetOf(attr.Expression.Value, mp.ctx)
+		t, err := decodeTargetOf(attr.Expression.Value, mp.lv)
 		if err != nil {
 			return nil, err
 		}
@@ -203,7 +203,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.ctx, target)
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
 				if err != nil {
 					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}

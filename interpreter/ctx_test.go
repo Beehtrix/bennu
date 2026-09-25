@@ -26,7 +26,7 @@ func TestPathValue(t *testing.T) {
 	}
 }
 
-// TestWithIDJoinsTheIDs checks a nested ctx's id is the ids joined by slashes,
+// TestWithIDJoinsTheIDs checks a nested component's id is the ids joined by slashes,
 // the page's is empty, and =WithID= leaves its receiver as it was.
 func TestWithIDJoinsTheIDs(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
@@ -39,7 +39,7 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 	}
 }
 
-// TestWithIDKeepsSiblingsApart checks two components nested in one ctx keep
+// TestWithIDKeepsSiblingsApart checks two components nested in one Ctx keep
 // their own ids.
 func TestWithIDKeepsSiblingsApart(t *testing.T) {
 	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)

@@ -4,9 +4,7 @@ package fixture
 
 type base struct{}
 
-// Reset lacks the lv parameter every handler takes. It reaches T through
-// the embedding, which the scan does not follow, so the compiler is the
-// check.
+// Reset takes no lv and is promoted to T through base.
 func (b *base) Reset() {}
 
 type T struct{ base }

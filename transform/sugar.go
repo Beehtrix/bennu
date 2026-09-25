@@ -14,29 +14,31 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
-// Sugar writes the ctx into a handler attribute and a component call without one.
+// Sugar returns the transform that writes lv into handlers and component calls.
 func Sugar() Transform {
-	return newTransform("sugar", func(tf *parser.TemplateFile) error {
-		ctxs := ctxParams(tf)
-		ctx := ""
+	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		lvs := lvNames(tf)
+		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			name, _ := signature(n.Expression.Value)
-			ctx = ctxs[name]
+			name, params := signature(n.Expression.Value)
+			current = newLiveTemplate(lvs[name], params)
 			return walkTemplate(n)
 		}
-		walkAttribute := v.ExpressionAttribute
-		v.ExpressionAttribute = func(n *parser.ExpressionAttribute) error {
-			if ctx != "" && isHandlerKey(n.Key.String()) && !isOnCall(n.Expression.Value) {
-				n.Expression.Value = fmt.Sprintf("%s.On(%s, %s)", livePkgName, ctx, n.Expression.Value)
+		walkElement := v.Element
+		v.Element = func(n *parser.Element) error {
+			if current.lv != "" {
+				if err := desugarHandlers(n, current, pkg); err != nil {
+					return err
+				}
 			}
-			return walkAttribute(n)
+			return walkElement(n)
 		}
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
-			if ctx != "" {
-				n.Expression.Value = withCtx(n.Expression.Value, ctx, ctxs)
+			if current.lv != "" {
+				n.Expression.Value = withLv(n.Expression.Value, current.lv, lvs)
 			}
 			return walkCall(n)
 		}
@@ -44,25 +46,54 @@ func Sugar() Transform {
 	})
 }
 
+// liveTemplate holds the lv name and the parameters of the template being walked.
+type liveTemplate struct {
+	lv     string
+	params []gosrc.Param
+}
+
+func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
+	return liveTemplate{lv: lv, params: params}
+}
+
+// hasParam reports whether a selector starts at one of the template's parameters.
+func (t liveTemplate) hasParam(selector string) bool {
+	sel, err := gosrc.ParseSelector(selector)
+	if err != nil {
+		return false
+	}
+	for _, p := range t.params {
+		if p.Name == sel.Path[0] {
+			return true
+		}
+	}
+	return false
+}
+
 var (
 	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
 	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
 )
 
-// ctxParams returns the ctx parameter's name of each live template in the file.
-func ctxParams(tf *parser.TemplateFile) map[string]string {
-	ctxs := map[string]string{}
+// isCtx reports whether a parameter has type live.Ctx.
+func isCtx(p gosrc.Param) bool {
+	return p.Type.Pkg == livePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+}
+
+// lvNames returns the lv parameter's name of each live template in the file.
+func lvNames(tf *parser.TemplateFile) map[string]string {
+	lvs := map[string]string{}
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
 		name, params := signature(t.Expression.Value)
-		if len(params) > 0 && params[0].Type.Pkg == livePkgName && params[0].Type.Name == ctxTypeName {
-			ctxs[name] = params[0].Name
+		if len(params) > 0 && isCtx(params[0]) {
+			lvs[name] = params[0].Name
 		}
 	}
-	return ctxs
+	return lvs
 }
 
 // signature splits a template's signature into its name and its parameters.
@@ -78,7 +109,145 @@ func signature(text string) (string, []gosrc.Param) {
 	return strings.TrimSpace(name), params
 }
 
-// isHandlerKey reports whether an attribute key names a handler.
+// desugarHandlers rewrites the element's handler attributes to live.On calls.
+func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
+	var attrs []parser.Attribute
+	for _, a := range e.Attributes {
+		attrs = append(attrs, a)
+		x, ok := a.(*parser.ExpressionAttribute)
+		if !ok || !isHandlerKey(x.Key.String()) || isOnCall(x.Expression.Value) {
+			continue
+		}
+		call, err := gosrc.ParseCall(x.Expression.Value)
+		if err != nil || !t.hasParam(call.Fun) {
+			x.Expression.Value = onCall(t.lv, x.Expression.Value)
+			continue
+		}
+		args := call.Args
+		if len(args) > 0 && strings.TrimSpace(args[0]) == t.lv {
+			args = args[1:]
+		}
+		values, err := valueAttributes(x, call.Fun, args, t, pkg)
+		if err != nil {
+			return fmt.Errorf("%s: %w", x.Expression.Value, err)
+		}
+		for _, v := range values {
+			if hasAttribute(e, v.Key.String()) {
+				return fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
+			}
+		}
+		x.Expression.Value = onCall(t.lv, call.Fun)
+		for _, v := range values {
+			attrs = append(attrs, v)
+		}
+	}
+	e.Attributes = attrs
+	return nil
+}
+
+// onCall returns the live.On call for a method value.
+func onCall(lv, method string) string {
+	return fmt.Sprintf("%s.On(%s, %s)", livePkgName, lv, method)
+}
+
+// valueAttributes returns a phx-value attribute for each argument of a handler call.
+func valueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	params, ok := methodValueParams(method, t.params, pkg)
+	if !ok {
+		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
+	}
+	if len(args) > len(params) {
+		return nil, fmt.Errorf("%s takes %d values, not %d", method, len(params), len(args))
+	}
+	var attrs []*parser.ExpressionAttribute
+	text, from := x.Expression.Value, len(method)
+	for i, arg := range args {
+		offset := from + strings.Index(text[from:], arg)
+		from = offset + len(arg)
+		attrs = append(attrs, &parser.ExpressionAttribute{
+			Key:        parser.ConstantAttributeKey{Name: "phx-value-" + params[i].Name},
+			Expression: parser.Expression{Value: arg, Range: rangeIn(x.Expression, offset, len(arg))},
+		})
+	}
+	return attrs, nil
+}
+
+// rangeIn returns the range of a slice of the expression's text.
+func rangeIn(x parser.Expression, offset, length int) parser.Range {
+	from := advance(x.Range.From, x.Value[:offset])
+	return parser.Range{From: from, To: advance(from, x.Value[offset:offset+length])}
+}
+
+// advance moves a position past the text.
+func advance(p parser.Position, text string) parser.Position {
+	p.Index += int64(len(text))
+	lines := strings.Count(text, "\n")
+	if lines == 0 {
+		p.Col += uint32(len(text))
+		return p
+	}
+	p.Line += uint32(lines)
+	p.Col = uint32(len(text) - strings.LastIndexByte(text, '\n') - 1)
+	return p
+}
+
+// hasAttribute reports whether the element has an attribute with the key.
+func hasAttribute(e *parser.Element, key string) bool {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			if a.Key.String() == key {
+				return true
+			}
+		case *parser.ExpressionAttribute:
+			if a.Key.String() == key {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// methodValueParams returns the value parameters of the method named by a selector.
+func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
+	sel, err := gosrc.ParseSelector(method)
+	if err != nil {
+		return nil, false
+	}
+	var typ gosrc.Type
+	found := false
+	for _, p := range params {
+		if p.Name == sel.Path[0] {
+			typ, found = pkg.Type(p.Type)
+		}
+	}
+	for _, name := range sel.Path[1:] {
+		if !found {
+			break
+		}
+		field, ok := typ.Field(name)
+		if !ok {
+			return nil, false
+		}
+		typ, found = pkg.Type(field.Type)
+	}
+	if !found {
+		return nil, false
+	}
+	sig, ok := typ.Method(sel.Sel)
+	if !ok {
+		return nil, false
+	}
+	if len(sig.Params) > 0 && isCtx(sig.Params[0]) {
+		return sig.Params[1:], true
+	}
+	return sig.Params, true
+}
+
+// isHandlerKey reports whether an attribute with this key holds a handler.
 func isHandlerKey(key string) bool {
 	return strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-")
 }
@@ -86,24 +255,24 @@ func isHandlerKey(key string) bool {
 // isOnCall reports whether an expression is a live.On call.
 func isOnCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
-	return err == nil && call.Fun == livePkgName+".On"
+	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withCtx returns the call with the ctx as its first argument.
-func withCtx(expr, ctx string, ctxs map[string]string) string {
+// withLv returns a live template's call with lv as the call's first argument.
+func withLv(expr, lv string, lvs map[string]string) string {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || ctxs[call.Fun] == "" {
+	if err != nil || lvs[call.Fun] == "" {
 		return expr
 	}
 	if len(call.Args) > 0 {
 		first := strings.TrimSpace(call.Args[0])
-		if first == ctx || strings.HasPrefix(first, ctx+".WithID(") {
+		if first == lv || strings.HasPrefix(first, lv+".WithID(") {
 			return expr
 		}
 	}
 	open := strings.IndexByte(expr, '(')
 	if len(call.Args) == 0 {
-		return expr[:open+1] + ctx + expr[open+1:]
+		return expr[:open+1] + lv + expr[open+1:]
 	}
-	return expr[:open+1] + ctx + ", " + expr[open+1:]
+	return expr[:open+1] + lv + ", " + expr[open+1:]
 }

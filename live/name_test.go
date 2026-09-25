@@ -17,7 +17,7 @@ func (p *probe) Inc(live.Ctx) {}
 type profile struct{}
 
 // TestOnNamesTheReceiverType checks an event name holds the receiver type, method
-// and ctx id.
+// and the id from lv.
 func TestOnNamesTheReceiverType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := &probe{}

@@ -3,14 +3,35 @@
 package transform_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 )
 
 // transformCase is a row of a transform's table.
-type transformCase struct{ Name, Template, Want string }
+type transformCase struct{ Name, State, Template, Want string }
+
+// packageOf scans the state's source as a package, or returns an empty package.
+func packageOf(t *testing.T, state string) gosrc.Package {
+	t.Helper()
+	if state == "" {
+		return gosrc.Package{}
+	}
+	dir := t.TempDir()
+	src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
 
 // parse parses the template as the only declaration of a file.
 func parse(t *testing.T, template string) *parser.TemplateFile {
@@ -22,7 +43,7 @@ func parse(t *testing.T, template string) *parser.TemplateFile {
 	return tf
 }
 
-// format is the file as templ's formatter writes it.
+// format returns the file's text from templ's formatter.
 func format(t *testing.T, tf *parser.TemplateFile) string {
 	t.Helper()
 	var b strings.Builder

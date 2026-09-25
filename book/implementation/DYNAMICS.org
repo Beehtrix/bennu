@@ -9,15 +9,18 @@ The server uses the name to find the handler on the page state.
 
 ** From a method to an attribute
 
-=live.On= takes the ctx and the handler method and returns the name: the
+=live.On= takes =lv= and the handler method and returns the name: the
 method's receiver type and the method's name, joined by a colon, =counter:Inc=.
 A typo in the method is a compile-time error. =live.For= builds a form field's
-identity by the same rule, for the forms chapter. Both build a value from the
-=component= package and return its text (see
+identity by the same rule (see the forms chapter). Both build a value of a
+=component= type and return the value's text (see
 [[#event-name-value][The event name as a value]]). A template may write
-=phx-click={ c.Inc }= and leave the ctx to the sugar transform of
-[[file:TRANSFORMS.org::#sugar][The ctx, written once]], which puts
-=live.On(lv, c.Inc)= in its place before livegen reads the template.
+=phx-click={ c.Inc }= or a call such as =c.Set(345)= and leave the
+=live.On= call and =lv= to the sugar transform (see
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Before livegen
+reads the template, the transform turns =c.Inc= into =live.On(lv, c.Inc)=,
+and =c.Set(345)= into =live.On(lv, c.Set)= with the attribute
+=phx-value-n={ 345 }=.
 
 #+name: source-live-event-go-1
 #+begin_src go :tangle no :exports none
@@ -104,7 +107,7 @@ type profile struct{}
 #+caption: live/name_test.go
 #+begin_src go :tangle no
 // TestOnNamesTheReceiverType checks an event name holds the receiver type, method
-// and ctx id.
+// and the id from lv.
 func TestOnNamesTheReceiverType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := &probe{}
@@ -881,7 +884,7 @@ As a reminder, here's the =On= function.
 The counter has one state and one table, so an event is a lookup in that
 table. How could an event reach a nested component?
 
-A live template calls another template with a ctx and a state:
+A live template calls another template with =lv= and a state:
 =@cellPanel(lv, &b.Cell)= in
 [[file:GENERATION.org::#nested-components][Nested components]].
 
@@ -950,14 +953,14 @@ that =WithID= added, one for each level where a type repeats.
 
 For each id, =target= asserts that the current state satisfies =parent=, the
 interface with =DispatchTarget=, and calls the method for the next state, and
-=dispatchNested= derives the ctx with =WithID(id)=. After the last id the ctx
+=dispatchNested= derives =lv= with =WithID(id)=. After the last id =lv=
 has the id that =On= put into the name at render.
 
 Then =dispatchNested= looks up the type and the method, =cell:Inc=, in the
 state's own table. The entry is there when the type is the state's own.
 Otherwise the type names a nested component, so =target= resolves it once more,
 and =entry= looks the name up in that component's table. A type adds nothing to
-the ctx, since =On= found no id for it at render either.
+=lv=, since =On= found no id for it at render either.
 
 The keys carry the type because livegen wrote that table from the component's
 own template, in [[file:GENERATION.org::#dispatch-table][The event dispatch table]].
@@ -1036,7 +1039,7 @@ The tests of the live package run without the generator, so
 TestEventReachesANestedComponent and TestAnIDNamingNoComponentCrashes use
 hand-written types, distinct from the e2e board.
 
-=pinger= is a nested component's state whose handler records the id of its ctx. Its
+=pinger= is a nested component's state whose handler records the id of its =lv=. Its
 table is hand-written, as livegen would write it.
 
 =pingBoard= is a page state with two pingers, and its =DispatchTarget= method
@@ -1087,8 +1090,8 @@ func pingBoardPage(live.Ctx, *pingBoard) live.Component {
 #+caption: live/join_test.go
 #+begin_src go :tangle no
 // TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
-// a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
-// walk could run the handler under the page's ctx, whose id is empty, and the
+// an =lv= whose id is =Right=, and that the event gets =phx_reply=. Without it the
+// walk could run the handler under the page's =lv=, whose id is empty, and the
 // handler would not have the id of its own component.
 func TestEventReachesANestedComponent(t *testing.T) {
 	ran := make(chan string, 1)

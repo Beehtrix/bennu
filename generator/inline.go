@@ -62,7 +62,7 @@ type dispatchInliner struct {
 
 // newDispatchInliner reads the package's templates from its path.
 func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
-	return dispatchInliner{templates: packageTemplates(pkg.Path), pkg: pkg}
+	return dispatchInliner{templates: packageTemplates(pkg), pkg: pkg}
 }
 
 // entries lists the entries for the handlers of every nested component a
@@ -104,9 +104,9 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 }
 
 // packageTemplates is the package's live templates, by name.
-func packageTemplates(dir string) map[string]liveTempl {
+func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
 	templates := map[string]liveTempl{}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(pkg.Path)
 	if err != nil {
 		return templates
 	}
@@ -114,7 +114,7 @@ func packageTemplates(dir string) map[string]liveTempl {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
 			continue
 		}
-		tf, err := parseTemplate(filepath.Join(dir, entry.Name()))
+		tf, err := parseTemplate(filepath.Join(pkg.Path, entry.Name()), pkg)
 		if err != nil {
 			continue
 		}

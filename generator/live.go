@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -26,10 +25,10 @@ type liveGenerator struct {
 	buf       bytes.Buffer
 }
 
-// newLiveGenerator is the generator for a template file and the _live.go
-// file beside it.
-func newLiveGenerator(templPath, livePath string) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath}
+// newLiveGenerator returns the generator for a template and its _live.go,
+// over the package scan.
+func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
 }
 
 // generate writes formatted text to the file.
@@ -40,10 +39,6 @@ func (g *liveGenerator) generate(format string, args ...any) {
 // run generates the file for a parsed template file that has live
 // templates.
 func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	var err error
-	if g.pkg, err = gosrc.Parse(filepath.Dir(g.templPath)); err != nil {
-		return nil, err
-	}
 	g.inliner = newDispatchInliner(g.pkg)
 	for _, n := range tf.Nodes {
 		t, ok := n.(*parser.HTMLTemplate)

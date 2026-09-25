@@ -673,8 +673,8 @@ func pingBoardPage(live.Ctx, *pingBoard) live.Component {
 }
 
 // TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
-// a ctx whose id is =Right=, and that the event gets =phx_reply=. Without it the
-// walk could run the handler under the page's ctx, whose id is empty, and the
+// an =lv= whose id is =Right=, and that the event gets =phx_reply=. Without it the
+// walk could run the handler under the page's =lv=, whose id is empty, and the
 // handler would not have the id of its own component.
 func TestEventReachesANestedComponent(t *testing.T) {
 	ran := make(chan string, 1)
@@ -878,7 +878,7 @@ func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
 }
 
 // TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
-// an entry in the page's table runs there, with the component's ctx, and that
+// an entry in the page's table runs there, with the component's =lv=, and that
 // the page does not need =DispatchTarget= for it. Without it =dispatch= could
 // walk before its lookup of the full name, and the inlined entry would be dead
 // code.

@@ -83,10 +83,10 @@ func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
 	return nil
 }
 
-// nestedCtx returns the ctx of the component with id, over ctx.
-func (g *liveGenerator) nestedCtx(ctx string, id component.ID) string {
+// nestedLv returns the lv of the component with id, over lv.
+func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 	return qudyCapture(func() {
-		//`~ctx\
+		//`~lv\
 		for _, segment := range id.Segments() {
 			//`.WithID(~"segment)\
 		}
@@ -103,7 +103,10 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	}
 	key := h.method.At(target.id)
 	//`~"key: func(lv live.Ctx, ~event live.Event) error {
-	args := []string{g.nestedCtx("lv", target.id)}
+	var args []string
+	if h.lv {
+		args = append(args, g.nestedLv("lv", target.id))
+	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
 		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)

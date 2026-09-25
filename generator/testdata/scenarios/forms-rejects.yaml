@@ -49,7 +49,7 @@
   rejects: |-
     want a field of s
 - name: |-
-    for without the ctx
+    for without lv
   template: |-
     templ p(lv live.Ctx, s *S) { <form for={ live.For(s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
   rejects: |-

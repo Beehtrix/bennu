@@ -7,10 +7,11 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
 )
 
 // RewriteFn rewrites a parsed template file in place.
-type RewriteFn func(tf *parser.TemplateFile) error
+type RewriteFn func(tf *parser.TemplateFile, pkg gosrc.Package) error
 
 // Transform is one named rewrite of a template before generation.
 type Transform struct {
@@ -23,8 +24,8 @@ func newTransform(name string, rewriteFn RewriteFn) Transform {
 }
 
 // Apply rewrites the file, and names the transform in an error.
-func (t Transform) Apply(tf *parser.TemplateFile) error {
-	if err := t.rewriteFn(tf); err != nil {
+func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
+	if err := t.rewriteFn(tf, pkg); err != nil {
 		return fmt.Errorf("transform %s: %w", t.name, err)
 	}
 	return nil
@@ -36,9 +37,9 @@ func Pipeline() []Transform {
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
-func ApplyAll(tf *parser.TemplateFile) error {
+func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
 	for _, t := range Pipeline() {
-		if err := t.Apply(tf); err != nil {
+		if err := t.Apply(tf, pkg); err != nil {
 			return err
 		}
 	}
