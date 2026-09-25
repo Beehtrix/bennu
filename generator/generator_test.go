@@ -133,7 +133,7 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "\"Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"Left\"))"; !strings.Contains(out, want) {
+	if want := "\"#Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"#Left\"))"; !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}
 }
@@ -148,7 +148,7 @@ func TestInliningNestsTwoLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\"Left/Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"Left\").WithID(\"Inner\"))\n\t\t\treturn nil\n\t\t},"
+	want := "\"#Left/#Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"#Left\").WithID(\"#Inner\"))\n\t\t\treturn nil\n\t\t},"
 	if !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
 	}

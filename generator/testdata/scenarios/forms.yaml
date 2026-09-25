@@ -21,7 +21,7 @@
   template: |-
     templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    "Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+    "#Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
     			s := &b.Left
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
     				return err_qd2
@@ -30,7 +30,7 @@
     				return err_qd3
     			}
     			return form.Update(&s.MyForm, func() {
-    				s.MyForm.Validate(lv.WithID("Left"))
+    				s.MyForm.Validate(lv.WithID("#Left"))
     			})
 - name: |-
     a page handler fills the form for names

@@ -34,7 +34,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
-		return fmt.Errorf("@%s: want %s.WithID(\"id\") and the state as arguments", expr, mp.lv)
+		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
 	}
 	id, err := componentID(lvArg, mp.lv)
 	if err != nil {
@@ -60,7 +60,7 @@ func componentID(arg, lv string) (component.ID, error) {
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, fmt.Errorf("want %s.WithID(\"id\") as the first argument", lv)
+		return component.ID{}, fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	id, err := strconv.Unquote(call.Args[0])
 	if err != nil {

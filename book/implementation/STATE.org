@@ -205,7 +205,7 @@ inward, and it rejects an empty segment and one with a slash or a colon.
 writes. =ParseID= splits a joined id at its slashes and passes the parts to
 =NewID=. No segment is empty, so the zero =ID= is the empty id, and =NoID=
 returns it. The empty id is the page's own, and it is also the id of a
-component call without =WithID=, which adds nothing to the id around it.
+component call without an id, which adds nothing to the id around it.
 =Plus= takes two ids and cannot fail: the empty id changes nothing on either
 side, and any other right side goes on top of the left one segment by segment.
 

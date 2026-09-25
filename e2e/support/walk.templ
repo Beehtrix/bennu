@@ -6,6 +6,6 @@ import "github.com/bilus/live-templ/live"
 
 templ walkPage(lv live.Ctx, w *walk) {
 	<div id="walk">
-		@handPanel(lv.WithID("Hand"), &w.Hand)
+		@handPanel(lv, &w.Hand)
 	</div>
 }

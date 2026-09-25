@@ -201,5 +201,9 @@
 - *A template may leave =lv= out of a handler and a component call. The sugar transform writes it in.*
 
 * 2026-09-25
-- *A handler may be a call: =c.Set(lv, 345)= binds the value by the parameter's name.*
-- A handler without a lv takes its values the same way, and gets no lv as an argument.
+- *Syntax sugar in event handlers and calls to templates*
+  - =c.Set(lv, 345)=.
+  - Support handlers without =lv= arg.
+  - A nested component takes its id from its field, so =@cellPanel(&b.Left)=.
+  - Field ids use the whole path to the field in the structure.
+  - Custom ids written with =WithID= start with =#=  to separate them from automatically generated ones.

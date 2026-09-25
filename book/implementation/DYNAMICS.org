@@ -1028,10 +1028,11 @@ func target(state any, segment string, event component.Method) (any, error) {
 
 What if the page renders the cell twice? The board of the e2e tests has a cell
 of the type =cell= on each side, so the type does not tell them apart, and the
-two calls pass =lv.WithID("Left")= and =lv.WithID("Right")=. The ids reach the
-two buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
+two calls get the ids =Left= and =Right= from their fields (see
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). The ids reach the two
+buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
 and =DispatchTarget= gets a case per id, so the id selects the field. livegen
-rejects two calls of one type without =WithID=.
+rejects two calls of one type without an id.
 
 *** Tests
 

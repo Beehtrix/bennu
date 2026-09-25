@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -258,21 +259,68 @@ func isOnCall(expr string) bool {
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withLv returns a live template's call with lv as the call's first argument.
+// withLv writes lv first, with a field argument's path or a marked explicit id.
 func withLv(expr, lv string, lvs map[string]string) string {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || lvs[call.Fun] == "" {
+	if err != nil {
 		return expr
 	}
-	if len(call.Args) > 0 {
-		first := strings.TrimSpace(call.Args[0])
-		if first == lv || strings.HasPrefix(first, lv+".WithID(") {
-			return expr
-		}
-	}
+	args := call.Args
 	open := strings.IndexByte(expr, '(')
-	if len(call.Args) == 0 {
-		return expr[:open+1] + lv + expr[open+1:]
+	if lvs[call.Fun] != "" && !leadsWithLv(args, lv) {
+		if len(args) == 0 {
+			return expr[:open+1] + lv + expr[open+1:]
+		}
+		expr = expr[:open+1] + lv + ", " + expr[open+1:]
+		args = append([]string{lv}, args...)
 	}
-	return expr[:open+1] + lv + ", " + expr[open+1:]
+	if len(args) == 0 {
+		return expr
+	}
+	rest := expr[open+1:]
+	at := open + 1 + len(rest) - len(strings.TrimLeft(rest, " \t\n"))
+	if strings.TrimSpace(args[0]) != lv {
+		return markExplicitID(expr, at, args[0], lv)
+	}
+	if len(args) < 2 {
+		return expr
+	}
+	path, ok := fieldPath(args[1])
+	if !ok {
+		return expr
+	}
+	return expr[:at] + lv + `.WithID("` + path + `")` + expr[at+len(lv):]
+}
+
+// markExplicitID puts # in front of the literal id in lv.WithID("id").
+func markExplicitID(expr string, at int, first, lv string) string {
+	call, err := gosrc.ParseCall(first)
+	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
+		return expr
+	}
+	lit := strings.TrimSpace(call.Args[0])
+	id, err := strconv.Unquote(lit)
+	if err != nil {
+		return expr
+	}
+	offset := at + strings.Index(expr[at:], lit)
+	return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(lit):]
+}
+
+// leadsWithLv reports whether the arguments start with lv, alone or with WithID.
+func leadsWithLv(args []string, lv string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	first := strings.TrimSpace(args[0])
+	return first == lv || strings.HasPrefix(first, lv+".WithID(")
+}
+
+// fieldPath returns a field argument's names after the first, joined by dots.
+func fieldPath(arg string) (string, bool) {
+	sel, err := gosrc.ParseSelector(strings.TrimPrefix(strings.TrimSpace(arg), "&"))
+	if err != nil {
+		return "", false
+	}
+	return strings.Join(append(sel.Path[1:], sel.Sel), "."), true
 }

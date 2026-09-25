@@ -79,11 +79,11 @@
   want: |-
     tree.Text(live.On(lv, c.Inc))
 - name: |-
-    a sugared component call gets lv
+    a sugared component call gets lv and the field's id
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
   want: |-
-    childTree(lv, &b.Left)
+    childTree(lv.WithID("Left"), &b.Left)
 - name: |-
     the dispatch table
   template: |-
@@ -129,7 +129,7 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    child_qd2, err_qd3 := childTree(lv.WithID("Left"), &b.Left)
+    child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)
     	if err_qd3 != nil {
     		return nil, err_qd3
     	}
@@ -139,13 +139,13 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }
   want: |-
-    childTree(lv.WithID("Left"), &b.Left, "title")
+    childTree(lv.WithID("#Left"), &b.Left, "title")
 - name: |-
     a state argument with a function literal
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }
   want: |-
-    case "Left":
+    case "#Left":
     		return pick(func() *C { return &b.Left }), true
 - name: |-
     the DispatchTarget method
@@ -154,9 +154,9 @@
   want: |-
     func (b *B) DispatchTarget(id string) (any, bool) {
     	switch id {
-    	case "Left":
+    	case "#Left":
     		return &b.Left, true
-    	case "Right":
+    	case "#Right":
     		return &b.Right, true
     	}
     	return nil, false
@@ -166,21 +166,37 @@
   template: |-
     templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    "Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
+    "#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
     			c := &b.Left
-    			c.Inc(lv.WithID("Left"))
+    			c.Inc(lv.WithID("#Left"))
     			return nil
     		},
 - name: |-
-    a component call without WithID
+    a component call without an id
   template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   want: |-
-    child_qd2, err_qd3 := childTree(lv, &b.Left)
+    child_qd2, err_qd3 := childTree(lv, b.Cell())
 - name: |-
-    a callee's type named by a call without WithID
+    a callee's type named by a call without an id
   template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   want: |-
     case "C":
+    		return b.Cell(), true
+- name: |-
+    a nested field's path names the component
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div> }
+  want: |-
+    case "Left.Inner":
+    		return &b.Left.Inner, true
+- name: |-
+    a written id and a field's id side by side
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }
+  want: |-
+    case "#Left":
+    		return &b.Right, true
+    	case "Left":
     		return &b.Left, true

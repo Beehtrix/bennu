@@ -112,7 +112,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }
   want: |-
-    p.templ:5:42*/lv.WithID("Left"), &c.Left/*line
+    p.templ:5:42*/lv.WithID("#Left"), &c.Left/*line
 - name: |-
     an expression is left to the compiler
   state: |-

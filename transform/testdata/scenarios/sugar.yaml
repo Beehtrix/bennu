@@ -49,13 +49,13 @@
   want: |-
     templ p(c *C) { <b phx-click={ c.Inc }>x</b> }
 - name: |-
-    a component call gains lv
+    a component call gains lv and the field's id
   state: |-
 
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> }
   want: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
 - name: |-
     a component call without arguments gains lv
   state: |-
@@ -65,21 +65,69 @@
   want: |-
     templ child(lv live.Ctx) { <b>x</b> } templ p(lv live.Ctx) { <div>@child(lv)</div> }
 - name: |-
-    a call with lv stays as written
+    a call with lv gets the field's id
   state: |-
 
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
   want: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
 - name: |-
-    a call with an id stays as written
+    a nested field names the component by its path
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }
+- name: |-
+    the path is the one the call writes
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Base.Inner)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Base.Inner"), &b.Base.Inner)</div> }
+- name: |-
+    two fields with the same last name get two ids
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div><div>@child(&b.Right.Inner)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }
+- name: |-
+    a state argument that is not a field gets no id
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
+- name: |-
+    a written id gets a # in front
   state: |-
 
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
   want: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Left)</div> }
+- name: |-
+    a written id never equals the id of a field
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left"), &b.Right)</div><div>@child(lv.WithID("Left"), &b.Left)</div> }
+- name: |-
+    a written id never equals the path of a field
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Right)</div><div>@child(&b.Left.Inner)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("#Left.Inner"), &b.Right)</div><div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div> }
 - name: |-
     a call of a template without lv stays as written
   state: |-
@@ -96,6 +144,14 @@
     templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }
   want: |-
     templ p(lv live.Ctx, b *B) { <div>@other(&b.Left)</div> }
+- name: |-
+    a call of a template in another file gets the field's id
+  state: |-
+
+  template: |-
+    templ p(lv live.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }
+  want: |-
+    templ p(lv live.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }
 - name: |-
     a call with lv alone is the method
   state: |-
