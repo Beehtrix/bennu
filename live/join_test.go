@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/component"
@@ -852,6 +853,104 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 	}
 	if got := <-set; got != 7 {
 		t.Fatalf("the handler received %d, want 7", got)
+	}
+}
+
+// styled is a page state with one CSS component on two elements.
+type styled struct{ Pings int }
+
+func (s *styled) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"styled:Ping": func(live.Ctx, live.Event) error {
+		s.Pings++
+		return nil
+	}}
+}
+
+// card is a CSS component, as a css block builds one.
+var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
+
+func styledPage(lv live.Ctx, s *styled) live.Component {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>styled</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
+		t.Set(0, live.CSS(lv, card))
+		t.Set(1, tree.Text(s.Pings))
+		t.Set(2, live.CSS(lv, card))
+		return t, nil
+	}))
+}
+
+// TestEveryRenderWritesAStyleOnce checks the fresh context on a page written by
+// hand, with one CSS component on two elements. The join writes the style in
+// front of the first element alone, and a click's render leaves both style
+// slots out of the diff.
+func TestEveryRenderWritesAStyleOnce(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/styled", styledPage, func(live.Ctx) (*styled, error) {
+		return &styled{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/styled")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/styled")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var joined struct {
+		Response struct {
+			Rendered map[string]json.RawMessage `json:"rendered"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &joined); err != nil {
+		t.Fatal(err)
+	}
+	style := `"\u003cstyle type=\"text/css\"\u003e.card{color:red}\u003c/style\u003e"`
+	if got := string(joined.Response.Rendered["0"]); got != style {
+		t.Fatalf("the first use renders %s, want %s", got, style)
+	}
+	if got := string(joined.Response.Rendered["2"]); got != `""` {
+		t.Fatalf("the second use renders %s, want nothing", got)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"styled:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err = conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"diff":{"1":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+		t.Fatalf("the click replied %s %s, want ok with %s", reply.Status, reply.Response, want)
 	}
 }
 

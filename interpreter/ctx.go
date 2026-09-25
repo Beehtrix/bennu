@@ -94,3 +94,9 @@ func (c Ctx) WithID(id string) Ctx {
 
 // ID returns the component id, the page's own for a Ctx without WithID.
 func (c Ctx) ID() component.ID { return c.id }
+
+// WithContext returns a copy of the Ctx over ctx.
+func (c Ctx) WithContext(ctx context.Context) Ctx {
+	c.Context = ctx
+	return c
+}

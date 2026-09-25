@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
+
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -17,7 +19,9 @@ func TestAttrsTreeMatchesRender(t *testing.T) {
 		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked).Render(lv, &b); err != nil {
 			t.Fatal(err)
 		}
-		tr, err := attrsPageTree(lv, "a b", "javascript:alert(1)", checked)
+		// a fresh templ context, as View gives every render
+		fresh := lv.WithContext(templ.InitializeContext(lv))
+		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked)
 		if err != nil {
 			t.Fatal(err)
 		}

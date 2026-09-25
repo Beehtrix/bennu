@@ -1133,10 +1133,10 @@ into the attribute. So an element with a class expression gets a second
 slot, a style slot, in front of it, and the tree fills the style slot
 through =live.CSS=. The slot stays empty without a CSS component. The class
 expression runs twice, once for each slot. templ writes a component's style
-once per render, at its first use. =live.CSS= passes lv to templ, and lv
-carries no record of the render, so the tree writes the style in front of
-every element with the component. The rules are identical, so the page
-looks the same.
+once per render, at its first use, and records it in the render's context.
+=live.CSS= passes lv to templ, and =View= gives lv a fresh templ context for
+every render, so the tree writes each style once per render too. Plain calls
+share that record.
 
 #+begin_src go :tangle live/class.go :exports none
 package live
@@ -1171,7 +1171,8 @@ func CSS(ctx context.Context, classes ...any) tree.Markup {
 
 A small template uses every kind, and its test compares the tree's stitched
 markup with templ's render, sanitized URL, absent attribute, joined classes
-and a CSS component's style included.
+and a CSS component's style included. The tree renders in a fresh templ
+context, the same as in =View=, so the second =card()= writes no style.
 
 #+caption: e2e/support/attrs.templ
 #+begin_src go :tangle e2e/support/attrs.templ
@@ -1187,6 +1188,7 @@ templ attrsPage(lv live.Ctx, class, href string, checked bool) {
 	<a class={ class } href={ href }>x</a>
 	<input checked?={ checked } disabled/>
 	<p class={ "cell", templ.KV("on", checked), card() }>y</p>
+	<i class={ card() }>z</i>
 }
 #+end_src
 
@@ -1197,6 +1199,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/a-h/templ"
 
 	"github.com/bilus/live-templ/interpreter"
 )
@@ -1211,13 +1215,123 @@ func TestAttrsTreeMatchesRender(t *testing.T) {
 		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked).Render(lv, &b); err != nil {
 			t.Fatal(err)
 		}
-		tr, err := attrsPageTree(lv, "a b", "javascript:alert(1)", checked)
+		// a fresh templ context, as View gives every render
+		fresh := lv.WithContext(templ.InitializeContext(lv))
+		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := tr.MarshalHTML(); string(got) != b.String() {
 			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
 		}
+	}
+}
+#+end_src
+
+=styled=, a page state of the live package's tests, uses the CSS component
+=card= on two elements and counts its pings.
+
+#+name: styled-fixture
+#+begin_src go :tangle live/join_test.go
+// styled is a page state with one CSS component on two elements.
+type styled struct{ Pings int }
+
+func (s *styled) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{"styled:Ping": func(live.Ctx, live.Event) error {
+		s.Pings++
+		return nil
+	}}
+}
+
+// card is a CSS component, as a css block builds one.
+var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
+
+func styledPage(lv live.Ctx, s *styled) live.Component {
+	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<p>styled</p>")
+		return err
+	}, func(context.Context) (*tree.Tree, error) {
+		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
+		t.Set(0, live.CSS(lv, card))
+		t.Set(1, tree.Text(s.Pings))
+		t.Set(2, live.CSS(lv, card))
+		return t, nil
+	}))
+}
+#+end_src
+
+TestEveryRenderWritesAStyleOnce checks the fresh context on a page written by
+hand, with one CSS component on two elements. The join writes the style in
+front of the first element alone, and a click's render leaves both style
+slots out of the diff.
+
+#+name: TestEveryRenderWritesAStyleOnce
+#+begin_src go :tangle live/join_test.go :comments org
+func TestEveryRenderWritesAStyleOnce(t *testing.T) {
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/styled", styledPage, func(live.Ctx) (*styled, error) {
+		return &styled{}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	id, session := deadRender(t, srv.URL+"/styled")
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	join := fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`,
+		id, session, srv.URL+"/styled")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(join)); err != nil {
+		t.Fatal(err)
+	}
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame [5]json.RawMessage
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var joined struct {
+		Response struct {
+			Rendered map[string]json.RawMessage `json:"rendered"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &joined); err != nil {
+		t.Fatal(err)
+	}
+	style := `"\u003cstyle type=\"text/css\"\u003e.card{color:red}\u003c/style\u003e"`
+	if got := string(joined.Response.Rendered["0"]); got != style {
+		t.Fatalf("the first use renders %s, want %s", got, style)
+	}
+	if got := string(joined.Response.Rendered["2"]); got != `""` {
+		t.Fatalf("the second use renders %s, want nothing", got)
+	}
+
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"styled:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err = conn.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &frame); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status   string          `json:"status"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(frame[4], &reply); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"diff":{"1":"1"}}`; reply.Status != "ok" || string(reply.Response) != want {
+		t.Fatalf("the click replied %s %s, want ok with %s", reply.Status, reply.Response, want)
 	}
 }
 #+end_src

@@ -72,12 +72,18 @@ func (p *livePage) Mount(lv Ctx) (any, error) {
 The registered view turns state into a =Component=. Its =RenderTree= method
 provides the tree for the interpreter's saved render and comparison.
 
+templ records the style elements of CSS components in a value of the render's
+context, so a style goes out once per render. =templ.InitializeContext= adds
+that value to a context without one, and the interpreter's lv never has one.
+So each render starts with an empty record. A record in the join's lv would
+outlive the first render, and the next render would drop every style.
+
 #+name: live-page-view
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// View renders the state's tree through the page's markup, with the Ctx
-// as the render's context.
+// View renders the state's tree through the page's markup, in a fresh templ context.
 func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
+	lv = lv.WithContext(templ.InitializeContext(lv))
 	return p.view(lv, state).RenderTree(lv)
 }
 #+end_src

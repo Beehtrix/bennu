@@ -216,3 +216,4 @@
 - Added the chapter "Differences from templ" with its first entry: no implicit =ctx=, since the request's context exists only during the dead render.
 * 2026-09-26
 - Class attributes render templ's joined class names, and CSS components get their =<style>=, repeated in front of every element with the component.
+- Every live render gets a fresh templ context, so a CSS component's style goes out once per render, as in templ.

@@ -12,4 +12,5 @@ templ attrsPage(lv live.Ctx, class, href string, checked bool) {
 	<a class={ class } href={ href }>x</a>
 	<input checked?={ checked } disabled/>
 	<p class={ "cell", templ.KV("on", checked), card() }>y</p>
+	<i class={ card() }>z</i>
 }

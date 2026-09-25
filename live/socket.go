@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/interpreter"
@@ -139,9 +140,9 @@ func (p *livePage) Mount(lv Ctx) (any, error) {
 	return state, nil
 }
 
-// View renders the state's tree through the page's markup, with the Ctx
-// as the render's context.
+// View renders the state's tree through the page's markup, in a fresh templ context.
 func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
+	lv = lv.WithContext(templ.InitializeContext(lv))
 	return p.view(lv, state).RenderTree(lv)
 }
 
