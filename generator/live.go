@@ -99,8 +99,7 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	return paths, nil
 }
 
-// generateTemplateCode writes a template's tree rendering function, its
-// dispatch table and its DispatchTarget method.
+// generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	templ, err := parseLiveTemplate(t)
 	if err != nil {
@@ -109,13 +108,14 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err := g.generateTreeFunc(templ); err != nil {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
-	if err := g.generateDispatchTable(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+	group := g.inliner.templates.sharingState(templ)
+	if group[0].name != templ.name {
+		return nil
 	}
-	if err := g.generateDispatchTarget(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+	if err := g.generateDispatchTable(group); err != nil {
+		return err
 	}
-	return nil
+	return g.generateDispatchTarget(group)
 }
 
 // renderTreeFuncName is the tree rendering function's name for a template:
@@ -184,7 +184,7 @@ func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	if !c.id.IsEmpty() {
 		return c.id.String(), nil
 	}
-	callee, ok := g.inliner.templates[c.callee]
+	callee, ok := g.inliner.templates.lookup(c.callee)
 	if !ok {
 		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
 	}
@@ -193,4 +193,153 @@ func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 		return "", fmt.Errorf("@%s: %w", c.callee, err)
 	}
 	return state.Type.Name, nil
+}
+
+// tableEntry is one entry of a state type's dispatch table, from one template.
+type tableEntry struct {
+	template string         // the template the entry comes from: cell
+	target   dispatchTarget // the state the entry calls its handler on
+	recv     string         // the name of that state in the entry: c
+	h        handlerBinding
+}
+
+func newTableEntry(template string, target dispatchTarget, recv string, h handlerBinding) tableEntry {
+	return tableEntry{template: template, target: target, recv: recv, h: h}
+}
+
+// key returns the event name the entry answers.
+func (e tableEntry) key() string { return e.h.method.At(e.target.id).String() }
+
+// state returns the expression of the state the entry calls its handler on.
+func (e tableEntry) state() string {
+	if e.target.state == "" {
+		return e.recv
+	}
+	return e.target.state
+}
+
+// sameHandler reports whether two entries call one handler on one state.
+func (e tableEntry) sameHandler(o tableEntry) bool {
+	return e.state() == o.state() && e.h.field == o.h.field && e.h.fill == o.h.fill
+}
+
+// tableEntries lists a state type's table entries from each template on the type.
+func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
+	owner := ""
+	if state, err := group[0].stateParam(); err == nil {
+		owner = state.Name
+	}
+	var list []tableEntry
+	for _, t := range group {
+		inlined := g.inliner.entries(t)
+		if len(t.sources) == 0 && len(inlined) == 0 {
+			continue
+		}
+		state, err := t.stateParam()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		bindings, err := collectHandlerBindings(t, g.pkg)
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
+		for _, h := range bindings {
+			entries = append(entries, newTableEntry(t.name, pageTarget(), owner, h))
+		}
+		for _, in := range inlined {
+			target, err := in.target.renamed(state.Name, owner)
+			if err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			entries = append(entries, newTableEntry(t.name, target, in.local, in.h))
+		}
+		for _, e := range entries {
+			if list, err = addEntry(list, e); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return list, nil
+}
+
+// addEntry adds an entry, skips a copy, and rejects another handler for its name.
+func addEntry(list []tableEntry, e tableEntry) ([]tableEntry, error) {
+	i := slices.IndexFunc(list, func(o tableEntry) bool { return o.key() == e.key() })
+	if i < 0 {
+		return append(list, e), nil
+	}
+	if !list[i].sameHandler(e) {
+		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", e.template, e.key(), list[i].template)
+	}
+	return list, nil
+}
+
+// andList joins names with commas, and with and before the last name.
+func andList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// targetCase is one case of a state type's DispatchTarget, from one template.
+type targetCase struct {
+	template string // the template the call is in: boardPage
+	name     string // the segment the case answers: Left
+	state    string // the nested state, over the receiver: &b.Left
+}
+
+func newTargetCase(template, name, state string) targetCase {
+	return targetCase{template: template, name: name, state: state}
+}
+
+// targetCases lists a state type's DispatchTarget cases from each template on the type.
+func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
+	owner := ""
+	if state, err := group[0].stateParam(); err == nil {
+		owner = state.Name
+	}
+	var list []targetCase
+	for _, t := range group {
+		calls := componentSlots(t.slots)
+		if len(calls) == 0 {
+			continue
+		}
+		state, err := t.stateParam()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		names := make([]string, len(calls))
+		for i, c := range calls {
+			if names[i], err = g.targetName(c); err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			if slices.Contains(names[:i], names[i]) {
+				return nil, fmt.Errorf("template %s: @%s: two components of %s, tell them apart with lv.WithID", t.name, c.callee, names[i])
+			}
+		}
+		for i, c := range calls {
+			nested, err := renameState(c.state, state.Name, owner)
+			if err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			if list, err = addCase(list, newTargetCase(t.name, names[i], nested)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return list, nil
+}
+
+// addCase adds a case, skips a copy, and rejects another state for its name.
+func addCase(list []targetCase, c targetCase) ([]targetCase, error) {
+	i := slices.IndexFunc(list, func(o targetCase) bool { return o.name == c.name })
+	if i < 0 {
+		return append(list, c), nil
+	}
+	if list[i].state != c.state {
+		return nil, fmt.Errorf("template %s: the id %s names another state in %s", c.template, c.name, list[i].template)
+	}
+	return list, nil
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/generator"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
@@ -181,6 +182,43 @@ func TestInliningStopsAtACycle(t *testing.T) {
 	}
 	if strings.Contains(out, "Child/N:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
 		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
+	}
+}
+
+// TestOneTablePerStateType checks that two templates on one state type get one table.
+func TestOneTablePerStateType(t *testing.T) {
+	out, err := livegen(t, "templ cell(lv live.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n\ntempl view(lv live.Ctx, v *C) {\n\t<i phx-click={ v.Dec }>-</i>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(out, "DispatchTable() live.DispatchTable"); got != 1 {
+		t.Fatalf("livegen wrote %d tables for C, want one:\n%s", got, out)
+	}
+}
+
+// TestAnotherFileOwnsTheTable checks that the first file's template writes the shared table.
+func TestAnotherFileOwnsTheTable(t *testing.T) {
+	dir := t.TempDir()
+	first := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl first(lv live.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.templ"), []byte(first), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := livegenIn(t, dir, "templ p(lv live.Ctx, c *C) {\n\t<i phx-click={ c.Dec }>-</i>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "DispatchTable()") {
+		t.Fatalf("livegen wrote a table into p_live.go, want it in a_live.go:\n%s", out)
+	}
+	if err := generator.Generate(filepath.Join(dir, "a.templ")); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := os.ReadFile(filepath.Join(dir, "a_live.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(owner), `"C:Dec"`) {
+		t.Fatalf("a_live.go lacks the entry of p:\n%s", owner)
 	}
 }
 

@@ -56,7 +56,7 @@ func newInlinedEntry(target dispatchTarget, local string, h handlerBinding) inli
 // dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
-	templates map[string]liveTempl // the package's live templates, by name
+	templates templateSet // the package's live templates
 	pkg       gosrc.Package
 }
 
@@ -77,7 +77,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			param = p.Name
 		}
 		for _, c := range componentSlots(t.slots) {
-			callee, ok := in.templates[c.callee]
+			callee, ok := in.templates.lookup(c.callee)
 			if !ok || slices.Contains(chain, c.callee) {
 				continue
 			}
@@ -103,12 +103,12 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	return list
 }
 
-// packageTemplates is the package's live templates, by name.
-func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
-	templates := map[string]liveTempl{}
+// packageTemplates returns the package's live templates, by file name and position.
+func packageTemplates(pkg gosrc.Package) templateSet {
+	var list []liveTempl
 	entries, err := os.ReadDir(pkg.Path)
 	if err != nil {
-		return templates
+		return newTemplateSet(nil)
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
@@ -124,9 +124,62 @@ func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
 				continue
 			}
 			if lt, err := parseLiveTemplate(t); err == nil {
-				templates[lt.name] = lt
+				list = append(list, lt)
 			}
 		}
 	}
-	return templates
+	return newTemplateSet(list)
+}
+
+// templateSet holds the package's live templates, by file name and position.
+type templateSet struct {
+	list []liveTempl
+}
+
+func newTemplateSet(list []liveTempl) templateSet {
+	return templateSet{list: list}
+}
+
+// lookup returns the template with the name.
+func (s templateSet) lookup(name string) (liveTempl, bool) {
+	i := slices.IndexFunc(s.list, func(t liveTempl) bool { return t.name == name })
+	if i < 0 {
+		return liveTempl{}, false
+	}
+	return s.list[i], true
+}
+
+// sharingState returns the set's templates on t's state type in order, or t alone.
+func (s templateSet) sharingState(t liveTempl) []liveTempl {
+	state, err := t.stateParam()
+	if err != nil {
+		return []liveTempl{t}
+	}
+	var group []liveTempl
+	for _, u := range s.list {
+		if p, err := u.stateParam(); err == nil && p.Type.Name == state.Type.Name {
+			group = append(group, u)
+		}
+	}
+	if _, ok := newTemplateSet(group).lookup(t.name); !ok {
+		return []liveTempl{t}
+	}
+	return group
+}
+
+// renamed returns the target with the name from replaced by to in its state.
+func (d dispatchTarget) renamed(from, to string) (dispatchTarget, error) {
+	state, err := renameState(d.state, from, to)
+	if err != nil {
+		return dispatchTarget{}, err
+	}
+	return newDispatchTarget(d.id, state), nil
+}
+
+// renameState replaces the name from with to in a state expression.
+func renameState(expr, from, to string) (string, error) {
+	if expr == "" || from == to {
+		return expr, nil
+	}
+	return gosrc.ReplaceIdent(expr, from, to)
 }

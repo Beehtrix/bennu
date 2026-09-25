@@ -53,29 +53,32 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	return nil
 }
 
-// generateDispatchTable writes the state type's event dispatch table.
-func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
-	inlined := g.inliner.entries(t)
-	if len(t.sources) == 0 && len(inlined) == 0 {
-		return nil
-	}
-	state, err := t.stateParam()
-	if err != nil {
+// generateDispatchTable writes a state type's event dispatch table.
+func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
+	entries, err := g.tableEntries(group)
+	if err != nil || len(entries) == 0 {
 		return err
 	}
-	bindings, err := collectHandlerBindings(t, g.pkg)
+	state, err := group[0].stateParam()
 	if err != nil {
-		return err
+		return fmt.Errorf("template %s: %w", group[0].name, err)
 	}
-	//`// DispatchTable maps the template's event names to the functions that
+	var names []string
+	for _, e := range entries {
+		if !slices.Contains(names, e.template) {
+			names = append(names, e.template)
+		}
+	}
+	subject := "the template's event names"
+	if len(names) > 1 {
+		subject = "the event names of " + andList(names)
+	}
+	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
-	for _, h := range bindings {
-		g.generateDispatchEntry(pageTarget(), state.Name, h)
-	}
-	for _, in := range inlined {
-		g.generateDispatchEntry(in.target, in.local, in.h)
+	for _, e := range entries {
+		g.generateDispatchEntry(e.target, e.recv, e.h)
 	}
 	//`	}
 	//`}
@@ -143,31 +146,21 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	//`},
 }
 
-// generateDispatchTarget writes the state's DispatchTarget method, from
-// the template's component calls.
-func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
-	calls := componentSlots(t.slots)
-	if len(calls) == 0 {
-		return nil
-	}
-	state, err := t.stateParam()
-	if err != nil {
+// generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
+func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
+	cases, err := g.targetCases(group)
+	if err != nil || len(cases) == 0 {
 		return err
 	}
-	names := make([]string, len(calls))
-	for i, c := range calls {
-		if names[i], err = g.targetName(c); err != nil {
-			return err
-		}
-		if slices.Contains(names[:i], names[i]) {
-			return fmt.Errorf("@%s: two components of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
-		}
+	state, err := group[0].stateParam()
+	if err != nil {
+		return fmt.Errorf("template %s: %w", group[0].name, err)
 	}
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
-	for i, c := range calls {
-		//`	case ~"{names[i]}:
+	for _, c := range cases {
+		//`	case ~"{c.name}:
 		//`		return ~c.state, true
 	}
 	//`	}

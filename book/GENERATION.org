@@ -568,13 +568,14 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 }
 #+end_src
 
-=generateTemplateCode= takes a template and generates its tree rendering function,
-and the method defining the state struct's event dispatch table.
+=generateTemplateCode= takes a template and generates its tree rendering
+function. The dispatch methods belong to the template's state type, which
+other templates may share, so only the type's first template writes them (see
+[[#one-table][One table per state type]]).
 
 #+name: generate-for-template
 #+begin_src go :tangle generator/live.go
-// generateTemplateCode writes a template's tree rendering function, its
-// dispatch table and its DispatchTarget method.
+// generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	templ, err := parseLiveTemplate(t)
 	if err != nil {
@@ -583,13 +584,14 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err := g.generateTreeFunc(templ); err != nil {
 		return fmt.Errorf("template %s: %w", templ.name, err)
 	}
-	if err := g.generateDispatchTable(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+	group := g.inliner.templates.sharingState(templ)
+	if group[0].name != templ.name {
+		return nil
 	}
-	if err := g.generateDispatchTarget(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+	if err := g.generateDispatchTable(group); err != nil {
+		return err
 	}
-	return nil
+	return g.generateDispatchTarget(group)
 }
 #+end_src
 
@@ -1220,6 +1222,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/generator"
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 #+end_src
@@ -1464,6 +1467,8 @@ file with two templates puts them on one line.
 | a callee's type named by a call without an id          | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~case "C":\n\t\treturn b.Cell(), true~                                                                                                                                                   |
 | a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div> }~                                               | ~case "Left.Inner":\n\t\treturn &b.Left.Inner, true~                                                                                                                                  |
 | a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~          | ~case "#Left":\n\t\treturn &b.Right, true\n\tcase "Left":\n\t\treturn &b.Left, true~                                                                                              |
+| two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | ~// DispatchTable maps the event names of cell and view to the functions that\n// bind their values and call their methods.\nfunc (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Inc(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)~ |
+| two templates on one state type share one DispatchTarget | ~templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(&s.Right)</div> }~ | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "Left":\n\t\treturn &b.Left, true\n\tcase "Right":\n\t\treturn &b.Right, true~ |
 
 =checkGenerated= matches livegen's output against a row of a success table,
 and =checkRejected= matches livegen's error against a row of a rejection
@@ -1529,6 +1534,8 @@ livegen rejects each template of the next table with a message that contains
 | an id from an expression                 | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                                             | literal id                       |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
+| one event, two handlers in two templates | ~templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | has another handler |
+| one id, two states in two templates      | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | names another state |
 | a component call without a state         | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
 | a component from another package         | ~templ p(lv live.Ctx, b *B) { <div>@ui.child(lv.WithID("Left"), &b.Left)</div> }~                                                          | this package                     |
@@ -1857,8 +1864,11 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 }
 #+end_src
 
-=generateDispatchTable= writes nothing for a template without handlers of its own
-and without inlined entries, which [[#dispatch-inlining][Dispatch inlining]] adds for nested components.
+=generateDispatchTable= writes one table for a state type, from the entries of
+every template on the type, which =tableEntries= collects (see
+[[#one-table][One table per state type]]). It writes nothing when no template
+on the type has handlers of its own or inlined entries, which
+[[#dispatch-inlining][Dispatch inlining]] adds for nested components.
 =collectHandlerBindings= rejects a template that binds one method on two form
 fields of one type. The generator writes the tree rendering function first.
 When the generator types that function's slots, it rejects a template that
@@ -1866,29 +1876,32 @@ fails any other check.
 
 #+name: generate-dispatch-table-func
 #+begin_src go :tangle generator/live_qudy.go
-// generateDispatchTable writes the state type's event dispatch table.
-func (g *liveGenerator) generateDispatchTable(t liveTempl) error {
-	inlined := g.inliner.entries(t)
-	if len(t.sources) == 0 && len(inlined) == 0 {
-		return nil
-	}
-	state, err := t.stateParam()
-	if err != nil {
+// generateDispatchTable writes a state type's event dispatch table.
+func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
+	entries, err := g.tableEntries(group)
+	if err != nil || len(entries) == 0 {
 		return err
 	}
-	bindings, err := collectHandlerBindings(t, g.pkg)
+	state, err := group[0].stateParam()
 	if err != nil {
-		return err
+		return fmt.Errorf("template %s: %w", group[0].name, err)
 	}
-	//`// DispatchTable maps the template's event names to the functions that
+	var names []string
+	for _, e := range entries {
+		if !slices.Contains(names, e.template) {
+			names = append(names, e.template)
+		}
+	}
+	subject := "the template's event names"
+	if len(names) > 1 {
+		subject = "the event names of " + andList(names)
+	}
+	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
-	for _, h := range bindings {
-		g.generateDispatchEntry(pageTarget(), state.Name, h)
-	}
-	for _, in := range inlined {
-		g.generateDispatchEntry(in.target, in.local, in.h)
+	for _, e := range entries {
+		g.generateDispatchEntry(e.target, e.recv, e.h)
 	}
 	//`	}
 	//`}
@@ -2538,8 +2551,8 @@ type of this package: the method's receiver is that parameter. livegen fails
 with the template's name in the error when the template does not have the
 parameter.
 
-The receiver is the state parameter under its own name and type. Each case
-quotes the id and copies the state argument. For the one call above, livegen
+The receiver is the state parameter of the type's first template, under its
+own name and type. Each case quotes the id and copies the state argument. For the one call above, livegen
 writes this:
 
 #+caption: A page state's DispatchTarget for one nested component
@@ -2556,31 +2569,21 @@ func (b *board) DispatchTarget(id string) (any, bool) {
 
 #+name: livegen-generate-dispatch-target
 #+begin_src go :tangle generator/live_qudy.go
-// generateDispatchTarget writes the state's DispatchTarget method, from
-// the template's component calls.
-func (g *liveGenerator) generateDispatchTarget(t liveTempl) error {
-	calls := componentSlots(t.slots)
-	if len(calls) == 0 {
-		return nil
-	}
-	state, err := t.stateParam()
-	if err != nil {
+// generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
+func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
+	cases, err := g.targetCases(group)
+	if err != nil || len(cases) == 0 {
 		return err
 	}
-	names := make([]string, len(calls))
-	for i, c := range calls {
-		if names[i], err = g.targetName(c); err != nil {
-			return err
-		}
-		if slices.Contains(names[:i], names[i]) {
-			return fmt.Errorf("@%s: two components of %s, tell them apart with %s.WithID", c.callee, names[i], "lv")
-		}
+	state, err := group[0].stateParam()
+	if err != nil {
+		return fmt.Errorf("template %s: %w", group[0].name, err)
 	}
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	//`	switch id {
-	for i, c := range calls {
-		//`	case ~"{names[i]}:
+	for _, c := range cases {
+		//`	case ~"{c.name}:
 		//`		return ~c.state, true
 	}
 	//`	}
@@ -2602,7 +2605,7 @@ func (g *liveGenerator) targetName(c componentSlot) (string, error) {
 	if !c.id.IsEmpty() {
 		return c.id.String(), nil
 	}
-	callee, ok := g.inliner.templates[c.callee]
+	callee, ok := g.inliner.templates.lookup(c.callee)
 	if !ok {
 		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
 	}
@@ -3099,7 +3102,7 @@ import (
 // dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
-	templates map[string]liveTempl // the package's live templates, by name
+	templates templateSet // the package's live templates
 	pkg       gosrc.Package
 }
 
@@ -3120,7 +3123,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			param = p.Name
 		}
 		for _, c := range componentSlots(t.slots) {
-			callee, ok := in.templates[c.callee]
+			callee, ok := in.templates.lookup(c.callee)
 			if !ok || slices.Contains(chain, c.callee) {
 				continue
 			}
@@ -3151,27 +3154,29 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 
 =packageTemplates= reads the page's directory and parses every =.templ= file
 in it with templ's parser. =parseLiveTemplate= reads each template of a
-parsed file, and the map holds the accepted templates under their names.
+parsed file, and the set holds the accepted templates in the order of the
+file names and of the positions in each file. Template names are Go function
+names, so a name picks one template of the package.
 
-=newDispatchInliner= builds the map once, when =run=, shown in
+=newDispatchInliner= builds the set once, when =run=, shown in
 [[#generating-code][Generating static and dynamic code]], creates the inliner
 before it generates any template, so a callee in any file of the package is
 reachable, including the page's own file.
 
 =packageTemplates= does not report an error when templ's parser rejects a
 file, or when =parseLiveTemplate= rejects a template. It leaves that file or
-template out of the map, and livegen reports the error when it generates code
+template out of the set, and livegen reports the error when it generates code
 for the file. A callee undefined in the directory's files is missing from the
-map as well.
+set as well.
 
 #+name: livegen-package-templates
 #+begin_src go :tangle generator/inline.go
-// packageTemplates is the package's live templates, by name.
-func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
-	templates := map[string]liveTempl{}
+// packageTemplates returns the package's live templates, by file name and position.
+func packageTemplates(pkg gosrc.Package) templateSet {
+	var list []liveTempl
 	entries, err := os.ReadDir(pkg.Path)
 	if err != nil {
-		return templates
+		return newTemplateSet(nil)
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
@@ -3187,11 +3192,29 @@ func packageTemplates(pkg gosrc.Package) map[string]liveTempl {
 				continue
 			}
 			if lt, err := parseLiveTemplate(t); err == nil {
-				templates[lt.name] = lt
+				list = append(list, lt)
 			}
 		}
 	}
-	return templates
+	return newTemplateSet(list)
+}
+
+// templateSet holds the package's live templates, by file name and position.
+type templateSet struct {
+	list []liveTempl
+}
+
+func newTemplateSet(list []liveTempl) templateSet {
+	return templateSet{list: list}
+}
+
+// lookup returns the template with the name.
+func (s templateSet) lookup(name string) (liveTempl, bool) {
+	i := slices.IndexFunc(s.list, func(t liveTempl) bool { return t.name == name })
+	if i < 0 {
+		return liveTempl{}, false
+	}
+	return s.list[i], true
 }
 #+end_src
 
@@ -3504,6 +3527,306 @@ func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
 	}
 	if got := <-ran; got != "Right" {
 		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+#+end_src
+
+** One table per state type
+:PROPERTIES:
+:CUSTOM_ID: one-table
+:END:
+
+=DispatchTable= and =DispatchTarget= are methods of a state type, and two
+templates may render one state type: a panel and a summary of one counter, or
+a page and a child that shows the page's own state. If each template wrote
+its own methods, the type would get each method twice, and the compiler
+rejects a second declaration. So the first template on a type writes both
+methods, with the entries and cases of every template on the type, and the
+other templates write only their tree rendering functions. The first
+template comes from the file with the first name in sorted order, at its
+position in that file. The methods follow that template's tree rendering
+function in its =_live.go=, so a state type with one template keeps the same
+output.
+
+The receiver of both methods is the first template's state parameter. The
+state expressions in another template's entries and cases use that
+template's parameter name, so =renameState= replaces it with the receiver's
+name, as =nested= does for a component inside a component.
+
+Two templates may give the same entry, when both render one nested component
+or bind one handler, and the table keeps the first copy. Two templates may
+also give one event name two handlers, or one id two states. livegen rejects
+both, since the walk could reach only one of them.
+
+A state type's first template may sit in another file, whose =_live.go= then
+holds the methods. So that file depends on every template on the type, as a
+page's table depends on its callees' templates, and livegen regenerates the
+package's files together.
+
+=sharingState= lists the templates on a template's state type, in the set's
+order. A template without a state type of this package has no group, and
+gets the old treatment on its own.
+
+#+caption: generator/inline.go
+#+begin_src go :tangle generator/inline.go
+// sharingState returns the set's templates on t's state type in order, or t alone.
+func (s templateSet) sharingState(t liveTempl) []liveTempl {
+	state, err := t.stateParam()
+	if err != nil {
+		return []liveTempl{t}
+	}
+	var group []liveTempl
+	for _, u := range s.list {
+		if p, err := u.stateParam(); err == nil && p.Type.Name == state.Type.Name {
+			group = append(group, u)
+		}
+	}
+	if _, ok := newTemplateSet(group).lookup(t.name); !ok {
+		return []liveTempl{t}
+	}
+	return group
+}
+
+// renamed returns the target with the name from replaced by to in its state.
+func (d dispatchTarget) renamed(from, to string) (dispatchTarget, error) {
+	state, err := renameState(d.state, from, to)
+	if err != nil {
+		return dispatchTarget{}, err
+	}
+	return newDispatchTarget(d.id, state), nil
+}
+
+// renameState replaces the name from with to in a state expression.
+func renameState(expr, from, to string) (string, error) {
+	if expr == "" || from == to {
+		return expr, nil
+	}
+	return gosrc.ReplaceIdent(expr, from, to)
+}
+#+end_src
+
+A =tableEntry= keeps an entry's template for error messages. Two entries are
+copies when they answer one event name with one handler on one state. A page
+entry has no state expression and calls its handler on the receiver, so its
+state is the receiver's name, the same state as a nested component on the
+page's own state.
+
+#+caption: generator/live.go
+#+begin_src go :tangle generator/live.go
+// tableEntry is one entry of a state type's dispatch table, from one template.
+type tableEntry struct {
+	template string         // the template the entry comes from: cell
+	target   dispatchTarget // the state the entry calls its handler on
+	recv     string         // the name of that state in the entry: c
+	h        handlerBinding
+}
+
+func newTableEntry(template string, target dispatchTarget, recv string, h handlerBinding) tableEntry {
+	return tableEntry{template: template, target: target, recv: recv, h: h}
+}
+
+// key returns the event name the entry answers.
+func (e tableEntry) key() string { return e.h.method.At(e.target.id).String() }
+
+// state returns the expression of the state the entry calls its handler on.
+func (e tableEntry) state() string {
+	if e.target.state == "" {
+		return e.recv
+	}
+	return e.target.state
+}
+
+// sameHandler reports whether two entries call one handler on one state.
+func (e tableEntry) sameHandler(o tableEntry) bool {
+	return e.state() == o.state() && e.h.field == o.h.field && e.h.fill == o.h.fill
+}
+#+end_src
+
+=tableEntries= goes through the group in order. For each template it takes
+the page's own handlers, bound on the receiver, then the inlined entries,
+with their states renamed to the receiver's name.
+
+#+caption: generator/live.go
+#+begin_src go :tangle generator/live.go
+// tableEntries lists a state type's table entries from each template on the type.
+func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
+	owner := ""
+	if state, err := group[0].stateParam(); err == nil {
+		owner = state.Name
+	}
+	var list []tableEntry
+	for _, t := range group {
+		inlined := g.inliner.entries(t)
+		if len(t.sources) == 0 && len(inlined) == 0 {
+			continue
+		}
+		state, err := t.stateParam()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		bindings, err := collectHandlerBindings(t, g.pkg)
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
+		for _, h := range bindings {
+			entries = append(entries, newTableEntry(t.name, pageTarget(), owner, h))
+		}
+		for _, in := range inlined {
+			target, err := in.target.renamed(state.Name, owner)
+			if err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			entries = append(entries, newTableEntry(t.name, target, in.local, in.h))
+		}
+		for _, e := range entries {
+			if list, err = addEntry(list, e); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return list, nil
+}
+
+// addEntry adds an entry, skips a copy, and rejects another handler for its name.
+func addEntry(list []tableEntry, e tableEntry) ([]tableEntry, error) {
+	i := slices.IndexFunc(list, func(o tableEntry) bool { return o.key() == e.key() })
+	if i < 0 {
+		return append(list, e), nil
+	}
+	if !list[i].sameHandler(e) {
+		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", e.template, e.key(), list[i].template)
+	}
+	return list, nil
+}
+
+// andList joins names with commas, and with and before the last name.
+func andList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+#+end_src
+
+A =targetCase= is one case of the =DispatchTarget= switch. Each template still
+rejects two of its own calls under one name, as before. Across templates, a
+repeated case with the same state is a copy.
+
+#+caption: generator/live.go
+#+begin_src go :tangle generator/live.go
+// targetCase is one case of a state type's DispatchTarget, from one template.
+type targetCase struct {
+	template string // the template the call is in: boardPage
+	name     string // the segment the case answers: Left
+	state    string // the nested state, over the receiver: &b.Left
+}
+
+func newTargetCase(template, name, state string) targetCase {
+	return targetCase{template: template, name: name, state: state}
+}
+
+// targetCases lists a state type's DispatchTarget cases from each template on the type.
+func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
+	owner := ""
+	if state, err := group[0].stateParam(); err == nil {
+		owner = state.Name
+	}
+	var list []targetCase
+	for _, t := range group {
+		calls := componentSlots(t.slots)
+		if len(calls) == 0 {
+			continue
+		}
+		state, err := t.stateParam()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.name, err)
+		}
+		names := make([]string, len(calls))
+		for i, c := range calls {
+			if names[i], err = g.targetName(c); err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			if slices.Contains(names[:i], names[i]) {
+				return nil, fmt.Errorf("template %s: @%s: two components of %s, tell them apart with lv.WithID", t.name, c.callee, names[i])
+			}
+		}
+		for i, c := range calls {
+			nested, err := renameState(c.state, state.Name, owner)
+			if err != nil {
+				return nil, fmt.Errorf("template %s: %w", t.name, err)
+			}
+			if list, err = addCase(list, newTargetCase(t.name, names[i], nested)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return list, nil
+}
+
+// addCase adds a case, skips a copy, and rejects another state for its name.
+func addCase(list []targetCase, c targetCase) ([]targetCase, error) {
+	i := slices.IndexFunc(list, func(o targetCase) bool { return o.name == c.name })
+	if i < 0 {
+		return append(list, c), nil
+	}
+	if list[i].state != c.state {
+		return nil, fmt.Errorf("template %s: the id %s names another state in %s", c.template, c.name, list[i].template)
+	}
+	return list, nil
+}
+#+end_src
+
+*** Tests
+
+=TestGenerate= checks the shared table and the shared =DispatchTarget= in its
+rows "two templates on one state type share one table" and "two templates on
+one state type share one DispatchTarget", and the rejection rows "one event,
+two handlers in two templates" and "one id, two states in two templates".
+The row "two callees on one state type" of
+[[#component-ids][Component ids, case by case]] compiles and runs such a page.
+
+TestOneTablePerStateType checks that two templates on one state type get one table.
+
+#+name: TestOneTablePerStateType
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestOneTablePerStateType(t *testing.T) {
+	out, err := livegen(t, "templ cell(lv live.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n\ntempl view(lv live.Ctx, v *C) {\n\t<i phx-click={ v.Dec }>-</i>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(out, "DispatchTable() live.DispatchTable"); got != 1 {
+		t.Fatalf("livegen wrote %d tables for C, want one:\n%s", got, out)
+	}
+}
+#+end_src
+
+TestAnotherFileOwnsTheTable checks that the first file's template writes the shared table.
+
+#+name: TestAnotherFileOwnsTheTable
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestAnotherFileOwnsTheTable(t *testing.T) {
+	dir := t.TempDir()
+	first := "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl first(lv live.Ctx, c *C) {\n\t<b phx-click={ c.Inc }>+</b>\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.templ"), []byte(first), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := livegenIn(t, dir, "templ p(lv live.Ctx, c *C) {\n\t<i phx-click={ c.Dec }>-</i>\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "DispatchTable()") {
+		t.Fatalf("livegen wrote a table into p_live.go, want it in a_live.go:\n%s", out)
+	}
+	if err := generator.Generate(filepath.Join(dir, "a.templ")); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := os.ReadFile(filepath.Join(dir, "a_live.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(owner), `"C:Dec"`) {
+		t.Fatalf("a_live.go lacks the entry of p:\n%s", owner)
 	}
 }
 #+end_src

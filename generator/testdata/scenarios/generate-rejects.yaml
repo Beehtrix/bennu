@@ -115,6 +115,18 @@
   rejects: |-
     used twice
 - name: |-
+    one event, two handlers in two templates
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }
+  rejects: |-
+    has another handler
+- name: |-
+    one id, two states in two templates
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }
+  rejects: |-
+    names another state
+- name: |-
     a component call without a state
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }
