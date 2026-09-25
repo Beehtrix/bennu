@@ -10,8 +10,8 @@ import (
 	"github.com/bilus/live-templ/generator"
 )
 
-// TestGeneratePathWalksADirectory checks which directories the walk enters and which it skips.
-func TestGeneratePathWalksADirectory(t *testing.T) {
+// TestGenerateWalksADirectory checks which directories the walk enters and which it skips.
+func TestGenerateWalksADirectory(t *testing.T) {
 	dir := t.TempDir()
 	template := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl p(lv live.Ctx) {\n\t<h1>hi</h1>\n}\n"
 	for _, sub := range []string{"", "sub", "testdata", ".hidden", "node_modules"} {
@@ -22,7 +22,7 @@ func TestGeneratePathWalksADirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := generator.GeneratePath(dir); err != nil {
+	if err := generator.Generate(dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"", "sub"} {

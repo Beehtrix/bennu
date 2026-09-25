@@ -17,7 +17,7 @@ func main() {
 		paths = []string{"."}
 	}
 	for _, path := range paths {
-		if err := generator.GeneratePath(path); err != nil {
+		if err := generator.Generate(path); err != nil {
 			log.Fatalf("livegen: %v", err)
 		}
 	}

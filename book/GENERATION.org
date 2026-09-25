@@ -98,24 +98,25 @@ func main() {
 		paths = []string{"."}
 	}
 	for _, path := range paths {
-		if err := generator.GeneratePath(path); err != nil {
+		if err := generator.Generate(path); err != nil {
 			log.Fatalf("livegen: %v", err)
 		}
 	}
 }
 #+end_src
 
-=GeneratePath=, from the next section, tells a file from a directory and
-walks the directory.
+=Generate=, from the next section, tells a file from a directory and walks
+the directory.
 
 ** Generating static and dynamic code
 :PROPERTIES:
 :CUSTOM_ID: generating-code
 :END:
 
-=Generate=, called from =main=, parses the file once, applies the transforms
-from [[#transforms][Template transforms]], and hands the AST to both generators. templ's goes first: if templ rejects a template, livegen has no
-business walking it.
+=generateFile= does the work for one template file. It parses the file once,
+applies the transforms from [[#transforms][Template transforms]], and hands
+the AST to both generators. templ's goes first: if templ rejects a template,
+livegen has no business walking it. An error names the file.
 
 #+name: generator-imports
 #+begin_src go :tangle generator/generator.go :exports none
@@ -158,8 +159,13 @@ example.
 
 #+name: livegen-generate
 #+begin_src go :tangle generator/generator.go
-// Generate writes the generated Go files in the same directory as the template.
-func Generate(templatePath string) error {
+// generateFile writes the Go files beside one template, and names it in an error.
+func generateFile(templatePath string) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", templatePath, err)
+		}
+	}()
 	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
 	if err != nil {
 		return err
@@ -188,10 +194,10 @@ func Generate(templatePath string) error {
 }
 #+end_src
 
-=Generate= scans the package first, since a transform may need a Go
+=generateFile= scans the package first, since a transform may need a Go
 declaration: the sugar transform reads a handler's parameter names from the
 scan. =parseTemplate= parses a template and applies every transform to it
-with that scan. =Generate= calls =parseTemplate=, and so does
+with that scan. =generateFile= calls =parseTemplate=, and so does
 =packageTemplates=, the parse of the package's templates for inlining, so
 both read the transformed tree.
 
@@ -220,14 +226,14 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-=GeneratePath= is the CLI's entry: for a directory it walks the tree and
-calls =Generate= on every =.templ= file, and skips the directories listed in
-[[#cli][The CLI]]. An error names the file.
+=Generate= is the package's entry, for the CLI and the tests. It calls
+=generateFile= for a file, and for a directory on every =.templ= file in the
+tree, except in the directories listed in [[#cli][The CLI]].
 
 #+name: generate-path
 #+begin_src go :tangle generator/generator.go
-// GeneratePath generates for a .templ file, or for every one under a directory.
-func GeneratePath(path string) error {
+// Generate generates for a .templ file, or for every one under a directory.
+func Generate(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -249,14 +255,6 @@ func GeneratePath(path string) error {
 	})
 }
 
-// generateFile generates for one template and names it in an error.
-func generateFile(path string) error {
-	if err := Generate(path); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
 // skipped reports whether the walk leaves the directory out.
 func skipped(name string) bool {
 	return name == "testdata" || name == "vendor" || name == "node_modules" ||
@@ -276,11 +274,11 @@ import (
 )
 #+end_src
 
-TestGeneratePathWalksADirectory checks which directories the walk enters and which it skips.
+TestGenerateWalksADirectory checks which directories the walk enters and which it skips.
 
-#+name: TestGeneratePathWalksADirectory
+#+name: TestGenerateWalksADirectory
 #+begin_src go :tangle generator/walk_test.go :comments org
-func TestGeneratePathWalksADirectory(t *testing.T) {
+func TestGenerateWalksADirectory(t *testing.T) {
 	dir := t.TempDir()
 	template := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl p(lv live.Ctx) {\n\t<h1>hi</h1>\n}\n"
 	for _, sub := range []string{"", "sub", "testdata", ".hidden", "node_modules"} {
@@ -291,7 +289,7 @@ func TestGeneratePathWalksADirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := generator.GeneratePath(dir); err != nil {
+	if err := generator.Generate(dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"", "sub"} {

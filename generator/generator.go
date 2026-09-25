@@ -20,8 +20,13 @@ import (
 	"github.com/bilus/live-templ/transform"
 )
 
-// Generate writes the generated Go files in the same directory as the template.
-func Generate(templatePath string) error {
+// generateFile writes the Go files beside one template, and names it in an error.
+func generateFile(templatePath string) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s: %w", templatePath, err)
+		}
+	}()
 	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
 	if err != nil {
 		return err
@@ -66,8 +71,8 @@ func outputName(templatePath, suffix string) string {
 	return strings.TrimSuffix(templatePath, filepath.Ext(templatePath)) + suffix
 }
 
-// GeneratePath generates for a .templ file, or for every one under a directory.
-func GeneratePath(path string) error {
+// Generate generates for a .templ file, or for every one under a directory.
+func Generate(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -87,14 +92,6 @@ func GeneratePath(path string) error {
 		}
 		return generateFile(p)
 	})
-}
-
-// generateFile generates for one template and names it in an error.
-func generateFile(path string) error {
-	if err := Generate(path); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
 }
 
 // skipped reports whether the walk leaves the directory out.
