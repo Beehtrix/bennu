@@ -76,6 +76,26 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
+// classSlot renders a class attribute's value: its values' class names,
+// joined by templ's rules.
+type classSlot struct{ excerpt }
+
+func newClassSlot(f excerpt) classSlot { return classSlot{f} }
+
+func (s classSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+
+// styleSlot renders a class attribute's CSS components as style elements.
+type styleSlot struct {
+	excerpt
+	lv string // the template's lv, the context of the render
+}
+
+func newStyleSlot(lv string, classes excerpt) styleSlot {
+	return styleSlot{excerpt: classes, lv: lv}
+}
+
+func (s styleSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
 

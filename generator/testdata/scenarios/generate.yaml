@@ -103,9 +103,9 @@
 - name: |-
     an attribute expression opens a slot inside the quotes
   template: |-
-    templ p(lv live.Ctx, s string) { <p class={ s }>x</p> }
+    templ p(lv live.Ctx, s string) { <p title={ s }>x</p> }
   want: |-
-    tree.New([]string{"<p class=\"", "\">x</p>"})
+    tree.New([]string{"<p title=\"", "\">x</p>"})
 - name: |-
     a URL attribute goes through the sanitizer
   template: |-
@@ -124,6 +124,30 @@
     templ p(lv live.Ctx) { <input checked/> }
   want: |-
     "<input checked>"
+- name: |-
+    a class joins its values by templ's rules
+  template: |-
+    templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
+  want: |-
+    tree.Text(live.Classes("a", templ.KV("b", b.On)))
+- name: |-
+    a class expression opens a style slot before the element
+  template: |-
+    templ p(lv live.Ctx) { <p class={ card() }>x</p> }
+  want: |-
+    tree.New([]string{"", "<p class=\"", "\">x</p>"})
+- name: |-
+    the style slot renders the CSS components
+  template: |-
+    templ p(lv live.Ctx) { <p class={ card() }>x</p> }
+  want: |-
+    t_qd1.Set(0, live.CSS(lv, card()))
+- name: |-
+    a class value from templ imports templ
+  template: |-
+    templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }
+  want: |-
+    "github.com/a-h/templ"
 - name: |-
     a component call nests the callee's tree
   template: |-

@@ -61,35 +61,53 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //line slots_qudy.go:35
 }
 
-func (s componentSlot) set(g *liveGenerator, tree string, i int) {
+func (s classSlot) write(g *liveGenerator) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line slots_qudy.go:38
+	classes := g.marked(s.excerpt)
+//line slots_qudy.go:39
+	qudyOut(`tree.Text(live.Classes(%v))`, classes)
+//line slots_qudy.go:40
+}
+
+func (s styleSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:43
+	classes := g.marked(s.excerpt)
+//line slots_qudy.go:44
+	qudyOut(`live.CSS(%v, %v)`, s.lv, classes)
+//line slots_qudy.go:45
+}
+
+func (s componentSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:48
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	child_qd := qudyGensym("child")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:40
+//line slots_qudy.go:50
 	qudyOut(`%v, %v := %v(%v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:40*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:41*/, err_qd /*line slots_qudy.go:42*/, err_qd /*line slots_qudy.go:44*/, tree, i, child_qd)
-//line slots_qudy.go:45
+`, /*line slots_qudy.go:50*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:51*/, err_qd /*line slots_qudy.go:52*/, err_qd /*line slots_qudy.go:54*/, tree, i, child_qd)
+//line slots_qudy.go:55
 }
 
 func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:48
+//line slots_qudy.go:58
 	call := g.marked(s.excerpt)
 	markup_qd := qudyGensym("markup")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:49
+//line slots_qudy.go:59
 	qudyOut(`%v, %v := live.Markup(%v, %v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:49*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:50*/, err_qd /*line slots_qudy.go:51*/, err_qd /*line slots_qudy.go:53*/, tree, i, markup_qd)
-//line slots_qudy.go:54
+`, /*line slots_qudy.go:59*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:60*/, err_qd /*line slots_qudy.go:61*/, err_qd /*line slots_qudy.go:63*/, tree, i, markup_qd)
+//line slots_qudy.go:64
 }

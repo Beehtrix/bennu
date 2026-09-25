@@ -98,8 +98,17 @@ func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {
 		paths = append(paths, formPath)
 	}
+	if templName.MatchString(body) && !slices.Contains(paths, templPath) {
+		paths = append(paths, templPath)
+	}
 	return paths, nil
 }
+
+// templPath is the import path of templ's runtime.
+const templPath = "github.com/a-h/templ"
+
+// templName matches a use of templ's package name.
+var templName = regexp.MustCompile(`\btempl\.`)
 
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {

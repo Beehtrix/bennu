@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -12,9 +13,12 @@ import (
 var _ = livegen_attrs
 
 func attrsPageTree(lv live.Ctx, class string, href string, checked bool) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/attrs.templ:8:13*/class/*line e2e/support/attrs_live.go:16:108*/))
-	t_qd1.Set(1, tree.Text(live.URL(/*line e2e/support/attrs.templ:8:28*/href/*line e2e/support/attrs_live.go:17:116*/)))
-	t_qd1.Set(2, tree.If(/*line e2e/support/attrs.templ:9:20*/checked/*line e2e/support/attrs_live.go:18:108*/, " checked"))
+	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>"})
+	t_qd1.Set(0, live.CSS(lv/*line e2e/support/attrs.templ:12:13*/, class/*line e2e/support/attrs_live.go:17:112*/))
+	t_qd1.Set(1, tree.Text(live.Classes(/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:18:122*/)))
+	t_qd1.Set(2, tree.Text(live.URL(/*line e2e/support/attrs.templ:12:28*/href/*line e2e/support/attrs_live.go:19:117*/)))
+	t_qd1.Set(3, tree.If(/*line e2e/support/attrs.templ:13:20*/checked/*line e2e/support/attrs_live.go:20:109*/, " checked"))
+	t_qd1.Set(4, live.CSS(lv/*line e2e/support/attrs.templ:14:13*/, "cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:21:146*/))
+	t_qd1.Set(5, tree.Text(live.Classes(/*line e2e/support/attrs.templ:14:13*/"cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:22:156*/)))
 	return t_qd1, nil
 }

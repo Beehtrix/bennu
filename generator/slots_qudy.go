@@ -34,6 +34,16 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 	//`tree.If(~cond, ~"attr)\
 }
 
+func (s classSlot) write(g *liveGenerator) {
+	classes := g.marked(s.excerpt)
+	//`tree.Text(live.Classes(~classes))\
+}
+
+func (s styleSlot) write(g *liveGenerator) {
+	classes := g.marked(s.excerpt)
+	//`live.CSS(~{s.lv}, ~classes)\
+}
+
 func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)

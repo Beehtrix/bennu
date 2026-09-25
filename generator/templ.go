@@ -117,6 +117,7 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		}
 		switch n := n.(type) {
 		case *parser.Element:
+			mp.openStyleSlots(n)
 			mp.append("<" + n.Name)
 			el, err := mp.parseSourceElement(n)
 			if err != nil {
@@ -231,6 +232,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
+			case key == "class":
+				mp.openAttrSlot(key, newClassSlot(f))
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
@@ -255,6 +258,15 @@ func (mp *markupParser) openAttrSlot(key string, s slot) {
 	mp.append(" " + key + `="`)
 	mp.openSlot(s)
 	mp.append(`"`)
+}
+
+// openStyleSlots opens a style slot for each class attribute with an expression.
+func (mp *markupParser) openStyleSlots(e *parser.Element) {
+	for _, a := range e.Attributes {
+		if a, ok := a.(*parser.ExpressionAttribute); ok && a.Key.String() == "class" {
+			mp.openSlot(newStyleSlot(mp.lv, excerptOf(a.Expression)))
+		}
+	}
 }
 
 // isScriptAttribute reports whether templ renders the attribute's
