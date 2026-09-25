@@ -1,0 +1,92 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a field
+  expr: |-
+    b.Left
+  name: |-
+    b
+  rest: |-
+    .Left
+  ptr: |-
+    false
+- description: |-
+    the address of a nested field
+  expr: |-
+    &b.LP.Inner
+  name: |-
+    b
+  rest: |-
+    .LP.Inner
+  ptr: |-
+    true
+- description: |-
+    parentheses around the address
+  expr: |-
+    (&b.Left)
+  name: |-
+    b
+  rest: |-
+    .Left
+  ptr: |-
+    true
+- description: |-
+    a method call
+  expr: |-
+    b.Cell()
+  name: |-
+    b
+  rest: |-
+    .Cell()
+  ptr: |-
+    false
+- description: |-
+    spaces in the arguments
+  expr: |-
+    b.Item( 3 )
+  name: |-
+    b
+  rest: |-
+    .Item(3)
+  ptr: |-
+    false
+- description: |-
+    an element of a slice
+  expr: |-
+    &b.Items[0]
+  name: |-
+    b
+  rest: |-
+    .Items[0]
+  ptr: |-
+    true
+- description: |-
+    the name alone
+  expr: |-
+    b
+  name: |-
+    b
+  rest: |-
+
+  ptr: |-
+    false
+- description: |-
+    a function call
+  expr: |-
+    pick(b)
+  name: |-
+    pick
+  rest: |-
+    (b)
+  ptr: |-
+    false
+- description: |-
+    parentheses in the chain
+  expr: |-
+    (b).Left
+  name: |-
+
+  rest: |-
+    (b).Left
+  ptr: |-
+    false

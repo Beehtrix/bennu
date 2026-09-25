@@ -85,18 +85,6 @@
   rejects: |-
     not supported yet
 - name: |-
-    an unreadable callee without an id
-  template: |-
-    templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
-  rejects: |-
-    name the component with lv.WithID
-- name: |-
-    two components of one type without an id
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }
-  rejects: |-
-    two components of C
-- name: |-
     a state from another parameter
   template: |-
     templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }

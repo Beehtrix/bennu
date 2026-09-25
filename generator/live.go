@@ -192,23 +192,15 @@ func placeDirectives(src []byte, livePath string) []byte {
 	return []byte(text)
 }
 
-// targetName returns the id, the key or the state's type naming a call's component.
-func (g *liveGenerator) targetName(c componentSlot) (string, error) {
+// targetName returns the id or the key naming a call's component.
+func targetName(c componentSlot) (string, error) {
 	if c.key != "" {
 		return c.key, nil
 	}
-	if !c.id.IsEmpty() {
-		return c.id.String(), nil
+	if c.id.IsEmpty() {
+		return "", fmt.Errorf("@%s: the call has no id", c.callee)
 	}
-	callee, ok := g.inliner.templates.lookup(c.callee)
-	if !ok {
-		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
-	}
-	state, err := callee.stateParam()
-	if err != nil {
-		return "", fmt.Errorf("@%s: %w", c.callee, err)
-	}
-	return state.Type.Name, nil
+	return c.id.String(), nil
 }
 
 // tableEntry is one entry of a state type's dispatch table, from one template.
@@ -337,11 +329,11 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		}
 		names := make([]string, len(calls))
 		for i, c := range calls {
-			if names[i], err = g.targetName(c); err != nil {
+			if names[i], err = targetName(c); err != nil {
 				return nil, fmt.Errorf("template %s: %w", t.name, err)
 			}
 			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components of %s, tell them apart with lv.WithID", t.name, c.callee, names[i])
+				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.name, c.callee, names[i])
 			}
 		}
 		for i, c := range calls {

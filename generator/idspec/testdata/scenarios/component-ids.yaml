@@ -155,7 +155,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div> }
   events: |-
-
+    Cell()/C:Inc
   routes: |-
     Left
   rejects: |-
@@ -165,7 +165,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(&b.Items[0])</div> }
   events: |-
-
+    Items[0]/C:Inc
   routes: |-
     Items.0
   rejects: |-
@@ -185,7 +185,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(b.M["k"])</div> }
   events: |-
-
+    M["k"]/C:Inc
   routes: |-
     M.k
   rejects: |-
@@ -205,7 +205,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(b)</div></main> }
   events: |-
-
+    B:Save, @summary/B:Save
   routes: |-
     b, b
   rejects: |-
@@ -295,7 +295,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Left)</div> }
   events: |-
-
+    Left/C:Inc, Left~2/C:Inc
   routes: |-
     Left, Left
   rejects: |-
@@ -315,7 +315,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Left)</div> }
   events: |-
-
+    Left/C:Inc, Left~2/C:Inc
   routes: |-
     Left, Left
   rejects: |-
@@ -345,7 +345,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(b.Cell())</div> }
   events: |-
-
+    Left/C:Inc, Cell()/C:Inc
   routes: |-
     Left, Left
   rejects: |-
@@ -355,7 +355,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@cell(b.Other())</div> }
   events: |-
-
+    Cell()/C:Inc, Other()/C:Inc
   routes: |-
     Left, Right
   rejects: |-
@@ -365,7 +365,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@dee(b.Dee())</div> }
   events: |-
-
+    Cell()/C:Inc, Dee()/D:Dec
   routes: |-
     Left, Down
   rejects: |-
@@ -375,7 +375,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div><div>@cell(b.Cell())</div> }
   events: |-
-
+    C/C:Inc, Cell()/C:Inc
   routes: |-
     C, Left
   rejects: |-
@@ -405,7 +405,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@mid(b.Pairs())</div><div>@cell(&b.Inner)</div> }
   events: |-
-
+    Pairs()/Inner/C:Inc, Inner/C:Inc
   routes: |-
     LP.Inner, Base.Inner
   rejects: |-
@@ -415,7 +415,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div> }
   events: |-
-
+    Pairs()/InnerPtr()/C:Inc
   routes: |-
     LP.Inner
   rejects: |-
@@ -425,7 +425,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }
   events: |-
-
+    Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc
   routes: |-
     LP.Inner, Left
   rejects: |-
@@ -435,7 +435,7 @@
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }
   events: |-
-
+    LP/InnerPtr()/C:Inc, Cell()/C:Inc
   routes: |-
     LP.Inner, Left
   rejects: |-

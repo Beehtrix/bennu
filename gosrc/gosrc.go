@@ -6,6 +6,7 @@ package gosrc
 
 import (
 	"fmt"
+	"go/printer"
 	"go/token"
 	"go/types"
 	"os"
@@ -370,6 +371,60 @@ func ReplaceIdent(expr, name, with string) (string, error) {
 	}
 	out.WriteString(expr[last:])
 	return out.String(), nil
+}
+
+// Primary holds a primary expression's leading name, the text after it, and any &.
+type Primary struct {
+	Name string // the leading operand's name, empty for another operand
+	Rest string // the formatted text after the name, like .Cell()
+	Ptr  bool   // the expression takes the address, like &b.Left
+}
+
+func newPrimary(name, rest string, ptr bool) Primary {
+	return Primary{Name: name, Rest: rest, Ptr: ptr}
+}
+
+// ParsePrimary parses a primary expression written as text, with an optional & and parentheses.
+func ParsePrimary(expr string) (Primary, error) {
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
+	if err != nil {
+		return Primary{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	x, ptr := goast.Unparen(parsed), false
+	if u, ok := x.(*goast.UnaryExpr); ok && u.Op == token.AND {
+		x, ptr = goast.Unparen(u.X), true
+	}
+	var text strings.Builder
+	if err := printer.Fprint(&text, fset, x); err != nil {
+		return Primary{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	name := leadingName(x)
+	return newPrimary(name, strings.TrimPrefix(text.String(), name), ptr), nil
+}
+
+// leadingName returns the name of a primary expression's leading operand, or nothing.
+func leadingName(x goast.Expr) string {
+	for {
+		switch e := x.(type) {
+		case *goast.Ident:
+			return e.Name
+		case *goast.SelectorExpr:
+			x = e.X
+		case *goast.CallExpr:
+			x = e.Fun
+		case *goast.IndexExpr:
+			x = e.X
+		case *goast.IndexListExpr:
+			x = e.X
+		case *goast.SliceExpr:
+			x = e.X
+		case *goast.TypeAssertExpr:
+			x = e.X
+		default:
+			return ""
+		}
+	}
 }
 
 // UsesIdent reports whether a Go expression written as text uses an identifier.

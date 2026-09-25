@@ -210,3 +210,4 @@
   - Exhaustive tests for id generation (failing).
 - Multiple .templ files can share one state type.
 - The id table's small gaps pass: parentheses, expression ids, children, other parameters.
+- *Every generated component call gets its own id, and naming by type is gone.*

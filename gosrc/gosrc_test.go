@@ -261,6 +261,24 @@ func TestReplaceIdentRejects(t *testing.T) {
 	}
 }
 
+func TestParsePrimary(t *testing.T) {
+	type testCase struct{ Description, Expr, Name, Rest, Ptr string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-primary.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			p, err := gosrc.ParsePrimary(c.Expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Name != c.Name || p.Rest != c.Rest || strconv.FormatBool(p.Ptr) != c.Ptr {
+				t.Errorf("ParsePrimary(%s) = %+v, want %s, %s, %s", c.Expr, p, c.Name, c.Rest, c.Ptr)
+			}
+		})
+	}
+	if _, err := gosrc.ParsePrimary("&b."); err == nil {
+		t.Fatal("text that is not an expression was accepted")
+	}
+}
+
 func TestUsesIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/uses-ident.yaml") {

@@ -1031,8 +1031,8 @@ of the type =cell= on each side, so the type does not tell them apart, and the
 two calls get the ids =Left= and =Right= from their fields (see
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). The ids reach the two
 buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
-and =DispatchTarget= gets a case per id, so the id selects the field. livegen
-rejects two calls of one type without an id.
+and =DispatchTarget= gets a case per id, so the id selects the field. A
+second call on the same field would get the id =Left~2=.
 
 *** Tests
 

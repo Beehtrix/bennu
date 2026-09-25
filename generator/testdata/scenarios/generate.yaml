@@ -172,18 +172,36 @@
     			return nil
     		},
 - name: |-
-    a component call without an id
+    a method call as the state gets its text as the id
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   want: |-
-    child_qd2, err_qd3 := childTree(lv, b.Cell())
+    child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())
 - name: |-
-    a callee's type named by a call without an id
+    a method call's text names the DispatchTarget case
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   want: |-
-    case "C":
+    case "Cell()":
     		return b.Cell(), true
+- name: |-
+    two method calls of one type get two ids
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }
+  want: |-
+    case "Cell()":
+    		return b.Cell(), true
+    	case "Other()":
+    		return b.Other(), true
+- name: |-
+    one call twice gets a count
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div><div>@child(&b.Left)</div> }
+  want: |-
+    case "Left":
+    		return &b.Left, true
+    	case "Left~2":
+    		return &b.Left, true
 - name: |-
     a nested field's path names the component
   template: |-

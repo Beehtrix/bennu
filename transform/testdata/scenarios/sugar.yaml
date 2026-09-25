@@ -105,13 +105,45 @@
   want: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left.Inner"), &b.Left.Inner)</div><div>@child(lv.WithID("Right.Inner"), &b.Right.Inner)</div> }
 - name: |-
-    a state argument that is not a field gets no id
+    a method call gives its text as the id
   state: |-
 
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
   want: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Cell()"), b.Cell())</div> }
+- name: |-
+    the state itself gives the callee's name
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("@child"), b)</div> }
+- name: |-
+    an argument from elsewhere gives the callee's name
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("@child"), pick(b))</div> }
+- name: |-
+    an element of a slice gives its text
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Items[0])</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Items[0]"), &b.Items[0])</div> }
+- name: |-
+    a repeated id gets a count
+  state: |-
+
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div><div>@child(&b.Left)</div> }
+  want: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left~2"), &b.Left)</div> }
 - name: |-
     a written id gets a # in front
   state: |-

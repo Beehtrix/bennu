@@ -1492,8 +1492,10 @@ file with two templates puts them on one line.
 | a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }~                                                    | ~case "#Left":\n\t\treturn pick(func() *C { return &b.Left }), true~
 | the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | ~func (b *B) DispatchTarget(id string) (any, bool) {\n\tswitch id {\n\tcase "#Left":\n\t\treturn &b.Left, true\n\tcase "#Right":\n\t\treturn &b.Right, true\n\t}\n\treturn nil, false\n}~ |
 | an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | ~"#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID("#Left"))\n\t\t\treturn nil\n\t\t},~                                                   |
-| a component call without an id                         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv, b.Cell())~                                                                                                                                            |
-| a callee's type named by a call without an id          | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~case "C":\n\t\treturn b.Cell(), true~                                                                                                                                                   |
+| a method call as the state gets its text as the id    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())~                                                                                                                                            |
+| a method call's text names the DispatchTarget case     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~case "Cell()":\n\t\treturn b.Cell(), true~                                                                                                                                                   |
+| two method calls of one type get two ids               | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | ~case "Cell()":\n\t\treturn b.Cell(), true\n\tcase "Other()":\n\t\treturn b.Other(), true~ |
+| one call twice gets a count                            | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left)</div><div>@child(&b.Left)</div> }~ | =case "Left":\n\t\treturn &b.Left, true\n\tcase "Left~2":\n\t\treturn &b.Left, true= |
 | a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(&b.Left.Inner)</div> }~                                               | ~case "Left.Inner":\n\t\treturn &b.Left.Inner, true~                                                                                                                                  |
 | a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(&b.Left)</div> }~          | ~case "#Left":\n\t\treturn &b.Right, true\n\tcase "Left":\n\t\treturn &b.Left, true~                                                                                              |
 | two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | ~// DispatchTable maps the event names of cell and view to the functions that\n// bind their values and call their methods.\nfunc (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Inc": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Inc(lv)\n\t\t\treturn nil\n\t\t},\n\t\t"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)~ |
@@ -1561,8 +1563,6 @@ livegen rejects each template of the next table with a message that contains
 | the style attribute                      | ~templ p(lv live.Ctx, s string) { <b style={ s }>x</b> }~                                                                                  | not supported yet                |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
-| an unreadable callee without an id       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                                            | name the component with lv.WithID |
-| two components of one type without an id | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | two components of C               |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
@@ -2473,16 +2473,16 @@ func componentSlots(slots []slot) []componentSlot {
 The parser reads the call, its arguments by position through
 =parseComponentCallArgs=. The first argument is the template's =lv=, alone or
 with =WithID= and an id, a literal or an expression. The sugar transform has
-put a =#= in front of a written id, and has given a call on a field the
-field's path as its id, so a written id never equals the id of a field (see
+put a =#= in front of a written id, and has given every call with =lv= alone
+an id from its state argument, so a written id never equals a derived one
+(see
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). livegen writes a literal
 id into the generated code and checks that the id is unique within the
 template. An id from an expression gets its value at run time, so
 =DispatchTarget= compares the walk's segment with the expression, and the
-page's table gets no inlined entries for the component. A call without an id,
-one whose state argument is not a field, is named by its callee's state type,
-which livegen reads from the callee's template. The second argument is the
-state, copied into the generated code as written. The dispatch methods see
+page's table gets no inlined entries for the component. Every call has an id
+by then, so livegen never names a component after its type. The second
+argument is the state, copied into the generated code as written. The dispatch methods see
 only the template's state parameter, so livegen rejects a state argument that
 uses any other parameter. livegen also rejects a template from another
 package, and a call with children unless the callee is a template of the
@@ -2641,27 +2641,19 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 #+end_src
 
 =targetName= names a call's component for the dispatch walk: the call's literal
-id, or the type of the callee's state.
+id, or its key expression.
 
 #+name: livegen-target-name
 #+begin_src go :tangle generator/live.go
-// targetName returns the id, the key or the state's type naming a call's component.
-func (g *liveGenerator) targetName(c componentSlot) (string, error) {
+// targetName returns the id or the key naming a call's component.
+func targetName(c componentSlot) (string, error) {
 	if c.key != "" {
 		return c.key, nil
 	}
-	if !c.id.IsEmpty() {
-		return c.id.String(), nil
+	if c.id.IsEmpty() {
+		return "", fmt.Errorf("@%s: the call has no id", c.callee)
 	}
-	callee, ok := g.inliner.templates.lookup(c.callee)
-	if !ok {
-		return "", fmt.Errorf("@%s: livegen cannot read %s, so name the component with lv.WithID", c.callee, c.callee)
-	}
-	state, err := callee.stateParam()
-	if err != nil {
-		return "", fmt.Errorf("@%s: %w", c.callee, err)
-	}
-	return state.Type.Name, nil
+	return c.id.String(), nil
 }
 #+end_src
 
@@ -2676,8 +2668,8 @@ What if two calls render the same template? The board renders the cell twice,
 so the type does not tell the two components apart, and each call gets its
 own id from its field, =Left= and =Right=. The event names differ,
 =Left/cell:Inc= and =Right/cell:Inc=, and a click on the right cell reaches
-the right cell's handler. livegen rejects two calls of one type without an
-id.
+the right cell's handler. A second call on the same field would get the id
+=Left~2=, so two calls never share an id.
 
 #+name: board-templ
 #+begin_src go :tangle e2e/support/board.templ
@@ -3801,11 +3793,11 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		}
 		names := make([]string, len(calls))
 		for i, c := range calls {
-			if names[i], err = g.targetName(c); err != nil {
+			if names[i], err = targetName(c); err != nil {
 				return nil, fmt.Errorf("template %s: %w", t.name, err)
 			}
 			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components of %s, tell them apart with lv.WithID", t.name, c.callee, names[i])
+				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.name, c.callee, names[i])
 			}
 		}
 		for i, c := range calls {
@@ -3947,12 +3939,12 @@ error containing the row's rejection text.
 | promoted field                                     | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div> }~                                                                       | ~Inner/C:Inc~                            | ~Base.Inner~                             |         |
 | promoted field by its full path                    | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Base.Inner)</div> }~                                                                  | ~Base.Inner/C:Inc~                       | ~Base.Inner~                             |         |
 | field named like its type                          | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div> }~                                                                           | ~C/C:Inc~                                | ~C~                                      |         |
-| method call                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div> }~                                                                       |                                          | ~Left~                                   |         |
-| slice element                                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Items[0])</div> }~                                                                    |                                          | ~Items.0~                                |         |
+| method call                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div> }~                                                                       | ~Cell()/C:Inc~ | ~Left~                                   |         |
+| slice element                                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Items[0])</div> }~                                                                    | ~Items[0]/C:Inc~ | ~Items.0~                                |         |
 | field in parentheses                               | ~templ page(lv live.Ctx, b *B) { <div>@cell(&(b.Left))</div> }~                                                                      | ~Left/C:Inc~                             | ~Left~                                   |         |
-| map element                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.M["k"])</div> }~                                                                       |                                          | ~M.k~                                    |         |
+| map element                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.M["k"])</div> }~                                                                       | ~M["k"]/C:Inc~ | ~M.k~                                    |         |
 | state from another template parameter              | ~templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(extra)</div> }~                                                                |                                          |                                          | extra   |
-| the page's own state                               | ~templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(b)</div></main> }~                                         |                                          | ~b, b~                                   |         |
+| the page's own state                               | ~templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(b)</div></main> }~                                         | ~B:Save, @summary/B:Save~ | ~b, b~                                   |         |
 | an empty id                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         |                                          |                                          | empty   |
 | an id with a slash                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }~                                                      |                                          |                                          | slash   |
 | an id with a colon                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }~                                                      |                                          |                                          | colon   |
@@ -3961,21 +3953,21 @@ error containing the row's rejection text.
 | two fields                                         | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |
 | two fields with the same last name                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.LP.Inner)</div><div>@cell(&b.RP.Inner)</div> }~                                       | ~LP.Inner/C:Inc, RP.Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |
 | one field, promoted and by its full path           | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Inner)</div><div>@cell(&b.Base.Inner)</div> }~                                        | ~Inner/C:Inc, Base.Inner/C:Inc~          | ~Base.Inner, Base.Inner~                 |         |
-| one field, two callees                             | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Left)</div> }~                                               |                                          | ~Left, Left~                             |         |
+| one field, two callees                             | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Left)</div> }~                                               | =Left/C:Inc, Left~2/C:Inc= | ~Left, Left~                             |         |
 | two callees on one state type                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@view(&b.Right)</div> }~                                              | ~Left/C:Inc, Right/C:Inc~                | ~Left, Right~                            |         |
-| one call twice                                     | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Left)</div> }~                                               |                                          | ~Left, Left~                             |         |
+| one call twice                                     | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(&b.Left)</div> }~                                               | =Left/C:Inc, Left~2/C:Inc= | ~Left, Left~                             |         |
 | an id written by hand equal to a field             | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(&b.Left)</div> }~                           | ~#Left/C:Inc, Left/C:Inc~                | ~Right, Left~                            |         |
 | an id written by hand equal to a field path        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(&b.LP.Inner)</div> }~                   | ~#LP.Inner/C:Inc, LP.Inner/C:Inc~        | ~Right, LP.Inner~                        |         |
-| one state by field and by method                   | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(b.Cell())</div> }~                                              |                                          | ~Left, Left~                             |         |
-| two by method, one type                            | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@cell(b.Other())</div> }~                                            |                                          | ~Left, Right~                            |         |
-| two by method, two types                           | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@dee(b.Dee())</div> }~                                               |                                          | ~Left, Down~                             |         |
-| a field named like a sibling's type                | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div><div>@cell(b.Cell())</div> }~                                                 |                                          | ~C, Left~                                |         |
+| one state by field and by method                   | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.Left)</div><div>@cell(b.Cell())</div> }~                                              | ~Left/C:Inc, Cell()/C:Inc~ | ~Left, Left~                             |         |
+| two by method, one type                            | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@cell(b.Other())</div> }~                                            | ~Cell()/C:Inc, Other()/C:Inc~ | ~Left, Right~                            |         |
+| two by method, two types                           | ~templ page(lv live.Ctx, b *B) { <div>@cell(b.Cell())</div><div>@dee(b.Dee())</div> }~                                               | ~Cell()/C:Inc, Dee()/D:Dec~ | ~Left, Down~                             |         |
+| a field named like a sibling's type                | ~templ page(lv live.Ctx, b *B) { <div>@cell(&b.C)</div><div>@cell(b.Cell())</div> }~                                                 | ~C/C:Inc, Cell()/C:Inc~ | ~C, Left~                                |         |
 | two parents, one child field                       | ~templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@mid(&b.RP)</div> }~                                                     | ~LP/Inner/C:Inc, RP/Inner/C:Inc~         | ~LP.Inner, RP.Inner~                     |         |
 | a parent and a direct path to its child            | ~templ page(lv live.Ctx, b *B) { <div>@mid(&b.LP)</div><div>@cell(&b.LP.Inner)</div> }~                                              | ~LP/Inner/C:Inc, LP.Inner/C:Inc~         | ~LP.Inner, LP.Inner~                     |         |
-| parent by method, sibling with the child's id      | ~templ page(lv live.Ctx, b *B) { <div>@mid(b.Pairs())</div><div>@cell(&b.Inner)</div> }~                                             |                                          | ~LP.Inner, Base.Inner~                   |         |
-| parent and child by method                         | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div> }~                                                                      |                                          | ~LP.Inner~                               |         |
-| parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }~                                            |                                          | ~LP.Inner, Left~                         |         |
-| parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }~                                                |                                          | ~LP.Inner, Left~                         |         |
+| parent by method, sibling with the child's id      | ~templ page(lv live.Ctx, b *B) { <div>@mid(b.Pairs())</div><div>@cell(&b.Inner)</div> }~                                             | ~Pairs()/Inner/C:Inc, Inner/C:Inc~ | ~LP.Inner, Base.Inner~                   |         |
+| parent and child by method                         | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div> }~                                                                      | ~Pairs()/InnerPtr()/C:Inc~ | ~LP.Inner~                               |         |
+| parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(b.Pairs())</div><div>@cell(b.Cell())</div> }~                                            | ~Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |
+| parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(&b.LP)</div><div>@cell(b.Cell())</div> }~                                                | ~LP/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |
 | inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |
 | an if around a call                                | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t}\n}~                                                 | ~Left/C:Inc~                             | ~Left~                                   |         |
 | an if and an else on one field                     | ~templ page(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<div>@cell(&b.Left)</div>\n\t} else {\n\t\t<div>@view(&b.Left)</div>\n\t}\n}~      |                                          | ~Left, Left~                             |         |
@@ -4219,6 +4211,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -4375,11 +4368,11 @@ func repeated(names []string) (string, bool) {
 	return "", false
 }
 
-// eventsIn returns the event names in the markup, in order.
+// eventsIn returns the unescaped event names in the markup, in order.
 func eventsIn(markup string) []string {
 	names := []string{}
 	for _, m := range eventName.FindAllStringSubmatch(markup, -1) {
-		names = append(names, m[1])
+		names = append(names, html.UnescapeString(m[1]))
 	}
 	return names
 }

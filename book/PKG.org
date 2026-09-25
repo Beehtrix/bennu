@@ -20,6 +20,7 @@ package gosrc
 
 import (
 	"fmt"
+	"go/printer"
 	"go/token"
 	"go/types"
 	"os"
@@ -926,6 +927,119 @@ func TestReplaceIdentRejects(t *testing.T) {
 				t.Fatalf("ReplaceIdent answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
+	}
+}
+#+end_src
+
+A component's id comes from the text of its state argument after the state
+parameter. =ParsePrimary= reads a primary expression, an operand followed by
+selectors, calls and indexes, into the leading operand's name and the text
+after it, formatted by gofmt. It drops the parentheses around the expression
+and the =&= of an address, and records the =&= in =Ptr=.
+
+Primary holds a primary expression's leading name, the text after it, and any &.
+
+#+name: gosrc-primary
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+type Primary struct {
+	Name string // the leading operand's name, empty for another operand
+	Rest string // the formatted text after the name, like .Cell()
+	Ptr  bool   // the expression takes the address, like &b.Left
+}
+
+func newPrimary(name, rest string, ptr bool) Primary {
+	return Primary{Name: name, Rest: rest, Ptr: ptr}
+}
+#+end_src
+
+ParsePrimary parses a primary expression written as text, with an optional & and parentheses.
+
+#+name: gosrc-parse-primary
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParsePrimary(expr string) (Primary, error) {
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
+	if err != nil {
+		return Primary{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	x, ptr := goast.Unparen(parsed), false
+	if u, ok := x.(*goast.UnaryExpr); ok && u.Op == token.AND {
+		x, ptr = goast.Unparen(u.X), true
+	}
+	var text strings.Builder
+	if err := printer.Fprint(&text, fset, x); err != nil {
+		return Primary{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	name := leadingName(x)
+	return newPrimary(name, strings.TrimPrefix(text.String(), name), ptr), nil
+}
+#+end_src
+
+=leadingName= walks from a selector to its operand, from a call to its
+function, and from an index, a slice or a type assertion to its operand,
+until it reaches a name. Any other operand, such as a parenthesized one, has
+no name.
+
+#+begin_src go :tangle gosrc/gosrc.go
+// leadingName returns the name of a primary expression's leading operand, or nothing.
+func leadingName(x goast.Expr) string {
+	for {
+		switch e := x.(type) {
+		case *goast.Ident:
+			return e.Name
+		case *goast.SelectorExpr:
+			x = e.X
+		case *goast.CallExpr:
+			x = e.Fun
+		case *goast.IndexExpr:
+			x = e.X
+		case *goast.IndexListExpr:
+			x = e.X
+		case *goast.SliceExpr:
+			x = e.X
+		case *goast.TypeAssertExpr:
+			x = e.X
+		default:
+			return ""
+		}
+	}
+}
+#+end_src
+
+Each row of the next table parses a primary expression.
+
+#+name: gosrc-parse-primary-scenarios
+#+header: :tangle gosrc/testdata/scenarios/parse-primary.yaml
+#+caption: =TestParsePrimary=
+| description                     | expr          | name   | rest        | ptr     |
+|---------------------------------+---------------+--------+-------------+---------|
+| a field                         | ~b.Left~      | ~b~    | ~.Left~     | ~false~ |
+| the address of a nested field   | ~&b.LP.Inner~ | ~b~    | ~.LP.Inner~ | ~true~  |
+| parentheses around the address  | ~(&b.Left)~   | ~b~    | ~.Left~     | ~true~  |
+| a method call                   | ~b.Cell()~    | ~b~    | ~.Cell()~   | ~false~ |
+| spaces in the arguments         | ~b.Item( 3 )~ | ~b~    | ~.Item(3)~  | ~false~ |
+| an element of a slice           | ~&b.Items[0]~ | ~b~    | ~.Items[0]~ | ~true~  |
+| the name alone                  | ~b~           | ~b~    |             | ~false~ |
+| a function call                 | ~pick(b)~     | ~pick~ | ~(b)~       | ~false~ |
+| parentheses in the chain        | ~(b).Left~    |        | ~(b).Left~  | ~false~ |
+
+#+name: TestParsePrimary
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestParsePrimary(t *testing.T) {
+	type testCase struct{ Description, Expr, Name, Rest, Ptr string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-primary.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			p, err := gosrc.ParsePrimary(c.Expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Name != c.Name || p.Rest != c.Rest || strconv.FormatBool(p.Ptr) != c.Ptr {
+				t.Errorf("ParsePrimary(%s) = %+v, want %s, %s, %s", c.Expr, p, c.Name, c.Rest, c.Ptr)
+			}
+		})
+	}
+	if _, err := gosrc.ParsePrimary("&b."); err == nil {
+		t.Fatal("text that is not an expression was accepted")
 	}
 }
 #+end_src

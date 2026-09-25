@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -148,11 +149,11 @@ func repeated(names []string) (string, bool) {
 	return "", false
 }
 
-// eventsIn returns the event names in the markup, in order.
+// eventsIn returns the unescaped event names in the markup, in order.
 func eventsIn(markup string) []string {
 	names := []string{}
 	for _, m := range eventName.FindAllStringSubmatch(markup, -1) {
-		names = append(names, m[1])
+		names = append(names, html.UnescapeString(m[1]))
 	}
 	return names
 }

@@ -39,7 +39,7 @@ func Sugar() Transform {
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
 			if current.lv != "" {
-				n.Expression.Value = withLv(n.Expression.Value, current.lv, lvs)
+				n.Expression.Value = withLv(n.Expression.Value, current, lvs)
 			}
 			return walkCall(n)
 		}
@@ -47,14 +47,31 @@ func Sugar() Transform {
 	})
 }
 
-// liveTemplate holds the lv name and the parameters of the template being walked.
+// liveTemplate holds the walked template's lv name, parameters and given ids.
 type liveTemplate struct {
 	lv     string
 	params []gosrc.Param
+	ids    map[string]int // each derived id so far, with its count
 }
 
 func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, params: params}
+	return liveTemplate{lv: lv, params: params, ids: map[string]int{}}
+}
+
+// segment returns a call's derived id, counting the template's repeats.
+func (t liveTemplate) segment(callee, arg string) string {
+	id := "@" + callee
+	if len(t.params) > 1 {
+		p, err := gosrc.ParsePrimary(arg)
+		if err == nil && p.Name == t.params[1].Name && strings.HasPrefix(p.Rest, ".") && !strings.ContainsAny(p.Rest, "/:\n") {
+			id = p.Rest[1:]
+		}
+	}
+	t.ids[id]++
+	if n := t.ids[id]; n > 1 {
+		return id + "~" + strconv.Itoa(n)
+	}
+	return id
 }
 
 // hasParam reports whether a selector without & starts at a template parameter.
@@ -259,12 +276,13 @@ func isOnCall(expr string) bool {
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// withLv writes lv first, with a field argument's path or a marked explicit id.
-func withLv(expr, lv string, lvs map[string]string) string {
+// withLv writes lv first, with a derived id or a marked written id.
+func withLv(expr string, t liveTemplate, lvs map[string]string) string {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil {
 		return expr
 	}
+	lv := t.lv
 	args := call.Args
 	open := strings.IndexByte(expr, '(')
 	if lvs[call.Fun] != "" && !leadsWithLv(args, lv) {
@@ -285,11 +303,8 @@ func withLv(expr, lv string, lvs map[string]string) string {
 	if len(args) < 2 {
 		return expr
 	}
-	path, ok := fieldPath(args[1])
-	if !ok {
-		return expr
-	}
-	return expr[:at] + lv + `.WithID("` + path + `")` + expr[at+len(lv):]
+	id := t.segment(call.Fun, args[1])
+	return expr[:at] + lv + ".WithID(" + strconv.Quote(id) + ")" + expr[at+len(lv):]
 }
 
 // markExplicitID puts # in front of the id in lv.WithID, literal or not.
@@ -318,13 +333,4 @@ func leadsWithLv(args []string, lv string) bool {
 	}
 	first := strings.TrimSpace(args[0])
 	return first == lv || strings.HasPrefix(first, lv+".WithID(")
-}
-
-// fieldPath returns a field argument's names after the first, joined by dots.
-func fieldPath(arg string) (string, bool) {
-	sel, err := gosrc.ParseSelector(arg)
-	if err != nil {
-		return "", false
-	}
-	return strings.Join(append(sel.Path[1:], sel.Sel), "."), true
 }
