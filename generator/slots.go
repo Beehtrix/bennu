@@ -87,6 +87,11 @@ func newClassSlot(lv string, f excerpt, style int) classSlot {
 	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
+// styleAttrSlot renders a style attribute's value through templ's sanitizer.
+type styleAttrSlot struct{ excerpt }
+
+func newStyleAttrSlot(f excerpt) styleAttrSlot { return styleAttrSlot{f} }
+
 // styleSlot holds the dynamic in front of an element for its CSS components' styles.
 type styleSlot struct{ excerpt }
 

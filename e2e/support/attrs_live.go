@@ -12,8 +12,8 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_attrs
 
-func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next func() string) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i> ", "<b class=\"", "\">n</b>"})
+func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next func() string, style func() (string, error)) (*tree.Tree, error) {
+	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i> ", "<b class=\"", "\">n</b> <span style=\"", "\">s</span>"})
 	classes_qd2 := []any{/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:17:107*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
@@ -28,5 +28,10 @@ func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next fu
 	classes_qd5 := []any{/*line e2e/support/attrs.templ:16:13*/next()/*line e2e/support/attrs_live.go:28:108*/}
 	t_qd1.Set(8, live.CSS(lv, classes_qd5...))
 	t_qd1.Set(9, tree.Text(live.Classes(classes_qd5...)))
+	style_qd6, err_qd7 := live.Style(/*line e2e/support/attrs.templ:17:16*/"color: red", templ.KV("font-weight: bold", checked), "background: url(javascript:alert(1))", style/*line e2e/support/attrs_live.go:31:213*/)
+	if err_qd7 != nil {
+		return nil, err_qd7
+	}
+	t_qd1.Set(10, tree.Text(style_qd6))
 	return t_qd1, nil
 }

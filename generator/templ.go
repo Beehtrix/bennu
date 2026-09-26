@@ -228,8 +228,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				}
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
-			case isScriptAttribute(key) || key == "style":
+			case isScriptAttribute(key):
 				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+			case key == "style":
+				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			case key == "class":

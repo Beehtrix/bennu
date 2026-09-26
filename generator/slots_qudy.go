@@ -41,6 +41,15 @@ func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	//`~{tree}.Set(~i, tree.Text(live.Classes(classes#...)))
 }
 
+func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
+	values := g.marked(s.excerpt)
+	//`style#, err# := live.Style(~values)
+	//`if err# != nil {
+	//`	return nil, err#
+	//`}
+	//`~{tree}.Set(~i, tree.Text(style#))
+}
+
 func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)

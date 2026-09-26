@@ -155,6 +155,18 @@
   want: |-
     t_qd1.Set(1, live.CSS(lv, classes_qd3...))
 - name: |-
+    a style expression goes through templ's sanitizer
+  template: |-
+    templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }
+  want: |-
+    style_qd2, err_qd3 := live.Style(s)
+- name: |-
+    the style slot sets the sanitized value
+  template: |-
+    templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }
+  want: |-
+    t_qd1.Set(0, tree.Text(style_qd2))
+- name: |-
     a class value from templ imports templ
   template: |-
     templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }

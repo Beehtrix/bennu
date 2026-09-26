@@ -817,6 +817,11 @@ func newClassSlot(lv string, f excerpt, style int) classSlot {
 	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
+// styleAttrSlot renders a style attribute's value through templ's sanitizer.
+type styleAttrSlot struct{ excerpt }
+
+func newStyleAttrSlot(f excerpt) styleAttrSlot { return styleAttrSlot{f} }
+
 // styleSlot holds the dynamic in front of an element for its CSS components' styles.
 type styleSlot struct{ excerpt }
 
@@ -842,7 +847,8 @@ newline, so the statement stays on one line. Each =write= method gets its
 expression from =marked=. =marked= returns that expression between a line
 directive to the template and a line directive back to the generated file.
 The class slot has a =set= of its own: it writes its expression once, into a
-temporary, and sets its value and the element's style slot from it.
+temporary, and sets its value and the element's style slot from it. The
+style attribute's slot has one too, since =live.Style= can fail.
 
 #+name: livegen-slot-values
 #+begin_src go :tangle generator/slots_qudy.go
@@ -879,6 +885,15 @@ func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	//`classes# := []any{~classes}
 	//`~{tree}.Set(~{s.style}, live.CSS(~{s.lv}, classes#...))
 	//`~{tree}.Set(~i, tree.Text(live.Classes(classes#...)))
+}
+
+func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
+	values := g.marked(s.excerpt)
+	//`style#, err# := live.Style(~values)
+	//`if err# != nil {
+	//`	return nil, err#
+	//`}
+	//`~{tree}.Set(~i, tree.Text(style#))
 }
 #+end_src
 
@@ -1112,7 +1127,7 @@ about it in that regard.
 
 An attribute with an expression opens a slot between the attribute's quotes,
 so the value renders like any other dynamic. templ renders most such values as
-escaped text, and =tree.Text= matches that. Three kinds get a slot of their own.
+escaped text, and =tree.Text= matches that. Four kinds get a slot of their own.
 A URL attribute, =href= on a link, =action= on a form or =data= on an object,
 goes through templ's sanitizer, so the tree writes it through =live.URL=. A
 boolean attribute, =checked?={ done }=, appears when its expression holds, so
@@ -1120,8 +1135,12 @@ the tree writes it through =tree.If=. A class attribute can hold several
 values, =class={ "cell", templ.KV("on", c.On) }=, and templ joins their class
 names, so the tree writes it through =live.Classes=. A =phx-value= expression is a text slot
 too, and the element records its excerpt for the check described later.
-{{{missing(Script attributes\, the style attribute\, spread attributes and
-conditional attributes are rejected for now.)}}}
+A style attribute, =style={ "color: red", templ.KV("font-weight: bold", on) }=,
+goes through templ's sanitizer for style values, so the tree writes it through
+=live.Style=. A value can be a function that returns an error, and then
+=live.Style= fails, and so does the tree, as templ's render does.
+{{{missing(Script attributes\, spread attributes and conditional attributes
+are rejected for now.)}}}
 
 A class value can also be a CSS component, from a =css= block. templ writes
 the component's style element in front of the element, and its class name
@@ -1169,6 +1188,23 @@ func CSS(ctx context.Context, classes ...any) tree.Markup {
 }
 #+end_src
 
+=live.Style= calls templ's runtime function for style values, which the
+generated code of a templ template calls too.
+
+#+begin_src go :tangle live/style.go :exports none
+package live
+
+import templruntime "github.com/a-h/templ/runtime"
+#+end_src
+
+#+caption: live/style.go
+#+begin_src go :tangle live/style.go
+// Style renders a style attribute's values the way templ writes them.
+func Style(values ...any) (string, error) {
+	return templruntime.SanitizeStyleAttributeValues(values...)
+}
+#+end_src
+
 A small template uses every kind, and its test compares the tree's stitched
 markup with templ's render, sanitized URL, absent attribute, joined classes
 and a CSS component's style included. The tree renders in a fresh templ
@@ -1184,12 +1220,13 @@ css card() {
 	border: 1px solid gray;
 }
 
-templ attrsPage(lv live.Ctx, class, href string, checked bool, next func() string) {
+templ attrsPage(lv live.Ctx, class, href string, checked bool, next func() string, style func() (string, error)) {
 	<a class={ class } href={ href }>x</a>
 	<input checked?={ checked } disabled/>
 	<p class={ "cell", templ.KV("on", checked), card() }>y</p>
 	<i class={ card() }>z</i>
 	<b class={ next() }>n</b>
+	<span style={ "color: red", templ.KV("font-weight: bold", checked), "background: url(javascript:alert(1))", style }>s</span>
 }
 #+end_src
 
@@ -1197,6 +1234,7 @@ templ attrsPage(lv live.Ctx, class, href string, checked bool, next func() strin
 package main
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -1212,14 +1250,15 @@ import (
 func TestAttrsTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
 	next := func() string { return "n" }
+	style := func() (string, error) { return "margin: 0 <1>", nil }
 	for _, checked := range []bool{true, false} {
 		var b strings.Builder
-		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked, next).Render(lv, &b); err != nil {
+		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked, next, style).Render(lv, &b); err != nil {
 			t.Fatal(err)
 		}
 		// a fresh templ context, as View gives every render
 		fresh := lv.WithContext(templ.InitializeContext(lv))
-		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked, next)
+		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked, next, style)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1242,11 +1281,28 @@ func TestAClassExpressionRunsOnce(t *testing.T) {
 		runs++
 		return "n"
 	}
-	if _, err := attrsPageTree(lv, "a", "/", false, next); err != nil {
+	style := func() (string, error) { return "", nil }
+	if _, err := attrsPageTree(lv, "a", "/", false, next, style); err != nil {
 		t.Fatal(err)
 	}
 	if runs != 1 {
 		t.Fatalf("one render ran the class expression %d times, want once", runs)
+	}
+}
+#+end_src
+
+TestAStyleErrorFailsTheTree gives the style attribute a function that
+fails. templ's render fails with its error, and so does the tree.
+
+#+name: TestAStyleErrorFailsTheTree
+#+begin_src go :tangle e2e/support/attrs_test.go :comments org
+func TestAStyleErrorFailsTheTree(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	next := func() string { return "n" }
+	failed := errors.New("no style")
+	style := func() (string, error) { return "", failed }
+	if _, err := attrsPageTree(lv, "a", "/", false, next, style); !errors.Is(err, failed) {
+		t.Fatalf("the tree failed with %v, want %v", err, failed)
 	}
 }
 #+end_src
@@ -1511,8 +1567,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				}
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
-			case isScriptAttribute(key) || key == "style":
+			case isScriptAttribute(key):
 				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+			case key == "style":
+				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			case key == "class":
@@ -1830,6 +1888,8 @@ file with two templates puts them on one line.
 | a class expression opens a style slot before the element | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~tree.New([]string{"", "<p class=\"", "\">x</p>"})~ |
 | the style slot renders the CSS components              | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~t_qd1.Set(0, live.CSS(lv, classes_qd2...))~ |
 | two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
+| a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := live.Style(s)~ |
+| the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, tree.Text(style_qd2))~ |
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
@@ -2017,7 +2077,6 @@ livegen rejects each template of the next table with a message that contains
 | a handler on a field                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }~                                                            | embeds form.Form                 |
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
 | a script attribute                       | ~templ p(lv live.Ctx, s string) { <b onclick={ s }>x</b> }~                                                                                | not supported yet                |
-| the style attribute                      | ~templ p(lv live.Ctx, s string) { <b style={ s }>x</b> }~                                                                                  | not supported yet                |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |

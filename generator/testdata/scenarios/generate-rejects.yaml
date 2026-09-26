@@ -61,12 +61,6 @@
   rejects: |-
     not supported yet
 - name: |-
-    the style attribute
-  template: |-
-    templ p(lv live.Ctx, s string) { <b style={ s }>x</b> }
-  rejects: |-
-    not supported yet
-- name: |-
     spread attributes
   template: |-
     templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }
