@@ -39,7 +39,7 @@ func Sugar() Transform {
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
 			if current.lv != "" {
-				n.Expression.Value = withID(n.Expression.Value, current)
+				n.Expression.Value = desugarWithID(n.Expression.Value, current)
 			}
 			return walkCall(n)
 		}
@@ -58,8 +58,8 @@ func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
 	return liveTemplate{lv: lv, params: params, ids: map[string]int{}}
 }
 
-// segment returns a call's derived id, counting the template's repeats.
-func (t liveTemplate) segment(callee, arg string) string {
+// generateUniqueID returns a call's derived id, counting the template's repeats.
+func (t liveTemplate) generateUniqueID(callee, arg string) string {
 	id := "@" + callee
 	if len(t.params) > 1 {
 		p, err := gosrc.ParsePrimary(arg)
@@ -74,8 +74,8 @@ func (t liveTemplate) segment(callee, arg string) string {
 	return id
 }
 
-// hasParam reports whether a selector without & starts at a template parameter.
-func (t liveTemplate) hasParam(selector string) bool {
+// usesTemplateParam reports whether a selector without & starts at a template parameter.
+func (t liveTemplate) usesTemplateParam(selector string) bool {
 	sel, err := gosrc.ParseSelector(selector)
 	if err != nil || sel.Ptr {
 		return false
@@ -137,15 +137,15 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 			continue
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
-		if err != nil || !t.hasParam(call.Fun) {
-			x.Expression.Value = onCall(t.lv, x.Expression.Value)
+		if err != nil || !t.usesTemplateParam(call.Fun) {
+			x.Expression.Value = desugarOnCall(t.lv, x.Expression.Value)
 			continue
 		}
 		args := call.Args
-		if len(args) > 0 && strings.TrimSpace(args[0]) == t.lv {
+		if len(args) > 0 && args[0] == t.lv {
 			args = args[1:]
 		}
-		values, err := valueAttributes(x, call.Fun, args, t, pkg)
+		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg)
 		if err != nil {
 			return fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -154,7 +154,7 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 				return fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
-		x.Expression.Value = onCall(t.lv, call.Fun)
+		x.Expression.Value = desugarOnCall(t.lv, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -163,13 +163,8 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 	return nil
 }
 
-// onCall returns the live.On call for a method value.
-func onCall(lv, method string) string {
-	return fmt.Sprintf("%s.On(%s, %s)", livePkgName, lv, method)
-}
-
-// valueAttributes returns a phx-value attribute for each argument of a handler call.
-func valueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
+// desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
+func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
@@ -274,43 +269,4 @@ func isHandlerKey(key string) bool {
 func isOnCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
-}
-
-// withID gives a live call its derived id, or marks the written one.
-func withID(expr string, t liveTemplate) string {
-	call, err := gosrc.ParseCall(expr)
-	if err != nil || len(call.Args) == 0 {
-		return expr
-	}
-	lv := t.lv
-	open := strings.IndexByte(expr, '(')
-	rest := expr[open+1:]
-	at := open + 1 + len(rest) - len(strings.TrimLeft(rest, " \t\n"))
-	if strings.TrimSpace(call.Args[0]) != lv {
-		return markExplicitID(expr, at, call.Args[0], lv)
-	}
-	if len(call.Args) < 2 {
-		return expr
-	}
-	id := t.segment(call.Fun, call.Args[1])
-	return expr[:at] + lv + ".WithID(" + strconv.Quote(id) + ")" + expr[at+len(lv):]
-}
-
-// markExplicitID puts # in front of the id in lv.WithID, literal or not.
-func markExplicitID(expr string, at int, first, lv string) string {
-	call, err := gosrc.ParseCall(first)
-	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return expr
-	}
-	arg := strings.TrimSpace(call.Args[0])
-	offset := at + strings.Index(expr[at:], arg)
-	id, err := strconv.Unquote(arg)
-	switch {
-	case err != nil:
-		return expr[:offset] + `"#" + ` + arg + expr[offset+len(arg):]
-	case id == "":
-		return expr
-	default:
-		return expr[:offset] + strconv.Quote("#"+id) + expr[offset+len(arg):]
-	}
 }

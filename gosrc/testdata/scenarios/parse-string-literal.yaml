@@ -1,0 +1,66 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a string
+  expr: |-
+    "Left"
+  value: |-
+    Left
+  literal: |-
+    true
+- description: |-
+    an empty string
+  expr: |-
+    ""
+  value: |-
+
+  literal: |-
+    true
+- description: |-
+    a raw string
+  expr: |-
+    `Left`
+  value: |-
+    Left
+  literal: |-
+    true
+- description: |-
+    a rune
+  expr: |-
+    'L'
+  value: |-
+
+  literal: |-
+    false
+- description: |-
+    a field
+  expr: |-
+    b.Name
+  value: |-
+
+  literal: |-
+    false
+- description: |-
+    a concatenation
+  expr: |-
+    "#" + b.Name
+  value: |-
+
+  literal: |-
+    false
+- description: |-
+    a string in parentheses
+  expr: |-
+    ("Left")
+  value: |-
+
+  literal: |-
+    false
+- description: |-
+    an unclosed string
+  expr: |-
+    "Left
+  value: |-
+
+  literal: |-
+    false

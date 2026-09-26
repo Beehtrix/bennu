@@ -1,0 +1,82 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    the first argument
+  expr: |-
+    f(a, b)
+  arg: |-
+    0
+  expected: |-
+    f(<f:a>, b)
+- description: |-
+    a later argument
+  expr: |-
+    f(a, b)
+  arg: |-
+    1
+  expected: |-
+    f(a, <f:b>)
+- description: |-
+    the spaces around stay
+  expr: |-
+    f( a ,  b )
+  arg: |-
+    1
+  expected: |-
+    f( a ,  <f:b> )
+- description: |-
+    a comment before stays
+  expr: |-
+    f(/* c */ a)
+  arg: |-
+    0
+  expected: |-
+    f(/* c */ <f:a>)
+- description: |-
+    a callee in parentheses
+  expr: |-
+    (f)(a)
+  arg: |-
+    0
+  expected: |-
+    (f)(<(f):a>)
+- description: |-
+    a call inside the argument
+  expr: |-
+    f(g(a))
+  arg: |-
+    0
+  expected: |-
+    f(<f:g(a)>)
+- description: |-
+    no such argument
+  expr: |-
+    f(a)
+  arg: |-
+    1
+  expected: |-
+    f(a)
+- description: |-
+    a negative index
+  expr: |-
+    f(a)
+  arg: |-
+    -1
+  expected: |-
+    f(a)
+- description: |-
+    not a call
+  expr: |-
+    f.a
+  arg: |-
+    0
+  expected: |-
+    f.a
+- description: |-
+    not an expression
+  expr: |-
+    f(
+  arg: |-
+    0
+  expected: |-
+    f(

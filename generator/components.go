@@ -5,7 +5,6 @@ package generator
 import (
 	"fmt"
 	"go/token"
-	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -71,7 +70,7 @@ func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
 	if len(call.Args) == 0 {
 		return false
 	}
-	first := strings.TrimSpace(call.Args[0])
+	first := call.Args[0]
 	return first == mp.lv || strings.HasPrefix(first, mp.lv+".WithID(")
 }
 
@@ -86,16 +85,18 @@ func isTemplateName(fun string) bool {
 
 // componentID reads a literal id or a key expression from lv.WithID.
 func componentID(arg, lv string) (component.ID, string, error) {
-	if strings.TrimSpace(arg) == lv {
+	if arg == lv {
 		return component.NoID(), "", nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
 		return component.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
-	id, err := strconv.Unquote(call.Args[0])
-	if err != nil {
-		return component.NoID(), strings.TrimSpace(call.Args[0]), nil
+	written := call.Args[0]
+	id, err := gosrc.ParseStringLiteral(written)
+	isStringLiteral := err == nil
+	if !isStringLiteral {
+		return component.NoID(), written, nil
 	}
 	parsed, err := component.NewID(id)
 	return parsed, "", err

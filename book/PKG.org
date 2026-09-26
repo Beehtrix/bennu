@@ -639,36 +639,62 @@ type Call struct {
 	Fun  string
 	Args []string
 }
+
+func newCall(fun string, args []string) Call { return Call{Fun: fun, Args: args} }
 #+end_src
 
 A call expression arrives as text, "pkg.F(a, b)", and livegen copies its
 arguments into the generated file. So =ParseCall= takes the callee and each
-argument out of the text by position, and an argument keeps its spacing and
-its literals. A printer for the syntax tree would shorten a function literal
+argument out of the text by the positions of their nodes, and a node leaves
+out the space around it. An argument keeps its inner spacing and its
+literals, and no caller trims one. A printer for the syntax tree would shorten a function literal
 to "(func() T literal)".
 
-ParseCall reads a call written as text, and copies its parts from that text.
+ParseCall reads a call written as text, and copies its parts without surrounding space.
 
 #+name: gosrc-parse-call
 #+begin_src go :tangle gosrc/gosrc.go :comments org
 func ParseCall(expr string) (Call, error) {
+	call, fset, err := parseCallExpr(expr)
+	if err != nil {
+		return Call{}, err
+	}
+	return callOf(expr, fset, call), nil
+}
+#+end_src
+
+=parseCallExpr= parses the text once, for =ParseCall= and for the editing
+functions below, and =callOf= copies the parts out of the text by their
+positions.
+
+#+name: gosrc-parse-call-expr
+#+begin_src go :tangle gosrc/gosrc.go
+// parseCallExpr parses a call written as text, with the file set of its positions.
+func parseCallExpr(expr string) (*goast.CallExpr, *token.FileSet, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
 	if err != nil {
-		return Call{}, fmt.Errorf("%s: %w", expr, err)
+		return nil, nil, fmt.Errorf("%s: %w", expr, err)
 	}
 	call, ok := parsed.(*goast.CallExpr)
 	if !ok {
-		return Call{}, fmt.Errorf("%s: not a call", expr)
+		return nil, nil, fmt.Errorf("%s: not a call", expr)
 	}
-	text := func(n goast.Node) string {
-		return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
-	}
-	c := Call{Fun: text(call.Fun)}
+	return call, fset, nil
+}
+
+// callOf copies a parsed call's callee and arguments out of its text.
+func callOf(expr string, fset *token.FileSet, call *goast.CallExpr) Call {
+	var args []string
 	for _, arg := range call.Args {
-		c.Args = append(c.Args, text(arg))
+		args = append(args, textOf(expr, fset, arg))
 	}
-	return c, nil
+	return newCall(textOf(expr, fset, call.Fun), args)
+}
+
+// textOf returns a node's text in its source expression.
+func textOf(expr string, fset *token.FileSet, n goast.Node) string {
+	return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
 }
 #+end_src
 
@@ -683,6 +709,7 @@ syntax tree could replace the source text of a literal.
 |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
 | a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
 | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
+| arguments without their spaces    | ~f( a ,  b+1 )~                           | ~f~         | ~a; b+1~                                |
 | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
 | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 
@@ -706,6 +733,91 @@ func TestParseCall(t *testing.T) {
 	}
 	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
 		t.Fatal("a selector was accepted as a call")
+	}
+}
+#+end_src
+
+** Editing Go text
+
+An editing function returns a Go expression written as text with one part
+replaced, and the rest of the text as written. Text without that part comes
+back unchanged, so a caller needs no check first. The editing functions live
+in =gosrc/editing.go=.
+
+#+begin_src go :tangle gosrc/editing.go :exports none
+package gosrc
+#+end_src
+
+=EditCallArg= replaces one argument of a call. It takes the argument's place
+from the positions of its node, so the space, the comments and the other
+arguments keep their text. The callback gets the call taken apart and the
+argument's text, and returns the new text.
+
+EditCallArg puts edit's text in place of argument i of the call in expr.
+
+#+name: gosrc-edit-call-arg
+#+begin_src go :tangle gosrc/editing.go :comments org
+func EditCallArg(expr string, i int, edit func(Call, string) string) string {
+	call, fset, err := parseCallExpr(expr)
+	if err != nil || i < 0 || i >= len(call.Args) {
+		return expr // no call, or no argument i: nothing to edit
+	}
+	parts := callOf(expr, fset, call)
+	from := fset.Position(call.Args[i].Pos()).Offset
+	to := fset.Position(call.Args[i].End()).Offset
+	return expr[:from] + edit(parts, parts.Args[i]) + expr[to:]
+}
+#+end_src
+
+Each row of the next table edits one argument. The callback writes the
+callee and the argument's text between angle brackets, so a row shows both
+inputs.
+
+#+name: gosrc-edit-call-arg-scenarios
+#+header: :tangle gosrc/testdata/scenarios/edit-call-arg.yaml
+#+caption: =TestEditCallArg=
+| description                     | expr             | arg  | expected               |
+|---------------------------------+------------------+------+------------------------|
+| the first argument              | ~f(a, b)~        | ~0~  | ~f(<f:a>, b)~          |
+| a later argument                | ~f(a, b)~        | ~1~  | ~f(a, <f:b>)~          |
+| the spaces around stay          | ~f( a ,  b )~    | ~1~  | ~f( a ,  <f:b> )~      |
+| a comment before stays          | ~f(/* c */ a)~   | ~0~  | ~f(/* c */ <f:a>)~     |
+| a callee in parentheses         | ~(f)(a)~         | ~0~  | ~(f)(<(f):a>)~         |
+| a call inside the argument      | ~f(g(a))~        | ~0~  | ~f(<f:g(a)>)~          |
+| no such argument                | ~f(a)~           | ~1~  | ~f(a)~                 |
+| a negative index                | ~f(a)~           | ~-1~ | ~f(a)~                 |
+| not a call                      | ~f.a~            | ~0~  | ~f.a~                  |
+| not an expression               | ~f(~             | ~0~  | ~f(~                   |
+
+#+begin_src go :tangle gosrc/editing_test.go :exports none
+package gosrc_test
+
+import (
+	"strconv"
+	"testing"
+
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/internal/scenarios"
+)
+#+end_src
+
+#+name: TestEditCallArg
+#+begin_src go :tangle gosrc/editing_test.go :exports none
+func TestEditCallArg(t *testing.T) {
+	type testCase struct{ Description, Expr, Arg, Expected string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/edit-call-arg.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			i, err := strconv.Atoi(c.Arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := gosrc.EditCallArg(c.Expr, i, func(call gosrc.Call, arg string) string {
+				return "<" + call.Fun + ":" + arg + ">"
+			})
+			if got != c.Expected {
+				t.Errorf("EditCallArg(%s, %d) = %s, want %s", c.Expr, i, got, c.Expected)
+			}
+		})
 	}
 }
 #+end_src
@@ -1107,6 +1219,61 @@ func TestUsesIdent(t *testing.T) {
 	}
 	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
 		t.Fatal("text that is not an expression was accepted")
+	}
+}
+#+end_src
+
+A written component id is a string literal or an expression, and both
+livegen and the sugar rewrite tell them apart with =ParseStringLiteral=. It
+returns the literal's value, and an error for any other text. It calls
+=strconv.Unquote= and checks the first character, since =Unquote= also
+accepts a rune literal like ='L'=.
+
+ParseStringLiteral returns the value of a Go string literal written as text.
+
+#+name: gosrc-parse-string-literal
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseStringLiteral(expr string) (string, error) {
+	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")
+	value, err := strconv.Unquote(expr)
+	if !quoted || err != nil {
+		return "", fmt.Errorf("%s is not a string literal", expr)
+	}
+	return value, nil
+}
+#+end_src
+
+Each row of the next table gives an expression, its value, and whether it
+is a string literal.
+
+#+name: gosrc-parse-string-literal-scenarios
+#+header: :tangle gosrc/testdata/scenarios/parse-string-literal.yaml
+#+caption: =TestParseStringLiteral=
+| description             | expr           | value  | literal |
+|-------------------------+----------------+--------+---------|
+| a string                | ~"Left"~       | ~Left~ | ~true~  |
+| an empty string         | ~""~           |        | ~true~  |
+| a raw string            | ~`Left`~       | ~Left~ | ~true~  |
+| a rune                  | ~'L'~          |        | ~false~ |
+| a field                 | ~b.Name~       |        | ~false~ |
+| a concatenation         | ~"#" + b.Name~ |        | ~false~ |
+| a string in parentheses | ~("Left")~     |        | ~false~ |
+| an unclosed string      | ~"Left~        |        | ~false~ |
+
+#+name: TestParseStringLiteral
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestParseStringLiteral(t *testing.T) {
+	type testCase struct{ Description, Expr, Value, Literal string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-string-literal.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ParseStringLiteral(c.Expr)
+			if got != c.Value || strconv.FormatBool(err == nil) != c.Literal {
+				t.Errorf("ParseStringLiteral(%s) = %q, %v, want %q, a literal: %s", c.Expr, got, err, c.Value, c.Literal)
+			}
+		})
+	}
+	if _, err := gosrc.ParseStringLiteral("b.Name"); err == nil || err.Error() != "b.Name is not a string literal" {
+		t.Fatalf("ParseStringLiteral(b.Name) failed with %v", err)
 	}
 }
 #+end_src

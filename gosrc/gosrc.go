@@ -269,25 +269,43 @@ type Call struct {
 	Args []string
 }
 
-// ParseCall reads a call written as text, and copies its parts from that text.
+func newCall(fun string, args []string) Call { return Call{Fun: fun, Args: args} }
+
+// ParseCall reads a call written as text, and copies its parts without surrounding space.
 func ParseCall(expr string) (Call, error) {
+	call, fset, err := parseCallExpr(expr)
+	if err != nil {
+		return Call{}, err
+	}
+	return callOf(expr, fset, call), nil
+}
+
+// parseCallExpr parses a call written as text, with the file set of its positions.
+func parseCallExpr(expr string) (*goast.CallExpr, *token.FileSet, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
 	if err != nil {
-		return Call{}, fmt.Errorf("%s: %w", expr, err)
+		return nil, nil, fmt.Errorf("%s: %w", expr, err)
 	}
 	call, ok := parsed.(*goast.CallExpr)
 	if !ok {
-		return Call{}, fmt.Errorf("%s: not a call", expr)
+		return nil, nil, fmt.Errorf("%s: not a call", expr)
 	}
-	text := func(n goast.Node) string {
-		return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
-	}
-	c := Call{Fun: text(call.Fun)}
+	return call, fset, nil
+}
+
+// callOf copies a parsed call's callee and arguments out of its text.
+func callOf(expr string, fset *token.FileSet, call *goast.CallExpr) Call {
+	var args []string
 	for _, arg := range call.Args {
-		c.Args = append(c.Args, text(arg))
+		args = append(args, textOf(expr, fset, arg))
 	}
-	return c, nil
+	return newCall(textOf(expr, fset, call.Fun), args)
+}
+
+// textOf returns a node's text in its source expression.
+func textOf(expr string, fset *token.FileSet, n goast.Node) string {
+	return expr[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset]
 }
 
 // Selector holds the parts of a selector expression, and any & before it.
@@ -449,6 +467,16 @@ func UsesIdent(expr, name string) (bool, error) {
 		return !used
 	})
 	return used, nil
+}
+
+// ParseStringLiteral returns the value of a Go string literal written as text.
+func ParseStringLiteral(expr string) (string, error) {
+	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")
+	value, err := strconv.Unquote(expr)
+	if !quoted || err != nil {
+		return "", fmt.Errorf("%s is not a string literal", expr)
+	}
+	return value, nil
 }
 
 // Import is an import declaration.

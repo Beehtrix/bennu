@@ -67,7 +67,7 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, lv)
 	}
-	if strings.TrimSpace(first) != lv {
+	if first != lv {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
@@ -98,7 +98,7 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
 		return decodeTarget{}, fmt.Errorf("%s: want a live.For(%s, field) call", expr, lv)
 	}
-	if strings.TrimSpace(call.Args[0]) != lv {
+	if call.Args[0] != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])

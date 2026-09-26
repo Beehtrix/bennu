@@ -17,6 +17,14 @@
   expectedArgs: |-
     a; b+1
 - description: |-
+    arguments without their spaces
+  expr: |-
+    f( a ,  b+1 )
+  expectedFun: |-
+    f
+  expectedArgs: |-
+    a; b+1
+- description: |-
     a function literal as written
   expr: |-
     child(lv, pick(func() *C { return x }))

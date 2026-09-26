@@ -176,6 +176,7 @@ func TestParseParams(t *testing.T) {
 // |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
 // | a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
 // | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
+// | arguments without their spaces    | ~f( a ,  b+1 )~                           | ~f~         | ~a; b+1~                                |
 // | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
 // | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 func TestParseCall(t *testing.T) {
@@ -294,6 +295,21 @@ func TestUsesIdent(t *testing.T) {
 	}
 	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
 		t.Fatal("text that is not an expression was accepted")
+	}
+}
+
+func TestParseStringLiteral(t *testing.T) {
+	type testCase struct{ Description, Expr, Value, Literal string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-string-literal.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ParseStringLiteral(c.Expr)
+			if got != c.Value || strconv.FormatBool(err == nil) != c.Literal {
+				t.Errorf("ParseStringLiteral(%s) = %q, %v, want %q, a literal: %s", c.Expr, got, err, c.Value, c.Literal)
+			}
+		})
+	}
+	if _, err := gosrc.ParseStringLiteral("b.Name"); err == nil || err.Error() != "b.Name is not a string literal" {
+		t.Fatalf("ParseStringLiteral(b.Name) failed with %v", err)
 	}
 }
 
