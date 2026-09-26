@@ -12,15 +12,21 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_attrs
 
-func attrsPageTree(lv live.Ctx, class string, href string, checked bool) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i>"})
-	t_qd1.Set(0, live.CSS(lv/*line e2e/support/attrs.templ:12:13*/, class/*line e2e/support/attrs_live.go:17:112*/))
-	t_qd1.Set(1, tree.Text(live.Classes(/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:18:122*/)))
-	t_qd1.Set(2, tree.Text(live.URL(/*line e2e/support/attrs.templ:12:28*/href/*line e2e/support/attrs_live.go:19:117*/)))
-	t_qd1.Set(3, tree.If(/*line e2e/support/attrs.templ:13:20*/checked/*line e2e/support/attrs_live.go:20:109*/, " checked"))
-	t_qd1.Set(4, live.CSS(lv/*line e2e/support/attrs.templ:14:13*/, "cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:21:146*/))
-	t_qd1.Set(5, tree.Text(live.Classes(/*line e2e/support/attrs.templ:14:13*/"cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:22:156*/)))
-	t_qd1.Set(6, live.CSS(lv/*line e2e/support/attrs.templ:15:13*/, card()/*line e2e/support/attrs_live.go:23:113*/))
-	t_qd1.Set(7, tree.Text(live.Classes(/*line e2e/support/attrs.templ:15:13*/card()/*line e2e/support/attrs_live.go:24:123*/)))
+func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next func() string) (*tree.Tree, error) {
+	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i> ", "<b class=\"", "\">n</b>"})
+	classes_qd2 := []any{/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:17:107*/}
+	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
+	t_qd1.Set(2, tree.Text(live.URL(/*line e2e/support/attrs.templ:12:28*/href/*line e2e/support/attrs_live.go:20:117*/)))
+	t_qd1.Set(3, tree.If(/*line e2e/support/attrs.templ:13:20*/checked/*line e2e/support/attrs_live.go:21:109*/, " checked"))
+	classes_qd3 := []any{/*line e2e/support/attrs.templ:14:13*/"cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:22:141*/}
+	t_qd1.Set(4, live.CSS(lv, classes_qd3...))
+	t_qd1.Set(5, tree.Text(live.Classes(classes_qd3...)))
+	classes_qd4 := []any{/*line e2e/support/attrs.templ:15:13*/card()/*line e2e/support/attrs_live.go:25:108*/}
+	t_qd1.Set(6, live.CSS(lv, classes_qd4...))
+	t_qd1.Set(7, tree.Text(live.Classes(classes_qd4...)))
+	classes_qd5 := []any{/*line e2e/support/attrs.templ:16:13*/next()/*line e2e/support/attrs_live.go:28:108*/}
+	t_qd1.Set(8, live.CSS(lv, classes_qd5...))
+	t_qd1.Set(9, tree.Text(live.Classes(classes_qd5...)))
 	return t_qd1, nil
 }

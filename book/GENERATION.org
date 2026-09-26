@@ -806,25 +806,24 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
-// classSlot renders a class attribute's value: its values' class names,
-// joined by templ's rules.
-type classSlot struct{ excerpt }
-
-func newClassSlot(f excerpt) classSlot { return classSlot{f} }
-
-func (s classSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
-
-// styleSlot renders a class attribute's CSS components as style elements.
-type styleSlot struct {
+// classSlot sets a class attribute's value and its style slot from one evaluation.
+type classSlot struct {
 	excerpt
-	lv string // the template's lv, the context of the render
+	lv    string // the template's lv, the context of the render
+	style int    // the index of the element's style slot
 }
 
-func newStyleSlot(lv string, classes excerpt) styleSlot {
-	return styleSlot{excerpt: classes, lv: lv}
+func newClassSlot(lv string, f excerpt, style int) classSlot {
+	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
-func (s styleSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+// styleSlot holds the dynamic in front of an element for its CSS components' styles.
+type styleSlot struct{ excerpt }
+
+func newStyleSlot(classes excerpt) styleSlot { return styleSlot{classes} }
+
+// set writes nothing: the element's class slot sets this dynamic.
+func (s styleSlot) set(*liveGenerator, string, int) {}
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
@@ -842,6 +841,8 @@ inside that statement. An output line that ends in a backslash writes no
 newline, so the statement stays on one line. Each =write= method gets its
 expression from =marked=. =marked= returns that expression between a line
 directive to the template and a line directive back to the generated file.
+The class slot has a =set= of its own: it writes its expression once, into a
+temporary, and sets its value and the element's style slot from it.
 
 #+name: livegen-slot-values
 #+begin_src go :tangle generator/slots_qudy.go
@@ -873,14 +874,11 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 	//`tree.If(~cond, ~"attr)\
 }
 
-func (s classSlot) write(g *liveGenerator) {
+func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
-	//`tree.Text(live.Classes(~classes))\
-}
-
-func (s styleSlot) write(g *liveGenerator) {
-	classes := g.marked(s.excerpt)
-	//`live.CSS(~{s.lv}, ~classes)\
+	//`classes# := []any{~classes}
+	//`~{tree}.Set(~{s.style}, live.CSS(~{s.lv}, classes#...))
+	//`~{tree}.Set(~i, tree.Text(live.Classes(classes#...)))
 }
 #+end_src
 
@@ -1036,9 +1034,9 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 		}
 		switch n := n.(type) {
 		case *parser.Element:
-			mp.openStyleSlots(n)
+			styles := mp.openStyleSlots(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n)
+			el, err := mp.parseSourceElement(n, styles)
 			if err != nil {
 				return err
 			}
@@ -1128,9 +1126,13 @@ conditional attributes are rejected for now.)}}}
 A class value can also be a CSS component, from a =css= block. templ writes
 the component's style element in front of the element, and its class name
 into the attribute. So an element with a class expression gets a second
-slot, a style slot, in front of it, and the tree fills the style slot
-through =live.CSS=. The slot stays empty without a CSS component. The class
-expression runs twice, once for each slot. templ writes a component's style
+slot, a style slot, in front of it. The class slot runs the expression once,
+into a temporary, and sets both dynamics from it: the style elements through
+=live.CSS=, and the class names through =live.Classes=. The style slot only
+holds its place. templ accepts two class attributes on one element, so the
+parser passes the element's style slots to =consumeAttrs=, and each class
+attribute takes the next one. The style slot stays empty without a CSS
+component. templ writes a component's style
 once per render, at its first use, and records it in the render's context.
 =live.CSS= passes lv to templ, and =View= gives lv a fresh templ context for
 every render, so the tree writes each style once per render too. Plain calls
@@ -1182,11 +1184,12 @@ css card() {
 	border: 1px solid gray;
 }
 
-templ attrsPage(lv live.Ctx, class, href string, checked bool) {
+templ attrsPage(lv live.Ctx, class, href string, checked bool, next func() string) {
 	<a class={ class } href={ href }>x</a>
 	<input checked?={ checked } disabled/>
 	<p class={ "cell", templ.KV("on", checked), card() }>y</p>
 	<i class={ card() }>z</i>
+	<b class={ next() }>n</b>
 }
 #+end_src
 
@@ -1208,20 +1211,42 @@ import (
 #+begin_src go :tangle e2e/support/attrs_test.go :comments org
 func TestAttrsTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	next := func() string { return "n" }
 	for _, checked := range []bool{true, false} {
 		var b strings.Builder
-		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked).Render(lv, &b); err != nil {
+		if err := attrsPage(lv, "a b", "javascript:alert(1)", checked, next).Render(lv, &b); err != nil {
 			t.Fatal(err)
 		}
 		// a fresh templ context, as View gives every render
 		fresh := lv.WithContext(templ.InitializeContext(lv))
-		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked)
+		tr, err := attrsPageTree(fresh, "a b", "javascript:alert(1)", checked, next)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := tr.MarshalHTML(); string(got) != b.String() {
 			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
 		}
+	}
+}
+#+end_src
+
+TestAClassExpressionRunsOnce counts the runs of a class expression in one
+render of the tree. templ runs it once, and so does the class slot.
+
+#+name: TestAClassExpressionRunsOnce
+#+begin_src go :tangle e2e/support/attrs_test.go :comments org
+func TestAClassExpressionRunsOnce(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	runs := 0
+	next := func() string {
+		runs++
+		return "n"
+	}
+	if _, err := attrsPageTree(lv, "a", "/", false, next); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("one render ran the class expression %d times, want once", runs)
 	}
 }
 #+end_src
@@ -1368,7 +1393,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[string]phxValue, []handlerRef, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
 	target, err := mp.parseDecodeTarget(e)
@@ -1406,7 +1431,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			case key == "class":
-				mp.openAttrSlot(key, newClassSlot(f))
+				mp.openAttrSlot(key, newClassSlot(mp.lv, f, styles[0]))
+				styles = styles[1:]
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
@@ -1418,8 +1444,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 }
 
 // parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e)
+func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e, styles)
 	if err != nil {
 		return sourceElement{}, err
 	}
@@ -1433,13 +1459,16 @@ func (mp *markupParser) openAttrSlot(key string, s slot) {
 	mp.append(`"`)
 }
 
-// openStyleSlots opens a style slot for each class attribute with an expression.
-func (mp *markupParser) openStyleSlots(e *parser.Element) {
+// openStyleSlots opens a style slot per class expression and returns their indexes.
+func (mp *markupParser) openStyleSlots(e *parser.Element) []int {
+	var styles []int
 	for _, a := range e.Attributes {
 		if a, ok := a.(*parser.ExpressionAttribute); ok && a.Key.String() == "class" {
-			mp.openSlot(newStyleSlot(mp.lv, excerptOf(a.Expression)))
+			styles = append(styles, len(mp.slots))
+			mp.openSlot(newStyleSlot(excerptOf(a.Expression)))
 		}
 	}
+	return styles
 }
 
 // isScriptAttribute reports whether templ renders the attribute's
@@ -1711,9 +1740,11 @@ file with two templates puts them on one line.
 | a URL attribute goes through the sanitizer             | ~templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }~                                                                                                     | ~tree.Text(live.URL(u))~                                                                                                                                                                |
 | a boolean attribute comes and goes with its expression | ~templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }~                                                                                                   | ~tree.If(b, " checked")~                                                                                                                                                                |
 | a constant boolean attribute                           | ~templ p(lv live.Ctx) { <input checked/> }~                                                                                                                  | ~"<input checked>"~                                                                                                                                                                     |
-| a class joins its values by templ's rules              | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~tree.Text(live.Classes("a", templ.KV("b", b.On)))~ |
+| a class expression runs once, into a temporary         | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~classes_qd2 := []any{"a", templ.KV("b", b.On)}~ |
+| a class joins its values by templ's rules              | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))~ |
 | a class expression opens a style slot before the element | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~tree.New([]string{"", "<p class=\"", "\">x</p>"})~ |
-| the style slot renders the CSS components              | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~t_qd1.Set(0, live.CSS(lv, card()))~ |
+| the style slot renders the CSS components              | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~t_qd1.Set(0, live.CSS(lv, classes_qd2...))~ |
+| two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |

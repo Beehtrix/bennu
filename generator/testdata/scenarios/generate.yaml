@@ -125,11 +125,17 @@
   want: |-
     "<input checked>"
 - name: |-
+    a class expression runs once, into a temporary
+  template: |-
+    templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
+  want: |-
+    classes_qd2 := []any{"a", templ.KV("b", b.On)}
+- name: |-
     a class joins its values by templ's rules
   template: |-
     templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
   want: |-
-    tree.Text(live.Classes("a", templ.KV("b", b.On)))
+    t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
 - name: |-
     a class expression opens a style slot before the element
   template: |-
@@ -141,7 +147,13 @@
   template: |-
     templ p(lv live.Ctx) { <p class={ card() }>x</p> }
   want: |-
-    t_qd1.Set(0, live.CSS(lv, card()))
+    t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+- name: |-
+    two class attributes pair with their style slots in order
+  template: |-
+    templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }
+  want: |-
+    t_qd1.Set(1, live.CSS(lv, classes_qd3...))
 - name: |-
     a class value from templ imports templ
   template: |-

@@ -117,9 +117,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		}
 		switch n := n.(type) {
 		case *parser.Element:
-			mp.openStyleSlots(n)
+			styles := mp.openStyleSlots(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n)
+			el, err := mp.parseSourceElement(n, styles)
 			if err != nil {
 				return err
 			}
@@ -195,7 +195,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[string]phxValue, []handlerRef, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
 	target, err := mp.parseDecodeTarget(e)
@@ -233,7 +233,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
 			case key == "class":
-				mp.openAttrSlot(key, newClassSlot(f))
+				mp.openAttrSlot(key, newClassSlot(mp.lv, f, styles[0]))
+				styles = styles[1:]
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
@@ -245,8 +246,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element) (map[string]phxValue, []
 }
 
 // parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e)
+func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e, styles)
 	if err != nil {
 		return sourceElement{}, err
 	}
@@ -260,13 +261,16 @@ func (mp *markupParser) openAttrSlot(key string, s slot) {
 	mp.append(`"`)
 }
 
-// openStyleSlots opens a style slot for each class attribute with an expression.
-func (mp *markupParser) openStyleSlots(e *parser.Element) {
+// openStyleSlots opens a style slot per class expression and returns their indexes.
+func (mp *markupParser) openStyleSlots(e *parser.Element) []int {
+	var styles []int
 	for _, a := range e.Attributes {
 		if a, ok := a.(*parser.ExpressionAttribute); ok && a.Key.String() == "class" {
-			mp.openSlot(newStyleSlot(mp.lv, excerptOf(a.Expression)))
+			styles = append(styles, len(mp.slots))
+			mp.openSlot(newStyleSlot(excerptOf(a.Expression)))
 		}
 	}
+	return styles
 }
 
 // isScriptAttribute reports whether templ renders the attribute's

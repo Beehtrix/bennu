@@ -76,25 +76,24 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 
-// classSlot renders a class attribute's value: its values' class names,
-// joined by templ's rules.
-type classSlot struct{ excerpt }
-
-func newClassSlot(f excerpt) classSlot { return classSlot{f} }
-
-func (s classSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
-
-// styleSlot renders a class attribute's CSS components as style elements.
-type styleSlot struct {
+// classSlot sets a class attribute's value and its style slot from one evaluation.
+type classSlot struct {
 	excerpt
-	lv string // the template's lv, the context of the render
+	lv    string // the template's lv, the context of the render
+	style int    // the index of the element's style slot
 }
 
-func newStyleSlot(lv string, classes excerpt) styleSlot {
-	return styleSlot{excerpt: classes, lv: lv}
+func newClassSlot(lv string, f excerpt, style int) classSlot {
+	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
-func (s styleSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+// styleSlot holds the dynamic in front of an element for its CSS components' styles.
+type styleSlot struct{ excerpt }
+
+func newStyleSlot(classes excerpt) styleSlot { return styleSlot{classes} }
+
+// set writes nothing: the element's class slot sets this dynamic.
+func (s styleSlot) set(*liveGenerator, string, int) {}
 
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
