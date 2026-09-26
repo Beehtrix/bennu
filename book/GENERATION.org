@@ -2060,7 +2060,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -2074,7 +2073,7 @@ import (
 The tests share the helpers of =helpers_test.go=. =livegenIn= writes a template
 into a directory, runs livegen over it and returns the generated file.
 =withoutDirectives= removes the line directives from that file, for a check on
-the code between them, and =quoted= writes statics the way the file does.
+the code between them.
 
 #+name: livegen-test-helpers
 #+begin_src go :tangle generator/helpers_test.go
@@ -2105,15 +2104,6 @@ func livegen(t *testing.T, template string) (string, error) {
 // withoutDirectives is the generated source without its line directives.
 func withoutDirectives(src string) string {
 	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
-}
-
-// quoted is the statics as Go string literals, comma separated.
-func quoted(statics []string) string {
-	q := make([]string, len(statics))
-	for i, s := range statics {
-		q[i] = strconv.Quote(s)
-	}
-	return strings.Join(q, ", ")
 }
 #+end_src
 
@@ -2189,47 +2179,50 @@ type compileCase struct {
 }
 #+end_src
 
-TestMarkupParser verifies that markup is parsed correctly.
+Each test case of =TestMarkupParser= puts =body= into a template and checks
+livegen's tree: =statics= holds the Go text of the tree's statics, and =slots=
+the expressions of its slots. A test case with =rejects= names livegen's error
+instead.
+
+#+name: markup-parser-cases
+#+header: :tangle generator/testdata/scenarios/markup-parser.yaml
+#+caption: =TestMarkupParser=
+| name                              | body                                            | statics                          | slots  | rejects                            |
+|-----------------------------------+-------------------------------------------------+----------------------------------+--------+------------------------------------|
+| text                              | ~hi~                                            | ~"hi"~                           |        |                                    |
+| a slot splits the static          | ~<h1>{ s }</h1>~                                | ~"<h1>", "</h1>"~                | ~s~    |                                    |
+| a slot first                      | ~{ s }<b>x</b>~                                 | ~"", "<b>x</b>"~                 | ~s~    |                                    |
+| a slot last                       | ~<b>x</b>{ s }~                                 | ~"<b>x</b>", ""~                 | ~s~    |                                    |
+| two slots side by side            | ~{ a }{ b }~                                    | ~"", "", ""~                     | ~a, b~ |                                    |
+| a slot in each of two elements    | ~<p>{ a }</p>\n\t<p>{ b }</p>~                  | ~"<p>", "</p><p>", "</p>"~       | ~a, b~ |                                    |
+| nested elements                   | ~<div><b>hi</b></div>~                          | ~"<div><b>hi</b></div>"~         |        |                                    |
+| an empty element                  | ~<div></div>~                                   | ~"<div></div>"~                  |        |                                    |
+| constant attributes               | ~<a href="x" id="y">z</a>~                      | ~"<a href=\"x\" id=\"y\">z</a>"~ |        |                                    |
+| a space between inline elements   | ~<b>a</b> <i>b</i>~                             | ~"<b>a</b> <i>b</i>"~            |        |                                    |
+| a newline between inline elements | ~<b>a</b>\n\t<i>b</i>~                          | ~"<b>a</b> <i>b</i>"~            |        |                                    |
+| no space beside a block element   | ~<div>a</div> <div>b</div>~                     | ~"<div>a</div><div>b</div>"~     |        |                                    |
+| a space on each side of a slot    | ~<b>a</b> { s } <i>b</i>~                       | ~"<b>a</b> ", " <i>b</i>"~       | ~s~    |                                    |
+| text keeps its quotes             | ~<p>say "hi"</p>~                               | ~"<p>say \"hi\"</p>"~            |        |                                    |
+| text keeps its entities           | ~<p>a &amp; b</p>~                              | ~"<p>a &amp; b</p>"~             |        |                                    |
+| text keeps a backslash            | ~<p>a\b</p>~                                    | ~"<p>a\\b</p>"~                  |        |                                    |
+| text outside ASCII                | ~<p>zażółć</p>~                                 | ~"<p>zażółć</p>"~                |        |                                    |
+| a void element                    | ~<p>a<br/>b</p>~                                | ~"<p>a<br>b</p>"~                |        |                                    |
+| a void element with attributes    | ~<input type="text"/>~                          | ~"<input type=\"text\">"~        |        |                                    |
+| an if                             | ~if s != "" {\n\t\t<b>x</b>\n\t}~               |                                  |        | IfExpression is not supported yet  |
+| a for                             | ~for _, x := range xs {\n\t\t<b>{ x }</b>\n\t}~ |                                  |        | ForExpression is not supported yet |
+| a comment                         | ~<!-- note -->\n\t<b>x</b>~                     |                                  |        | HTMLComment is not supported yet   |
 
 #+name: TestMarkupParser
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestMarkupParser checks livegen's tree for each body, or its rejection.
 func TestMarkupParser(t *testing.T) {
-	tests := []struct {
-		name    string
-		body    string
-		statics []string
-		slots   []string
-		rejects string
-	}{
-		{"text", "hi", []string{"hi"}, nil, ""},
-		{"a slot splits the static", "<h1>{ s }</h1>", []string{"<h1>", "</h1>"}, []string{"s"}, ""},
-		{"a slot first", "{ s }<b>x</b>", []string{"", "<b>x</b>"}, []string{"s"}, ""},
-		{"a slot last", "<b>x</b>{ s }", []string{"<b>x</b>", ""}, []string{"s"}, ""},
-		{"two slots side by side", "{ a }{ b }", []string{"", "", ""}, []string{"a", "b"}, ""},
-		{"a slot in each of two elements", "<p>{ a }</p>\n\t<p>{ b }</p>", []string{"<p>", "</p><p>", "</p>"}, []string{"a", "b"}, ""},
-		{"nested elements", "<div><b>hi</b></div>", []string{"<div><b>hi</b></div>"}, nil, ""},
-		{"an empty element", "<div></div>", []string{"<div></div>"}, nil, ""},
-		{"constant attributes", `<a href="x" id="y">z</a>`, []string{`<a href="x" id="y">z</a>`}, nil, ""},
-		{"a space between inline elements", "<b>a</b> <i>b</i>", []string{"<b>a</b> <i>b</i>"}, nil, ""},
-		{"a newline between inline elements", "<b>a</b>\n\t<i>b</i>", []string{"<b>a</b> <i>b</i>"}, nil, ""},
-		{"no space beside a block element", "<div>a</div> <div>b</div>", []string{"<div>a</div><div>b</div>"}, nil, ""},
-		{"a space on each side of a slot", "<b>a</b> { s } <i>b</i>", []string{"<b>a</b> ", " <i>b</i>"}, []string{"s"}, ""},
-		{"text keeps its quotes", `<p>say "hi"</p>`, []string{`<p>say "hi"</p>`}, nil, ""},
-		{"text keeps its entities", "<p>a &amp; b</p>", []string{"<p>a &amp; b</p>"}, nil, ""},
-		{"text keeps a backslash", `<p>a\b</p>`, []string{`<p>a\b</p>`}, nil, ""},
-		{"text outside ASCII", "<p>zażółć</p>", []string{"<p>zażółć</p>"}, nil, ""},
-		{"a void element", "<p>a<br/>b</p>", []string{"<p>a<br>b</p>"}, nil, ""},
-		{"a void element with attributes", `<input type="text"/>`, []string{`<input type="text">`}, nil, ""},
-		{"an if", "if s != \"\" {\n\t\t<b>x</b>\n\t}", nil, nil, "IfExpression is not supported yet"},
-		{"a for", "for _, x := range xs {\n\t\t<b>{ x }</b>\n\t}", nil, nil, "ForExpression is not supported yet"},
-		{"a comment", "<!-- note -->\n\t<b>x</b>", nil, nil, "HTMLComment is not supported yet"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+tc.body+"\n}")
-			if tc.rejects != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
-					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
+	type testCase struct{ Name, Body, Statics, Slots, Rejects string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/markup-parser.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+c.Body+"\n}")
+			if c.Rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), c.Rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, c.Rejects)
 				}
 				return
 			}
@@ -2237,9 +2230,11 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", quoted(tc.statics))
-			for i, expr := range tc.slots {
-				fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", c.Statics)
+			if c.Slots != "" {
+				for i, expr := range strings.Split(c.Slots, ", ") {
+					fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+				}
 			}
 			if !strings.Contains(withoutDirectives(out), want.String()) {
 				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())
@@ -2249,16 +2244,17 @@ func TestMarkupParser(t *testing.T) {
 }
 #+end_src
 
-The next tests are table-driven tests. The tangle writes their test cases to
-=generator/testdata/scenarios= as YAML, and =runScenarios=, in
-=helpers_test.go=, reads the YAML and runs a subtest per test case. A test case
-has a name and a template, and =want= is a part of the generated file. A test
-case of a rejection test has =rejects= instead, a part of livegen's message.
-Each value of a test case is one line, so =\n= and =\t= stand for a newline and
-a tab, and a file with two templates puts them on one line.
+The next tests are table-driven tests, and the tangle writes their test cases
+to =generator/testdata/scenarios= as YAML. A test case has a name and a
+template, and =want= is a part of the generated file. A test case of a
+rejection test has =rejects= instead, a part of livegen's message. Each value
+of a test case is one line, so =\n= and =\t= stand for a newline and a tab,
+and a file with two templates puts them on one line. =TestGenerate= checks the
+generated file of each test case below.
 
 #+name: generate-scenarios
 #+header: :tangle generator/testdata/scenarios/generate.yaml
+#+caption: =TestGenerate=
 | name                                                   | template                                                                                                                                                     | want                                                                                                                                                                                    |
 |--------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | one element                                            | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"<h1>hi</h1>"~                                                                                                                                                                         |
@@ -2430,12 +2426,8 @@ case "#" + b.Name:
 		return &b.Left, true
 #+end_src
 
-=checkGenerated= matches livegen's output against a test case of a success
-test, and =checkRejected= matches livegen's error against a test case of a
-rejection test.
-
 #+name: check-generated
-#+begin_src go :tangle generator/generator_test.go
+#+begin_src go :tangle generator/generator_test.go :exports none
 // checkGenerated matches livegen's output against the test case's want.
 func checkGenerated(t *testing.T, c scenario, out string, err error) {
 	t.Helper()
@@ -2456,10 +2448,9 @@ func checkRejected(t *testing.T, c scenario, err error) {
 }
 #+end_src
 
-TestGenerate verifies the =Generate= function works correctly.
-
 #+name: TestGenerate
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestGenerate checks the generated file of each test case against its want.
 func TestGenerate(t *testing.T) {
 	runScenarios(t, "generate", func(t *testing.T, c scenario) {
 		out, err := livegen(t, c.Template)
@@ -2473,6 +2464,7 @@ message that contains =rejects=.
 
 #+name: generate-rejects
 #+header: :tangle generator/testdata/scenarios/generate-rejects.yaml
+#+caption: =TestGenerateRejects=
 | name                                     | template                                                                                                                                   | rejects                          |
 |------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------|
 | On without lv                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(c.Inc) }>hi</b> }~                                                                    | want a live.On(lv, method) call  |
@@ -2497,10 +2489,9 @@ message that contains =rejects=.
 | a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
 | a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
 
-TestGenerateRejects checks that livegen rejects each template with the test case's reason.
-
 #+name: TestGenerateRejects
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestGenerateRejects checks that livegen rejects each template with the test case's reason.
 func TestGenerateRejects(t *testing.T) {
 	runScenarios(t, "generate-rejects", func(t *testing.T, c scenario) {
 		_, err := livegen(t, c.Template)
@@ -3240,11 +3231,8 @@ func (t liveTempl) stateParam() (gosrc.Param, error) {
 }
 #+end_src
 
-livegen reads the state type's methods from the package's Go source, so
-=livegenWith= writes the type beside the template before it runs livegen.
-
 #+name: livegen-with
-#+begin_src go :tangle generator/helpers_test.go
+#+begin_src go :tangle generator/helpers_test.go :exports none
 // livegenWith writes the state type's Go source beside the template, then runs livegen.
 func livegenWith(t *testing.T, state, template string) (string, error) {
 	t.Helper()
@@ -3257,10 +3245,14 @@ func livegenWith(t *testing.T, state, template string) (string, error) {
 }
 #+end_src
 
-The parameter cases add the state type's Go source, on one line.
+=TestParameters= checks what livegen writes to bind =phx-value= attributes to
+handler parameters. Each test case adds the state type's Go source, on one
+line, since livegen reads the state type's methods from the package's Go
+source.
 
 #+name: parameters-scenarios
 #+header: :tangle generator/testdata/scenarios/parameters.yaml
+#+caption: =TestParameters=
 | name                                                  | state                                                                                                | template                                                                                                                                     | want                                                                      |
 |-------------------------------------------------------+------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------|
 | a parameter binds from its attribute                  | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                              |
@@ -3285,11 +3277,9 @@ The parameter cases add the state type's Go source, on one line.
 			c.Tick()
 #+end_src
 
-TestParameters checks what livegen writes to bind =phx-value= attributes to
-handler parameters.
-
 #+name: TestParameters
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestParameters checks what livegen writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
 	runScenarios(t, "parameters", func(t *testing.T, c scenario) {
 		out, err := livegenWith(t, c.State, c.Template)
@@ -3303,6 +3293,7 @@ message that contains =rejects=.
 
 #+name: parameters-rejects
 #+header: :tangle generator/testdata/scenarios/parameters-rejects.yaml
+#+caption: =TestParametersRejects=
 | name                                               | state                                                                                                | template                                                                                                                         | rejects                             |
 |----------------------------------------------------+------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------+-------------------------------------|
 | a missing attribute                                | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) }>hi</b> }~                                                      | Add wants phx-value-n               |
@@ -3311,10 +3302,9 @@ message that contains =rejects=.
 | a type livegen cannot bind                         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n []int) {}~                                          | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                      | cannot bind                         |
 | one expression for two handlers of different types | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, n string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }~ | Add wants int, Key wants string     |
 
-TestParametersRejects checks that livegen rejects each binding with the test case's reason.
-
 #+name: TestParametersRejects
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestParametersRejects checks that livegen rejects each binding with the test case's reason.
 func TestParametersRejects(t *testing.T) {
 	runScenarios(t, "parameters-rejects", func(t *testing.T, c scenario) {
 		_, err := livegenWith(t, c.State, c.Template)
@@ -6190,8 +6180,11 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 }
 #+end_src
 
+=TestFormHandlers= checks livegen's entries for handlers on form fields.
+
 #+name: forms-scenarios
 #+header: :tangle generator/testdata/scenarios/forms.yaml
+#+caption: =TestFormHandlers=
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
@@ -6258,10 +6251,9 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 			s.MyForm.Validate(lv)
 #+end_src
 
-TestFormHandlers checks livegen's entries for handlers on form fields.
-
 #+name: TestFormHandlers
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestFormHandlers checks livegen's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
 	runScenarios(t, "forms", func(t *testing.T, c scenario) {
 		out, err := livegenBeside(t, "forms", c.Template)
@@ -6275,6 +6267,7 @@ with a message that contains =rejects=.
 
 #+name: forms-rejects
 #+header: :tangle generator/testdata/scenarios/forms-rejects.yaml
+#+caption: =TestFormHandlersRejects=
 | name                                        | template                                                                                                                                                                                        | rejects                                |
 |---------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------|
 | a field whose type does not embed form.Form | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Notes.Add) }></form> }~                                                                                                          | embeds form.Form                       |
@@ -6289,10 +6282,9 @@ with a message that contains =rejects=.
 | one method bound on two forms               | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> <form for={ live.For(lv, s.Other) } phx-submit={ live.On(lv, s.Save) }></form> }~ | bound on two forms                     |
 | one method bound on a form and on a button  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
 
-TestFormHandlersRejects checks that livegen rejects each form handler with the test case's reason.
-
 #+name: TestFormHandlersRejects
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestFormHandlersRejects checks that livegen rejects each form handler with the test case's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
 		_, err := livegenBeside(t, "forms", c.Template)
@@ -6502,10 +6494,14 @@ func goDirective(t *testing.T, root string) string {
 #+end_src
 
 Each test case of =TestCompileContract= pairs a fixture with one of the
-compiler's messages for it.
+compiler's messages for it: for =missing=, an undefined method, and for
+=mismatch=, a string in place of an int, reported at the template's line and
+column. The undefined method of =mismatch= appears there too, since the event
+name slot names it, and again at its line in the dispatch table.
 
 #+name: compile-cases
 #+header: :tangle generator/testdata/scenarios/compile.yaml
+#+caption: =TestCompileContract=
 | fixture  | want                                                                                                  |
 |----------+-------------------------------------------------------------------------------------------------------|
 | missing  | ~t.Missing undefined~                                                                                 |
@@ -6513,14 +6509,9 @@ compiler's messages for it.
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
 | mismatch | ~p_live.go:27:6: t.Missing undefined~                                                                 |
 
-TestCompileContract compiles the fixtures and matches the compiler's messages:
-an undefined method for the one the state lacks, and for the mismatch, a string where an int is
-wanted, reported at the template's line and column. The undefined method is
-reported there too, since the event name slot names it, and again at its line
-in the dispatch table.
-
 #+name: TestCompileContract
-#+begin_src go :tangle generator/generator_test.go :comments org
+#+begin_src go :tangle generator/generator_test.go :exports none
+// TestCompileContract compiles each fixture and matches the compiler's messages.
 func TestCompileContract(t *testing.T) {
 	wants := map[string][]string{}
 	for _, c := range scenarios.Read[compileCase](t, "testdata/scenarios/compile.yaml") {

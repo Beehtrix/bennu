@@ -1,0 +1,229 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    text
+  body: |-
+    hi
+  statics: |-
+    "hi"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a slot splits the static
+  body: |-
+    <h1>{ s }</h1>
+  statics: |-
+    "<h1>", "</h1>"
+  slots: |-
+    s
+  rejects: |-
+
+- name: |-
+    a slot first
+  body: |-
+    { s }<b>x</b>
+  statics: |-
+    "", "<b>x</b>"
+  slots: |-
+    s
+  rejects: |-
+
+- name: |-
+    a slot last
+  body: |-
+    <b>x</b>{ s }
+  statics: |-
+    "<b>x</b>", ""
+  slots: |-
+    s
+  rejects: |-
+
+- name: |-
+    two slots side by side
+  body: |-
+    { a }{ b }
+  statics: |-
+    "", "", ""
+  slots: |-
+    a, b
+  rejects: |-
+
+- name: |-
+    a slot in each of two elements
+  body: |-
+    <p>{ a }</p>
+    	<p>{ b }</p>
+  statics: |-
+    "<p>", "</p><p>", "</p>"
+  slots: |-
+    a, b
+  rejects: |-
+
+- name: |-
+    nested elements
+  body: |-
+    <div><b>hi</b></div>
+  statics: |-
+    "<div><b>hi</b></div>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    an empty element
+  body: |-
+    <div></div>
+  statics: |-
+    "<div></div>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    constant attributes
+  body: |-
+    <a href="x" id="y">z</a>
+  statics: |-
+    "<a href=\"x\" id=\"y\">z</a>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a space between inline elements
+  body: |-
+    <b>a</b> <i>b</i>
+  statics: |-
+    "<b>a</b> <i>b</i>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a newline between inline elements
+  body: |-
+    <b>a</b>
+    	<i>b</i>
+  statics: |-
+    "<b>a</b> <i>b</i>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    no space beside a block element
+  body: |-
+    <div>a</div> <div>b</div>
+  statics: |-
+    "<div>a</div><div>b</div>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a space on each side of a slot
+  body: |-
+    <b>a</b> { s } <i>b</i>
+  statics: |-
+    "<b>a</b> ", " <i>b</i>"
+  slots: |-
+    s
+  rejects: |-
+
+- name: |-
+    text keeps its quotes
+  body: |-
+    <p>say "hi"</p>
+  statics: |-
+    "<p>say \"hi\"</p>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    text keeps its entities
+  body: |-
+    <p>a &amp; b</p>
+  statics: |-
+    "<p>a &amp; b</p>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    text keeps a backslash
+  body: |-
+    <p>a\b</p>
+  statics: |-
+    "<p>a\\b</p>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    text outside ASCII
+  body: |-
+    <p>zażółć</p>
+  statics: |-
+    "<p>zażółć</p>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a void element
+  body: |-
+    <p>a<br/>b</p>
+  statics: |-
+    "<p>a<br>b</p>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a void element with attributes
+  body: |-
+    <input type="text"/>
+  statics: |-
+    "<input type=\"text\">"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    an if
+  body: |-
+    if s != "" {
+    		<b>x</b>
+    	}
+  statics: |-
+
+  slots: |-
+
+  rejects: |-
+    IfExpression is not supported yet
+- name: |-
+    a for
+  body: |-
+    for _, x := range xs {
+    		<b>{ x }</b>
+    	}
+  statics: |-
+
+  slots: |-
+
+  rejects: |-
+    ForExpression is not supported yet
+- name: |-
+    a comment
+  body: |-
+    <!-- note -->
+    	<b>x</b>
+  statics: |-
+
+  slots: |-
+
+  rejects: |-
+    HTMLComment is not supported yet

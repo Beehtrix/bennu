@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    statics only
+  statics: |-
+    ["<p>hi</p>"]
+  dyns: |-
+    []
+  html: |-
+    <p>hi</p>
+  wire: |-
+    {"s":["<p>hi</p>"]}
+- name: |-
+    one slot
+  statics: |-
+    ["<p>","</p>"]
+  dyns: |-
+    ["hi"]
+  html: |-
+    <p>hi</p>
+  wire: |-
+    {"s":["<p>","</p>"],"0":"hi"}
+- name: |-
+    markup in a slot
+  statics: |-
+    ["<p>","</p>"]
+  dyns: |-
+    ["&amp;"]
+  html: |-
+    <p>&amp;</p>
+  wire: |-
+    {"s":["<p>","</p>"],"0":"&amp;"}

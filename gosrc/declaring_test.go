@@ -10,80 +10,71 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/gosrc/internal/methodcases"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 
-// TestDeclaringTypeMatchesTheRuntime names each method value's receiver
-// twice: through =component.NewMethodFromFunc= and through =DeclaringType=. An
-// empty static name marks a case the scan cannot tell, where livegen keeps the
-// selected type.
+// TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases")
 	if err != nil {
 		t.Fatal(err)
 	}
-	type testCase struct {
-		description string
-		selected    string // the state's type, as a template writes it
-		method      string
-		value       any    // the method value, as live.On gets it
-		runtime     string // the receiver type the runtime names
-		static      string // the one DeclaringType names, empty when the scan cannot tell
+	// values holds the method value of each test case, by selected type and method.
+	values := map[string]any{
+		"*Plain.Inc":      (&methodcases.Plain{}).Inc,
+		"*Value.Get":      methodcases.Value{}.Get,
+		"*Outer.Clear":    (&methodcases.Outer{}).Clear,
+		"*OuterPtr.Clear": (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear,
+		"*Deep.Clear":     (&methodcases.Deep{}).Clear,
+		"*Shadow.Clear":   (&methodcases.Shadow{}).Clear,
+		"*Count.Inc":      new(methodcases.Count).Inc,
+		"*Holder.Do":      methodcases.Holder{Doer: methodcases.Impl{}}.Do,
+		"*Box[int].Inc":   (&methodcases.Box[int]{}).Inc,
+		"*Wrapped.Clear":  (&methodcases.Wrapped{}).Clear,
 	}
-	for _, c := range []testCase{
-		{"a pointer method", "*Plain", "Inc", (&methodcases.Plain{}).Inc, "Plain", "Plain"},
-		{"a value method", "*Value", "Get", methodcases.Value{}.Get, "Value", "Value"},
-		{"promoted from a field by value", "*Outer", "Clear", (&methodcases.Outer{}).Clear, "Base", "Base"},
-		{"promoted from a field by pointer", "*OuterPtr", "Clear", (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear, "Base", "Base"},
-		{"promoted two levels down", "*Deep", "Clear", (&methodcases.Deep{}).Clear, "Base", "Base"},
-		{"a method that hides the promoted one", "*Shadow", "Clear", (&methodcases.Shadow{}).Clear, "Shadow", "Shadow"},
-		{"a named integer", "*Count", "Inc", new(methodcases.Count).Inc, "Count", "Count"},
-		{"an embedded interface", "*Holder", "Do", methodcases.Holder{Doer: methodcases.Impl{}}.Do, "Doer", "Doer"},
-		{"a generic type", "*Box[int]", "Inc", (&methodcases.Box[int]{}).Inc, "Box", ""},
-		{"a type embedded from another package", "*Wrapped", "Clear", (&methodcases.Wrapped{}).Clear, "Base", ""},
-	} {
-		t.Run(c.description, func(t *testing.T) {
-			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(c.value).Pointer()).Name())
+	type testCase struct{ Description, Selected, Method, Runtime, Static string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			value, ok := values[c.Selected+"."+c.Method]
+			if !ok {
+				t.Fatalf("no method value for %s.%s", c.Selected, c.Method)
+			}
+			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(value).Pointer()).Name())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.Type != c.runtime {
-				t.Errorf("the runtime names %s, want %s", m.Type, c.runtime)
+			if m.Type != c.Runtime {
+				t.Errorf("the runtime names %s, want %s", m.Type, c.Runtime)
 			}
-			selected, err := gosrc.ParseType(c.selected)
+			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
 				t.Fatal(err)
 			}
 			static := ""
-			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+			if decl, ok := pkg.DeclaringType(selected, c.Method); ok {
 				static = decl.Name
 			}
-			if static != c.static {
-				t.Errorf("DeclaringType names %q, want %q", static, c.static)
+			if static != c.Static {
+				t.Errorf("DeclaringType names %q, want %q", static, c.Static)
 			}
 		})
 	}
 }
 
-// TestDeclaringTypeRejects covers what Go's selector rules forbid or hide: two
-// methods at one depth, a field that hides a promoted method, and a method no
-// type declares.
+// TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases")
 	if err != nil {
 		t.Fatal(err)
 	}
-	type testCase struct{ description, selected, method string }
-	for _, c := range []testCase{
-		{"two methods at one depth", "*Twice", "Clear"},
-		{"a field hides the method", "*Named", "Clear"},
-		{"no such method", "*Plain", "Missing"},
-	} {
-		t.Run(c.description, func(t *testing.T) {
-			selected, err := gosrc.ParseType(c.selected)
+	type testCase struct{ Description, Selected, Method string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+			if decl, ok := pkg.DeclaringType(selected, c.Method); ok {
 				t.Fatalf("DeclaringType named %s, want no type", decl.Name)
 			}
 		})

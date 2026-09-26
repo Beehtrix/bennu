@@ -1,0 +1,102 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a pointer method
+  selected: |-
+    *Plain
+  method: |-
+    Inc
+  runtime: |-
+    Plain
+  static: |-
+    Plain
+- description: |-
+    a value method
+  selected: |-
+    *Value
+  method: |-
+    Get
+  runtime: |-
+    Value
+  static: |-
+    Value
+- description: |-
+    promoted from a field by value
+  selected: |-
+    *Outer
+  method: |-
+    Clear
+  runtime: |-
+    Base
+  static: |-
+    Base
+- description: |-
+    promoted from a field by pointer
+  selected: |-
+    *OuterPtr
+  method: |-
+    Clear
+  runtime: |-
+    Base
+  static: |-
+    Base
+- description: |-
+    promoted two levels down
+  selected: |-
+    *Deep
+  method: |-
+    Clear
+  runtime: |-
+    Base
+  static: |-
+    Base
+- description: |-
+    a method that hides the promoted one
+  selected: |-
+    *Shadow
+  method: |-
+    Clear
+  runtime: |-
+    Shadow
+  static: |-
+    Shadow
+- description: |-
+    a named integer
+  selected: |-
+    *Count
+  method: |-
+    Inc
+  runtime: |-
+    Count
+  static: |-
+    Count
+- description: |-
+    an embedded interface
+  selected: |-
+    *Holder
+  method: |-
+    Do
+  runtime: |-
+    Doer
+  static: |-
+    Doer
+- description: |-
+    a generic type
+  selected: |-
+    *Box[int]
+  method: |-
+    Inc
+  runtime: |-
+    Box
+  static: |-
+
+- description: |-
+    a type embedded from another package
+  selected: |-
+    *Wrapped
+  method: |-
+    Clear
+  runtime: |-
+    Base
+  static: |-
+

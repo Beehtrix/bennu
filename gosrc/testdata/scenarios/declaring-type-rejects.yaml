@@ -1,0 +1,20 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    two methods at one depth
+  selected: |-
+    *Twice
+  method: |-
+    Clear
+- description: |-
+    a field hides the method
+  selected: |-
+    *Named
+  method: |-
+    Clear
+- description: |-
+    no such method
+  selected: |-
+    *Plain
+  method: |-
+    Missing

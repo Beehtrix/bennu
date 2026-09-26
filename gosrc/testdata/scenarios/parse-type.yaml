@@ -1,0 +1,52 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a pointer
+  text: |-
+    *counter
+  pointer: |-
+    true
+  pkg: |-
+
+  name: |-
+    counter
+- description: |-
+    a qualified name
+  text: |-
+    live.Ctx
+  pointer: |-
+    false
+  pkg: |-
+    live
+  name: |-
+    Ctx
+- description: |-
+    a predeclared name
+  text: |-
+    int
+  pointer: |-
+    false
+  pkg: |-
+
+  name: |-
+    int
+- description: |-
+    a slice
+  text: |-
+    []int
+  pointer: |-
+    false
+  pkg: |-
+
+  name: |-
+
+- description: |-
+    a generic instantiation
+  text: |-
+    List[T]
+  pointer: |-
+    false
+  pkg: |-
+
+  name: |-
+

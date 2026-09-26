@@ -1,0 +1,38 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    matching pair
+  blames: |-
+
+- name: |-
+    page is not a func
+  blames: |-
+    page
+- name: |-
+    page takes a value
+  blames: |-
+    page
+- name: |-
+    page takes no Ctx
+  blames: |-
+    page
+- name: |-
+    page returns nothing
+  blames: |-
+    page
+- name: |-
+    mount is not a func
+  blames: |-
+    mount
+- name: |-
+    mount takes no Ctx
+  blames: |-
+    mount
+- name: |-
+    mount returns another type
+  blames: |-
+    mount
+- name: |-
+    mount omits the error
+  blames: |-
+    mount

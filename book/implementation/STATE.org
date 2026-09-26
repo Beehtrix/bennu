@@ -151,10 +151,15 @@ type pathCase struct{ Pattern, Path, Name, Want string }
 #+end_src
 
 Each test case of =TestPathValue= gives a pattern, a path, a name and the
-wanted value.
+wanted value. The test cases pin the matching rules: a wildcard takes its
+segment, a tail takes the rest, and a pattern longer than the path takes
+nothing. The test reads through =PathValue=, like a mount, so the ={$}= guard
+has no test case: through the accessor, a =$= key with an empty value and no
+key read the same.
 
 #+name: path-value-cases
 #+header: :tangle interpreter/testdata/scenarios/path-values.yaml
+#+caption: =TestPathValue=
 | pattern                      | path                      | name  | want |
 |------------------------------+---------------------------+-------+------|
 | ~/houses/{house}/thermostat~ | ~/houses/mine/thermostat~ | house | mine |
@@ -163,12 +168,8 @@ wanted value.
 | ~/plain~                     | ~/plain~                  | x     |      |
 
 #+name: TestPathValue
-#+caption: interpreter/ctx_test.go
-#+begin_src go :tangle no
-// TestPathValue pins the matching rules: a wildcard takes its segment, a tail
-// takes the rest, and a pattern longer than the path takes nothing. It reads
-// through =PathValue=, like a mount, so the ={$}= guard has no test case:
-// through the accessor, a =$= key with an empty value and no key read the same.
+#+begin_src go :tangle no :exports none
+// TestPathValue checks PathValue's answer for each test case.
 func TestPathValue(t *testing.T) {
 	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
 		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
@@ -345,8 +346,7 @@ side.
 | several segments on both sides     | ~A/B~      | ~C/D~        | ~A/B/C/D~         |
 
 #+name: TestPlusNestsTheRightID
-#+caption: component/id_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestPlusNestsTheRightID(t *testing.T) {
 	type testCase struct{ Description, Left, Right, ExpectedText string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-plus.yaml") {
@@ -386,8 +386,7 @@ empty segment would make an id that reads as the page's.
 | a colon            | ~a:b~   | colon           |
 
 #+name: TestNewIDRejects
-#+caption: component/id_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestNewIDRejects(t *testing.T) {
 	type testCase struct{ Description, Segment, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-rejects.yaml") {
@@ -783,6 +782,7 @@ mismatches.
 
 #+name: join-cases
 #+header: :tangle interpreter/testdata/scenarios/joins.yaml
+#+caption: =TestJoinAcceptsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
 | ~/hello~     | ~http://x/hello~     |
@@ -790,8 +790,7 @@ mismatches.
 | ~/hello~     | ~http://x/hello#top~ |
 
 #+name: TestJoinAcceptsTheClientURL
-#+caption: interpreter/join_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 // TestJoinAcceptsTheClientURL checks that a join with a matching client URL proceeds.
 func TestJoinAcceptsTheClientURL(t *testing.T) {
 	for _, c := range scenarios.Read[joinCase](t, "testdata/scenarios/joins.yaml") {
@@ -805,6 +804,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 
 #+name: rejected-join-cases
 #+header: :tangle interpreter/testdata/scenarios/rejected-joins.yaml
+#+caption: =TestJoinRejectsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
 | ~/hello~     | ~http://x/other~     |
@@ -813,8 +813,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 | ~/hello~     | ~://bad~             |
 
 #+name: TestJoinRejectsTheClientURL
-#+caption: interpreter/join_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 // TestJoinRejectsTheClientURL checks that a join with a mismatched client URL crashes.
 func TestJoinRejectsTheClientURL(t *testing.T) {
 	for _, c := range scenarios.Read[joinCase](t, "testdata/scenarios/rejected-joins.yaml") {

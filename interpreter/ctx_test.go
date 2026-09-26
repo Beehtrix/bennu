@@ -13,10 +13,7 @@ import (
 // pathCase is a test case of TestPathValue.
 type pathCase struct{ Pattern, Path, Name, Want string }
 
-// TestPathValue pins the matching rules: a wildcard takes its segment, a tail
-// takes the rest, and a pattern longer than the path takes nothing. It reads
-// through =PathValue=, like a mount, so the ={$}= guard has no test case:
-// through the accessor, a =$= key with an empty value and no key read the same.
+// TestPathValue checks PathValue's answer for each test case.
 func TestPathValue(t *testing.T) {
 	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
 		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)

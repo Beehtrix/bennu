@@ -670,6 +670,7 @@ An empty =age= is an empty text, and an empty =message= means no message.
 
 #+name: decode-cases
 #+header: :tangle form/testdata/scenarios/decode.yaml
+#+caption: =TestDecodeSkipsOnlyAnUntouchedEmptyInput=
 | name                                           | age   | unused | want | message                |
 |------------------------------------------------+-------+--------+------+------------------------|
 | an untouched empty number is skipped           |       | yes    | 30   |                        |
@@ -679,8 +680,7 @@ An empty =age= is an empty text, and an empty =message= means no message.
 | used text that parses is decoded               | 42    |        | 42   |                        |
 
 #+name: TestDecodeSkipsOnlyAnUntouchedEmptyInput
-#+caption: form/decode_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 // TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each test case.
 func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {

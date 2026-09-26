@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/live"
 )
 
@@ -21,36 +22,36 @@ func mount(live.Ctx) (*state, error)       { return &state{}, nil }
 // TestHandlerArgumentShapes pins the contract of Handler: the accepted and the
 // rejected argument shapes.
 func TestHandlerArgumentShapes(t *testing.T) {
-	tests := []struct {
-		name   string
-		page   any
-		mount  any
-		panics bool
-		// blames names the argument in the panic's message.
-		blames string
-	}{
-		{"matching pair", page, mount, false, ""},
-		{"page is not a func", "nope", mount, true, "page"},
-		{"page takes a value", func(live.Ctx, state) live.Component { return live.Component{} }, mount, true, "page"},
-		{"page takes no Ctx", func(*state) live.Component { return live.Component{} }, mount, true, "page"},
-		{"page returns nothing", func(live.Ctx, *state) {}, mount, true, "page"},
-		{"mount is not a func", page, 42, true, "mount"},
-		{"mount takes no Ctx", page, func() (*state, error) { return nil, nil }, true, "mount"},
-		{"mount returns another type", page, func(live.Ctx) (*other, error) { return nil, nil }, true, "mount"},
-		{"mount omits the error", page, func(live.Ctx) *state { return nil }, true, "mount"},
+	type pair struct{ page, mount any }
+	// pairs holds the page and the mount of each test case, by its name.
+	pairs := map[string]pair{
+		"matching pair":              {page, mount},
+		"page is not a func":         {"nope", mount},
+		"page takes a value":         {func(live.Ctx, state) live.Component { return live.Component{} }, mount},
+		"page takes no Ctx":          {func(*state) live.Component { return live.Component{} }, mount},
+		"page returns nothing":       {func(live.Ctx, *state) {}, mount},
+		"mount is not a func":        {page, 42},
+		"mount takes no Ctx":         {page, func() (*state, error) { return nil, nil }},
+		"mount returns another type": {page, func(live.Ctx) (*other, error) { return nil, nil }},
+		"mount omits the error":      {page, func(live.Ctx) *state { return nil }},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	type testCase struct{ Name, Blames string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/handler-shapes.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			p, ok := pairs[c.Name]
+			if !ok {
+				t.Fatalf("no page and mount for %q", c.Name)
+			}
 			defer func() {
 				r := recover()
-				if got := r != nil; got != tc.panics {
-					t.Fatalf("panics = %v, want %v", got, tc.panics)
+				if got, want := r != nil, c.Blames != ""; got != want {
+					t.Fatalf("panics = %v, want %v", got, want)
 				}
-				if tc.blames != "" && !strings.Contains(fmt.Sprint(r), tc.blames) {
-					t.Fatalf("panic %v, want it to blame %s", r, tc.blames)
+				if c.Blames != "" && !strings.Contains(fmt.Sprint(r), c.Blames) {
+					t.Fatalf("panic %v, want it to blame %s", r, c.Blames)
 				}
 			}()
-			live.NewApp().Handler("/probe", tc.page, tc.mount)
+			live.NewApp().Handler("/probe", p.page, p.mount)
 		})
 	}
 }

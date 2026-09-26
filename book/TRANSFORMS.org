@@ -95,14 +95,14 @@ import "testing"
 
 #+name: transforms-scenarios
 #+header: :tangle generator/testdata/scenarios/transforms.yaml
+#+caption: =TestGenerateAppliesTheTransforms=
 | name                                        | template                                                         | want                                                                                               |
 |---------------------------------------------+------------------------------------------------------------------+----------------------------------------------------------------------------------------------------|
 | the tree has the hidden input of a checkbox | ~templ p(lv live.Ctx) { <input type="checkbox" name="agree"/> }~ | ~"<input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\">"~ |
 
-TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
-
 #+name: TestGenerateAppliesTheTransforms
-#+begin_src go :tangle generator/transform_test.go :comments org
+#+begin_src go :tangle generator/transform_test.go :exports none
+// TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 func TestGenerateAppliesTheTransforms(t *testing.T) {
 	runScenarios(t, "transforms", func(t *testing.T, c scenario) {
 		out, err := livegen(t, c.Template)
@@ -203,6 +203,7 @@ transformed version, =want=.
 
 #+name: checkbox-hidden-input-scenarios
 #+header: :tangle transform/testdata/scenarios/checkbox_hidden_input.yaml
+#+caption: =TestCheckboxHiddenInput=
 | name                                                             | template                                                                                   | want                                                                                                                                                                         |
 |------------------------------------------------------------------+--------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | a checkbox gets a hidden input before it                         | ~templ p() { <input type="checkbox" name="agree"/> }~                                      | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~                                                                       |
@@ -321,10 +322,9 @@ import (
 )
 #+end_src
 
-TestCheckboxHiddenInput checks the transformed template of each test case against its wanted template.
-
 #+name: TestCheckboxHiddenInput
-#+begin_src go :tangle transform/checkbox_hidden_input_test.go :comments org
+#+begin_src go :tangle transform/checkbox_hidden_input_test.go :exports none
+// TestCheckboxHiddenInput checks each transformed template against its wanted template.
 func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -414,6 +414,7 @@ when the transform needs a method's parameters, and the transformed template.
 
 #+name: sugar-scenarios
 #+header: :tangle transform/testdata/scenarios/sugar.yaml
+#+caption: =TestSugar=
 | name                                              | state                                                            | template                                                                                                  | want                                                                                                             |
 |---------------------------------------------------+------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
 | a handler gains lv                                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }~                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
@@ -855,10 +856,9 @@ import (
 )
 #+end_src
 
-TestSugar checks that the template of each test case transforms to its wanted template.
-
 #+name: TestSugar
-#+begin_src go :tangle transform/sugar_test.go :comments org
+#+begin_src go :tangle transform/sugar_test.go :exports none
+// TestSugar checks that the template of each test case transforms to its wanted template.
 func TestSugar(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -886,10 +886,9 @@ error message.
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
 
-TestSugarRejects checks that the call of each test case fails with the expected error.
-
 #+name: TestSugarRejects
-#+begin_src go :tangle transform/sugar_test.go :comments org
+#+begin_src go :tangle transform/sugar_test.go :exports none
+// TestSugarRejects checks that the call of each test case fails with the expected error.
 func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/sugar-rejects.yaml") {

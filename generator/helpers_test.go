@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -46,15 +45,6 @@ func livegen(t *testing.T, template string) (string, error) {
 // withoutDirectives is the generated source without its line directives.
 func withoutDirectives(src string) string {
 	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
-}
-
-// quoted is the statics as Go string literals, comma separated.
-func quoted(statics []string) string {
-	q := make([]string, len(statics))
-	for i, s := range statics {
-		q[i] = strconv.Quote(s)
-	}
-	return strings.Join(q, ", ")
 }
 
 // scenario is a test case of a generator table-driven test.

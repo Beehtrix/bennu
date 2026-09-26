@@ -13,44 +13,15 @@ import (
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
-// TestMarkupParser verifies that markup is parsed correctly.
+// TestMarkupParser checks livegen's tree for each body, or its rejection.
 func TestMarkupParser(t *testing.T) {
-	tests := []struct {
-		name    string
-		body    string
-		statics []string
-		slots   []string
-		rejects string
-	}{
-		{"text", "hi", []string{"hi"}, nil, ""},
-		{"a slot splits the static", "<h1>{ s }</h1>", []string{"<h1>", "</h1>"}, []string{"s"}, ""},
-		{"a slot first", "{ s }<b>x</b>", []string{"", "<b>x</b>"}, []string{"s"}, ""},
-		{"a slot last", "<b>x</b>{ s }", []string{"<b>x</b>", ""}, []string{"s"}, ""},
-		{"two slots side by side", "{ a }{ b }", []string{"", "", ""}, []string{"a", "b"}, ""},
-		{"a slot in each of two elements", "<p>{ a }</p>\n\t<p>{ b }</p>", []string{"<p>", "</p><p>", "</p>"}, []string{"a", "b"}, ""},
-		{"nested elements", "<div><b>hi</b></div>", []string{"<div><b>hi</b></div>"}, nil, ""},
-		{"an empty element", "<div></div>", []string{"<div></div>"}, nil, ""},
-		{"constant attributes", `<a href="x" id="y">z</a>`, []string{`<a href="x" id="y">z</a>`}, nil, ""},
-		{"a space between inline elements", "<b>a</b> <i>b</i>", []string{"<b>a</b> <i>b</i>"}, nil, ""},
-		{"a newline between inline elements", "<b>a</b>\n\t<i>b</i>", []string{"<b>a</b> <i>b</i>"}, nil, ""},
-		{"no space beside a block element", "<div>a</div> <div>b</div>", []string{"<div>a</div><div>b</div>"}, nil, ""},
-		{"a space on each side of a slot", "<b>a</b> { s } <i>b</i>", []string{"<b>a</b> ", " <i>b</i>"}, []string{"s"}, ""},
-		{"text keeps its quotes", `<p>say "hi"</p>`, []string{`<p>say "hi"</p>`}, nil, ""},
-		{"text keeps its entities", "<p>a &amp; b</p>", []string{"<p>a &amp; b</p>"}, nil, ""},
-		{"text keeps a backslash", `<p>a\b</p>`, []string{`<p>a\b</p>`}, nil, ""},
-		{"text outside ASCII", "<p>zażółć</p>", []string{"<p>zażółć</p>"}, nil, ""},
-		{"a void element", "<p>a<br/>b</p>", []string{"<p>a<br>b</p>"}, nil, ""},
-		{"a void element with attributes", `<input type="text"/>`, []string{`<input type="text">`}, nil, ""},
-		{"an if", "if s != \"\" {\n\t\t<b>x</b>\n\t}", nil, nil, "IfExpression is not supported yet"},
-		{"a for", "for _, x := range xs {\n\t\t<b>{ x }</b>\n\t}", nil, nil, "ForExpression is not supported yet"},
-		{"a comment", "<!-- note -->\n\t<b>x</b>", nil, nil, "HTMLComment is not supported yet"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+tc.body+"\n}")
-			if tc.rejects != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.rejects) {
-					t.Fatalf("livegen answered %v, want a rejection naming %s", err, tc.rejects)
+	type testCase struct{ Name, Body, Statics, Slots, Rejects string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/markup-parser.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+c.Body+"\n}")
+			if c.Rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), c.Rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, c.Rejects)
 				}
 				return
 			}
@@ -58,9 +29,11 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", quoted(tc.statics))
-			for i, expr := range tc.slots {
-				fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", c.Statics)
+			if c.Slots != "" {
+				for i, expr := range strings.Split(c.Slots, ", ") {
+					fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+				}
 			}
 			if !strings.Contains(withoutDirectives(out), want.String()) {
 				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())
@@ -88,7 +61,7 @@ func checkRejected(t *testing.T, c scenario, err error) {
 	}
 }
 
-// TestGenerate verifies the =Generate= function works correctly.
+// TestGenerate checks the generated file of each test case against its want.
 func TestGenerate(t *testing.T) {
 	runScenarios(t, "generate", func(t *testing.T, c scenario) {
 		out, err := livegen(t, c.Template)
@@ -104,8 +77,7 @@ func TestGenerateRejects(t *testing.T) {
 	})
 }
 
-// TestParameters checks what livegen writes to bind =phx-value= attributes to
-// handler parameters.
+// TestParameters checks what livegen writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
 	runScenarios(t, "parameters", func(t *testing.T, c scenario) {
 		out, err := livegenWith(t, c.State, c.Template)
@@ -256,11 +228,7 @@ func TestFormEntriesCompile(t *testing.T) {
 	}
 }
 
-// TestCompileContract compiles the fixtures and matches the compiler's messages:
-// an undefined method for the one the state lacks, and for the mismatch, a string where an int is
-// wanted, reported at the template's line and column. The undefined method is
-// reported there too, since the event name slot names it, and again at its line
-// in the dispatch table.
+// TestCompileContract compiles each fixture and matches the compiler's messages.
 func TestCompileContract(t *testing.T) {
 	wants := map[string][]string{}
 	for _, c := range scenarios.Read[compileCase](t, "testdata/scenarios/compile.yaml") {

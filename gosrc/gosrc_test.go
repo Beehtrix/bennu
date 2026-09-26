@@ -11,27 +11,19 @@ import (
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
-// TestParseType takes five spellings apart: a pointer, a qualified name, a
-// predeclared name, a slice and a generic instantiation.
+// TestParseType checks the parts of each spelling of a type.
 func TestParseType(t *testing.T) {
-	tests := []struct {
-		text string
-		want gosrc.TypeRef
-	}{
-		{"*counter", gosrc.TypeRef{Text: "*counter", Pointer: true, Name: "counter"}},
-		{"live.Ctx", gosrc.TypeRef{Text: "live.Ctx", Pkg: "live", Name: "Ctx"}},
-		{"int", gosrc.TypeRef{Text: "int", Name: "int"}},
-		{"[]int", gosrc.TypeRef{Text: "[]int"}},
-		{"List[T]", gosrc.TypeRef{Text: "List[T]"}},
-	}
-	for _, tc := range tests {
-		got, err := gosrc.ParseType(tc.text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tc.want {
-			t.Fatalf("ParseType(%q) = %+v, want %+v", tc.text, got, tc.want)
-		}
+	type testCase struct{ Description, Text, Pointer, Pkg, Name string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Text != c.Text || strconv.FormatBool(got.Pointer) != c.Pointer || got.Pkg != c.Pkg || got.Name != c.Name {
+				t.Errorf("ParseType(%s) = %+v, want pointer %s, pkg %q and name %q", c.Text, got, c.Pointer, c.Pkg, c.Name)
+			}
+		})
 	}
 }
 
@@ -142,43 +134,29 @@ func TestParseRecordsATypeWithoutMethods(t *testing.T) {
 	}
 }
 
-// TestParseParams reads three lists, and fails on a parameter without a type.
+// TestParseParams checks the parameters of each list, and a parameter without a type.
 func TestParseParams(t *testing.T) {
-	tests := []struct {
-		list  string
-		names []string
-		types []string
-	}{
-		{"lv Ctx, c *counter", []string{"lv", "c"}, []string{"Ctx", "*counter"}},
-		{"a, b int", []string{"a", "b"}, []string{"int", "int"}},
-		{"", nil, nil},
-	}
-	for _, tc := range tests {
-		got, err := gosrc.ParseParams(tc.list)
-		if err != nil {
-			t.Fatalf("ParseParams(%q): %v", tc.list, err)
-		}
-		if len(got) != len(tc.names) {
-			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.names)
-		}
-		for i := range got {
-			if got[i].Name != tc.names[i] || got[i].Type.Text != tc.types[i] {
-				t.Fatalf("ParseParams(%q) = %v, want %v %v", tc.list, got, tc.names, tc.types)
+	type testCase struct{ Description, List, ExpectedParams string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-params.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			params, err := gosrc.ParseParams(c.List)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			got := make([]string, len(params))
+			for i, p := range params {
+				got[i] = p.Name + " " + p.Type.Text
+			}
+			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
+				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
+			}
+		})
 	}
 	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
 		t.Fatal("a parameter without a type was accepted")
 	}
 }
 
-// | description                       | expr                                      | expectedFun | expectedArgs                            |
-// |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
-// | a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
-// | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
-// | arguments without their spaces    | ~f( a ,  b+1 )~                           | ~f~         | ~a; b+1~                                |
-// | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
-// | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 func TestParseCall(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
@@ -224,12 +202,6 @@ func TestParseSelector(t *testing.T) {
 	}
 }
 
-// | description                  | expr          | expectedText                  |
-// |------------------------------+---------------+-------------------------------|
-// | the operand of a selector    | ~&c.Inner~      | ~&(&b.Left).Inner~              |
-// | every use                    | ~c.Items[c.At]~ | ~(&b.Left).Items[(&b.Left).At]~ |
-// | a field of that name stays   | ~&c.c~          | ~&(&b.Left).c~                  |
-// | a longer identifier stays    | ~&cc.Inner~     | ~&cc.Inner~                     |
 func TestReplaceIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedText string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
@@ -245,11 +217,6 @@ func TestReplaceIdent(t *testing.T) {
 	}
 }
 
-// | description                     | expr                            | expectedError     |
-// |---------------------------------+---------------------------------+-------------------|
-// | a function literal              | ~func() *L { return &c.Inner }()~ | another meaning   |
-// | a composite literal             | ~pick(T{c: 1})~                   | another meaning   |
-// | text that is not an expression  | ~&c.~                             | expected selector |
 func TestReplaceIdentRejects(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {

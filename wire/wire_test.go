@@ -3,8 +3,10 @@
 package wire_test
 
 import (
+	"encoding/json"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/scenarios"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -57,39 +59,31 @@ func TestTreeInASlotNestsOnTheWire(t *testing.T) {
 	}
 }
 
-// TestRenderedAgreesWithHTML checks the wire and the markup agree, or the join
-// mutates.
+// TestRenderedAgreesWithHTML checks the markup and the wire form of each test case.
 func TestRenderedAgreesWithHTML(t *testing.T) {
-	tests := []struct {
-		name    string
-		statics []string
-		dyns    []string
-		html    string
-		wire    string
-	}{
-		{"statics only", []string{"<p>hi</p>"}, nil,
-			"<p>hi</p>", `{"s":["<p>hi</p>"]}`},
-		{"one slot", []string{"<p>", "</p>"}, []string{"hi"},
-			"<p>hi</p>", `{"s":["<p>","</p>"],"0":"hi"}`},
-		{"markup in a slot", []string{"<p>", "</p>"}, []string{"&amp;"},
-			"<p>&amp;</p>", `{"s":["<p>","</p>"],"0":"&amp;"}`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			tr := tree.New(tc.statics)
-			for i, d := range tc.dyns {
+	type testCase struct{ Name, Statics, Dyns, HTML, Wire string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/rendered.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			var statics, dyns []string
+			if err := json.Unmarshal([]byte(c.Statics), &statics); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(c.Dyns), &dyns); err != nil {
+				t.Fatal(err)
+			}
+			tr := tree.New(statics)
+			for i, d := range dyns {
 				tr.Set(i, tree.Raw(d))
 			}
-			html := tr.MarshalHTML()
-			if string(html) != tc.html {
-				t.Errorf("MarshalHTML: got %s, want %s", html, tc.html)
+			if html := tr.MarshalHTML(); string(html) != c.HTML {
+				t.Errorf("MarshalHTML: got %s, want %s", html, c.HTML)
 			}
 			rendered, err := wire.Rendered(tr)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(rendered) != tc.wire {
-				t.Errorf("Rendered: got %s, want %s", rendered, tc.wire)
+			if string(rendered) != c.Wire {
+				t.Errorf("Rendered: got %s, want %s", rendered, c.Wire)
 			}
 		})
 	}

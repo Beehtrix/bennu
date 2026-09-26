@@ -1,0 +1,20 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    two parameters
+  list: |-
+    lv Ctx, c *counter
+  expectedParams: |-
+    lv Ctx; c *counter
+- description: |-
+    two names with one type
+  list: |-
+    a, b int
+  expectedParams: |-
+    a int; b int
+- description: |-
+    an empty list
+  list: |-
+
+  expectedParams: |-
+

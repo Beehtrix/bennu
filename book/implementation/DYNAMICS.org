@@ -297,8 +297,7 @@ writes a name and the code that reads one could drift apart.
 | two levels, on a form field  | ~Left/Inner/Profile:Validate~ | ~Left/Inner~ | Profile      | Validate     | ~Profile:Validate~ |
 
 #+name: TestParseMethodReadsTheParts
-#+caption: component/method_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestParseMethodReadsTheParts(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedID, ExpectedType, ExpectedName, ExpectedKey string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods.yaml") {
@@ -342,8 +341,7 @@ arrive. The test cases of =TestParseMethodRejects= list the rejected names.
 | a second colon      | ~cell:Inc:x~     | colon                           |
 
 #+name: TestParseMethodRejects
-#+caption: component/method_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestParseMethodRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-rejects.yaml") {
@@ -414,8 +412,7 @@ name that =runtime.FuncForPC= gives a method value.
 | inside a component         | ~p.(*cell).Inc-fm~         | ~Left~ | ~Left/cell:Inc~ |
 
 #+name: TestNewMethodFromFuncReadsTheName
-#+caption: component/method_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 	type testCase struct{ Description, Name, ID, Expected string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods-from-func.yaml") {
@@ -449,8 +446,7 @@ rejects each name in =TestNewMethodFromFuncRejects=.
 | a function literal  | ~p.main.func1~ | not a method value |
 
 #+name: TestNewMethodFromFuncRejects
-#+caption: component/method_test.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :exports none
 func TestNewMethodFromFuncRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-from-func-rejects.yaml") {

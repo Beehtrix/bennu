@@ -92,30 +92,35 @@ func typeRefOf(expr goast.Expr) TypeRef {
 }
 #+end_src
 
-TestParseType takes five spellings apart: a pointer, a qualified name, a
-predeclared name, a slice and a generic instantiation.
+Each test case of =TestParseType= takes a spelling apart: a pointer, a
+qualified name, a predeclared name, a slice and a generic instantiation.
+
+#+name: gosrc-parse-type-cases
+#+header: :tangle gosrc/testdata/scenarios/parse-type.yaml
+#+caption: =TestParseType=
+| description             | text       | pointer | pkg  | name    |
+|-------------------------+------------+---------+------+---------|
+| a pointer               | ~*counter~ | true    |      | counter |
+| a qualified name        | ~live.Ctx~ | false   | live | Ctx     |
+| a predeclared name      | ~int~      | false   |      | int     |
+| a slice                 | ~[]int~    | false   |      |         |
+| a generic instantiation | ~List[T]~  | false   |      |         |
 
 #+name: TestParseType
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+// TestParseType checks the parts of each spelling of a type.
 func TestParseType(t *testing.T) {
-	tests := []struct {
-		text string
-		want gosrc.TypeRef
-	}{
-		{"*counter", gosrc.TypeRef{Text: "*counter", Pointer: true, Name: "counter"}},
-		{"live.Ctx", gosrc.TypeRef{Text: "live.Ctx", Pkg: "live", Name: "Ctx"}},
-		{"int", gosrc.TypeRef{Text: "int", Name: "int"}},
-		{"[]int", gosrc.TypeRef{Text: "[]int"}},
-		{"List[T]", gosrc.TypeRef{Text: "List[T]"}},
-	}
-	for _, tc := range tests {
-		got, err := gosrc.ParseType(tc.text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tc.want {
-			t.Fatalf("ParseType(%q) = %+v, want %+v", tc.text, got, tc.want)
-		}
+	type testCase struct{ Description, Text, Pointer, Pkg, Name string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Text != c.Text || strconv.FormatBool(got.Pointer) != c.Pointer || got.Pkg != c.Pkg || got.Name != c.Name {
+				t.Errorf("ParseType(%s) = %+v, want pointer %s, pkg %q and name %q", c.Text, got, c.Pointer, c.Pkg, c.Name)
+			}
+		})
 	}
 }
 #+end_src
@@ -455,88 +460,112 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/gosrc/internal/methodcases"
+	"github.com/bilus/live-templ/internal/scenarios"
 )
 #+end_src
 
-TestDeclaringTypeMatchesTheRuntime names each method value's receiver
-twice: through =component.NewMethodFromFunc= and through =DeclaringType=. An
-empty static name marks a case the scan cannot tell, where livegen keeps the
-selected type.
+Each test case of =TestDeclaringTypeMatchesTheRuntime= names the receiver of a
+method value twice: =runtime= through =component.NewMethodFromFunc=, and
+=static= through =DeclaringType=. =selected= is the state's type, as a template
+writes it. An empty =static= marks a test case beyond the scan, where livegen
+keeps the selected type.
+
+#+name: gosrc-declaring-type-cases
+#+header: :tangle gosrc/testdata/scenarios/declaring-type.yaml
+#+caption: =TestDeclaringTypeMatchesTheRuntime=
+| description                          | selected    | method | runtime | static |
+|--------------------------------------+-------------+--------+---------+--------|
+| a pointer method                     | ~*Plain~    | Inc    | Plain   | Plain  |
+| a value method                       | ~*Value~    | Get    | Value   | Value  |
+| promoted from a field by value       | ~*Outer~    | Clear  | Base    | Base   |
+| promoted from a field by pointer     | ~*OuterPtr~ | Clear  | Base    | Base   |
+| promoted two levels down             | ~*Deep~     | Clear  | Base    | Base   |
+| a method that hides the promoted one | ~*Shadow~   | Clear  | Shadow  | Shadow |
+| a named integer                      | ~*Count~    | Inc    | Count   | Count  |
+| an embedded interface                | ~*Holder~   | Do     | Doer    | Doer   |
+| a generic type                       | ~*Box[int]~ | Inc    | Box     |        |
+| a type embedded from another package | ~*Wrapped~  | Clear  | Base    |        |
 
 #+name: TestDeclaringTypeMatchesTheRuntime
-#+begin_src go :tangle gosrc/declaring_test.go :comments org
+#+begin_src go :tangle gosrc/declaring_test.go :exports none
+// TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases")
 	if err != nil {
 		t.Fatal(err)
 	}
-	type testCase struct {
-		description string
-		selected    string // the state's type, as a template writes it
-		method      string
-		value       any    // the method value, as live.On gets it
-		runtime     string // the receiver type the runtime names
-		static      string // the one DeclaringType names, empty when the scan cannot tell
+	// values holds the method value of each test case, by selected type and method.
+	values := map[string]any{
+		"*Plain.Inc":      (&methodcases.Plain{}).Inc,
+		"*Value.Get":      methodcases.Value{}.Get,
+		"*Outer.Clear":    (&methodcases.Outer{}).Clear,
+		"*OuterPtr.Clear": (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear,
+		"*Deep.Clear":     (&methodcases.Deep{}).Clear,
+		"*Shadow.Clear":   (&methodcases.Shadow{}).Clear,
+		"*Count.Inc":      new(methodcases.Count).Inc,
+		"*Holder.Do":      methodcases.Holder{Doer: methodcases.Impl{}}.Do,
+		"*Box[int].Inc":   (&methodcases.Box[int]{}).Inc,
+		"*Wrapped.Clear":  (&methodcases.Wrapped{}).Clear,
 	}
-	for _, c := range []testCase{
-		{"a pointer method", "*Plain", "Inc", (&methodcases.Plain{}).Inc, "Plain", "Plain"},
-		{"a value method", "*Value", "Get", methodcases.Value{}.Get, "Value", "Value"},
-		{"promoted from a field by value", "*Outer", "Clear", (&methodcases.Outer{}).Clear, "Base", "Base"},
-		{"promoted from a field by pointer", "*OuterPtr", "Clear", (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear, "Base", "Base"},
-		{"promoted two levels down", "*Deep", "Clear", (&methodcases.Deep{}).Clear, "Base", "Base"},
-		{"a method that hides the promoted one", "*Shadow", "Clear", (&methodcases.Shadow{}).Clear, "Shadow", "Shadow"},
-		{"a named integer", "*Count", "Inc", new(methodcases.Count).Inc, "Count", "Count"},
-		{"an embedded interface", "*Holder", "Do", methodcases.Holder{Doer: methodcases.Impl{}}.Do, "Doer", "Doer"},
-		{"a generic type", "*Box[int]", "Inc", (&methodcases.Box[int]{}).Inc, "Box", ""},
-		{"a type embedded from another package", "*Wrapped", "Clear", (&methodcases.Wrapped{}).Clear, "Base", ""},
-	} {
-		t.Run(c.description, func(t *testing.T) {
-			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(c.value).Pointer()).Name())
+	type testCase struct{ Description, Selected, Method, Runtime, Static string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			value, ok := values[c.Selected+"."+c.Method]
+			if !ok {
+				t.Fatalf("no method value for %s.%s", c.Selected, c.Method)
+			}
+			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(value).Pointer()).Name())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.Type != c.runtime {
-				t.Errorf("the runtime names %s, want %s", m.Type, c.runtime)
+			if m.Type != c.Runtime {
+				t.Errorf("the runtime names %s, want %s", m.Type, c.Runtime)
 			}
-			selected, err := gosrc.ParseType(c.selected)
+			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
 				t.Fatal(err)
 			}
 			static := ""
-			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+			if decl, ok := pkg.DeclaringType(selected, c.Method); ok {
 				static = decl.Name
 			}
-			if static != c.static {
-				t.Errorf("DeclaringType names %q, want %q", static, c.static)
+			if static != c.Static {
+				t.Errorf("DeclaringType names %q, want %q", static, c.Static)
 			}
 		})
 	}
 }
 #+end_src
 
-TestDeclaringTypeRejects covers what Go's selector rules forbid or hide: two
-methods at one depth, a field that hides a promoted method, and a method no
-type declares.
+Each test case of =TestDeclaringTypeRejects= is a method hidden or forbidden by
+Go's selector rules: two methods at one depth, a field that hides a promoted
+method, and a method without a declaration.
+
+#+name: gosrc-declaring-type-rejects
+#+header: :tangle gosrc/testdata/scenarios/declaring-type-rejects.yaml
+#+caption: =TestDeclaringTypeRejects=
+| description              | selected | method  |
+|--------------------------+----------+---------|
+| two methods at one depth | ~*Twice~ | Clear   |
+| a field hides the method | ~*Named~ | Clear   |
+| no such method           | ~*Plain~ | Missing |
 
 #+name: TestDeclaringTypeRejects
-#+begin_src go :tangle gosrc/declaring_test.go :comments org
+#+begin_src go :tangle gosrc/declaring_test.go :exports none
+// TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases")
 	if err != nil {
 		t.Fatal(err)
 	}
-	type testCase struct{ description, selected, method string }
-	for _, c := range []testCase{
-		{"two methods at one depth", "*Twice", "Clear"},
-		{"a field hides the method", "*Named", "Clear"},
-		{"no such method", "*Plain", "Missing"},
-	} {
-		t.Run(c.description, func(t *testing.T) {
-			selected, err := gosrc.ParseType(c.selected)
+	type testCase struct{ Description, Selected, Method string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+			if decl, ok := pkg.DeclaringType(selected, c.Method); ok {
 				t.Fatalf("DeclaringType named %s, want no type", decl.Name)
 			}
 		})
@@ -843,33 +872,37 @@ func ParseParams(list string) ([]Param, error) {
 }
 #+end_src
 
-TestParseParams reads three lists, and fails on a parameter without a type.
+Each test case of =TestParseParams= reads a list and compares each parameter's
+name and type, joined by a semicolon. A parameter without a type fails.
+
+#+name: gosrc-parse-params-cases
+#+header: :tangle gosrc/testdata/scenarios/parse-params.yaml
+#+caption: =TestParseParams=
+| description             | list                 | expectedParams       |
+|-------------------------+----------------------+----------------------|
+| two parameters          | ~lv Ctx, c *counter~ | ~lv Ctx; c *counter~ |
+| two names with one type | ~a, b int~           | ~a int; b int~       |
+| an empty list           |                      |                      |
 
 #+name: TestParseParams
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+// TestParseParams checks the parameters of each list, and a parameter without a type.
 func TestParseParams(t *testing.T) {
-	tests := []struct {
-		list  string
-		names []string
-		types []string
-	}{
-		{"lv Ctx, c *counter", []string{"lv", "c"}, []string{"Ctx", "*counter"}},
-		{"a, b int", []string{"a", "b"}, []string{"int", "int"}},
-		{"", nil, nil},
-	}
-	for _, tc := range tests {
-		got, err := gosrc.ParseParams(tc.list)
-		if err != nil {
-			t.Fatalf("ParseParams(%q): %v", tc.list, err)
-		}
-		if len(got) != len(tc.names) {
-			t.Fatalf("ParseParams(%q) = %v, want %v", tc.list, got, tc.names)
-		}
-		for i := range got {
-			if got[i].Name != tc.names[i] || got[i].Type.Text != tc.types[i] {
-				t.Fatalf("ParseParams(%q) = %v, want %v %v", tc.list, got, tc.names, tc.types)
+	type testCase struct{ Description, List, ExpectedParams string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-params.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			params, err := gosrc.ParseParams(c.List)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			got := make([]string, len(params))
+			for i, p := range params {
+				got[i] = p.Name + " " + p.Type.Text
+			}
+			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
+				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
+			}
+		})
 	}
 	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
 		t.Fatal("a parameter without a type was accepted")
@@ -978,7 +1011,7 @@ printer for the syntax tree could replace the source text of a literal.
 | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 
 #+name: TestParseCall
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseCall(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
@@ -1263,7 +1296,7 @@ field named =c= too.
 | a longer identifier stays    | ~&cc.Inner~     | ~&cc.Inner~                     |
 
 #+name: TestReplaceIdent
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestReplaceIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedText string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
@@ -1280,8 +1313,8 @@ func TestReplaceIdent(t *testing.T) {
 }
 #+end_src
 
-The next test checks the rejections: an expression where =c= may have another
-meaning, and text that is not an expression.
+Each test case of =TestReplaceIdentRejects= is a rejection: an expression where
+=c= may have another meaning, or text that is not an expression.
 
 #+name: gosrc-replace-ident-rejects
 #+header: :tangle gosrc/testdata/scenarios/replace-ident-rejects.yaml
@@ -1293,7 +1326,7 @@ meaning, and text that is not an expression.
 | text that is not an expression  | ~&c.~                             | expected selector |
 
 #+name: TestReplaceIdentRejects
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org :exports none
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestReplaceIdentRejects(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {
