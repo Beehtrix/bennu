@@ -69,7 +69,7 @@ func TestMarkupParser(t *testing.T) {
 	}
 }
 
-// checkGenerated matches livegen's output against the row's want.
+// checkGenerated matches livegen's output against the test case's want.
 func checkGenerated(t *testing.T, c scenario, out string, err error) {
 	t.Helper()
 	if err != nil {
@@ -80,7 +80,7 @@ func checkGenerated(t *testing.T, c scenario, out string, err error) {
 	}
 }
 
-// checkRejected matches livegen's error against the row's rejects.
+// checkRejected matches livegen's error against the test case's rejects.
 func checkRejected(t *testing.T, c scenario, err error) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), c.Rejects) {
@@ -96,7 +96,7 @@ func TestGenerate(t *testing.T) {
 	})
 }
 
-// TestGenerateRejects checks that livegen rejects each template with the row's reason.
+// TestGenerateRejects checks that livegen rejects each template with the test case's reason.
 func TestGenerateRejects(t *testing.T) {
 	runScenarios(t, "generate-rejects", func(t *testing.T, c scenario) {
 		_, err := livegen(t, c.Template)
@@ -113,7 +113,7 @@ func TestParameters(t *testing.T) {
 	})
 }
 
-// TestParametersRejects checks that livegen rejects each binding with the row's reason.
+// TestParametersRejects checks that livegen rejects each binding with the test case's reason.
 func TestParametersRejects(t *testing.T) {
 	runScenarios(t, "parameters-rejects", func(t *testing.T, c scenario) {
 		_, err := livegenWith(t, c.State, c.Template)
@@ -241,7 +241,7 @@ func TestFormHandlers(t *testing.T) {
 	})
 }
 
-// TestFormHandlersRejects checks that livegen rejects each form handler with the row's reason.
+// TestFormHandlersRejects checks that livegen rejects each form handler with the test case's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
 		_, err := livegenBeside(t, "forms", c.Template)

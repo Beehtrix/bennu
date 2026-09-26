@@ -9,7 +9,7 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// joinCase is a row of the join tables, the token's URL and the client's.
+// joinCase is a join test case: the token's URL and the client's.
 type joinCase struct{ Token, Client string }
 
 // TestJoinAcceptsTheClientURL checks that a join with a matching client URL proceeds.

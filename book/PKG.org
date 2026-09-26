@@ -962,9 +962,9 @@ func textOf(expr string, fset *token.FileSet, n goast.Node) string {
 }
 #+end_src
 
-Each row of the next table takes a call apart and compares the callee and the
-arguments, joined by a semicolon. Without the last two rows, a printer for the
-syntax tree could replace the source text of a literal.
+Each test case of =TestParseCall= takes a call apart and compares the callee
+and the arguments, joined by a semicolon. Without the last two test cases, a
+printer for the syntax tree could replace the source text of a literal.
 
 #+name: gosrc-parse-call-scenarios
 #+header: :tangle gosrc/testdata/scenarios/parse-call.yaml
@@ -1033,9 +1033,9 @@ func EditCallArg(expr string, i int, edit func(Call, string) string) string {
 }
 #+end_src
 
-Each row of the next table edits one argument. The callback writes the
-callee and the argument's text between angle brackets, so a row shows both
-inputs.
+Each test case of =TestEditCallArg= edits one argument. The callback writes
+the callee and the argument's text between angle brackets, so a test case
+shows both inputs.
 
 #+name: gosrc-edit-call-arg-scenarios
 #+header: :tangle gosrc/testdata/scenarios/edit-call-arg.yaml
@@ -1153,8 +1153,8 @@ func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
 }
 #+end_src
 
-Each row of the next table reads a selector, or rejects an expression that
-is not one.
+Each test case of =TestParseSelector= reads a selector, or rejects an
+expression that is not one.
 
 #+name: gosrc-parse-selector-scenarios
 #+header: :tangle gosrc/testdata/scenarios/parse-selector.yaml
@@ -1248,9 +1248,9 @@ func ReplaceIdent(expr, name, with string) (string, error) {
 }
 #+end_src
 
-Each row of the table below replaces =c= with =(&b.Left)=. The third row fails
-for a replacement in the text alone, which would change the field named =c=
-too.
+Each test case of =TestReplaceIdent= replaces =c= with =(&b.Left)=. The third
+test case fails for a replacement in the text alone, which would change the
+field named =c= too.
 
 #+name: gosrc-replace-ident-scenarios
 #+header: :tangle gosrc/testdata/scenarios/replace-ident.yaml
@@ -1382,7 +1382,7 @@ func leadingName(x goast.Expr) string {
 }
 #+end_src
 
-Each row of the next table parses a primary expression.
+Each test case of =TestParsePrimary= parses a primary expression.
 
 #+name: gosrc-parse-primary-scenarios
 #+header: :tangle gosrc/testdata/scenarios/parse-primary.yaml
@@ -1453,7 +1453,7 @@ func UsesIdent(expr, name string) (bool, error) {
 }
 #+end_src
 
-Each row of the next table asks whether an expression uses =extra=.
+Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
 
 #+name: gosrc-uses-ident-scenarios
 #+header: :tangle gosrc/testdata/scenarios/uses-ident.yaml
@@ -1507,8 +1507,8 @@ func ParseStringLiteral(expr string) (string, error) {
 }
 #+end_src
 
-Each row of the next table gives an expression, its value, and whether it
-is a string literal.
+Each test case of =TestParseStringLiteral= gives an expression, its value,
+and whether it is a string literal.
 
 #+name: gosrc-parse-string-literal-scenarios
 #+header: :tangle gosrc/testdata/scenarios/parse-string-literal.yaml

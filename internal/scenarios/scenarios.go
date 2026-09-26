@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package scenarios reads the tables the book tangles for tests.
+// Package scenarios reads test cases from the YAML files of the tangle.
 package scenarios
 
 import (
@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Read is the rows of the table tangled to path.
+// Read returns the test cases of the YAML file at path.
 func Read[T any](t testing.TB, path string) []T {
 	t.Helper()
 	src, err := os.ReadFile(path)
@@ -26,11 +26,11 @@ func Read[T any](t testing.TB, path string) []T {
 		return nil
 	}
 	lowerKeys(&doc)
-	var rows []T
-	if err := doc.Decode(&rows); err != nil {
+	var cases []T
+	if err := doc.Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
-	return rows
+	return cases
 }
 
 // lowerKeys lowercases every key, which is how yaml matches a field's name.

@@ -18,15 +18,15 @@ type other struct{}
 func page(live.Ctx, *state) live.Component { return live.Component{} }
 func mount(live.Ctx) (*state, error)       { return &state{}, nil }
 
-// Rows are the contract: what Handler takes, and what it rejects.
+// TestHandlerArgumentShapes pins the contract of Handler: the accepted and the
+// rejected argument shapes.
 func TestHandlerArgumentShapes(t *testing.T) {
 	tests := []struct {
 		name   string
 		page   any
 		mount  any
 		panics bool
-		// blames names the argument the panic must mention, so a row
-		// cannot pass on a panic about the other one.
+		// blames names the argument in the panic's message.
 		blames string
 	}{
 		{"matching pair", page, mount, false, ""},

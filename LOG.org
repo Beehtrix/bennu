@@ -223,4 +223,7 @@
 - Style attribute expression renders through templ's sanitizer.
 - Style and script elements render in live templates (once per render).
 - Documented script templates limitations.
-- Decided against Go expressions in a script: a data attribute carries a dynamic value instead.
+- Decided against Go expressions in a script; a data attribute carries a dynamic value instead.
+- Failing test case for a handler promoted from an embedded type.
+- Test case for runtime/compile time generation of event names for promoted handlers.
+- Fixed table-driven tests and test cases nomenclature in the book.

@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
-// decodeCase is a row of the decode table.
+// decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.
 type decodeCase struct{ Name, Age, Unused, Want, Message string }
 
 // source is an event's values, for a decode.
@@ -123,7 +123,7 @@ func TestDecodeClearsAnOptionalInput(t *testing.T) {
 	}
 }
 
-// TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each row.
+// TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each test case.
 func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
 		t.Run(c.Name, func(t *testing.T) {

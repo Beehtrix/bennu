@@ -1,4 +1,4 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package idspec runs the table of component ids as a test.
+// Package idspec checks the component ids of every way to call a component.
 package idspec

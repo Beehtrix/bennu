@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/wire"
 )
 
-// frameCase is a row of the frames table, a name and the frame's JSON.
+// frameCase is a test case of TestFrameRoundTrip: a name and the frame's JSON.
 type frameCase struct{ Name, Wire string }
 
 // TestFrameRoundTrip checks decode then encode returns the original bytes.

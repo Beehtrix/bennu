@@ -57,7 +57,7 @@ func quoted(statics []string) string {
 	return strings.Join(q, ", ")
 }
 
-// scenario is one row of a scenarios table.
+// scenario is a test case of a generator table-driven test.
 type scenario struct {
 	Name     string
 	State    string
@@ -66,7 +66,7 @@ type scenario struct {
 	Rejects  string
 }
 
-// runScenarios runs check over each row of the table, as a subtest.
+// runScenarios runs check as a subtest on each test case of the named file.
 func runScenarios(t *testing.T, name string, check func(t *testing.T, c scenario)) {
 	t.Helper()
 	for _, c := range scenarios.Read[scenario](t, filepath.Join("testdata", "scenarios", name+".yaml")) {

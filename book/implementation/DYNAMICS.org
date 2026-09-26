@@ -283,9 +283,9 @@ import (
 )
 #+end_src
 
-Each row of the next table parses an event name, compares its parts, and
-joins it again. Without the round trip, the code that writes a name and the
-code that reads one could drift apart.
+Each test case of =TestParseMethodReadsTheParts= parses an event name,
+compares its parts, and joins it again. Without the round trip, the code that
+writes a name and the code that reads one could drift apart.
 
 #+name: component-method-cases
 #+header: :tangle component/testdata/scenarios/methods.yaml
@@ -328,7 +328,7 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 #+end_src
 
 The browser sends the name, and a user can edit the page, so any string may
-arrive. The next table lists the rejected names.
+arrive. The test cases of =TestParseMethodRejects= list the rejected names.
 
 #+name: component-method-rejects
 #+header: :tangle component/testdata/scenarios/method-rejects.yaml
@@ -397,8 +397,8 @@ func receiverType(recv string) string {
 }
 #+end_src
 
-Each row of the next table reads a method from the name that
-=runtime.FuncForPC= gives a method value.
+Each test case of =TestNewMethodFromFuncReadsTheName= reads a method from the
+name that =runtime.FuncForPC= gives a method value.
 
 #+name: component-method-from-func-cases
 #+header: :tangle component/testdata/scenarios/methods-from-func.yaml
@@ -436,8 +436,8 @@ func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 }
 #+end_src
 
-A name without =-fm= belongs to no method value, so the next table's names
-are rejected.
+A name without =-fm= belongs to no method value, so =NewMethodFromFunc=
+rejects each name in =TestNewMethodFromFuncRejects=.
 
 #+name: component-method-from-func-rejects
 #+header: :tangle component/testdata/scenarios/method-from-func-rejects.yaml

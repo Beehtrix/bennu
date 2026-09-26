@@ -479,11 +479,11 @@ import (
 	"github.com/bilus/live-templ/wire"
 )
 
-// frameCase is a row of the frames table, a name and the frame's JSON.
+// frameCase is a test case of TestFrameRoundTrip: a name and the frame's JSON.
 type frameCase struct{ Name, Wire string }
 #+end_src
 
-Each row of the next table is one frame on the socket.
+Each test case of =TestFrameRoundTrip= is one frame on the socket.
 
 #+name: frame-cases
 #+header: :tangle wire/testdata/scenarios/frames.yaml

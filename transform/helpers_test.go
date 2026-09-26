@@ -12,7 +12,7 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// transformCase is a row of a transform's table.
+// transformCase is a test case of a transform's table-driven test.
 type transformCase struct{ Name, State, Template, Want string }
 
 // packageOf scans the state's source as a package, or returns an empty package.

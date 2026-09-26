@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/transform"
 )
 
-// TestSugar checks that each row's template transforms to the row's wanted template.
+// TestSugar checks that the template of each test case transforms to its wanted template.
 func TestSugar(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -25,7 +25,7 @@ func TestSugar(t *testing.T) {
 	}
 }
 
-// TestSugarRejects checks that each row's call fails with the row's error.
+// TestSugarRejects checks that the call of each test case fails with the expected error.
 func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
 	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/sugar-rejects.yaml") {

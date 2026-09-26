@@ -44,7 +44,7 @@ type Base struct {
 // Clear counts its calls, and B gets it by promotion.
 func (b *Base) Clear(lv live.Ctx) { b.N++ }
 
-// B holds the page's state, with fields and methods for the table's state arguments.
+// B holds the page's state, with fields and methods for each state argument.
 type B struct {
 	N           int
 	On          bool

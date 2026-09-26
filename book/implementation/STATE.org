@@ -146,11 +146,12 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// pathCase is a row of the path value table.
+// pathCase is a test case of TestPathValue.
 type pathCase struct{ Pattern, Path, Name, Want string }
 #+end_src
 
-Each row of the next table gives a pattern, a path, a name and the wanted value.
+Each test case of =TestPathValue= gives a pattern, a path, a name and the
+wanted value.
 
 #+name: path-value-cases
 #+header: :tangle interpreter/testdata/scenarios/path-values.yaml
@@ -166,8 +167,8 @@ Each row of the next table gives a pattern, a path, a name and the wanted value.
 #+begin_src go :tangle no
 // TestPathValue pins the matching rules: a wildcard takes its segment, a tail
 // takes the rest, and a pattern longer than the path takes nothing. It reads
-// through =PathValue=, as a mount does, so the ={$}= guard has no row: through
-// the accessor, a =$= key with an empty value and no key read the same.
+// through =PathValue=, like a mount, so the ={$}= guard has no test case:
+// through the accessor, a =$= key with an empty value and no key read the same.
 func TestPathValue(t *testing.T) {
 	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
 		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
@@ -324,10 +325,11 @@ import (
 )
 #+end_src
 
-Each row of the next table parses two joined ids, adds the right one to the
-left one, and compares the joined result. A row with an empty right side is a
-round trip through =ParseID= and =String=. Without the last two rows, =Plus=
-could drop all but the last segment of its right side.
+Each test case of =TestPlusNestsTheRightID= parses two joined ids, adds the
+right one to the left one, and compares the joined result. A test case with an
+empty right side is a round trip through =ParseID= and =String=. Without the
+last two test cases, =Plus= could drop all but the last segment of its right
+side.
 
 #+name: component-id-plus-cases
 #+header: :tangle component/testdata/scenarios/id-plus.yaml
@@ -371,8 +373,8 @@ func TestPlusNestsTheRightID(t *testing.T) {
 }
 #+end_src
 
-The next table lists the rejected segments. Without the first row an empty
-segment would make an id that reads as the page's.
+=TestNewIDRejects= lists the rejected segments. Without the first test case an
+empty segment would make an id that reads as the page's.
 
 #+name: component-id-rejects
 #+header: :tangle component/testdata/scenarios/id-rejects.yaml
@@ -770,13 +772,14 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// joinCase is a row of the join tables, the token's URL and the client's.
+// joinCase is a join test case: the token's URL and the client's.
 type joinCase struct{ Token, Client string }
 #+end_src
 
 The fragment does not count, and a client URL that does not parse is a
-mismatch. The first table lists client URLs that match their token's, and the
-second lists mismatches.
+mismatch. The test cases of =TestJoinAcceptsTheClientURL= list client URLs
+that match their token's, and those of =TestJoinRejectsTheClientURL= list
+mismatches.
 
 #+name: join-cases
 #+header: :tangle interpreter/testdata/scenarios/joins.yaml

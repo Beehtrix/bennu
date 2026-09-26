@@ -84,8 +84,8 @@ node, and the node's children, before it calls the replaced default. The
 default reads the children at the start of its loop, so the walk visits the new
 children too.
 
-livegen applies the pipeline to every template, and the next table checks the
-tree of a transformed template.
+livegen applies the pipeline to every template, and
+=TestGenerateAppliesTheTransforms= checks the tree of a transformed template.
 
 #+begin_src go :tangle generator/transform_test.go :exports none
 package generator_test
@@ -99,7 +99,7 @@ import "testing"
 |---------------------------------------------+------------------------------------------------------------------+----------------------------------------------------------------------------------------------------|
 | the tree has the hidden input of a checkbox | ~templ p(lv live.Ctx) { <input type="checkbox" name="agree"/> }~ | ~"<input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\">"~ |
 
-TestGenerateAppliesTheTransforms checks that each row's tree has the transformed markup.
+TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 
 #+name: TestGenerateAppliesTheTransforms
 #+begin_src go :tangle generator/transform_test.go :comments org
@@ -124,7 +124,7 @@ import (
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// transformCase is a row of a transform's table.
+// transformCase is a test case of a transform's table-driven test.
 type transformCase struct{ Name, State, Template, Want string }
 
 // packageOf scans the state's source as a package, or returns an empty package.
@@ -198,7 +198,8 @@ right before it, or when its name is an expression. A checkbox directly in an
 =if=, =for= or =switch= body keeps its markup, since livegen rejects those nodes
 for now.
 
-Each row of the next table gives a template and its transformed version, =want=.
+Each test case of =TestCheckboxHiddenInput= gives a template and its
+transformed version, =want=.
 
 #+name: checkbox-hidden-input-scenarios
 #+header: :tangle transform/testdata/scenarios/checkbox_hidden_input.yaml
@@ -320,7 +321,7 @@ import (
 )
 #+end_src
 
-TestCheckboxHiddenInput checks each row's transformed template against its wanted template.
+TestCheckboxHiddenInput checks the transformed template of each test case against its wanted template.
 
 #+name: TestCheckboxHiddenInput
 #+begin_src go :tangle transform/checkbox_hidden_input_test.go :comments org
@@ -408,8 +409,8 @@ needs =lv= to tell nested components apart. The sugar transform, which
 has no Phoenix counterpart, writes =lv= into a handler.
 #+end_aside
 
-Each row of the next table gives a template, the Go source of the state when
-the transform needs a method's parameters, and the transformed template.
+Each test case of =TestSugar= gives a template, the Go source of the state
+when the transform needs a method's parameters, and the transformed template.
 
 #+name: sugar-scenarios
 #+header: :tangle transform/testdata/scenarios/sugar.yaml
@@ -854,7 +855,7 @@ import (
 )
 #+end_src
 
-TestSugar checks that each row's template transforms to the row's wanted template.
+TestSugar checks that the template of each test case transforms to its wanted template.
 
 #+name: TestSugar
 #+begin_src go :tangle transform/sugar_test.go :comments org
@@ -873,7 +874,8 @@ func TestSugar(t *testing.T) {
 }
 #+end_src
 
-Each row of the next table gives a rejected call and part of its error message.
+Each test case of =TestSugarRejects= gives a rejected call and part of its
+error message.
 
 #+name: sugar-rejects
 #+header: :tangle transform/testdata/scenarios/sugar-rejects.yaml
@@ -884,7 +886,7 @@ Each row of the next table gives a rejected call and part of its error message.
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
 
-TestSugarRejects checks that each row's call fails with the row's error.
+TestSugarRejects checks that the call of each test case fails with the expected error.
 
 #+name: TestSugarRejects
 #+begin_src go :tangle transform/sugar_test.go :comments org

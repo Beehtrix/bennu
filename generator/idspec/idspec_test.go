@@ -19,7 +19,7 @@ import (
 	"github.com/bilus/live-templ/internal/scenarios"
 )
 
-// TestComponentIDs checks each row's rejection, events and routes.
+// TestComponentIDs checks the rejection, events and routes of each test case.
 func TestComponentIDs(t *testing.T) {
 	type testCase struct{ Name, Template, Events, Routes, Rejects string }
 	type callee struct{ Name, File, Template string }
@@ -185,12 +185,12 @@ func outputFor(out, pkg string) string {
 // caseDir returns the package directory of the case at the index.
 func caseDir(i int) string { return fmt.Sprintf("c%02d", i+1) }
 
-// list splits a comma-separated cell, or returns nothing for an empty one.
-func list(cell string) []string {
-	if strings.TrimSpace(cell) == "" {
+// list splits a comma-separated value, or returns nothing for an empty one.
+func list(value string) []string {
+	if strings.TrimSpace(value) == "" {
 		return nil
 	}
-	parts := strings.Split(cell, ",")
+	parts := strings.Split(value, ",")
 	for i, part := range parts {
 		parts[i] = strings.TrimSpace(part)
 	}

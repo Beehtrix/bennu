@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/transform"
 )
 
-// TestCheckboxHiddenInput checks each row's transformed template against its wanted template.
+// TestCheckboxHiddenInput checks the transformed template of each test case against its wanted template.
 func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {

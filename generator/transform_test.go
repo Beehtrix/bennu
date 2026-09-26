@@ -4,7 +4,7 @@ package generator_test
 
 import "testing"
 
-// TestGenerateAppliesTheTransforms checks that each row's tree has the transformed markup.
+// TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 func TestGenerateAppliesTheTransforms(t *testing.T) {
 	runScenarios(t, "transforms", func(t *testing.T, c scenario) {
 		out, err := livegen(t, c.Template)
