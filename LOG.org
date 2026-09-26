@@ -227,3 +227,4 @@
 - Failing test case for a handler promoted from an embedded type.
 - Test case for runtime/compile time generation of event names for promoted handlers.
 - Fixed and reorganized table-driven tests.
+- Added doctype support to live templates.

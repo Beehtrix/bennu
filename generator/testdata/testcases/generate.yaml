@@ -167,6 +167,12 @@
   want: |-
     t_qd1.Set(0, tree.Text(style_qd2))
 - name: |-
+    a doctype is static
+  template: |-
+    templ p(lv live.Ctx) { <!DOCTYPE html> }
+  want: |-
+    []string{"<!doctype html>"}
+- name: |-
     a style element is static
   template: |-
     templ p(lv live.Ctx) { <style>.a { color: red; }</style> }

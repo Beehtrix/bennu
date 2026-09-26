@@ -31,3 +31,8 @@ func (r *raw) DispatchTable() live.DispatchTable {
 		},
 	}
 }
+
+func doctypePageTree(lv live.Ctx) (*tree.Tree, error) {
+	t_qd1 := tree.New([]string{"<!doctype html><p>after</p>"})
+	return t_qd1, nil
+}

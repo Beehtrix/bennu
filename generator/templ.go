@@ -147,6 +147,8 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			if err := mp.parseRawElement("script", n.Attributes, contents); err != nil {
 				return err
 			}
+		case *parser.DocType:
+			mp.append("<!doctype " + n.Value + ">")
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:

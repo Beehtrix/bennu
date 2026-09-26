@@ -1121,6 +1121,8 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 			if err := mp.parseRawElement("script", n.Attributes, contents); err != nil {
 				return err
 			}
+		case *parser.DocType:
+			mp.append("<!doctype " + n.Value + ">")
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -1145,12 +1147,14 @@ none, so the parser writes only the opening tag. The test is the element's
 name, against templ's own list of void elements, rather than a slash in the
 source: =<div/>= renders as =<div></div>=, and =<br>= renders like =<br/>=.
 
-templ copies the contents of a style or a script element as they are, so
-both join the static. Their attributes open slots as on any other element, with one difference: templ
-writes no CSS components for a style or a script. So =parseRawElement= opens
-no style slots, and a class expression there falls to a text slot. livegen
-rejects a Go expression inside a script, ={{ n }}=, and points to a data
-attribute instead, see [[#templ-differences][Differences from templ]].
+templ copies the contents of a style or a script element as they are, and
+writes a doctype as =<!doctype html>=, so all three join the static. The
+attributes of a style or a script element open slots as on any other element,
+with one difference: templ writes no CSS components for a style or a script.
+So =parseRawElement= opens no style slots, and a class expression there falls
+to a text slot. livegen rejects a Go expression inside a script, ={{ n }}=, and
+points to a data attribute instead, see
+[[#templ-differences][Differences from templ]].
 
 #+name: livegen-raw-elements
 #+begin_src go :tangle generator/templ.go
@@ -1633,8 +1637,9 @@ test('bar: a css argument that changes restyles the element', async ({ page }) =
 #+end_src
 
 The raw page of the e2e tests gives a style element and a script element
-attributes from its state, and a click changes both. A test compares the
-tree with templ's render.
+attributes from its state, and a click changes both. A second template,
+=doctypePage=, opens with a doctype. A test compares both trees with templ's
+render.
 
 #+name: raw-templ
 #+begin_src go :tangle e2e/support/raw.templ
@@ -1653,6 +1658,11 @@ templ rawPage(lv live.Ctx, r *raw) {
 		<p class="styled">styled</p>
 		<button phx-click={ r.Toggle }>toggle</button>
 	</div>
+}
+
+templ doctypePage(lv live.Ctx) {
+	<!DOCTYPE html>
+	<p>after</p>
 }
 #+end_src
 
@@ -1710,8 +1720,8 @@ import (
 )
 #+end_src
 
-TestRawTreeMatchesRender compares the raw page's tree with templ's render in
-both of its states.
+TestRawTreeMatchesRender compares both raw page states and the doctype page
+with templ's render.
 
 #+name: TestRawTreeMatchesRender
 #+begin_src go :tangle e2e/support/raw_test.go :comments org
@@ -1729,6 +1739,17 @@ func TestRawTreeMatchesRender(t *testing.T) {
 		if got := tr.MarshalHTML(); string(got) != b.String() {
 			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
 		}
+	}
+	var b strings.Builder
+	if err := doctypePage(lv).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := doctypePageTree(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.MarshalHTML(); string(got) != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
 	}
 }
 #+end_src
@@ -2284,6 +2305,7 @@ generated file of each test case below.
 | two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
 | a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := live.Style(s)~ |
 | the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, tree.Text(style_qd2))~ |
+| a doctype is static                                    | ~templ p(lv live.Ctx) { <!DOCTYPE html> }~ | ~[]string{"<!doctype html>"}~ |
 | a style element is static                              | ~templ p(lv live.Ctx) { <style>.a { color: red; }</style> }~ | ~[]string{"<style>.a { color: red; }</style>"}~ |
 | a script element is static                             | ~templ p(lv live.Ctx) { <script>let a = 1;</script> }~ | ~[]string{"<script>let a = 1;</script>"}~ |
 | a script attribute from an expression opens a slot     | ~templ p(lv live.Ctx, u string) { <script src={ u }></script> }~ | ~[]string{"<script src=\"", "\"></script>"}~ |
