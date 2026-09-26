@@ -48,3 +48,34 @@ func TestParseMethodRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestNewMethodFromFuncReadsTheName(t *testing.T) {
+	type testCase struct{ Description, Name, ID, Expected string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods-from-func.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			id := component.NoID()
+			if c.ID != "" {
+				id = component.MustID(c.ID)
+			}
+			m, err := component.NewMethodFromFunc(id, c.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := m.String(); got != c.Expected {
+				t.Errorf("NewMethodFromFunc(%s) = %s, want %s", c.Name, got, c.Expected)
+			}
+		})
+	}
+}
+
+func TestNewMethodFromFuncRejects(t *testing.T) {
+	type testCase struct{ Description, Name, ExpectedError string }
+	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-from-func-rejects.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			_, err := component.NewMethodFromFunc(component.NoID(), c.Name)
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("NewMethodFromFunc answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
+	}
+}

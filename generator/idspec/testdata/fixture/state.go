@@ -35,8 +35,14 @@ type Pair struct{ Inner C }
 // InnerPtr returns the inner counter.
 func (p *Pair) InnerPtr() *C { return &p.Inner }
 
-// Base holds Inner, a field promoted into B.
-type Base struct{ Inner C }
+// Base holds Inner, promoted into B, and counts calls of Clear in N.
+type Base struct {
+	Inner C
+	N     int
+}
+
+// Clear counts its calls, and B gets it by promotion.
+func (b *Base) Clear(lv live.Ctx) { b.N++ }
 
 // B holds the page's state, with fields and methods for the table's state arguments.
 type B struct {

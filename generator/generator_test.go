@@ -257,8 +257,7 @@ func TestFormEntriesCompile(t *testing.T) {
 }
 
 // TestCompileContract compiles the fixtures and matches the compiler's messages:
-// too many arguments for the promoted method without =lv=, an undefined method
-// for the one the state lacks, and for the mismatch, a string where an int is
+// an undefined method for the one the state lacks, and for the mismatch, a string where an int is
 // wanted, reported at the template's line and column. The undefined method is
 // reported there too, since the event name slot names it, and again at its line
 // in the dispatch table.
@@ -276,6 +275,16 @@ func TestCompileContract(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPromotedHandlerCompiles compiles the promoted fixture. Its handler =Reset=
+// takes no =lv= and reaches =T= from the embedded =base=, so livegen finds the
+// method on =base=, calls it without =lv=, and keys the entry =base:Reset=, the
+// name =live.On= renders.
+func TestPromotedHandlerCompiles(t *testing.T) {
+	if out := compileFixture(t, "promoted"); out != "" {
+		t.Fatalf("the compiler said %q", out)
 	}
 }
 

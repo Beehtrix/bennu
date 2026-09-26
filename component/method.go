@@ -79,3 +79,32 @@ func ParseMethod(name string) (Method, error) {
 	}
 	return m, nil
 }
+
+// NewMethodFromFunc returns the method behind a method value, from runtime.FuncForPC's name.
+func NewMethodFromFunc(id ID, name string) (Method, error) {
+	full, ok := strings.CutSuffix(name, "-fm")
+	dot := strings.LastIndexByte(full, '.')
+	if !ok || dot < 0 {
+		return Method{}, fmt.Errorf("%s: not a method value", name)
+	}
+	recv, err := NewReceiver(id, receiverType(full[:dot]))
+	if err != nil {
+		return Method{}, fmt.Errorf("%s: %w", name, err)
+	}
+	m, err := NewMethod(recv, full[dot+1:])
+	if err != nil {
+		return Method{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return m, nil
+}
+
+// receiverType returns a receiver's type name without its package, pointer or type arguments.
+func receiverType(recv string) string {
+	if strings.HasSuffix(recv, ")") {
+		recv = strings.TrimSuffix(recv[strings.LastIndex(recv, "(*")+len("(*"):], ")")
+	} else {
+		recv = strings.TrimSuffix(recv, "[...]")
+		recv = recv[strings.LastIndexByte(recv, '.')+1:]
+	}
+	return strings.TrimSuffix(recv, "[...]")
+}

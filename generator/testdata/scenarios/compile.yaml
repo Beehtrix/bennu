@@ -1,10 +1,6 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - fixture: |-
-    promoted
-  want: |-
-    too many arguments in call to t.Reset
-- fixture: |-
     missing
   want: |-
     t.Missing undefined

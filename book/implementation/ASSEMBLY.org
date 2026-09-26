@@ -72,6 +72,8 @@
 <<component-method-imports>>
 
 <<component-method>>
+
+<<component-method-from-func>>
 #+end_src
 
 #+begin_src go :tangle component/method_test.go :noweb yes :exports none
@@ -80,6 +82,10 @@
 <<TestParseMethodReadsTheParts>>
 
 <<TestParseMethodRejects>>
+
+<<TestNewMethodFromFuncReadsTheName>>
+
+<<TestNewMethodFromFuncRejects>>
 #+end_src
 
 #+begin_src go :tangle component/event.go :noweb yes :exports none

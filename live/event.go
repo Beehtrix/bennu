@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/component"
@@ -19,17 +18,7 @@ func On(lv Ctx, f any) string {
 	if v.Kind() != reflect.Func {
 		panic(fmt.Sprintf("live: On wants a method, got %T", f))
 	}
-	full := runtime.FuncForPC(v.Pointer()).Name()
-	name, ok := strings.CutSuffix(full, "-fm")
-	if !ok {
-		panic(fmt.Sprintf("live: On wants a method value, got the function %s", full))
-	}
-	dot := strings.LastIndexByte(name, '.')
-	recv, err := component.NewReceiver(lv.ID(), receiverType(name[:dot]))
-	if err != nil {
-		panic(fmt.Sprintf("live: On: %v", err))
-	}
-	m, err := component.NewMethod(recv, name[dot+1:])
+	m, err := component.NewMethodFromFunc(lv.ID(), runtime.FuncForPC(v.Pointer()).Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: On: %v", err))
 	}
@@ -47,12 +36,6 @@ func For[T any](lv Ctx, v T) string {
 		panic(fmt.Sprintf("live: For: %v", err))
 	}
 	return recv.String()
-}
-
-// receiverType is a receiver's type name without its package or pointer.
-func receiverType(recv string) string {
-	recv = recv[strings.LastIndexByte(recv, '.')+1:]
-	return strings.TrimSuffix(strings.TrimPrefix(recv, "(*"), ")")
 }
 
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it

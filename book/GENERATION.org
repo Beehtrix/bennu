@@ -2118,7 +2118,7 @@ func quoted(statics []string) string {
 #+end_src
 
 #+begin_src go :tangle internal/scenarios/scenarios.go :exports none
-// Package scenarios reads the tables the book tangles for tests.
+// Package scenarios reads test cases from the YAML files of the tangle.
 package scenarios
 
 import (
@@ -2129,7 +2129,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Read is the rows of the table tangled to path.
+// Read returns the test cases of the YAML file at path.
 func Read[T any](t testing.TB, path string) []T {
 	t.Helper()
 	src, err := os.ReadFile(path)
@@ -2144,11 +2144,11 @@ func Read[T any](t testing.TB, path string) []T {
 		return nil
 	}
 	lowerKeys(&doc)
-	var rows []T
-	if err := doc.Decode(&rows); err != nil {
+	var cases []T
+	if err := doc.Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
-	return rows
+	return cases
 }
 
 // lowerKeys lowercases every key, which is how yaml matches a field's name.
@@ -2165,7 +2165,7 @@ func lowerKeys(n *yaml.Node) {
 #+end_src
 
 #+begin_src go :tangle generator/helpers_test.go :exports none
-// scenario is one row of a scenarios table.
+// scenario is a test case of a generator table-driven test.
 type scenario struct {
 	Name     string
 	State    string
@@ -2174,7 +2174,7 @@ type scenario struct {
 	Rejects  string
 }
 
-// runScenarios runs check over each row of the table, as a subtest.
+// runScenarios runs check as a subtest on each test case of the named file.
 func runScenarios(t *testing.T, name string, check func(t *testing.T, c scenario)) {
 	t.Helper()
 	for _, c := range scenarios.Read[scenario](t, filepath.Join("testdata", "scenarios", name+".yaml")) {
@@ -2249,13 +2249,13 @@ func TestMarkupParser(t *testing.T) {
 }
 #+end_src
 
-The cases of the next tests are tables. The tangle writes each table to
+The next tests are table-driven tests. The tangle writes their test cases to
 =generator/testdata/scenarios= as YAML, and =runScenarios=, in
-=helpers_test.go=, reads the YAML and runs a subtest per row. A row names a
-case and its template, and =want= is a part of the generated file. A
-rejection table has =rejects= instead, a part of livegen's message. A cell
-is one line, so =\n= and =\t= in a cell stand for a newline and a tab, and a
-file with two templates puts them on one line.
+=helpers_test.go=, reads the YAML and runs a subtest per test case. A test case
+has a name and a template, and =want= is a part of the generated file. A test
+case of a rejection test has =rejects= instead, a part of livegen's message.
+Each value of a test case is one line, so =\n= and =\t= stand for a newline and
+a tab, and a file with two templates puts them on one line.
 
 #+name: generate-scenarios
 #+header: :tangle generator/testdata/scenarios/generate.yaml
@@ -2430,13 +2430,13 @@ case "#" + b.Name:
 		return &b.Left, true
 #+end_src
 
-=checkGenerated= matches livegen's output against a row of a success table,
-and =checkRejected= matches livegen's error against a row of a rejection
-table.
+=checkGenerated= matches livegen's output against a test case of a success
+test, and =checkRejected= matches livegen's error against a test case of a
+rejection test.
 
 #+name: check-generated
 #+begin_src go :tangle generator/generator_test.go
-// checkGenerated matches livegen's output against the row's want.
+// checkGenerated matches livegen's output against the test case's want.
 func checkGenerated(t *testing.T, c scenario, out string, err error) {
 	t.Helper()
 	if err != nil {
@@ -2447,7 +2447,7 @@ func checkGenerated(t *testing.T, c scenario, out string, err error) {
 	}
 }
 
-// checkRejected matches livegen's error against the row's rejects.
+// checkRejected matches livegen's error against the test case's rejects.
 func checkRejected(t *testing.T, c scenario, err error) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), c.Rejects) {
@@ -2468,8 +2468,8 @@ func TestGenerate(t *testing.T) {
 }
 #+end_src
 
-livegen rejects each template of the next table with a message that contains
-=rejects=.
+livegen rejects the template of each test case of =TestGenerateRejects= with a
+message that contains =rejects=.
 
 #+name: generate-rejects
 #+header: :tangle generator/testdata/scenarios/generate-rejects.yaml
@@ -2497,7 +2497,7 @@ livegen rejects each template of the next table with a message that contains
 | a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
 | a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
 
-TestGenerateRejects checks that livegen rejects each template with the row's reason.
+TestGenerateRejects checks that livegen rejects each template with the test case's reason.
 
 #+name: TestGenerateRejects
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -3298,8 +3298,8 @@ func TestParameters(t *testing.T) {
 }
 #+end_src
 
-livegen rejects each binding of the next table with a message that contains
-=rejects=.
+livegen rejects the binding of each test case of =TestParametersRejects= with a
+message that contains =rejects=.
 
 #+name: parameters-rejects
 #+header: :tangle generator/testdata/scenarios/parameters-rejects.yaml
@@ -3311,7 +3311,7 @@ livegen rejects each binding of the next table with a message that contains
 | a type livegen cannot bind                         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n []int) {}~                                          | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                      | cannot bind                         |
 | one expression for two handlers of different types | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, n string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }~ | Add wants int, Key wants string     |
 
-TestParametersRejects checks that livegen rejects each binding with the row's reason.
+TestParametersRejects checks that livegen rejects each binding with the test case's reason.
 
 #+name: TestParametersRejects
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -3621,10 +3621,10 @@ func targetName(c componentSlot) (string, error) {
 }
 #+end_src
 
-=TestGenerate= checks both outputs for one call, in its rows "a component call
-nests the callee's tree" and "the DispatchTarget method", and the rows after
-them check the rejections. =TestParameters= checks the directives around the
-arguments.
+=TestGenerate= checks both outputs for one call, in its test cases "a component
+call nests the callee's tree" and "the DispatchTarget method", and
+=TestGenerateRejects= checks the rejections. =TestParameters= checks the
+directives around the arguments.
 
 *** Plain calls
 :PROPERTIES:
@@ -3736,9 +3736,9 @@ func TestMarkup(t *testing.T) {
 }
 #+end_src
 
-=TestGenerate= checks the plain slot in its row "a plain call renders the
-callee's markup", and the rejection row "a plain call with children" checks
-the rejection.
+=TestGenerate= checks the plain slot in its test case "a plain call renders the
+callee's markup", and the test case "a plain call with children" of
+=TestGenerateRejects= checks the rejection.
 
 TestAPlainTemplateGetsNoTreeFunction checks that livegen leaves a template without live.Ctx to templ.
 
@@ -4928,11 +4928,12 @@ func addCase(list []targetCase, c targetCase) ([]targetCase, error) {
 *** Tests
 
 =TestGenerate= checks the shared table and the shared =DispatchTarget= in its
-rows "two templates on one state type share one table" and "two templates on
-one state type share one DispatchTarget", and the rejection rows "one event,
-two handlers in two templates" and "one id, two states in two templates".
-The row "two callees on one state type" of
-[[#component-ids][Component ids, case by case]] compiles and runs such a page.
+test cases "two templates on one state type share one table" and "two
+templates on one state type share one DispatchTarget". =TestGenerateRejects=
+checks the rejections in its test cases "one event, two handlers in two
+templates" and "one id, two states in two templates". The test case "two
+callees on one state type" of [[#component-ids][Component ids, case by case]]
+compiles and runs such a page.
 
 TestOneTablePerStateType checks that two templates on one state type get one table.
 
@@ -4986,14 +4987,15 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 
 An event reaches one component through its id, so two components must never
 share an id, even when the state arguments of the two components point to the
-same value. The first table below lists every way a template can call a
-component, with the expected events and routes of each page, or the expected
-rejection. Some rows describe behavior missing from livegen today. Those rows
-fail until livegen supports the missing behavior, and =todo.org= lists the
-work under "Every row of the component id table passes".
+same value. The test cases of =TestComponentIDs= below list every way a
+template can call a component, with the expected events and routes of each
+page, or the expected rejection. Some test cases describe behavior missing from
+livegen today. Those test cases fail until livegen supports the missing
+behavior, and =todo.org= lists the work under "Every test case of
+=TestComponentIDs= passes".
 
-The test for a row puts the row's page template into a package of its own,
-together with =cell=, the other callees named in the row's template,
+For each test case, the test puts the page template into a package of its
+own, together with =cell=, the other callees named in the template,
 =state.go= and the probe. The test runs livegen on the package, and =go test=
 compiles the package and runs the probe. The probe serves the page and reads
 the event names from the dead render and from the live tree, and the two
@@ -5002,15 +5004,15 @@ then true, so both branches of an =if= add their events. Then the probe sends
 each event to a freshly mounted page over the websocket and records each
 field with a changed counter.
 
-For a row without a rejection, the test checks three things: the probe
+For a test case without a rejection, the test checks three things: the probe
 reports no errors, no two events share a name, and the list of routes, one
-per event in page order, equals the row's list. The route of an event lists
-the path of each counter changed by the event, joined by =+=, with =b= for the
-page's own counter, or =none= without a changed counter. When a row lists
-events, the test also checks the page's event names against the list, in
-order. When a row lists no events, the test does not check the event names.
-For a row with a rejection, the test checks only that livegen fails with an
-error containing the row's rejection text.
+per event in page order, equals the test case's list. The route of an event
+lists the path of each counter changed by the event, joined by =+=, with =b=
+for the page's own counter, or =none= without a changed counter. When a test
+case lists events, the test also checks the page's event names against the
+list, in order. When a test case lists no events, the test does not check the
+event names. For a test case with a rejection, the test checks only that
+livegen fails with an error containing the rejection text of the test case.
 
 #+name: component-ids
 #+header: :tangle generator/idspec/testdata/scenarios/component-ids.yaml
@@ -5035,6 +5037,7 @@ error containing the row's rejection text.
 | map element                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }~                                                                       | ~M["k"]/C:Inc~ | ~M.k~                                    |         |
 | state from another template parameter              | ~templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(lv, extra)</div> }~                                                                |                                          |                                          | extra   |
 | the page's own state                               | ~templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }~                                         | ~B:Save, @summary/B:Save~ | ~b, b~                                   |         |
+| a handler promoted from an embedded type          | ~templ page(lv live.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }~ | ~Base:Clear~ | ~Base~ |         |
 | an empty id                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         |                                          |                                          | empty   |
 | an id with a slash                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }~                                                      |                                          |                                          | slash   |
 | an id with a colon                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }~                                                      |                                          |                                          | colon   |
@@ -5107,10 +5110,10 @@ templ page(lv live.Ctx, b *B) {
 The test writes the page and the callees into =p.templ=, except =other=,
 which goes into =other.templ=. Every page gets =cell=, since every package
 gets =state.go=, and =handPairTree= in =state.go= calls =cellTree=. =mid= and
-=midT= also render =cell=. A page gets any other callee only when the row's
-template calls that callee. livegen writes a =DispatchTable= method on the
-state type of each template, so two templates on one state type still give a
-compile error. Only the rows that test such a pair get =view= or =summary=.
+=midT= also render =cell=. A page gets any other callee only when its template
+calls that callee. livegen writes a =DispatchTable= method on the state type of
+each template, so two templates on one state type still give a compile error.
+Only the test cases for such a pair get =view= or =summary=.
 
 #+name: component-id-callees
 #+header: :tangle generator/idspec/testdata/scenarios/callees.yaml
@@ -5130,9 +5133,10 @@ compile error. Only the rows that test such a pair get =view= or =summary=.
 
 Each fixture type with a handler counts the handler's calls in a field =N=,
 so the probe finds the field changed by an event. =B= holds a field or a
-method for each kind of state argument in the table: plain, nested and
+method for each kind of state argument in the test cases: plain, nested and
 promoted fields, a pointer, a slice, a grid, a map, fields of types from a Go
 component and from another package, and methods that return a counter.
+=Base= declares =Clear=, a handler that =B= gets by promotion.
 =PageComponent= builds the page's =live.Component= from the generated =page=
 and =pageTree=, in the same way as the e2e pages.
 
@@ -5175,10 +5179,16 @@ type Pair struct{ Inner C }
 // InnerPtr returns the inner counter.
 func (p *Pair) InnerPtr() *C { return &p.Inner }
 
-// Base holds Inner, a field promoted into B.
-type Base struct{ Inner C }
+// Base holds Inner, promoted into B, and counts calls of Clear in N.
+type Base struct {
+	Inner C
+	N     int
+}
 
-// B holds the page's state, with fields and methods for the table's state arguments.
+// Clear counts its calls, and B gets it by promotion.
+func (b *Base) Clear(lv live.Ctx) { b.N++ }
+
+// B holds the page's state, with fields and methods for each state argument.
 type B struct {
 	N           int
 	On          bool
@@ -5662,15 +5672,15 @@ func below(path, name string) string {
 
 *** The test
 
-=TestComponentIDs= creates one module with a package per row, so a single
-=go test= run compiles every page. When livegen rejects one of a row's
-templates, the test deletes the row's package, so =go test= does not compile
-the row. For a row without a rejection, the subtest reads the row's
-=report.json=. Without a report, the subtest fails and shows the output of
-=go test= for the row's package.
+=TestComponentIDs= creates one module with a package per test case, so a
+single =go test= run compiles every page. When livegen rejects one of the
+templates of a test case, the test deletes its package, so =go test= does not
+compile the test case. For a test case without a rejection, the subtest reads
+the package's =report.json=. Without a report, the subtest fails and shows the
+output of =go test= for the package.
 
 #+begin_src go :tangle generator/idspec/doc.go :exports none
-// Package idspec runs the table of component ids as a test.
+// Package idspec checks the component ids of every way to call a component.
 package idspec
 #+end_src
 
@@ -5698,7 +5708,7 @@ import (
 #+name: TestComponentIDs
 #+caption: generator/idspec/idspec_test.go
 #+begin_src go :tangle generator/idspec/idspec_test.go
-// TestComponentIDs checks each row's rejection, events and routes.
+// TestComponentIDs checks the rejection, events and routes of each test case.
 func TestComponentIDs(t *testing.T) {
 	type testCase struct{ Name, Template, Events, Routes, Rejects string }
 	type callee struct{ Name, File, Template string }
@@ -5870,12 +5880,12 @@ func outputFor(out, pkg string) string {
 // caseDir returns the package directory of the case at the index.
 func caseDir(i int) string { return fmt.Sprintf("c%02d", i+1) }
 
-// list splits a comma-separated cell, or returns nothing for an empty one.
-func list(cell string) []string {
-	if strings.TrimSpace(cell) == "" {
+// list splits a comma-separated value, or returns nothing for an empty one.
+func list(value string) []string {
+	if strings.TrimSpace(value) == "" {
 		return nil
 	}
-	parts := strings.Split(cell, ",")
+	parts := strings.Split(value, ",")
 	for i, part := range parts {
 		parts[i] = strings.TrimSpace(part)
 	}
@@ -5942,9 +5952,11 @@ that name.
 reference.
 =receiverType= looks up the field in the state's type, and the field's type in
 the package, through [[file:PKG.org::#gosrc][gosrc]]. It accepts the field when
-that type embeds =form.Form= by value, and returns the type's name for the
-event name and the type's methods for the handler's signature. For a handler
-without a field, it returns the state's type. It rejects any other receiver.
+that type embeds =form.Form= by value. For a handler without a field, it starts
+from the state's type. It names the type that declares the method, found by
+=gosrc='s =DeclaringType=, as =live.On= names it at run time, and returns that
+type's methods for the handler's signature. When the scan cannot tell, it
+keeps the selected type. It rejects any other receiver.
 
 #+name: livegen-receiver-type
 #+begin_src go :tangle generator/bindings.go
@@ -5956,15 +5968,20 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	if r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
-	if r.field == "" {
-		return state.Type.Name, typ, nil
+	selected := state.Type
+	if r.field != "" {
+		field, _, err := formTypeOf(state, pkg, r.field)
+		if err != nil {
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+		}
+		selected = field.Type
 	}
-	field, formType, err := formTypeOf(state, pkg, r.field)
-	if err != nil {
-		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
+		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
+		return decl.Name, typ, nil
 	}
-	return field.Type.Name, formType, nil
+	typ, _ := pkg.Type(selected) // zero when the scan did not see it
+	return selected.Name, typ, nil
 }
 
 // formTypeOf is the state's field and its type, which must embed form.Form.
@@ -6253,8 +6270,8 @@ func TestFormHandlers(t *testing.T) {
 }
 #+end_src
 
-livegen rejects each form handler of the next table with a message that
-contains =rejects=.
+livegen rejects the form handler of each test case of =TestFormHandlersRejects=
+with a message that contains =rejects=.
 
 #+name: forms-rejects
 #+header: :tangle generator/testdata/scenarios/forms-rejects.yaml
@@ -6272,7 +6289,7 @@ contains =rejects=.
 | one method bound on two forms               | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> <form for={ live.For(lv, s.Other) } phx-submit={ live.On(lv, s.Save) }></form> }~ | bound on two forms                     |
 | one method bound on a form and on a button  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
 
-TestFormHandlersRejects checks that livegen rejects each form handler with the row's reason.
+TestFormHandlersRejects checks that livegen rejects each form handler with the test case's reason.
 
 #+name: TestFormHandlersRejects
 #+begin_src go :tangle generator/generator_test.go :comments org
@@ -6320,8 +6337,8 @@ outside its own functions. An emitter that writes into such a function, as
 ** The compile-time checks
 
 livegen fails on the errors it can detect. For things it cannot detect, it defers to the Go compiler.
-For example, when looking up event handlers, not finding the corresponding method does not necessarily indicate an error. For example a promoted
-method of an embedded field wouldn't be found. Consequently, livegen generates the call regardless, counting on the Go compiler to report the error.
+For example, when looking up event handlers, not finding the corresponding method does not necessarily indicate an error. For example a method of
+a type embedded from another package wouldn't be found, since the scan covers one package. Consequently, livegen generates the call regardless, counting on the Go compiler to report the error.
 
 The tests below compile the generated file using the Go compiler. Each fixture
 under =testdata= contains a template and the Go source; the helper copies it into
@@ -6484,22 +6501,20 @@ func goDirective(t *testing.T, root string) string {
 }
 #+end_src
 
-Each row of the next table pairs a fixture with one of the messages the
-compiler reports for it.
+Each test case of =TestCompileContract= pairs a fixture with one of the
+compiler's messages for it.
 
 #+name: compile-cases
 #+header: :tangle generator/testdata/scenarios/compile.yaml
 | fixture  | want                                                                                                  |
 |----------+-------------------------------------------------------------------------------------------------------|
-| promoted | ~too many arguments in call to t.Reset~                                                               |
 | missing  | ~t.Missing undefined~                                                                                 |
 | mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]~ |
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
 | mismatch | ~p_live.go:27:6: t.Missing undefined~                                                                 |
 
 TestCompileContract compiles the fixtures and matches the compiler's messages:
-too many arguments for the promoted method without =lv=, an undefined method
-for the one the state lacks, and for the mismatch, a string where an int is
+an undefined method for the one the state lacks, and for the mismatch, a string where an int is
 wanted, reported at the template's line and column. The undefined method is
 reported there too, since the event name slot names it, and again at its line
 in the dispatch table.
@@ -6520,6 +6535,20 @@ func TestCompileContract(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+#+end_src
+
+TestPromotedHandlerCompiles compiles the promoted fixture. Its handler =Reset=
+takes no =lv= and reaches =T= from the embedded =base=, so livegen finds the
+method on =base=, calls it without =lv=, and keys the entry =base:Reset=, the
+name =live.On= renders.
+
+#+name: TestPromotedHandlerCompiles
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestPromotedHandlerCompiles(t *testing.T) {
+	if out := compileFixture(t, "promoted"); out != "" {
+		t.Fatalf("the compiler said %q", out)
 	}
 }
 #+end_src

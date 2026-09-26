@@ -226,15 +226,20 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	if r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
-	if r.field == "" {
-		return state.Type.Name, typ, nil
+	selected := state.Type
+	if r.field != "" {
+		field, _, err := formTypeOf(state, pkg, r.field)
+		if err != nil {
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+		}
+		selected = field.Type
 	}
-	field, formType, err := formTypeOf(state, pkg, r.field)
-	if err != nil {
-		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
+		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
+		return decl.Name, typ, nil
 	}
-	return field.Type.Name, formType, nil
+	typ, _ := pkg.Type(selected) // zero when the scan did not see it
+	return selected.Name, typ, nil
 }
 
 // formTypeOf is the state's field and its type, which must embed form.Form.

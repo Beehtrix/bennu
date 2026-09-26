@@ -1,0 +1,20 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a function
+  name: |-
+    fmt.Println
+  expectedError: |-
+    not a method value
+- description: |-
+    a method expression
+  name: |-
+    p.(*T).M
+  expectedError: |-
+    not a method value
+- description: |-
+    a function literal
+  name: |-
+    p.main.func1
+  expectedError: |-
+    not a method value

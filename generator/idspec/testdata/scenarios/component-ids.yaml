@@ -181,6 +181,16 @@
   rejects: |-
 
 - name: |-
+    a handler promoted from an embedded type
+  template: |-
+    templ page(lv live.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }
+  events: |-
+    Base:Clear
+  routes: |-
+    Base
+  rejects: |-
+
+- name: |-
     an empty id
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }

@@ -153,6 +153,45 @@ func (t Type) Embeds(path, name string) bool {
 	return false
 }
 
+// DeclaringType returns the type that declares a method of t, through embedded fields.
+func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
+	seen := map[string]bool{}
+	level := []TypeRef{t}
+	for len(level) > 0 {
+		for _, ref := range level {
+			seen[ref.Pkg+"."+ref.Name] = true
+		}
+		var found, next []TypeRef
+		fields, unknown := 0, false
+		for _, ref := range level {
+			typ, ok := p.Type(ref)
+			if !ok {
+				unknown = true
+				continue
+			}
+			if _, ok := typ.Method(method); ok {
+				found = append(found, ref)
+			}
+			for _, f := range typ.fields {
+				if f.Name == method {
+					fields++
+				}
+				if f.embedded && !seen[f.Type.Pkg+"."+f.Type.Name] {
+					next = append(next, f.Type)
+				}
+			}
+		}
+		switch {
+		case len(found) == 1 && fields == 0:
+			return found[0], true
+		case len(found) > 0 || fields > 0 || unknown:
+			return TypeRef{}, false
+		}
+		level = next
+	}
+	return TypeRef{}, false
+}
+
 // Parse extracts information about a Go package from the source files in a
 // directory. It skips test files. It ignores build tags, so it may include
 // methods from files that are not built. It returns a [Package].
@@ -195,7 +234,7 @@ func Parse(dir string) (Package, error) {
 	return found, nil
 }
 
-// addTypes records the declaration's types, with a struct's fields.
+// addTypes records the declaration's types, with a struct's fields and an interface's methods.
 func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
@@ -205,6 +244,15 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 		t, ok := p.types[ts.Name.Name]
 		if !ok {
 			t = newType(ts.Name.Name)
+		}
+		if it, ok := ts.Type.(*goast.InterfaceType); ok {
+			for _, m := range it.Methods.List {
+				if ft, ok := m.Type.(*goast.FuncType); ok {
+					for _, name := range m.Names {
+						t.addMethod(newSignature(name.Name, paramsOf(ft)))
+					}
+				}
+			}
 		}
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {

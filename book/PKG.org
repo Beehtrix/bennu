@@ -289,6 +289,261 @@ func (t Type) Embeds(path, name string) bool {
 }
 #+end_src
 
+A handler's event name carries the type that declares the method, since
+=live.On= reads it from the method value, and a promoted method's value runs
+the declaring type's method. =DeclaringType= finds that type in the scan, as
+Go's selector rules do. It looks at one depth at a time: the type's own
+methods and fields, then those of its embedded fields, then theirs. The first
+depth with the name settles it: a single method there gives the declaring
+type, and a field there, or two methods, gives none. At a depth without the
+name, a type outside the scan may declare the method itself, so the answer
+stays unknown.
+
+DeclaringType returns the type that declares a method of t, through embedded fields.
+
+#+name: gosrc-declaring-type
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
+	seen := map[string]bool{}
+	level := []TypeRef{t}
+	for len(level) > 0 {
+		for _, ref := range level {
+			seen[ref.Pkg+"."+ref.Name] = true
+		}
+		var found, next []TypeRef
+		fields, unknown := 0, false
+		for _, ref := range level {
+			typ, ok := p.Type(ref)
+			if !ok {
+				unknown = true
+				continue
+			}
+			if _, ok := typ.Method(method); ok {
+				found = append(found, ref)
+			}
+			for _, f := range typ.fields {
+				if f.Name == method {
+					fields++
+				}
+				if f.embedded && !seen[f.Type.Pkg+"."+f.Type.Name] {
+					next = append(next, f.Type)
+				}
+			}
+		}
+		switch {
+		case len(found) == 1 && fields == 0:
+			return found[0], true
+		case len(found) > 0 || fields > 0 || unknown:
+			return TypeRef{}, false
+		}
+		level = next
+	}
+	return TypeRef{}, false
+}
+#+end_src
+
+The comparison reads one fixture package twice: compiled, for the runtime's
+names, and scanned, for =DeclaringType=. Its types cover each way a method
+reaches a type.
+
+#+caption: gosrc/internal/methodcases/methodcases.go
+#+begin_src go :tangle gosrc/internal/methodcases/methodcases.go
+// Package methodcases holds method declarations for the comparison of DeclaringType with the runtime.
+package methodcases
+
+import "github.com/bilus/live-templ/gosrc/internal/methodcases/other"
+
+// Plain declares Inc itself.
+type Plain struct{ N int }
+
+// Inc counts.
+func (p *Plain) Inc() { p.N++ }
+
+// Value declares Get with a value receiver.
+type Value struct{ N int }
+
+// Get returns the count.
+func (v Value) Get() int { return v.N }
+
+// Base declares Clear, which the types below get by promotion.
+type Base struct{ N int }
+
+// Clear resets the count.
+func (b *Base) Clear() { b.N = 0 }
+
+// Outer embeds Base by value.
+type Outer struct{ Base }
+
+// OuterPtr embeds Base by pointer.
+type OuterPtr struct{ *Base }
+
+// Deep embeds Outer, two levels above Clear.
+type Deep struct{ Outer }
+
+// Shadow embeds Base and declares its own Clear.
+type Shadow struct{ Base }
+
+// Clear hides the promoted one.
+func (s *Shadow) Clear() {}
+
+// Count is a named integer with a method.
+type Count int
+
+// Inc counts.
+func (c *Count) Inc() { *c++ }
+
+// Box is a generic type, which the scan skips.
+type Box[T any] struct{ V T }
+
+// Inc does nothing.
+func (b *Box[T]) Inc() {}
+
+// Doer is an interface with one method.
+type Doer interface{ Do() }
+
+// Impl implements Doer.
+type Impl struct{}
+
+// Do does nothing.
+func (Impl) Do() {}
+
+// Holder embeds the interface Doer.
+type Holder struct{ Doer }
+
+// Wrapped embeds a type from another package.
+type Wrapped struct{ other.Base }
+
+// Also declares a second Clear.
+type Also struct{}
+
+// Clear does nothing.
+func (a *Also) Clear() {}
+
+// Twice embeds two types with Clear, so selecting Clear is ambiguous.
+type Twice struct {
+	Base
+	Also
+}
+
+// Named has a field Clear, which hides the promoted method.
+type Named struct {
+	Clear int
+	Base
+}
+#+end_src
+
+#+caption: gosrc/internal/methodcases/other/other.go
+#+begin_src go :tangle gosrc/internal/methodcases/other/other.go
+// Package other declares a type that methodcases embeds from outside.
+package other
+
+// Base declares Clear in another package.
+type Base struct{ N int }
+
+// Clear resets the count.
+func (b *Base) Clear() { b.N = 0 }
+#+end_src
+
+#+begin_src go :tangle gosrc/declaring_test.go :exports none
+package gosrc_test
+
+import (
+	"reflect"
+	"runtime"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/gosrc/internal/methodcases"
+)
+#+end_src
+
+TestDeclaringTypeMatchesTheRuntime names each method value's receiver
+twice: through =component.NewMethodFromFunc= and through =DeclaringType=. An
+empty static name marks a case the scan cannot tell, where livegen keeps the
+selected type.
+
+#+name: TestDeclaringTypeMatchesTheRuntime
+#+begin_src go :tangle gosrc/declaring_test.go :comments org
+func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
+	pkg, err := gosrc.Parse("internal/methodcases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type testCase struct {
+		description string
+		selected    string // the state's type, as a template writes it
+		method      string
+		value       any    // the method value, as live.On gets it
+		runtime     string // the receiver type the runtime names
+		static      string // the one DeclaringType names, empty when the scan cannot tell
+	}
+	for _, c := range []testCase{
+		{"a pointer method", "*Plain", "Inc", (&methodcases.Plain{}).Inc, "Plain", "Plain"},
+		{"a value method", "*Value", "Get", methodcases.Value{}.Get, "Value", "Value"},
+		{"promoted from a field by value", "*Outer", "Clear", (&methodcases.Outer{}).Clear, "Base", "Base"},
+		{"promoted from a field by pointer", "*OuterPtr", "Clear", (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear, "Base", "Base"},
+		{"promoted two levels down", "*Deep", "Clear", (&methodcases.Deep{}).Clear, "Base", "Base"},
+		{"a method that hides the promoted one", "*Shadow", "Clear", (&methodcases.Shadow{}).Clear, "Shadow", "Shadow"},
+		{"a named integer", "*Count", "Inc", new(methodcases.Count).Inc, "Count", "Count"},
+		{"an embedded interface", "*Holder", "Do", methodcases.Holder{Doer: methodcases.Impl{}}.Do, "Doer", "Doer"},
+		{"a generic type", "*Box[int]", "Inc", (&methodcases.Box[int]{}).Inc, "Box", ""},
+		{"a type embedded from another package", "*Wrapped", "Clear", (&methodcases.Wrapped{}).Clear, "Base", ""},
+	} {
+		t.Run(c.description, func(t *testing.T) {
+			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(c.value).Pointer()).Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Type != c.runtime {
+				t.Errorf("the runtime names %s, want %s", m.Type, c.runtime)
+			}
+			selected, err := gosrc.ParseType(c.selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			static := ""
+			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+				static = decl.Name
+			}
+			if static != c.static {
+				t.Errorf("DeclaringType names %q, want %q", static, c.static)
+			}
+		})
+	}
+}
+#+end_src
+
+TestDeclaringTypeRejects covers what Go's selector rules forbid or hide: two
+methods at one depth, a field that hides a promoted method, and a method no
+type declares.
+
+#+name: TestDeclaringTypeRejects
+#+begin_src go :tangle gosrc/declaring_test.go :comments org
+func TestDeclaringTypeRejects(t *testing.T) {
+	pkg, err := gosrc.Parse("internal/methodcases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type testCase struct{ description, selected, method string }
+	for _, c := range []testCase{
+		{"two methods at one depth", "*Twice", "Clear"},
+		{"a field hides the method", "*Named", "Clear"},
+		{"no such method", "*Plain", "Missing"},
+	} {
+		t.Run(c.description, func(t *testing.T) {
+			selected, err := gosrc.ParseType(c.selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decl, ok := pkg.DeclaringType(selected, c.method); ok {
+				t.Fatalf("DeclaringType named %s, want no type", decl.Name)
+			}
+		})
+	}
+}
+#+end_src
+
 =Parse= reads every non-test file in the directory and records each method
 under the bare name of its receiver's type, =T= for both =T= and =*T=. It also
 records every type declaration, with a struct's fields.
@@ -346,7 +601,7 @@ func Parse(dir string) (Package, error) {
 a struct type. It looks up the import path of each field's package in the
 file's imports, by the import name before the dot, such as =f= in =f.Form=.
 
-addTypes records the declaration's types, with a struct's fields.
+addTypes records the declaration's types, with a struct's fields and an interface's methods.
 
 #+name: gosrc-add-types
 #+begin_src go :tangle gosrc/gosrc.go :comments org
@@ -359,6 +614,15 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 		t, ok := p.types[ts.Name.Name]
 		if !ok {
 			t = newType(ts.Name.Name)
+		}
+		if it, ok := ts.Type.(*goast.InterfaceType); ok {
+			for _, m := range it.Methods.List {
+				if ft, ok := m.Type.(*goast.FuncType); ok {
+					for _, name := range m.Names {
+						t.addMethod(newSignature(name.Name, paramsOf(ft)))
+					}
+				}
+			}
 		}
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
