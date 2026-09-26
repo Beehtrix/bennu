@@ -1,0 +1,20 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"fmt"
+
+	"github.com/bilus/live-templ/live"
+)
+
+css barWidth(px int) {
+	width: { fmt.Sprintf("%dpx", px) };
+}
+
+templ barPage(lv live.Ctx, b *bar) {
+	<div id="bar">
+		<div class={ "fill", barWidth(b.Width) }>{ b.Width }</div>
+		<button phx-click={ b.Grow }>+</button>
+	</div>
+}

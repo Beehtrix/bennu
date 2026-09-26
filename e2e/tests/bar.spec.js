@@ -1,0 +1,19 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// A click changes barWidth's argument, and the element takes the new style.
+test('bar: a css argument that changes restyles the element', async ({ page }) => {
+  const resp = await page.goto('/bar');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  const fill = page.locator('#bar .fill');
+  await expect(fill).toHaveCSS('width', '100px');
+  await page.click('#bar button');
+  await syncLV(page);
+  await expect(fill).toHaveText('150');
+  await expect(fill).toHaveCSS('width', '150px');
+  await expect(page.locator('#bar style')).toHaveCount(1);
+});

@@ -1359,6 +1359,91 @@ func TestEveryRenderWritesAStyleOnce(t *testing.T) {
 }
 #+end_src
 
+A css function can take arguments, and a live page can change them. The bar
+page of the e2e tests passes its width to =barWidth=, and a click widens it.
+Each width gives another class name and another style element, so the diff
+sends both, and the browser applies the new style.
+
+#+name: bar-templ
+#+begin_src go :tangle e2e/support/bar.templ
+package main
+
+import (
+	"fmt"
+
+	"github.com/bilus/live-templ/live"
+)
+
+css barWidth(px int) {
+	width: { fmt.Sprintf("%dpx", px) };
+}
+
+templ barPage(lv live.Ctx, b *bar) {
+	<div id="bar">
+		<div class={ "fill", barWidth(b.Width) }>{ b.Width }</div>
+		<button phx-click={ b.Grow }>+</button>
+	</div>
+}
+#+end_src
+
+#+name: bar-state
+#+begin_src go :tangle e2e/support/bar.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// bar is a page state whose width is a CSS component's argument.
+type bar struct {
+	Width int
+}
+
+// Grow widens the bar by 50 pixels.
+func (b *bar) Grow(lv live.Ctx) { b.Width += 50 }
+
+func mountBar(live.Ctx) (*bar, error) {
+	return &bar{Width: 100}, nil
+}
+
+func barComponent(lv live.Ctx, b *bar) live.Component {
+	return component.Must(component.New(
+		barPage(lv, b).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return barPageTree(lv, b)
+		},
+	))
+}
+#+end_src
+
+The spec reads the computed width before and after a click, and counts the
+style elements, so a new style replaces the old one.
+
+#+name: bar-spec
+#+begin_src js :tangle e2e/tests/bar.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// A click changes barWidth's argument, and the element takes the new style.
+test('bar: a css argument that changes restyles the element', async ({ page }) => {
+  const resp = await page.goto('/bar');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  const fill = page.locator('#bar .fill');
+  await expect(fill).toHaveCSS('width', '100px');
+  await page.click('#bar button');
+  await syncLV(page);
+  await expect(fill).toHaveText('150');
+  await expect(fill).toHaveCSS('width', '150px');
+  await expect(page.locator('#bar style')).toHaveCount(1);
+});
+#+end_src
+
 An attribute with an event handler is also accumulated as a static, rather than
 resolved dynamically. An attribute whose value is a slot opens it between the
 quotes through =openAttrSlot=, whichever kind of slot it is. A =for= attribute with

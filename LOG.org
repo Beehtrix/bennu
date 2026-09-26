@@ -219,3 +219,4 @@
 - Every live render gets a fresh templ context, so a CSS component's style goes out once per render, as in templ.
 - =generator.Generate= takes a =.templ= file or a directory, and =GeneratePath= is gone.
 - The sugar rewrite builds its Go text in qudy templates, in =transform/sugar_qudy.go=.
+- A Playwright spec checks that a css function's changing argument restyles the element.
