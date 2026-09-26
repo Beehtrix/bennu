@@ -15,7 +15,7 @@ import (
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/generator"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // livegenIn writes the template into dir, runs livegen and returns the generated file.
@@ -47,8 +47,8 @@ func withoutDirectives(src string) string {
 	return regexp.MustCompile(`/\*line [^*]*\*/`).ReplaceAllString(src, "")
 }
 
-// scenario is a test case of a generator table-driven test.
-type scenario struct {
+// livegenCase is a test case of a generator table-driven test.
+type livegenCase struct {
 	Name     string
 	State    string
 	Template string
@@ -56,10 +56,10 @@ type scenario struct {
 	Rejects  string
 }
 
-// runScenarios runs check as a subtest on each test case of the named file.
-func runScenarios(t *testing.T, name string, check func(t *testing.T, c scenario)) {
+// runTestCases runs check as a subtest on each test case of the named file.
+func runTestCases(t *testing.T, name string, check func(t *testing.T, c livegenCase)) {
 	t.Helper()
-	for _, c := range scenarios.Read[scenario](t, filepath.Join("testdata", "scenarios", name+".yaml")) {
+	for _, c := range testcases.Read[livegenCase](t, filepath.Join("testdata", "testcases", name+".yaml")) {
 		t.Run(c.Name, func(t *testing.T) { check(t, c) })
 	}
 }

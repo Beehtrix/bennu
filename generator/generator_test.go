@@ -10,13 +10,13 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/generator"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // TestMarkupParser checks livegen's tree for each body, or its rejection.
 func TestMarkupParser(t *testing.T) {
 	type testCase struct{ Name, Body, Statics, Slots, Rejects string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/markup-parser.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/markup-parser.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			out, err := livegen(t, "templ p(lv live.Ctx, s, a, b string, xs []string) {\n\t"+c.Body+"\n}")
 			if c.Rejects != "" {
@@ -43,7 +43,7 @@ func TestMarkupParser(t *testing.T) {
 }
 
 // checkGenerated matches livegen's output against the test case's want.
-func checkGenerated(t *testing.T, c scenario, out string, err error) {
+func checkGenerated(t *testing.T, c livegenCase, out string, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func checkGenerated(t *testing.T, c scenario, out string, err error) {
 }
 
 // checkRejected matches livegen's error against the test case's rejects.
-func checkRejected(t *testing.T, c scenario, err error) {
+func checkRejected(t *testing.T, c livegenCase, err error) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), c.Rejects) {
 		t.Fatalf("livegen answered %v, want a rejection naming %s", err, c.Rejects)
@@ -63,7 +63,7 @@ func checkRejected(t *testing.T, c scenario, err error) {
 
 // TestGenerate checks the generated file of each test case against its want.
 func TestGenerate(t *testing.T) {
-	runScenarios(t, "generate", func(t *testing.T, c scenario) {
+	runTestCases(t, "generate", func(t *testing.T, c livegenCase) {
 		out, err := livegen(t, c.Template)
 		checkGenerated(t, c, withoutDirectives(out), err)
 	})
@@ -71,7 +71,7 @@ func TestGenerate(t *testing.T) {
 
 // TestGenerateRejects checks that livegen rejects each template with the test case's reason.
 func TestGenerateRejects(t *testing.T) {
-	runScenarios(t, "generate-rejects", func(t *testing.T, c scenario) {
+	runTestCases(t, "generate-rejects", func(t *testing.T, c livegenCase) {
 		_, err := livegen(t, c.Template)
 		checkRejected(t, c, err)
 	})
@@ -79,7 +79,7 @@ func TestGenerateRejects(t *testing.T) {
 
 // TestParameters checks what livegen writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
-	runScenarios(t, "parameters", func(t *testing.T, c scenario) {
+	runTestCases(t, "parameters", func(t *testing.T, c livegenCase) {
 		out, err := livegenWith(t, c.State, c.Template)
 		checkGenerated(t, c, out, err)
 	})
@@ -87,7 +87,7 @@ func TestParameters(t *testing.T) {
 
 // TestParametersRejects checks that livegen rejects each binding with the test case's reason.
 func TestParametersRejects(t *testing.T) {
-	runScenarios(t, "parameters-rejects", func(t *testing.T, c scenario) {
+	runTestCases(t, "parameters-rejects", func(t *testing.T, c livegenCase) {
 		_, err := livegenWith(t, c.State, c.Template)
 		checkRejected(t, c, err)
 	})
@@ -207,7 +207,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 
 // TestFormHandlers checks livegen's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
-	runScenarios(t, "forms", func(t *testing.T, c scenario) {
+	runTestCases(t, "forms", func(t *testing.T, c livegenCase) {
 		out, err := livegenBeside(t, "forms", c.Template)
 		checkGenerated(t, c, out, err)
 	})
@@ -215,7 +215,7 @@ func TestFormHandlers(t *testing.T) {
 
 // TestFormHandlersRejects checks that livegen rejects each form handler with the test case's reason.
 func TestFormHandlersRejects(t *testing.T) {
-	runScenarios(t, "forms-rejects", func(t *testing.T, c scenario) {
+	runTestCases(t, "forms-rejects", func(t *testing.T, c livegenCase) {
 		_, err := livegenBeside(t, "forms", c.Template)
 		checkRejected(t, c, err)
 	})
@@ -231,7 +231,7 @@ func TestFormEntriesCompile(t *testing.T) {
 // TestCompileContract compiles each fixture and matches the compiler's messages.
 func TestCompileContract(t *testing.T) {
 	wants := map[string][]string{}
-	for _, c := range scenarios.Read[compileCase](t, "testdata/scenarios/compile.yaml") {
+	for _, c := range testcases.Read[compileCase](t, "testdata/testcases/compile.yaml") {
 		wants[c.Fixture] = append(wants[c.Fixture], c.Want)
 	}
 	for fixture, messages := range wants {

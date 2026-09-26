@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/gosrc/internal/methodcases"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
@@ -33,7 +33,7 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 		"*Wrapped.Clear":  (&methodcases.Wrapped{}).Clear,
 	}
 	type testCase struct{ Description, Selected, Method, Runtime, Static string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declaring-type.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			value, ok := values[c.Selected+"."+c.Method]
 			if !ok {
@@ -68,7 +68,7 @@ func TestDeclaringTypeRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	type testCase struct{ Description, Selected, Method string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declaring-type-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {

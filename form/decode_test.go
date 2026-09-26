@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.
@@ -125,7 +125,7 @@ func TestDecodeClearsAnOptionalInput(t *testing.T) {
 
 // TestDecodeSkipsOnlyAnUntouchedEmptyInput checks the age and message for each test case.
 func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
-	for _, c := range scenarios.Read[decodeCase](t, "testdata/scenarios/decode.yaml") {
+	for _, c := range testcases.Read[decodeCase](t, "testdata/testcases/decode.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			src := source{"age": c.Age}
 			if c.Unused == "yes" {

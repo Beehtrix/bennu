@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/live"
 )
 
@@ -36,7 +36,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 		"mount omits the error":      {page, func(live.Ctx) *state { return nil }},
 	}
 	type testCase struct{ Name, Blames string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/handler-shapes.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/handler-shapes.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			p, ok := pairs[c.Name]
 			if !ok {
@@ -47,7 +47,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 				if got, want := r != nil, c.Blames != ""; got != want {
 					t.Fatalf("panics = %v, want %v", got, want)
 				}
-				if c.Blames != "" && !strings.Contains(fmt.Sprint(r), c.Blames) {
+				if c.Blames != "" && !strings.Contains(fmt.Sprint(r), c.Blames+" must be") {
 					t.Fatalf("panic %v, want it to blame %s", r, c.Blames)
 				}
 			}()

@@ -142,7 +142,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -158,7 +158,7 @@ has no test case: through the accessor, a =$= key with an empty value and no
 key read the same.
 
 #+name: path-value-cases
-#+header: :tangle interpreter/testdata/scenarios/path-values.yaml
+#+header: :tangle interpreter/testdata/testcases/path-values.yaml
 #+caption: =TestPathValue=
 | pattern                      | path                      | name  | want |
 |------------------------------+---------------------------+-------+------|
@@ -171,7 +171,7 @@ key read the same.
 #+begin_src go :tangle no :exports none
 // TestPathValue checks PathValue's answer for each test case.
 func TestPathValue(t *testing.T) {
-	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
+	for _, c := range testcases.Read[pathCase](t, "testdata/testcases/path-values.yaml") {
 		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
 		if got := lv.PathValue(c.Name); got != c.Want {
 			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", c.Name, c.Pattern, c.Path, got, c.Want)
@@ -322,7 +322,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 #+end_src
 
@@ -333,7 +333,7 @@ last two test cases, =Plus= could drop all but the last segment of its right
 side.
 
 #+name: component-id-plus-cases
-#+header: :tangle component/testdata/scenarios/id-plus.yaml
+#+header: :tangle component/testdata/testcases/id-plus.yaml
 #+caption: =TestPlusNestsTheRightID=
 | description                        | left       | right        | expectedText      |
 |------------------------------------+------------+--------------+-------------------|
@@ -349,7 +349,7 @@ side.
 #+begin_src go :tangle no :exports none
 func TestPlusNestsTheRightID(t *testing.T) {
 	type testCase struct{ Description, Left, Right, ExpectedText string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-plus.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-plus.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			left, err := component.ParseID(c.Left)
 			if err != nil {
@@ -377,7 +377,7 @@ func TestPlusNestsTheRightID(t *testing.T) {
 empty segment would make an id that reads as the page's.
 
 #+name: component-id-rejects
-#+header: :tangle component/testdata/scenarios/id-rejects.yaml
+#+header: :tangle component/testdata/testcases/id-rejects.yaml
 #+caption: =TestNewIDRejects=
 | description        | segment | expectedError   |
 |--------------------+---------+-----------------|
@@ -389,7 +389,7 @@ empty segment would make an id that reads as the page's.
 #+begin_src go :tangle no :exports none
 func TestNewIDRejects(t *testing.T) {
 	type testCase struct{ Description, Segment, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/id-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := component.NewID("Left", c.Segment)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
@@ -767,7 +767,7 @@ package interpreter_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -781,7 +781,7 @@ that match their token's, and those of =TestJoinRejectsTheClientURL= list
 mismatches.
 
 #+name: join-cases
-#+header: :tangle interpreter/testdata/scenarios/joins.yaml
+#+header: :tangle interpreter/testdata/testcases/joins.yaml
 #+caption: =TestJoinAcceptsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
@@ -793,7 +793,7 @@ mismatches.
 #+begin_src go :tangle no :exports none
 // TestJoinAcceptsTheClientURL checks that a join with a matching client URL proceeds.
 func TestJoinAcceptsTheClientURL(t *testing.T) {
-	for _, c := range scenarios.Read[joinCase](t, "testdata/scenarios/joins.yaml") {
+	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
 		if _, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client}); dead {
 			t.Errorf("join with token %q and client %q was rejected", c.Token, c.Client)
@@ -803,7 +803,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 #+end_src
 
 #+name: rejected-join-cases
-#+header: :tangle interpreter/testdata/scenarios/rejected-joins.yaml
+#+header: :tangle interpreter/testdata/testcases/rejected-joins.yaml
 #+caption: =TestJoinRejectsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
@@ -816,7 +816,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 #+begin_src go :tangle no :exports none
 // TestJoinRejectsTheClientURL checks that a join with a mismatched client URL crashes.
 func TestJoinRejectsTheClientURL(t *testing.T) {
-	for _, c := range scenarios.Read[joinCase](t, "testdata/scenarios/rejected-joins.yaml") {
+	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/rejected-joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
 		effects, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client})
 		if !dead || !crashed(effects) {

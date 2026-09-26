@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 func TestParseMethodReadsTheParts(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedID, ExpectedType, ExpectedName, ExpectedKey string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			m, err := component.ParseMethod(c.Name)
 			if err != nil {
@@ -39,7 +39,7 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 
 func TestParseMethodRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := component.ParseMethod(c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
@@ -51,7 +51,7 @@ func TestParseMethodRejects(t *testing.T) {
 
 func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 	type testCase struct{ Description, Name, ID, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods-from-func.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods-from-func.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			id := component.NoID()
 			if c.ID != "" {
@@ -70,7 +70,7 @@ func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 
 func TestNewMethodFromFuncRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-from-func-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-from-func-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := component.NewMethodFromFunc(component.NoID(), c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -62,7 +62,7 @@ func TestTreeInASlotNestsOnTheWire(t *testing.T) {
 // TestRenderedAgreesWithHTML checks the markup and the wire form of each test case.
 func TestRenderedAgreesWithHTML(t *testing.T) {
 	type testCase struct{ Name, Statics, Dyns, HTML, Wire string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/rendered.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/rendered.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			var statics, dyns []string
 			if err := json.Unmarshal([]byte(c.Statics), &statics); err != nil {

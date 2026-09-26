@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/transform"
 )
 
 // TestSugar checks that the template of each test case transforms to its wanted template.
 func TestSugar(t *testing.T) {
-	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			if err := transform.Sugar().Apply(tf, packageOf(t, c.State)); err != nil {
@@ -28,7 +28,7 @@ func TestSugar(t *testing.T) {
 // TestSugarRejects checks that the call of each test case fails with the expected error.
 func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/sugar-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			err := transform.Sugar().Apply(parse(t, c.Template), packageOf(t, c.State))
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {

@@ -226,4 +226,4 @@
 - Decided against Go expressions in a script; a data attribute carries a dynamic value instead.
 - Failing test case for a handler promoted from an embedded type.
 - Test case for runtime/compile time generation of event names for promoted handlers.
-- Fixed table-driven tests.
+- Fixed and reorganized table-driven tests.

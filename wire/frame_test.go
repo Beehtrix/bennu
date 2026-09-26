@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/wire"
 )
 
@@ -15,7 +15,7 @@ type frameCase struct{ Name, Wire string }
 
 // TestFrameRoundTrip checks decode then encode returns the original bytes.
 func TestFrameRoundTrip(t *testing.T) {
-	for _, c := range scenarios.Read[frameCase](t, "testdata/scenarios/frames.yaml") {
+	for _, c := range testcases.Read[frameCase](t, "testdata/testcases/frames.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			var f wire.Frame
 			if err := json.Unmarshal([]byte(c.Wire), &f); err != nil {

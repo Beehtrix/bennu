@@ -6,7 +6,7 @@ import "testing"
 
 // TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 func TestGenerateAppliesTheTransforms(t *testing.T) {
-	runScenarios(t, "transforms", func(t *testing.T, c scenario) {
+	runTestCases(t, "transforms", func(t *testing.T, c livegenCase) {
 		out, err := livegen(t, c.Template)
 		checkGenerated(t, c, withoutDirectives(out), err)
 	})

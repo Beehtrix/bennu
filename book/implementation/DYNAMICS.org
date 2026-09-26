@@ -279,7 +279,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 #+end_src
 
@@ -288,7 +288,7 @@ compares its parts, and joins it again. Without the round trip, the code that
 writes a name and the code that reads one could drift apart.
 
 #+name: component-method-cases
-#+header: :tangle component/testdata/scenarios/methods.yaml
+#+header: :tangle component/testdata/testcases/methods.yaml
 #+caption: =TestParseMethodReadsTheParts=
 | description                  | name                          | expectedID   | expectedType | expectedName | expectedKey        |
 |------------------------------+-------------------------------+--------------+--------------+--------------+--------------------|
@@ -300,7 +300,7 @@ writes a name and the code that reads one could drift apart.
 #+begin_src go :tangle no :exports none
 func TestParseMethodReadsTheParts(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedID, ExpectedType, ExpectedName, ExpectedKey string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			m, err := component.ParseMethod(c.Name)
 			if err != nil {
@@ -330,7 +330,7 @@ The browser sends the name, and a user can edit the page, so any string may
 arrive. The test cases of =TestParseMethodRejects= list the rejected names.
 
 #+name: component-method-rejects
-#+header: :tangle component/testdata/scenarios/method-rejects.yaml
+#+header: :tangle component/testdata/testcases/method-rejects.yaml
 #+caption: =TestParseMethodRejects=
 | description         | name             | expectedError                   |
 |---------------------+------------------+---------------------------------|
@@ -344,7 +344,7 @@ arrive. The test cases of =TestParseMethodRejects= list the rejected names.
 #+begin_src go :tangle no :exports none
 func TestParseMethodRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := component.ParseMethod(c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
@@ -399,7 +399,7 @@ Each test case of =TestNewMethodFromFuncReadsTheName= reads a method from the
 name that =runtime.FuncForPC= gives a method value.
 
 #+name: component-method-from-func-cases
-#+header: :tangle component/testdata/scenarios/methods-from-func.yaml
+#+header: :tangle component/testdata/testcases/methods-from-func.yaml
 #+caption: =TestNewMethodFromFuncReadsTheName=
 | description                | name                       | id     | expected        |
 |----------------------------+----------------------------+--------+-----------------|
@@ -415,7 +415,7 @@ name that =runtime.FuncForPC= gives a method value.
 #+begin_src go :tangle no :exports none
 func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 	type testCase struct{ Description, Name, ID, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/methods-from-func.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods-from-func.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			id := component.NoID()
 			if c.ID != "" {
@@ -437,7 +437,7 @@ A name without =-fm= belongs to no method value, so =NewMethodFromFunc=
 rejects each name in =TestNewMethodFromFuncRejects=.
 
 #+name: component-method-from-func-rejects
-#+header: :tangle component/testdata/scenarios/method-from-func-rejects.yaml
+#+header: :tangle component/testdata/testcases/method-from-func-rejects.yaml
 #+caption: =TestNewMethodFromFuncRejects=
 | description         | name           | expectedError      |
 |---------------------+----------------+--------------------|
@@ -449,7 +449,7 @@ rejects each name in =TestNewMethodFromFuncRejects=.
 #+begin_src go :tangle no :exports none
 func TestNewMethodFromFuncRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/method-from-func-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-from-func-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := component.NewMethodFromFunc(component.NoID(), c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {

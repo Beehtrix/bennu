@@ -43,7 +43,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 #+end_src
 
@@ -96,7 +96,7 @@ Each test case of =TestParseType= takes a spelling apart: a pointer, a
 qualified name, a predeclared name, a slice and a generic instantiation.
 
 #+name: gosrc-parse-type-cases
-#+header: :tangle gosrc/testdata/scenarios/parse-type.yaml
+#+header: :tangle gosrc/testdata/testcases/parse-type.yaml
 #+caption: =TestParseType=
 | description             | text       | pointer | pkg  | name    |
 |-------------------------+------------+---------+------+---------|
@@ -111,7 +111,7 @@ qualified name, a predeclared name, a slice and a generic instantiation.
 // TestParseType checks the parts of each spelling of a type.
 func TestParseType(t *testing.T) {
 	type testCase struct{ Description, Text, Pointer, Pkg, Name string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-type.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ParseType(c.Text)
 			if err != nil {
@@ -460,7 +460,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/gosrc/internal/methodcases"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 #+end_src
 
@@ -471,7 +471,7 @@ writes it. An empty =static= marks a test case beyond the scan, where livegen
 keeps the selected type.
 
 #+name: gosrc-declaring-type-cases
-#+header: :tangle gosrc/testdata/scenarios/declaring-type.yaml
+#+header: :tangle gosrc/testdata/testcases/declaring-type.yaml
 #+caption: =TestDeclaringTypeMatchesTheRuntime=
 | description                          | selected    | method | runtime | static |
 |--------------------------------------+-------------+--------+---------+--------|
@@ -508,7 +508,7 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 		"*Wrapped.Clear":  (&methodcases.Wrapped{}).Clear,
 	}
 	type testCase struct{ Description, Selected, Method, Runtime, Static string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declaring-type.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			value, ok := values[c.Selected+"."+c.Method]
 			if !ok {
@@ -542,7 +542,7 @@ Go's selector rules: two methods at one depth, a field that hides a promoted
 method, and a method without a declaration.
 
 #+name: gosrc-declaring-type-rejects
-#+header: :tangle gosrc/testdata/scenarios/declaring-type-rejects.yaml
+#+header: :tangle gosrc/testdata/testcases/declaring-type-rejects.yaml
 #+caption: =TestDeclaringTypeRejects=
 | description              | selected | method  |
 |--------------------------+----------+---------|
@@ -559,7 +559,7 @@ func TestDeclaringTypeRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	type testCase struct{ Description, Selected, Method string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/declaring-type-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declaring-type-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
@@ -876,7 +876,7 @@ Each test case of =TestParseParams= reads a list and compares each parameter's
 name and type, joined by a semicolon. A parameter without a type fails.
 
 #+name: gosrc-parse-params-cases
-#+header: :tangle gosrc/testdata/scenarios/parse-params.yaml
+#+header: :tangle gosrc/testdata/testcases/parse-params.yaml
 #+caption: =TestParseParams=
 | description             | list                 | expectedParams       |
 |-------------------------+----------------------+----------------------|
@@ -889,7 +889,7 @@ name and type, joined by a semicolon. A parameter without a type fails.
 // TestParseParams checks the parameters of each list, and a parameter without a type.
 func TestParseParams(t *testing.T) {
 	type testCase struct{ Description, List, ExpectedParams string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-params.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			params, err := gosrc.ParseParams(c.List)
 			if err != nil {
@@ -999,8 +999,8 @@ Each test case of =TestParseCall= takes a call apart and compares the callee
 and the arguments, joined by a semicolon. Without the last two test cases, a
 printer for the syntax tree could replace the source text of a literal.
 
-#+name: gosrc-parse-call-scenarios
-#+header: :tangle gosrc/testdata/scenarios/parse-call.yaml
+#+name: gosrc-parse-call-cases
+#+header: :tangle gosrc/testdata/testcases/parse-call.yaml
 #+caption: =TestParseCall=
 | description                       | expr                                      | expectedFun | expectedArgs                            |
 |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
@@ -1014,7 +1014,7 @@ printer for the syntax tree could replace the source text of a literal.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseCall(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-call.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			call, err := gosrc.ParseCall(c.Expr)
 			if err != nil {
@@ -1070,8 +1070,8 @@ Each test case of =TestEditCallArg= edits one argument. The callback writes
 the callee and the argument's text between angle brackets, so a test case
 shows both inputs.
 
-#+name: gosrc-edit-call-arg-scenarios
-#+header: :tangle gosrc/testdata/scenarios/edit-call-arg.yaml
+#+name: gosrc-edit-call-arg-cases
+#+header: :tangle gosrc/testdata/testcases/edit-call-arg.yaml
 #+caption: =TestEditCallArg=
 | description                     | expr             | arg  | expected               |
 |---------------------------------+------------------+------+------------------------|
@@ -1094,7 +1094,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 #+end_src
 
@@ -1102,7 +1102,7 @@ import (
 #+begin_src go :tangle gosrc/editing_test.go :exports none
 func TestEditCallArg(t *testing.T) {
 	type testCase struct{ Description, Expr, Arg, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/edit-call-arg.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/edit-call-arg.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			i, err := strconv.Atoi(c.Arg)
 			if err != nil {
@@ -1189,8 +1189,8 @@ func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
 Each test case of =TestParseSelector= reads a selector, or rejects an
 expression that is not one.
 
-#+name: gosrc-parse-selector-scenarios
-#+header: :tangle gosrc/testdata/scenarios/parse-selector.yaml
+#+name: gosrc-parse-selector-cases
+#+header: :tangle gosrc/testdata/testcases/parse-selector.yaml
 #+caption: =TestParseSelector=
 | description                      | expr          | expected     | ptr     | expectedError        |
 |----------------------------------+---------------+--------------+---------+----------------------|
@@ -1210,7 +1210,7 @@ expression that is not one.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseSelector(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected, Ptr, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-selector.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-selector.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			sel, err := gosrc.ParseSelector(c.Expr)
 			if c.ExpectedError != "" {
@@ -1285,8 +1285,8 @@ Each test case of =TestReplaceIdent= replaces =c= with =(&b.Left)=. The third
 test case fails for a replacement in the text alone, which would change the
 field named =c= too.
 
-#+name: gosrc-replace-ident-scenarios
-#+header: :tangle gosrc/testdata/scenarios/replace-ident.yaml
+#+name: gosrc-replace-ident-cases
+#+header: :tangle gosrc/testdata/testcases/replace-ident.yaml
 #+caption: =TestReplaceIdent=
 | description                  | expr          | expectedText                  |
 |------------------------------+---------------+-------------------------------|
@@ -1299,7 +1299,7 @@ field named =c= too.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestReplaceIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedText string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
 			if err != nil {
@@ -1317,7 +1317,7 @@ Each test case of =TestReplaceIdentRejects= is a rejection: an expression where
 =c= may have another meaning, or text that is not an expression.
 
 #+name: gosrc-replace-ident-rejects
-#+header: :tangle gosrc/testdata/scenarios/replace-ident-rejects.yaml
+#+header: :tangle gosrc/testdata/testcases/replace-ident-rejects.yaml
 #+caption: =TestReplaceIdentRejects=
 | description                     | expr                            | expectedError     |
 |---------------------------------+---------------------------------+-------------------|
@@ -1329,7 +1329,7 @@ Each test case of =TestReplaceIdentRejects= is a rejection: an expression where
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestReplaceIdentRejects(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
@@ -1417,8 +1417,8 @@ func leadingName(x goast.Expr) string {
 
 Each test case of =TestParsePrimary= parses a primary expression.
 
-#+name: gosrc-parse-primary-scenarios
-#+header: :tangle gosrc/testdata/scenarios/parse-primary.yaml
+#+name: gosrc-parse-primary-cases
+#+header: :tangle gosrc/testdata/testcases/parse-primary.yaml
 #+caption: =TestParsePrimary=
 | description                     | expr          | name   | rest        | ptr     |
 |---------------------------------+---------------+--------+-------------+---------|
@@ -1436,7 +1436,7 @@ Each test case of =TestParsePrimary= parses a primary expression.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParsePrimary(t *testing.T) {
 	type testCase struct{ Description, Expr, Name, Rest, Ptr string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-primary.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-primary.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			p, err := gosrc.ParsePrimary(c.Expr)
 			if err != nil {
@@ -1488,8 +1488,8 @@ func UsesIdent(expr, name string) (bool, error) {
 
 Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
 
-#+name: gosrc-uses-ident-scenarios
-#+header: :tangle gosrc/testdata/scenarios/uses-ident.yaml
+#+name: gosrc-uses-ident-cases
+#+header: :tangle gosrc/testdata/testcases/uses-ident.yaml
 #+caption: =TestUsesIdent=
 | description                   | expr            | expected |
 |-------------------------------+-----------------+----------|
@@ -1503,7 +1503,7 @@ Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestUsesIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/uses-ident.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/uses-ident.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.UsesIdent(c.Expr, "extra")
 			if err != nil {
@@ -1543,8 +1543,8 @@ func ParseStringLiteral(expr string) (string, error) {
 Each test case of =TestParseStringLiteral= gives an expression, its value,
 and whether it is a string literal.
 
-#+name: gosrc-parse-string-literal-scenarios
-#+header: :tangle gosrc/testdata/scenarios/parse-string-literal.yaml
+#+name: gosrc-parse-string-literal-cases
+#+header: :tangle gosrc/testdata/testcases/parse-string-literal.yaml
 #+caption: =TestParseStringLiteral=
 | description             | expr           | value  | literal |
 |-------------------------+----------------+--------+---------|
@@ -1561,7 +1561,7 @@ and whether it is a string literal.
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-string-literal.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ParseStringLiteral(c.Expr)
 			if got != c.Value || strconv.FormatBool(err == nil) != c.Literal {

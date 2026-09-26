@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // TestParseType checks the parts of each spelling of a type.
 func TestParseType(t *testing.T) {
 	type testCase struct{ Description, Text, Pointer, Pkg, Name string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-type.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ParseType(c.Text)
 			if err != nil {
@@ -137,7 +137,7 @@ func TestParseRecordsATypeWithoutMethods(t *testing.T) {
 // TestParseParams checks the parameters of each list, and a parameter without a type.
 func TestParseParams(t *testing.T) {
 	type testCase struct{ Description, List, ExpectedParams string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-params.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			params, err := gosrc.ParseParams(c.List)
 			if err != nil {
@@ -159,7 +159,7 @@ func TestParseParams(t *testing.T) {
 
 func TestParseCall(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-call.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-call.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			call, err := gosrc.ParseCall(c.Expr)
 			if err != nil {
@@ -180,7 +180,7 @@ func TestParseCall(t *testing.T) {
 
 func TestParseSelector(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected, Ptr, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-selector.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-selector.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			sel, err := gosrc.ParseSelector(c.Expr)
 			if c.ExpectedError != "" {
@@ -204,7 +204,7 @@ func TestParseSelector(t *testing.T) {
 
 func TestReplaceIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedText string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
 			if err != nil {
@@ -219,7 +219,7 @@ func TestReplaceIdent(t *testing.T) {
 
 func TestReplaceIdentRejects(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/replace-ident-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			_, err := gosrc.ReplaceIdent(c.Expr, "c", "(&b.Left)")
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
@@ -231,7 +231,7 @@ func TestReplaceIdentRejects(t *testing.T) {
 
 func TestParsePrimary(t *testing.T) {
 	type testCase struct{ Description, Expr, Name, Rest, Ptr string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-primary.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-primary.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			p, err := gosrc.ParsePrimary(c.Expr)
 			if err != nil {
@@ -249,7 +249,7 @@ func TestParsePrimary(t *testing.T) {
 
 func TestUsesIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/uses-ident.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/uses-ident.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.UsesIdent(c.Expr, "extra")
 			if err != nil {
@@ -267,7 +267,7 @@ func TestUsesIdent(t *testing.T) {
 
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/parse-string-literal.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			got, err := gosrc.ParseStringLiteral(c.Expr)
 			if got != c.Value || strconv.FormatBool(err == nil) != c.Literal {

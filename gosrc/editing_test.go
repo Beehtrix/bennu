@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 func TestEditCallArg(t *testing.T) {
 	type testCase struct{ Description, Expr, Arg, Expected string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/edit-call-arg.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/edit-call-arg.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			i, err := strconv.Atoi(c.Arg)
 			if err != nil {

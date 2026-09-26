@@ -481,11 +481,11 @@ if mt.Kind() != reflect.Func || mt.NumIn() != 1 || mt.In(0) != reflect.TypeFor[C
 
 =Handler= accepts a matching =page= and =mount= pair, and every other test case
 of =TestHandlerArgumentShapes= makes it panic at registration. =blames= names
-the argument in the panic's message, and an empty =blames= marks the accepted
-pair.
+the argument before =must be= in the panic's message, and an empty =blames=
+marks the accepted pair.
 
 #+name: handler-shapes-cases
-#+header: :tangle live/testdata/scenarios/handler-shapes.yaml
+#+header: :tangle live/testdata/testcases/handler-shapes.yaml
 #+caption: =TestHandlerArgumentShapes=
 | name                       | blames |
 |----------------------------+--------|
@@ -510,7 +510,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/live"
 )
 
@@ -537,7 +537,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 		"mount omits the error":      {page, func(live.Ctx) *state { return nil }},
 	}
 	type testCase struct{ Name, Blames string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/handler-shapes.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/handler-shapes.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			p, ok := pairs[c.Name]
 			if !ok {
@@ -548,7 +548,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 				if got, want := r != nil, c.Blames != ""; got != want {
 					t.Fatalf("panics = %v, want %v", got, want)
 				}
-				if c.Blames != "" && !strings.Contains(fmt.Sprint(r), c.Blames) {
+				if c.Blames != "" && !strings.Contains(fmt.Sprint(r), c.Blames+" must be") {
 					t.Fatalf("panic %v, want it to blame %s", r, c.Blames)
 				}
 			}()

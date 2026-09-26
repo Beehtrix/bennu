@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/generator"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 )
 
 // TestComponentIDs checks the rejection, events and routes of each test case.
@@ -26,8 +26,8 @@ func TestComponentIDs(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
-	cases := scenarios.Read[testCase](t, "testdata/scenarios/component-ids.yaml")
-	callees := scenarios.Read[callee](t, "testdata/scenarios/callees.yaml")
+	cases := testcases.Read[testCase](t, "testdata/testcases/component-ids.yaml")
+	callees := testcases.Read[callee](t, "testdata/testcases/callees.yaml")
 	module := fixtureModule(t)
 	rejections := make([]error, len(cases))
 	for i, c := range cases {

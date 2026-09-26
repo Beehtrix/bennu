@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -15,7 +15,7 @@ type pathCase struct{ Pattern, Path, Name, Want string }
 
 // TestPathValue checks PathValue's answer for each test case.
 func TestPathValue(t *testing.T) {
-	for _, c := range scenarios.Read[pathCase](t, "testdata/scenarios/path-values.yaml") {
+	for _, c := range testcases.Read[pathCase](t, "testdata/testcases/path-values.yaml") {
 		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
 		if got := lv.PathValue(c.Name); got != c.Want {
 			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", c.Name, c.Pattern, c.Path, got, c.Want)

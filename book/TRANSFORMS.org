@@ -93,8 +93,8 @@ package generator_test
 import "testing"
 #+end_src
 
-#+name: transforms-scenarios
-#+header: :tangle generator/testdata/scenarios/transforms.yaml
+#+name: transforms-cases
+#+header: :tangle generator/testdata/testcases/transforms.yaml
 #+caption: =TestGenerateAppliesTheTransforms=
 | name                                        | template                                                         | want                                                                                               |
 |---------------------------------------------+------------------------------------------------------------------+----------------------------------------------------------------------------------------------------|
@@ -104,7 +104,7 @@ import "testing"
 #+begin_src go :tangle generator/transform_test.go :exports none
 // TestGenerateAppliesTheTransforms checks that the tree of each test case has the transformed markup.
 func TestGenerateAppliesTheTransforms(t *testing.T) {
-	runScenarios(t, "transforms", func(t *testing.T, c scenario) {
+	runTestCases(t, "transforms", func(t *testing.T, c livegenCase) {
 		out, err := livegen(t, c.Template)
 		checkGenerated(t, c, withoutDirectives(out), err)
 	})
@@ -201,8 +201,8 @@ for now.
 Each test case of =TestCheckboxHiddenInput= gives a template and its
 transformed version, =want=.
 
-#+name: checkbox-hidden-input-scenarios
-#+header: :tangle transform/testdata/scenarios/checkbox_hidden_input.yaml
+#+name: checkbox-hidden-input-cases
+#+header: :tangle transform/testdata/testcases/checkbox_hidden_input.yaml
 #+caption: =TestCheckboxHiddenInput=
 | name                                                             | template                                                                                   | want                                                                                                                                                                         |
 |------------------------------------------------------------------+--------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -317,7 +317,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/transform"
 )
 #+end_src
@@ -326,7 +326,7 @@ import (
 #+begin_src go :tangle transform/checkbox_hidden_input_test.go :exports none
 // TestCheckboxHiddenInput checks each transformed template against its wanted template.
 func TestCheckboxHiddenInput(t *testing.T) {
-	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			if err := transform.CheckboxHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
@@ -412,8 +412,8 @@ has no Phoenix counterpart, writes =lv= into a handler.
 Each test case of =TestSugar= gives a template, the Go source of the state
 when the transform needs a method's parameters, and the transformed template.
 
-#+name: sugar-scenarios
-#+header: :tangle transform/testdata/scenarios/sugar.yaml
+#+name: sugar-cases
+#+header: :tangle transform/testdata/testcases/sugar.yaml
 #+caption: =TestSugar=
 | name                                              | state                                                            | template                                                                                                  | want                                                                                                             |
 |---------------------------------------------------+------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
@@ -851,7 +851,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/transform"
 )
 #+end_src
@@ -860,7 +860,7 @@ import (
 #+begin_src go :tangle transform/sugar_test.go :exports none
 // TestSugar checks that the template of each test case transforms to its wanted template.
 func TestSugar(t *testing.T) {
-	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/sugar.yaml") {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			if err := transform.Sugar().Apply(tf, packageOf(t, c.State)); err != nil {
@@ -878,7 +878,7 @@ Each test case of =TestSugarRejects= gives a rejected call and part of its
 error message.
 
 #+name: sugar-rejects
-#+header: :tangle transform/testdata/scenarios/sugar-rejects.yaml
+#+header: :tangle transform/testdata/testcases/sugar-rejects.yaml
 #+caption: =TestSugarRejects=
 | name                                   | state                                                   | template                                                                          | expectedError          |
 |----------------------------------------+---------------------------------------------------------+-----------------------------------------------------------------------------------+------------------------|
@@ -891,7 +891,7 @@ error message.
 // TestSugarRejects checks that the call of each test case fails with the expected error.
 func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/sugar-rejects.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			err := transform.Sugar().Apply(parse(t, c.Template), packageOf(t, c.State))
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {

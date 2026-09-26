@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/transform"
 )
 
 // TestCheckboxHiddenInput checks each transformed template against its wanted template.
 func TestCheckboxHiddenInput(t *testing.T) {
-	for _, c := range scenarios.Read[transformCase](t, "testdata/scenarios/checkbox_hidden_input.yaml") {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			if err := transform.CheckboxHiddenInput().Apply(tf, gosrc.Package{}); err != nil {

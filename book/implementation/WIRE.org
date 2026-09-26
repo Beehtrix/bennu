@@ -103,7 +103,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -174,7 +174,7 @@ dynamics of a tree as JSON arrays, then its markup and its wire form. The two
 forms must agree: otherwise the page changes on the join.
 
 #+name: rendered-cases
-#+header: :tangle wire/testdata/scenarios/rendered.yaml
+#+header: :tangle wire/testdata/testcases/rendered.yaml
 #+caption: =TestRenderedAgreesWithHTML=
 | name             | statics          | dyns        | html           | wire                               |
 |------------------+------------------+-------------+----------------+------------------------------------|
@@ -187,7 +187,7 @@ forms must agree: otherwise the page changes on the join.
 // TestRenderedAgreesWithHTML checks the markup and the wire form of each test case.
 func TestRenderedAgreesWithHTML(t *testing.T) {
 	type testCase struct{ Name, Statics, Dyns, HTML, Wire string }
-	for _, c := range scenarios.Read[testCase](t, "testdata/scenarios/rendered.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/rendered.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			var statics, dyns []string
 			if err := json.Unmarshal([]byte(c.Statics), &statics); err != nil {
@@ -481,7 +481,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/scenarios"
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/wire"
 )
 
@@ -493,7 +493,7 @@ Each test case of =TestFrameRoundTrip= is one frame on the socket, and a
 decode followed by an encode must give back its bytes.
 
 #+name: frame-cases
-#+header: :tangle wire/testdata/scenarios/frames.yaml
+#+header: :tangle wire/testdata/testcases/frames.yaml
 #+caption: =TestFrameRoundTrip=
 | name        | wire                                                             |
 |-------------+------------------------------------------------------------------|
@@ -506,7 +506,7 @@ decode followed by an encode must give back its bytes.
 #+begin_src go :tangle no :exports none
 // TestFrameRoundTrip checks decode then encode returns the original bytes.
 func TestFrameRoundTrip(t *testing.T) {
-	for _, c := range scenarios.Read[frameCase](t, "testdata/scenarios/frames.yaml") {
+	for _, c := range testcases.Read[frameCase](t, "testdata/testcases/frames.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			var f wire.Frame
 			if err := json.Unmarshal([]byte(c.Wire), &f); err != nil {
