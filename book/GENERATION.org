@@ -1066,6 +1066,18 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 				return err
 			}
 			mp.append("</" + n.Name + ">")
+		case *parser.RawElement:
+			if err := mp.parseRawElement(n.Name, n.Attributes, n.Contents); err != nil {
+				return err
+			}
+		case *parser.ScriptElement:
+			contents, err := scriptText(n)
+			if err != nil {
+				return err
+			}
+			if err := mp.parseRawElement("script", n.Attributes, contents); err != nil {
+				return err
+			}
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -1089,6 +1101,41 @@ A void element, br or input, has no closing tag in HTML, and templ writes
 none, so the parser writes only the opening tag. The test is the element's
 name, against templ's own list of void elements, rather than a slash in the
 source: =<div/>= renders as =<div></div>=, and =<br>= renders like =<br/>=.
+
+templ copies the contents of a style or a script element as they are, so
+both join the static. Their attributes open slots as on any other element, with one difference: templ
+writes no CSS components for a style or a script. So =parseRawElement= opens
+no style slots, and a class expression there falls to a text slot. A Go
+expression inside a script, ={{ n }}=, is rejected for now.
+
+#+name: livegen-raw-elements
+#+begin_src go :tangle generator/templ.go
+// parseRawElement writes a style or script element, with no style slots for its classes.
+func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, contents string) error {
+	mp.append("<" + name)
+	el, err := mp.parseSourceElement(&parser.Element{Name: name, Attributes: attrs}, nil)
+	if err != nil {
+		return err
+	}
+	if len(el.refs) > 0 {
+		mp.sources = append(mp.sources, el)
+	}
+	mp.append(">" + contents + "</" + name + ">")
+	return nil
+}
+
+// scriptText returns a script's contents, and rejects a Go expression in them.
+func scriptText(n *parser.ScriptElement) (string, error) {
+	var text strings.Builder
+	for _, c := range n.Contents {
+		if c.GoCode != nil {
+			return "", errors.New("<script>: a Go expression is not supported yet")
+		}
+		text.WriteString(*c.Value)
+	}
+	return text.String(), nil
+}
+#+end_src
 
 A space survives only between inline nodes, where templ's render keeps one,
 since the statics must match it.
@@ -1437,6 +1484,7 @@ css barWidth(px int) {
 templ barPage(lv live.Ctx, b *bar) {
 	<div id="bar">
 		<div class={ "fill", barWidth(b.Width) }>{ b.Width }</div>
+		<span class="label" style={ templ.KV("font-weight: bold", b.Width > 100) }>wide</span>
 		<button phx-click={ b.Grow }>+</button>
 	</div>
 }
@@ -1492,11 +1540,139 @@ test('bar: a css argument that changes restyles the element', async ({ page }) =
 
   const fill = page.locator('#bar .fill');
   await expect(fill).toHaveCSS('width', '100px');
+  await expect(page.locator('#bar .label')).toHaveCSS('font-weight', '400');
   await page.click('#bar button');
   await syncLV(page);
   await expect(fill).toHaveText('150');
   await expect(fill).toHaveCSS('width', '150px');
+  await expect(page.locator('#bar .label')).toHaveCSS('font-weight', '700');
   await expect(page.locator('#bar style')).toHaveCount(1);
+});
+#+end_src
+
+The raw page of the e2e tests gives a style element and a script element
+attributes from its state, and a click changes both. A test compares the
+tree with templ's render.
+
+#+name: raw-templ
+#+begin_src go :tangle e2e/support/raw.templ
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ rawPage(lv live.Ctx, r *raw) {
+	<div id="raw">
+		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
+		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
+		<p class="styled">styled</p>
+		<button phx-click={ r.Toggle }>toggle</button>
+	</div>
+}
+#+end_src
+
+#+name: raw-state
+#+begin_src go :tangle e2e/support/raw.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// raw is a page state whose values reach a style and a script element.
+type raw struct {
+	Media string
+	Count int
+}
+
+// Toggle switches the style between all media and none, and counts the switches.
+func (r *raw) Toggle(lv live.Ctx) {
+	if r.Media == "all" {
+		r.Media = "not all"
+	} else {
+		r.Media = "all"
+	}
+	r.Count++
+}
+
+func mountRaw(live.Ctx) (*raw, error) {
+	return &raw{Media: "all"}, nil
+}
+
+func rawComponent(lv live.Ctx, r *raw) live.Component {
+	return component.Must(component.New(
+		rawPage(lv, r).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return rawPageTree(lv, r)
+		},
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/raw_test.go :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+TestRawTreeMatchesRender compares the raw page's tree with templ's render in
+both of its states.
+
+#+name: TestRawTreeMatchesRender
+#+begin_src go :tangle e2e/support/raw_test.go :comments org
+func TestRawTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/raw", &url.URL{Path: "/raw"}, nil, false)
+	for _, r := range []*raw{{Media: "all"}, {Media: "not all", Count: 3}} {
+		var b strings.Builder
+		if err := rawPage(lv, r).Render(lv, &b); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := rawPageTree(lv, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tr.MarshalHTML(); string(got) != b.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+		}
+	}
+}
+#+end_src
+
+The spec reads the style's effect and the script's attribute before and
+after a click.
+
+#+name: raw-spec
+#+begin_src js :tangle e2e/tests/raw.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The style's media and the script's data-count follow the state through a click.
+test('raw: attributes of style and script elements follow the state', async ({ page }) => {
+  const resp = await page.goto('/raw');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  const styled = page.locator('#raw .styled');
+  await expect(styled).toHaveCSS('color', 'rgb(255, 0, 0)');
+  await expect(page.locator('#raw script')).toHaveAttribute('data-count', '0');
+  await page.click('#raw button');
+  await syncLV(page);
+  await expect(page.locator('#raw style')).toHaveAttribute('media', 'not all');
+  await expect(styled).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await expect(page.locator('#raw script')).toHaveAttribute('data-count', '1');
 });
 #+end_src
 
@@ -1573,7 +1749,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
-			case key == "class":
+			case key == "class" && len(styles) > 0:
 				mp.openAttrSlot(key, newClassSlot(mp.lv, f, styles[0]))
 				styles = styles[1:]
 			default:
@@ -1890,6 +2066,11 @@ file with two templates puts them on one line.
 | two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
 | a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := live.Style(s)~ |
 | the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, tree.Text(style_qd2))~ |
+| a style element is static                              | ~templ p(lv live.Ctx) { <style>.a { color: red; }</style> }~ | ~[]string{"<style>.a { color: red; }</style>"}~ |
+| a script element is static                             | ~templ p(lv live.Ctx) { <script>let a = 1;</script> }~ | ~[]string{"<script>let a = 1;</script>"}~ |
+| a script attribute from an expression opens a slot     | ~templ p(lv live.Ctx, u string) { <script src={ u }></script> }~ | ~[]string{"<script src=\"", "\"></script>"}~ |
+| a style element attribute from an expression opens a slot | ~templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }~ | ~[]string{"<style media=\"", "\">.a{}</style>"}~ |
+| a class expression on a script is plain text           | ~templ p(lv live.Ctx, c string) { <script class={ c }></script> }~ | ~[]string{"<script class=\"", "\"></script>"}~ |
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
@@ -2076,6 +2257,7 @@ livegen rejects each template of the next table with a message that contains
 | a handler not on the state parameter     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, lv.Inc) }>hi</b> }~                                                               | want a method of c               |
 | a handler on a field                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }~                                                            | embeds form.Form                 |
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
+| a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | a Go expression is not supported yet |
 | a script attribute                       | ~templ p(lv live.Ctx, s string) { <b onclick={ s }>x</b> }~                                                                                | not supported yet                |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |

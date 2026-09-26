@@ -221,3 +221,4 @@
 - The sugar rewrite builds its Go text in qudy templates, in =transform/sugar_qudy.go=.
 - A Playwright spec checks that a css function's changing argument restyles the element.
 - Style attribute expression renders through templ's sanitizer.
+- Style and script elements render in live templates.

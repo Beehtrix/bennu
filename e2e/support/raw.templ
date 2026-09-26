@@ -1,0 +1,18 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ rawPage(lv live.Ctx, r *raw) {
+	<div id="raw">
+		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
+		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
+		<p class="styled">styled</p>
+		<button phx-click={ r.Toggle }>toggle</button>
+	</div>
+}

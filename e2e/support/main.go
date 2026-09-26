@@ -17,6 +17,7 @@ func main() {
 	mux.Handle(app.Handler("/board", boardComponent, mountBoard))
 	mux.Handle(app.Handler("/walk", walkComponent, mountWalk))
 	mux.Handle(app.Handler("/bar", barComponent, mountBar))
+	mux.Handle(app.Handler("/raw", rawComponent, mountRaw))
 	mux.Handle(app.Handler("/signup", signupComponent, mountSignup))
 	mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))
 	mux.Handle(app.Assets())

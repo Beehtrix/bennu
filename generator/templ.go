@@ -134,6 +134,18 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 				return err
 			}
 			mp.append("</" + n.Name + ">")
+		case *parser.RawElement:
+			if err := mp.parseRawElement(n.Name, n.Attributes, n.Contents); err != nil {
+				return err
+			}
+		case *parser.ScriptElement:
+			contents, err := scriptText(n)
+			if err != nil {
+				return err
+			}
+			if err := mp.parseRawElement("script", n.Attributes, contents); err != nil {
+				return err
+			}
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -150,6 +162,32 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		mp.consumeTrailingSpace(n, after)
 	}
 	return nil
+}
+
+// parseRawElement writes a style or script element, with no style slots for its classes.
+func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, contents string) error {
+	mp.append("<" + name)
+	el, err := mp.parseSourceElement(&parser.Element{Name: name, Attributes: attrs}, nil)
+	if err != nil {
+		return err
+	}
+	if len(el.refs) > 0 {
+		mp.sources = append(mp.sources, el)
+	}
+	mp.append(">" + contents + "</" + name + ">")
+	return nil
+}
+
+// scriptText returns a script's contents, and rejects a Go expression in them.
+func scriptText(n *parser.ScriptElement) (string, error) {
+	var text strings.Builder
+	for _, c := range n.Contents {
+		if c.GoCode != nil {
+			return "", errors.New("<script>: a Go expression is not supported yet")
+		}
+		text.WriteString(*c.Value)
+	}
+	return text.String(), nil
 }
 
 // consumeTrailingSpace writes the one space templ writes between two
@@ -234,7 +272,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
 				mp.openAttrSlot(key, newURLSlot(f))
-			case key == "class":
+			case key == "class" && len(styles) > 0:
 				mp.openAttrSlot(key, newClassSlot(mp.lv, f, styles[0]))
 				styles = styles[1:]
 			default:

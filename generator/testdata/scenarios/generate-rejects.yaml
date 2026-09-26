@@ -55,6 +55,12 @@
   rejects: |-
     need a state parameter
 - name: |-
+    a Go expression in a script
+  template: |-
+    templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }
+  rejects: |-
+    a Go expression is not supported yet
+- name: |-
     a script attribute
   template: |-
     templ p(lv live.Ctx, s string) { <b onclick={ s }>x</b> }

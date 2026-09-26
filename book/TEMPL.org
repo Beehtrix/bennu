@@ -13,3 +13,11 @@ HTTP middleware put into the request's context. livetempl does not support it,
 because the request's context exists only during the dead render, not in the
 websocket connection. Use =live.WithSession= to pass per-request values, and
 read them with =lv.Session(key)=, as in [[#session-values][Reading session values]].
+
+** Scripts in patches
+
+A =<script>= in a live page runs once, at the page load, as in templ. The
+browser runs no script from a later patch, whether the patch adds the script
+or changes its text. LiveView builds each patch from HTML text, and the
+browser runs no script parsed that way. Phoenix LiveView runs such code from
+a JavaScript hook, and livetempl doesn't support hooks yet.

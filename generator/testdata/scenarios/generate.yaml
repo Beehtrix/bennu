@@ -167,6 +167,36 @@
   want: |-
     t_qd1.Set(0, tree.Text(style_qd2))
 - name: |-
+    a style element is static
+  template: |-
+    templ p(lv live.Ctx) { <style>.a { color: red; }</style> }
+  want: |-
+    []string{"<style>.a { color: red; }</style>"}
+- name: |-
+    a script element is static
+  template: |-
+    templ p(lv live.Ctx) { <script>let a = 1;</script> }
+  want: |-
+    []string{"<script>let a = 1;</script>"}
+- name: |-
+    a script attribute from an expression opens a slot
+  template: |-
+    templ p(lv live.Ctx, u string) { <script src={ u }></script> }
+  want: |-
+    []string{"<script src=\"", "\"></script>"}
+- name: |-
+    a style element attribute from an expression opens a slot
+  template: |-
+    templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }
+  want: |-
+    []string{"<style media=\"", "\">.a{}</style>"}
+- name: |-
+    a class expression on a script is plain text
+  template: |-
+    templ p(lv live.Ctx, c string) { <script class={ c }></script> }
+  want: |-
+    []string{"<script class=\"", "\"></script>"}
+- name: |-
     a class value from templ imports templ
   template: |-
     templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }

@@ -11,9 +11,11 @@ test('bar: a css argument that changes restyles the element', async ({ page }) =
 
   const fill = page.locator('#bar .fill');
   await expect(fill).toHaveCSS('width', '100px');
+  await expect(page.locator('#bar .label')).toHaveCSS('font-weight', '400');
   await page.click('#bar button');
   await syncLV(page);
   await expect(fill).toHaveText('150');
   await expect(fill).toHaveCSS('width', '150px');
+  await expect(page.locator('#bar .label')).toHaveCSS('font-weight', '700');
   await expect(page.locator('#bar style')).toHaveCount(1);
 });

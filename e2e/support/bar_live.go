@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -12,12 +13,17 @@ import (
 var _ = livegen_bar
 
 func barPageTree(lv live.Ctx, b *bar) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"bar\">", "<div class=\"", "\">", "</div><button phx-click=\"", "\">+</button></div>"})
-	classes_qd2 := []any{/*line e2e/support/bar.templ:17:16*/"fill", barWidth(b.Width)/*line e2e/support/bar_live.go:16:123*/}
+	t_qd1 := tree.New([]string{"<div id=\"bar\">", "<div class=\"", "\">", "</div><span class=\"label\" style=\"", "\">wide</span> <button phx-click=\"", "\">+</button></div>"})
+	classes_qd2 := []any{/*line e2e/support/bar.templ:17:16*/"fill", barWidth(b.Width)/*line e2e/support/bar_live.go:17:123*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/bar.templ:17:46*/b.Width/*line e2e/support/bar_live.go:19:107*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/bar.templ:18:23*/live.On(lv, b.Grow)/*line e2e/support/bar_live.go:20:119*/))
+	t_qd1.Set(2, tree.Text(/*line e2e/support/bar.templ:17:46*/b.Width/*line e2e/support/bar_live.go:20:107*/))
+	style_qd3, err_qd4 := live.Style(/*line e2e/support/bar.templ:18:31*/templ.KV("font-weight: bold", b.Width > 100)/*line e2e/support/bar_live.go:21:154*/)
+	if err_qd4 != nil {
+		return nil, err_qd4
+	}
+	t_qd1.Set(3, tree.Text(style_qd3))
+	t_qd1.Set(4, tree.Text(/*line e2e/support/bar.templ:19:23*/live.On(lv, b.Grow)/*line e2e/support/bar_live.go:26:119*/))
 	return t_qd1, nil
 }
 

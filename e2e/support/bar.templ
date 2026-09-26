@@ -15,6 +15,7 @@ css barWidth(px int) {
 templ barPage(lv live.Ctx, b *bar) {
 	<div id="bar">
 		<div class={ "fill", barWidth(b.Width) }>{ b.Width }</div>
+		<span class="label" style={ templ.KV("font-weight: bold", b.Width > 100) }>wide</span>
 		<button phx-click={ b.Grow }>+</button>
 	</div>
 }
