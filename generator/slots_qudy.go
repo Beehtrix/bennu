@@ -50,6 +50,20 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	//`~{tree}.Set(~i, tree.Text(style#))
 }
 
+func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
+	names := make([]string, len(s.calls))
+	for k, c := range s.calls {
+		names[k] = qudyGensym("script")
+		name, value := names[k], g.marked(c.excerpt)
+		//`~name := templ.ComponentScript(~value)
+	}
+	//`~{tree}.Set(~i, live.Scripts(~{s.lv}, ~@names))
+	for k, c := range s.calls {
+		name := names[k]
+		//`~{tree}.Set(~{c.at}, tree.Raw(~{name}.Call))
+	}
+}
+
 func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)

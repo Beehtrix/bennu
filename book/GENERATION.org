@@ -817,6 +817,33 @@ func newClassSlot(lv string, f excerpt, style int) classSlot {
 	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
+// scriptsSlot sets an element's script items and script attributes from one evaluation each.
+type scriptsSlot struct {
+	excerpt
+	lv    string       // the template's lv, the context of the render
+	calls []scriptCall // the element's script attributes, in order
+}
+
+func newScriptsSlot(lv string, first excerpt, calls []scriptCall) scriptsSlot {
+	return scriptsSlot{excerpt: first, lv: lv, calls: calls}
+}
+
+// scriptCall is a script attribute's expression and the index of its slot.
+type scriptCall struct {
+	excerpt
+	at int // the index of the attribute's slot
+}
+
+func newScriptCall(f excerpt, at int) scriptCall { return scriptCall{excerpt: f, at: at} }
+
+// scriptAttrSlot holds a script attribute's dynamic for the element's scripts slot.
+type scriptAttrSlot struct{ excerpt }
+
+func newScriptAttrSlot(f excerpt) scriptAttrSlot { return scriptAttrSlot{f} }
+
+// set writes nothing: the element's scripts slot sets this dynamic.
+func (s scriptAttrSlot) set(*liveGenerator, string, int) {}
+
 // styleAttrSlot renders a style attribute's value through templ's sanitizer.
 type styleAttrSlot struct{ excerpt }
 
@@ -848,7 +875,8 @@ expression from =marked=. =marked= returns that expression between a line
 directive to the template and a line directive back to the generated file.
 The class slot has a =set= of its own: it writes its expression once, into a
 temporary, and sets its value and the element's style slot from it. The
-style attribute's slot has one too, since =live.Style= can fail.
+style attribute's slot has one too, since =live.Style= can fail, and so does
+the scripts slot, which sets several dynamics.
 
 #+name: livegen-slot-values
 #+begin_src go :tangle generator/slots_qudy.go
@@ -894,6 +922,20 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	//`	return nil, err#
 	//`}
 	//`~{tree}.Set(~i, tree.Text(style#))
+}
+
+func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
+	names := make([]string, len(s.calls))
+	for k, c := range s.calls {
+		names[k] = qudyGensym("script")
+		name, value := names[k], g.marked(c.excerpt)
+		//`~name := templ.ComponentScript(~value)
+	}
+	//`~{tree}.Set(~i, live.Scripts(~{s.lv}, ~@names))
+	for k, c := range s.calls {
+		name := names[k]
+		//`~{tree}.Set(~{c.at}, tree.Raw(~{name}.Call))
+	}
 }
 #+end_src
 
@@ -1050,8 +1092,9 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 		switch n := n.(type) {
 		case *parser.Element:
 			styles := mp.openStyleSlots(n)
+			scripts := mp.openScriptsSlot(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n, styles)
+			el, err := mp.parseSourceElement(n, styles, scripts)
 			if err != nil {
 				return err
 			}
@@ -1112,8 +1155,10 @@ expression inside a script, ={{ n }}=, is rejected for now.
 #+begin_src go :tangle generator/templ.go
 // parseRawElement writes a style or script element, with no style slots for its classes.
 func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, contents string) error {
+	e := &parser.Element{Name: name, Attributes: attrs}
+	scripts := mp.openScriptsSlot(e)
 	mp.append("<" + name)
-	el, err := mp.parseSourceElement(&parser.Element{Name: name, Attributes: attrs}, nil)
+	el, err := mp.parseSourceElement(e, nil, scripts)
 	if err != nil {
 		return err
 	}
@@ -1174,7 +1219,7 @@ about it in that regard.
 
 An attribute with an expression opens a slot between the attribute's quotes,
 so the value renders like any other dynamic. templ renders most such values as
-escaped text, and =tree.Text= matches that. Four kinds get a slot of their own.
+escaped text, and =tree.Text= matches that. Five kinds get a slot of their own.
 A URL attribute, =href= on a link, =action= on a form or =data= on an object,
 goes through templ's sanitizer, so the tree writes it through =live.URL=. A
 boolean attribute, =checked?={ done }=, appears when its expression holds, so
@@ -1185,9 +1230,17 @@ too, and the element records its excerpt for the check described later.
 A style attribute, =style={ "color: red", templ.KV("font-weight: bold", on) }=,
 goes through templ's sanitizer for style values, so the tree writes it through
 =live.Style=. A value can be a function that returns an error, and then
-=live.Style= fails, and so does the tree, as templ's render does.
-{{{missing(Script attributes\, spread attributes and conditional attributes
-are rejected for now.)}}}
+=live.Style= fails, and the tree with it, like templ's render. A script
+attribute, =onclick={ greet(name) }=, holds a script component. templ writes
+the component's function into a script element in front of the element, once
+per render, and its call into the attribute unchanged. So the element gets a
+scripts slot in front of it, which runs each script expression once, into a
+temporary, and sets itself through =live.Scripts= and each script attribute
+through =tree.Raw=. The function comes with the dead render. A function that
+first appears in a patch never runs, see [[#templ-differences][Differences
+from templ]].
+{{{missing(Spread attributes and conditional attributes are rejected for
+now.)}}}
 
 A class value can also be a CSS component, from a =css= block. templ writes
 the component's style element in front of the element, and its class name
@@ -1249,6 +1302,34 @@ import templruntime "github.com/a-h/templ/runtime"
 // Style renders a style attribute's values the way templ writes them.
 func Style(values ...any) (string, error) {
 	return templruntime.SanitizeStyleAttributeValues(values...)
+}
+#+end_src
+
+=live.Scripts= writes the script elements of script components through
+templ, which skips a function already in the render's templ context.
+
+#+begin_src go :tangle live/script.go :exports none
+package live
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+caption: live/script.go
+#+begin_src go :tangle live/script.go
+// Scripts renders the script elements of script components, through templ.
+func Scripts(ctx context.Context, scripts ...templ.ComponentScript) tree.Markup {
+	var b strings.Builder
+	if err := templ.RenderScriptItems(ctx, &b, scripts...); err != nil {
+		panic(fmt.Sprintf("live: internal error: RenderScriptItems fails only on a write, a strings.Builder fails no write, and it returned %v", err))
+	}
+	return tree.Raw(b.String())
 }
 #+end_src
 
@@ -1676,6 +1757,129 @@ test('raw: attributes of style and script elements follow the state', async ({ p
 });
 #+end_src
 
+The greet page of the e2e tests calls a script component from two buttons and
+with =@=, with the page's name as the argument of one button, and a click
+renames.
+
+#+name: greet-templ
+#+begin_src go :tangle e2e/support/greet.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+script greet(name string) {
+	document.getElementById("out").textContent = "hi " + name;
+}
+
+templ greetPage(lv live.Ctx, g *greeter) {
+	<div id="greet">
+		<button id="hello" onclick={ greet(g.Name) }>hello</button>
+		<button id="other" onclick={ greet("other") } onmouseover={ templ.JSFuncCall("console.log", "over") }>other</button>
+		<p id="out"></p>
+		@greet("page")
+		<button id="rename" phx-click={ g.Rename }>rename</button>
+	</div>
+}
+#+end_src
+
+#+name: greet-state
+#+begin_src go :tangle e2e/support/greet.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// greeter is a page state whose name is a script component's argument.
+type greeter struct {
+	Name string
+}
+
+// Rename gives the greeting another name.
+func (g *greeter) Rename(lv live.Ctx) { g.Name = "bob" }
+
+func mountGreeter(live.Ctx) (*greeter, error) {
+	return &greeter{Name: "alice"}, nil
+}
+
+func greetComponent(lv live.Ctx, g *greeter) live.Component {
+	return component.Must(component.New(
+		greetPage(lv, g).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return greetPageTree(lv, g)
+		},
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/greet_test.go :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/a-h/templ"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+TestGreetTreeMatchesRender compares the greet page's tree with templ's render
+for both names. The first button writes =greet='s function, and the plain call
+=@greet("page")= reuses it from the render's record.
+
+#+name: TestGreetTreeMatchesRender
+#+begin_src go :tangle e2e/support/greet_test.go :comments org
+func TestGreetTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/greet", &url.URL{Path: "/greet"}, nil, false)
+	for _, name := range []string{"alice", "bob"} {
+		g := &greeter{Name: name}
+		var b strings.Builder
+		if err := greetPage(lv, g).Render(lv, &b); err != nil {
+			t.Fatal(err)
+		}
+		// a fresh templ context, as View gives every render
+		fresh := lv.WithContext(templ.InitializeContext(lv))
+		tr, err := greetPageTree(fresh, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tr.MarshalHTML(); string(got) != b.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+		}
+	}
+}
+#+end_src
+
+The spec clicks the script's button before and after the rename. The
+function comes with the dead render, and the new call with the patch.
+
+#+name: greet-spec
+#+begin_src js :tangle e2e/tests/greet.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The onclick call follows the state, and the dead render's function runs it.
+test('greet: a script attribute calls with the current argument', async ({ page }) => {
+  const resp = await page.goto('/greet');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+
+  await page.click('#hello');
+  await expect(page.locator('#out')).toHaveText('hi alice');
+  await page.click('#rename');
+  await syncLV(page);
+  await page.click('#hello');
+  await expect(page.locator('#out')).toHaveText('hi bob');
+});
+#+end_src
+
 An attribute with an event handler is also accumulated as a static, rather than
 resolved dynamically. An attribute whose value is a slot opens it between the
 quotes through =openAttrSlot=, whichever kind of slot it is. A =for= attribute with
@@ -1710,9 +1914,10 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (map[string]phxValue, []handlerRef, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
+	var calls []scriptCall
 	target, err := mp.parseDecodeTarget(e)
 	if err != nil {
 		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
@@ -1744,7 +1949,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
 			case isScriptAttribute(key):
-				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+				calls = append(calls, newScriptCall(f, len(mp.slots)))
+				mp.openAttrSlot(key, newScriptAttrSlot(f))
 			case key == "style":
 				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
@@ -1759,12 +1965,15 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
+	if scripts >= 0 {
+		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
+	}
 	return values, refs, nil
 }
 
 // parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e, styles)
+func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e, styles, scripts)
 	if err != nil {
 		return sourceElement{}, err
 	}
@@ -1788,6 +1997,18 @@ func (mp *markupParser) openStyleSlots(e *parser.Element) []int {
 		}
 	}
 	return styles
+}
+
+// openScriptsSlot opens an element's scripts slot and returns its index, or -1.
+func (mp *markupParser) openScriptsSlot(e *parser.Element) int {
+	for _, a := range e.Attributes {
+		if a, ok := a.(*parser.ExpressionAttribute); ok && isScriptAttribute(a.Key.String()) {
+			at := len(mp.slots)
+			mp.openSlot(newScriptsSlot(mp.lv, excerptOf(a.Expression), nil))
+			return at
+		}
+	}
+	return -1
 }
 
 // isScriptAttribute reports whether templ renders the attribute's
@@ -2071,6 +2292,11 @@ file with two templates puts them on one line.
 | a script attribute from an expression opens a slot     | ~templ p(lv live.Ctx, u string) { <script src={ u }></script> }~ | ~[]string{"<script src=\"", "\"></script>"}~ |
 | a style element attribute from an expression opens a slot | ~templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }~ | ~[]string{"<style media=\"", "\">.a{}</style>"}~ |
 | a class expression on a script is plain text           | ~templ p(lv live.Ctx, c string) { <script class={ c }></script> }~ | ~[]string{"<script class=\"", "\"></script>"}~ |
+| a script attribute runs its expression once, into a temporary | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~script_qd2 := templ.ComponentScript(s)~ |
+| the scripts slot renders the element's script items    | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(0, live.Scripts(lv, script_qd2))~ |
+| a script attribute writes the call as it is            | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(1, tree.Raw(script_qd2.Call))~ |
+| two script attributes share one scripts slot           | ~templ p(lv live.Ctx, a, b templ.ComponentScript) { <b onclick={ a } onmouseover={ b }>x</b> }~ | ~t_qd1.Set(0, live.Scripts(lv, script_qd2, script_qd3))~ |
+| an hx-on attribute is a script attribute               | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }~ | ~t_qd1.Set(1, tree.Raw(script_qd2.Call))~ |
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
@@ -2258,7 +2484,6 @@ livegen rejects each template of the next table with a message that contains
 | a handler on a field                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }~                                                            | embeds form.Form                 |
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
 | a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | a Go expression is not supported yet |
-| a script attribute                       | ~templ p(lv live.Ctx, s string) { <b onclick={ s }>x</b> }~                                                                                | not supported yet                |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |

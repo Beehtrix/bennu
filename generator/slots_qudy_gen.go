@@ -90,35 +90,69 @@ if %v != nil {
 //line slots_qudy.go:51
 }
 
-func (s componentSlot) set(g *liveGenerator, tree string, i int) {
+func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line slots_qudy.go:54
+	names := make([]string, len(s.calls))
+	for k, c := range s.calls {
+		names[k] = qudyGensym("script")
+		name, value := names[k], g.marked(c.excerpt)
+//line slots_qudy.go:57
+		qudyOut(`%v := templ.ComponentScript(%v)
+`, name, value)
+//line slots_qudy.go:59
+	}
+//line slots_qudy.go:60
+	qudyOut(`%v.Set(%v, live.Scripts(%v, `, tree, i, s.lv)
+//line slots_qudy.go:60
+	for qudyI, qudyX := range names {
+		if qudyI > 0 {
+			qudyOut(", ")
+		}
+		qudyOut("%v", qudyX)
+	}
+//line slots_qudy.go:59
+	qudyOut(`))
+`)
+//line slots_qudy.go:61
+	for k, c := range s.calls {
+		name := names[k]
+//line slots_qudy.go:62
+		qudyOut(`%v.Set(%v, tree.Raw(%v.Call))
+`, tree, c.at, name)
+//line slots_qudy.go:64
+	}
+}
+
+func (s componentSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:68
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	child_qd := qudyGensym("child")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:56
+//line slots_qudy.go:70
 	qudyOut(`%v, %v := %v(%v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:56*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:57*/, err_qd /*line slots_qudy.go:58*/, err_qd /*line slots_qudy.go:60*/, tree, i, child_qd)
-//line slots_qudy.go:61
+`, /*line slots_qudy.go:70*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:71*/, err_qd /*line slots_qudy.go:72*/, err_qd /*line slots_qudy.go:74*/, tree, i, child_qd)
+//line slots_qudy.go:75
 }
 
 func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:64
+//line slots_qudy.go:78
 	call := g.marked(s.excerpt)
 	markup_qd := qudyGensym("markup")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:65
+//line slots_qudy.go:79
 	qudyOut(`%v, %v := live.Markup(%v, %v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:65*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:66*/, err_qd /*line slots_qudy.go:67*/, err_qd /*line slots_qudy.go:69*/, tree, i, markup_qd)
-//line slots_qudy.go:70
+`, /*line slots_qudy.go:79*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:80*/, err_qd /*line slots_qudy.go:81*/, err_qd /*line slots_qudy.go:83*/, tree, i, markup_qd)
+//line slots_qudy.go:84
 }

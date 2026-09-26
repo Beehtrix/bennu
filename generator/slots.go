@@ -87,6 +87,33 @@ func newClassSlot(lv string, f excerpt, style int) classSlot {
 	return classSlot{excerpt: f, lv: lv, style: style}
 }
 
+// scriptsSlot sets an element's script items and script attributes from one evaluation each.
+type scriptsSlot struct {
+	excerpt
+	lv    string       // the template's lv, the context of the render
+	calls []scriptCall // the element's script attributes, in order
+}
+
+func newScriptsSlot(lv string, first excerpt, calls []scriptCall) scriptsSlot {
+	return scriptsSlot{excerpt: first, lv: lv, calls: calls}
+}
+
+// scriptCall is a script attribute's expression and the index of its slot.
+type scriptCall struct {
+	excerpt
+	at int // the index of the attribute's slot
+}
+
+func newScriptCall(f excerpt, at int) scriptCall { return scriptCall{excerpt: f, at: at} }
+
+// scriptAttrSlot holds a script attribute's dynamic for the element's scripts slot.
+type scriptAttrSlot struct{ excerpt }
+
+func newScriptAttrSlot(f excerpt) scriptAttrSlot { return scriptAttrSlot{f} }
+
+// set writes nothing: the element's scripts slot sets this dynamic.
+func (s scriptAttrSlot) set(*liveGenerator, string, int) {}
+
 // styleAttrSlot renders a style attribute's value through templ's sanitizer.
 type styleAttrSlot struct{ excerpt }
 

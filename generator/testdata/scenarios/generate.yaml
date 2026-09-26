@@ -197,6 +197,36 @@
   want: |-
     []string{"<script class=\"", "\"></script>"}
 - name: |-
+    a script attribute runs its expression once, into a temporary
+  template: |-
+    templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }
+  want: |-
+    script_qd2 := templ.ComponentScript(s)
+- name: |-
+    the scripts slot renders the element's script items
+  template: |-
+    templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }
+  want: |-
+    t_qd1.Set(0, live.Scripts(lv, script_qd2))
+- name: |-
+    a script attribute writes the call as it is
+  template: |-
+    templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }
+  want: |-
+    t_qd1.Set(1, tree.Raw(script_qd2.Call))
+- name: |-
+    two script attributes share one scripts slot
+  template: |-
+    templ p(lv live.Ctx, a, b templ.ComponentScript) { <b onclick={ a } onmouseover={ b }>x</b> }
+  want: |-
+    t_qd1.Set(0, live.Scripts(lv, script_qd2, script_qd3))
+- name: |-
+    an hx-on attribute is a script attribute
+  template: |-
+    templ p(lv live.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }
+  want: |-
+    t_qd1.Set(1, tree.Raw(script_qd2.Call))
+- name: |-
     a class value from templ imports templ
   template: |-
     templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }

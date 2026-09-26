@@ -118,8 +118,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		switch n := n.(type) {
 		case *parser.Element:
 			styles := mp.openStyleSlots(n)
+			scripts := mp.openScriptsSlot(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n, styles)
+			el, err := mp.parseSourceElement(n, styles, scripts)
 			if err != nil {
 				return err
 			}
@@ -166,8 +167,10 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 
 // parseRawElement writes a style or script element, with no style slots for its classes.
 func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, contents string) error {
+	e := &parser.Element{Name: name, Attributes: attrs}
+	scripts := mp.openScriptsSlot(e)
 	mp.append("<" + name)
-	el, err := mp.parseSourceElement(&parser.Element{Name: name, Attributes: attrs}, nil)
+	el, err := mp.parseSourceElement(e, nil, scripts)
 	if err != nil {
 		return err
 	}
@@ -233,9 +236,10 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (map[string]phxValue, []handlerRef, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
+	var calls []scriptCall
 	target, err := mp.parseDecodeTarget(e)
 	if err != nil {
 		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
@@ -267,7 +271,8 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
 			case isScriptAttribute(key):
-				return nil, nil, fmt.Errorf("<%s> %s: an expression is not supported yet", e.Name, key)
+				calls = append(calls, newScriptCall(f, len(mp.slots)))
+				mp.openAttrSlot(key, newScriptAttrSlot(f))
 			case key == "style":
 				mp.openAttrSlot(key, newStyleAttrSlot(f))
 			case isURLAttribute(e.Name, key):
@@ -282,12 +287,15 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int) (map[strin
 			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
+	if scripts >= 0 {
+		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
+	}
 	return values, refs, nil
 }
 
 // parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e, styles)
+func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
+	values, refs, err := mp.consumeAttrs(e, styles, scripts)
 	if err != nil {
 		return sourceElement{}, err
 	}
@@ -311,6 +319,18 @@ func (mp *markupParser) openStyleSlots(e *parser.Element) []int {
 		}
 	}
 	return styles
+}
+
+// openScriptsSlot opens an element's scripts slot and returns its index, or -1.
+func (mp *markupParser) openScriptsSlot(e *parser.Element) int {
+	for _, a := range e.Attributes {
+		if a, ok := a.(*parser.ExpressionAttribute); ok && isScriptAttribute(a.Key.String()) {
+			at := len(mp.slots)
+			mp.openSlot(newScriptsSlot(mp.lv, excerptOf(a.Expression), nil))
+			return at
+		}
+	}
+	return -1
 }
 
 // isScriptAttribute reports whether templ renders the attribute's

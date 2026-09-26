@@ -15,9 +15,32 @@ websocket connection. Use =live.WithSession= to pass per-request values, and
 read them with =lv.Session(key)=, as in [[#session-values][Reading session values]].
 
 ** Scripts in patches
+:PROPERTIES:
+:CUSTOM_ID: scripts-in-patches
+:END:
 
 A =<script>= in a live page runs once, at the page load, as in templ. The
 browser runs no script from a later patch, whether the patch adds the script
 or changes its text. LiveView builds each patch from HTML text, and the
 browser runs no script parsed that way. Phoenix LiveView runs such code from
 a JavaScript hook, and livetempl doesn't support hooks yet.
+
+** Script templates
+
+templ's guide calls script templates, =script greet(name string) { ... }=,
+"a legacy feature", and points new code to =templ.JSFuncCall= and standalone
+JavaScript files. livetempl supports script templates in two places:
+
+- A call in a script attribute, =onclick={ greet(name) }= or =hx-on:*=,
+  renders the same bytes as templ: the function in a script element in front
+  of the element, once per render, and the call in the attribute. The call's
+  arguments follow the state.
+- A call with =@=, =@greet(name)=, renders through a plain call and shares
+  the render's record of written functions.
+
+A function reaches the browser only through the dead render. So a script
+template whose first use arrives in a patch stays undefined, and its handler
+fails, see [[#scripts-in-patches][Scripts in patches]]. livetempl will not
+extend this support. For a handler in markup from a patch, use
+=templ.JSFuncCall= with a function from a standalone file. It carries no
+definition, so it works in any patch.
