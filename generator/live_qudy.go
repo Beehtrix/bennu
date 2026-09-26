@@ -45,12 +45,24 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	//`func ~name(~@t.params) (*tree.Tree, error) {
 	//`	~local := tree.New([]string{~@"t.statics})
 	for i, s := range slots {
+		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
 	}
+	g.writeCodeBlocks(t.codes, len(slots))
 	//`	return ~local, nil
 	//`}
 	//`
 	return nil
+}
+
+// writeCodeBlocks writes the template's Go code blocks before the slot at index i.
+func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
+	for _, c := range codes {
+		if c.before == i {
+			code := g.marked(c.excerpt)
+			//`	~code
+		}
+	}
 }
 
 // generateDispatchTable writes a state type's event dispatch table.

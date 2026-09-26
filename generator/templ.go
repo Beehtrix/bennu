@@ -21,6 +21,7 @@ type liveTempl struct {
 	statics []string
 	slots   []slot
 	sources []sourceElement
+	codes   []codeBlock
 }
 
 // parseLiveTemplate parses a single templ template AST into a live template.
@@ -36,11 +37,11 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 	if !leadsWithCtx(templ.params) {
 		return templ, fmt.Errorf("template %s: %w", name, errPlainTemplate)
 	}
-	m := newMarkupParser(templ.params[0].Name, outsideParams(templ.params))
+	m := newMarkupParser(templ.params[0].Name, stateName(templ.params), outsideParams(templ.params))
 	if err := m.parse(t.Children, nil); err != nil {
 		return templ, fmt.Errorf("template %s: %w", templ.name, err)
 	}
-	templ.statics, templ.slots, templ.sources = m.done()
+	templ.statics, templ.slots, templ.sources, templ.codes = m.done()
 
 	return templ, nil
 }
@@ -70,17 +71,30 @@ func leadsWithCtx(params []gosrc.Param) bool {
 type markupParser struct {
 	// lv is the name of the template's lv parameter.
 	lv string
+	// state is the name of the template's state parameter, empty without one.
+	state string
 	// outside holds the names of lv and of the parameters after the state.
 	outside []string
+	// locals holds the names declared by the template's Go code blocks.
+	locals  []string
 	statics []string
 	slots   []slot
 	sources []sourceElement
+	codes   []codeBlock
 	cur     strings.Builder
 }
 
-// newMarkupParser returns a parser for a template's lv name and outside names.
-func newMarkupParser(lv string, outside []string) markupParser {
-	return markupParser{lv: lv, outside: outside}
+// newMarkupParser returns a parser for a template's lv, state and outside names.
+func newMarkupParser(lv, state string, outside []string) markupParser {
+	return markupParser{lv: lv, state: state, outside: outside}
+}
+
+// stateName returns the name of the state parameter, the one after lv, or nothing.
+func stateName(params []gosrc.Param) string {
+	if len(params) < 2 {
+		return ""
+	}
+	return params[1].Name
 }
 
 // outsideParams returns the names of lv and of the parameters after the state.
@@ -104,8 +118,8 @@ func (mp *markupParser) openSlot(s slot) {
 }
 
 // done closes the last static and returns the parse.
-func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
-	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources
+func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) {
+	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources, mp.codes
 }
 
 // parse consumes nodes into the statics and rejects unsupported kinds.
@@ -153,6 +167,11 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			mp.append("<!--" + n.Contents + "-->")
 		case *parser.GoComment:
 			continue // templ writes nothing for a Go comment
+		case *parser.GoCode:
+			if err := mp.consumeCode(n); err != nil {
+				return err
+			}
+			continue // templ writes nothing for a code block
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -168,6 +187,30 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		}
 		mp.consumeTrailingSpace(n, after)
 	}
+	return nil
+}
+
+// codeBlock is a template's Go code block and the index of the next slot.
+type codeBlock struct {
+	excerpt
+	before int
+}
+
+func newCodeBlock(code excerpt, before int) codeBlock {
+	return codeBlock{excerpt: code, before: before}
+}
+
+// consumeCode records a Go code block, to run before the next slot.
+func (mp *markupParser) consumeCode(n *parser.GoCode) error {
+	if strings.TrimSpace(n.Expression.Value) == "" {
+		return nil
+	}
+	names, err := gosrc.DeclaredNames(n.Expression.Value)
+	if err != nil {
+		return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+	}
+	mp.locals = append(mp.locals, names...)
+	mp.codes = append(mp.codes, newCodeBlock(excerptOf(n.Expression), len(mp.slots)))
 	return nil
 }
 

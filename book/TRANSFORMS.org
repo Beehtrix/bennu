@@ -370,7 +370,9 @@ field path joins the field names with dots, so two fields with the same last
 name get different ids, and a slash still separates a component from a
 component inside it. A state argument that is the state parameter itself, or
 starts elsewhere, gives =@= and the callee's name, =lv.WithID("@cell")=, and
-so does a text with a slash, a colon or a line break. When two calls of one
+so does a text with a slash, a colon or a line break. livegen rejects a state
+argument that starts elsewhere afterwards, see
+[[#state-argument][The state argument starts at the state]]. When two calls of one
 template get the same id, the later ones get =~2=, =~3= and so on. So a
 nested component needs no =WithID= by hand, and two calls never share an id.
 An id written

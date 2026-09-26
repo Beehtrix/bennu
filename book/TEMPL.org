@@ -45,6 +45,21 @@ extend this support. For a handler in markup from a patch, use
 =templ.JSFuncCall= with a function from a standalone file. It carries no
 definition, so it works in any patch.
 
+** The state argument starts at the state
+:PROPERTIES:
+:CUSTOM_ID: state-argument
+:END:
+
+templ passes any expression to a component. In a live component call,
+livetempl requires the state argument to start at the template's state
+parameter: =@cell(lv, &b.Left)=, =@cell(lv, b.Cell())= or =@cell(lv, b)=. An
+event reaches the component by evaluating the argument again, from the page's
+state, after the render. A variable of a Go code block, ={{ l := &b.Left }}=
+and then =@cell(lv, l)=, no longer exists then, and neither does another
+parameter of the template. A function call, =@cell(lv, pick(b))=, might return
+another value when it runs again for an event. livegen rejects all three.
+Write the path from the state in the call instead.
+
 ** Go expressions in scripts
 
 templ fills ={{ expr }}= inside a =<script>= with the value, as JSON, at each

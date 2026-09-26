@@ -1520,6 +1520,95 @@ func TestUsesIdent(t *testing.T) {
 }
 #+end_src
 
+A state argument cannot use a name from a Go code block either.
+=DeclaredNames= lists the names that the statements of a block declare at their
+own level, with ~:=~, =var= or =const=. A name in a nested block belongs to
+that block and is missing from the list, and so is the blank name.
+
+DeclaredNames lists the top-level names the statements declare with :=, var or const.
+
+#+name: gosrc-declared-names
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func DeclaredNames(stmts string) ([]string, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", stmts, err)
+	}
+	lit, ok := parsed.(*goast.FuncLit)
+	if !ok {
+		return nil, fmt.Errorf("%s: not a list of statements", stmts)
+	}
+	var names []string
+	add := func(ids ...*goast.Ident) {
+		for _, id := range ids {
+			if id.Name != "_" {
+				names = append(names, id.Name)
+			}
+		}
+	}
+	for _, s := range lit.Body.List {
+		switch s := s.(type) {
+		case *goast.AssignStmt:
+			if s.Tok != token.DEFINE {
+				continue
+			}
+			for _, lhs := range s.Lhs {
+				if id, ok := lhs.(*goast.Ident); ok {
+					add(id)
+				}
+			}
+		case *goast.DeclStmt:
+			for _, spec := range s.Decl.(*goast.GenDecl).Specs {
+				if v, ok := spec.(*goast.ValueSpec); ok {
+					add(v.Names...)
+				}
+			}
+		}
+	}
+	return names, nil
+}
+#+end_src
+
+Each test case of =TestDeclaredNames= gives the statements of a block and the
+names they declare, joined by a comma. Text that is not a list of statements
+fails.
+
+#+name: gosrc-declared-names-cases
+#+header: :tangle gosrc/testdata/testcases/declared-names.yaml
+#+caption: =TestDeclaredNames=
+| description         | stmts                           | expectedNames |
+|---------------------+---------------------------------+---------------|
+| a short declaration | ~n := 1~                        | n             |
+| two names           | ~a, b := 1, 2~                  | a, b          |
+| a blank name        | ~_, err := f()~                 | err           |
+| a var               | ~var s string~                  | s             |
+| a var group         | ~var (\n\ta int\n\tb string\n)~ | a, b          |
+| a const             | ~const k = 2~                   | k             |
+| two statements      | ~a := 1\nb := 2~                | a, b          |
+| an assignment       | ~n = 2~                         |               |
+| a nested block      | ~if ok { x := 1; _ = x }~       |               |
+
+#+name: TestDeclaredNames
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestDeclaredNames(t *testing.T) {
+	type testCase struct{ Description, Stmts, ExpectedNames string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declared-names.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			names, err := gosrc.DeclaredNames(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(names, ", "); got != c.ExpectedNames {
+				t.Errorf("DeclaredNames(%s) = %q, want %q", c.Stmts, got, c.ExpectedNames)
+			}
+		})
+	}
+	if _, err := gosrc.DeclaredNames("n :="); err == nil {
+		t.Fatal("text that is not a statement was accepted")
+	}
+}
+#+end_src
+
 A written component id is a string literal or an expression, and both
 livegen and the sugar rewrite tell them apart with =ParseStringLiteral=. It
 returns the literal's value, and an error for any other text. It calls

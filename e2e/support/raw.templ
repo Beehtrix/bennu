@@ -13,8 +13,10 @@ templ rawPage(lv live.Ctx, r *raw) {
 		// The style follows r.Media.
 		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
 		<!-- data for scripts -->
+		{{ doubled := strconv.Itoa(r.Count * 2) }}
 		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
 		<p class="styled">styled</p>
+		<p class="doubled">{ doubled }</p>
 		<button phx-click={ r.Toggle }>toggle</button>
 	</div>
 }

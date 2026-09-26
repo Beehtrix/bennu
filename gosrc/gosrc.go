@@ -517,6 +517,46 @@ func UsesIdent(expr, name string) (bool, error) {
 	return used, nil
 }
 
+// DeclaredNames lists the top-level names the statements declare with :=, var or const.
+func DeclaredNames(stmts string) ([]string, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", stmts, err)
+	}
+	lit, ok := parsed.(*goast.FuncLit)
+	if !ok {
+		return nil, fmt.Errorf("%s: not a list of statements", stmts)
+	}
+	var names []string
+	add := func(ids ...*goast.Ident) {
+		for _, id := range ids {
+			if id.Name != "_" {
+				names = append(names, id.Name)
+			}
+		}
+	}
+	for _, s := range lit.Body.List {
+		switch s := s.(type) {
+		case *goast.AssignStmt:
+			if s.Tok != token.DEFINE {
+				continue
+			}
+			for _, lhs := range s.Lhs {
+				if id, ok := lhs.(*goast.Ident); ok {
+					add(id)
+				}
+			}
+		case *goast.DeclStmt:
+			for _, spec := range s.Decl.(*goast.GenDecl).Specs {
+				if v, ok := spec.(*goast.ValueSpec); ok {
+					add(v.Names...)
+				}
+			}
+		}
+	}
+	return names, nil
+}
+
 // ParseStringLiteral returns the value of a Go string literal written as text.
 func ParseStringLiteral(expr string) (string, error) {
 	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")

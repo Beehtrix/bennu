@@ -73,6 +73,18 @@
   rejects: |-
     not supported yet
 - name: |-
+    a state from a function call
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+  rejects: |-
+    must start at the state parameter b
+- name: |-
+    a state from a code block
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
+  rejects: |-
+    from a Go code block
+- name: |-
     a state from another parameter
   template: |-
     templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }

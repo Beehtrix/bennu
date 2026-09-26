@@ -167,6 +167,13 @@
   want: |-
     t_qd1.Set(0, tree.Text(style_qd2))
 - name: |-
+    a code block runs before the slot after it
+  template: |-
+    templ p(lv live.Ctx, s string) { {{ x := s + "!" }} <b>{ x }</b> }
+  want: |-
+    x := s + "!"
+    	t_qd1.Set(0, tree.Text(x))
+- name: |-
     a doctype is static
   template: |-
     templ p(lv live.Ctx) { <!DOCTYPE html> }
@@ -257,10 +264,10 @@
 - name: |-
     a state argument with a function literal
   template: |-
-    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }
+    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }
   want: |-
     case "#Left":
-    		return pick(func() *C { return &b.Left }), true
+    		return b.Pick(func() *C { return &b.Left }), true
 - name: |-
     the DispatchTarget method
   template: |-

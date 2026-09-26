@@ -265,6 +265,24 @@ func TestUsesIdent(t *testing.T) {
 	}
 }
 
+func TestDeclaredNames(t *testing.T) {
+	type testCase struct{ Description, Stmts, ExpectedNames string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declared-names.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			names, err := gosrc.DeclaredNames(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(names, ", "); got != c.ExpectedNames {
+				t.Errorf("DeclaredNames(%s) = %q, want %q", c.Stmts, got, c.ExpectedNames)
+			}
+		})
+	}
+	if _, err := gosrc.DeclaredNames("n :="); err == nil {
+		t.Fatal("text that is not a statement was accepted")
+	}
+}
+
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {

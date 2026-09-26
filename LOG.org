@@ -229,3 +229,4 @@
 - Fixed and reorganized table-driven tests.
 - Added doctype support to live templates.
 - Added HTML and Go comments to live templates.
+- Support for Go code blocks to live templates.

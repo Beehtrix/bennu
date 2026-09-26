@@ -21,6 +21,20 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 	return call.Args[0], call.Args[1], call.Args[2:], true
 }
 
+// rejectNames fails when the state argument uses one of the names, which what describes.
+func rejectNames(state string, names []string, what string) error {
+	for _, name := range names {
+		used, err := gosrc.UsesIdent(state, name)
+		if err != nil {
+			return err
+		}
+		if used {
+			return fmt.Errorf("the state argument uses %s, but the dispatch methods see only the state", fmt.Sprintf(what, name))
+		}
+	}
+	return nil
+}
+
 // consumeComponentCall opens a slot for a call of another template.
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
@@ -39,14 +53,14 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
 	}
-	for _, name := range mp.outside {
-		used, err := gosrc.UsesIdent(state, name)
-		if err != nil {
-			return fmt.Errorf("@%s: %w", expr, err)
-		}
-		if used {
-			return fmt.Errorf("@%s: the state argument uses the parameter %s, but the dispatch methods see only the state", expr, name)
-		}
+	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if p, err := gosrc.ParsePrimary(state); mp.state != "" && (err != nil || p.Name != mp.state) {
+		return fmt.Errorf("@%s: the state argument must start at the state parameter %s", expr, mp.state)
 	}
 	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {

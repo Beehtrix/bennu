@@ -635,10 +635,12 @@ table, since typing the slots checks the template against its state type, as
 [[#handler-parameters][Event handler parameters]] describes, and a failing template is rejected there.
 
 The =generateTreeFunc= generates that function, setting the statics first, and
-then generating each slot writes the statement that sets itts value. A slot's
+then generating each slot writes the statement that sets its value. A slot's
 expression comes from the template, through =marked=, so a compile
 error in the expression points at the template line. An argument slot goes
 inside =live.Arg= for its parameter's type, and the compiler checks the type.
+=writeCodeBlocks= writes the template's Go code blocks in their places between
+the slots, through =marked= too.
 
 #+name: generate-tree-func
 #+begin_src go :tangle generator/live_qudy.go
@@ -654,12 +656,24 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	//`func ~name(~@t.params) (*tree.Tree, error) {
 	//`	~local := tree.New([]string{~@"t.statics})
 	for i, s := range slots {
+		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
 	}
+	g.writeCodeBlocks(t.codes, len(slots))
 	//`	return ~local, nil
 	//`}
 	//`
 	return nil
+}
+
+// writeCodeBlocks writes the template's Go code blocks before the slot at index i.
+func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
+	for _, c := range codes {
+		if c.before == i {
+			code := g.marked(c.excerpt)
+			//`	~code
+		}
+	}
 }
 #+end_src
 
@@ -711,6 +725,7 @@ type liveTempl struct {
 	statics []string
 	slots   []slot
 	sources []sourceElement
+	codes   []codeBlock
 }
 
 // parseLiveTemplate parses a single templ template AST into a live template.
@@ -1003,11 +1018,11 @@ and collecting the source elements (the elements with event handlers).
 
 #+name: parse-template-body
 #+begin_src go :tangle no
-m := newMarkupParser(templ.params[0].Name, outsideParams(templ.params))
+m := newMarkupParser(templ.params[0].Name, stateName(templ.params), outsideParams(templ.params))
 if err := m.parse(t.Children, nil); err != nil {
 	return templ, fmt.Errorf("template %s: %w", templ.name, err)
 }
-templ.statics, templ.slots, templ.sources = m.done()
+templ.statics, templ.slots, templ.sources, templ.codes = m.done()
 #+end_src
 
 The generator uses a =markupParser= for that.
@@ -1019,17 +1034,30 @@ The generator uses a =markupParser= for that.
 type markupParser struct {
 	// lv is the name of the template's lv parameter.
 	lv string
+	// state is the name of the template's state parameter, empty without one.
+	state string
 	// outside holds the names of lv and of the parameters after the state.
 	outside []string
+	// locals holds the names declared by the template's Go code blocks.
+	locals  []string
 	statics []string
 	slots   []slot
 	sources []sourceElement
+	codes   []codeBlock
 	cur     strings.Builder
 }
 
-// newMarkupParser returns a parser for a template's lv name and outside names.
-func newMarkupParser(lv string, outside []string) markupParser {
-	return markupParser{lv: lv, outside: outside}
+// newMarkupParser returns a parser for a template's lv, state and outside names.
+func newMarkupParser(lv, state string, outside []string) markupParser {
+	return markupParser{lv: lv, state: state, outside: outside}
+}
+
+// stateName returns the name of the state parameter, the one after lv, or nothing.
+func stateName(params []gosrc.Param) string {
+	if len(params) < 2 {
+		return ""
+	}
+	return params[1].Name
 }
 
 // outsideParams returns the names of lv and of the parameters after the state.
@@ -1058,8 +1086,8 @@ As it parses the template markup, =parse= builds the current static via calls to
 its position, and then collects the accumulated static, resetting =cur= before
 continuing parsing. =openSlot= takes the slot the caller built, and a
 =phx-value= expression keeps its excerpt, which the checks match by position.
-A call to =done= finalizes parsing and returns statics, slots, and source
-elements.
+A call to =done= finalizes parsing and returns statics, slots, source
+elements and code blocks.
 
 #+name: livegen-markup-parser-methods
 #+begin_src go :tangle generator/templ.go
@@ -1073,8 +1101,8 @@ func (mp *markupParser) openSlot(s slot) {
 }
 
 // done closes the last static and returns the parse.
-func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
-	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources
+func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) {
+	return append(mp.statics, mp.cur.String()), mp.slots, mp.sources, mp.codes
 }
 #+end_src
 
@@ -1127,6 +1155,11 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 			mp.append("<!--" + n.Contents + "-->")
 		case *parser.GoComment:
 			continue // templ writes nothing for a Go comment
+		case *parser.GoCode:
+			if err := mp.consumeCode(n); err != nil {
+				return err
+			}
+			continue // templ writes nothing for a code block
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -1163,6 +1196,42 @@ points to a data attribute instead, see
 templ writes an HTML comment, =<!-- note -->=, as it stands, so the comment
 joins the static too. templ writes nothing for a Go comment, =// note= or
 =/* note */=, so the parser skips one.
+
+A Go code block, ={{ n := 1 }}=, writes nothing to the page either, but its
+statements run in the tree rendering function, before the slot after the
+block, as they run before the markup after them in templ's render.
+=consumeCode= records the block with the index of the next slot, and
+=generateTreeFunc= writes each block before its slot. The names declared by a
+block go to =locals=, since a component call's state argument cannot use
+them: the dispatch methods see only the state. templ skips an empty block, and
+so does the parser.
+
+#+name: livegen-code-blocks
+#+begin_src go :tangle generator/templ.go
+// codeBlock is a template's Go code block and the index of the next slot.
+type codeBlock struct {
+	excerpt
+	before int
+}
+
+func newCodeBlock(code excerpt, before int) codeBlock {
+	return codeBlock{excerpt: code, before: before}
+}
+
+// consumeCode records a Go code block, to run before the next slot.
+func (mp *markupParser) consumeCode(n *parser.GoCode) error {
+	if strings.TrimSpace(n.Expression.Value) == "" {
+		return nil
+	}
+	names, err := gosrc.DeclaredNames(n.Expression.Value)
+	if err != nil {
+		return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+	}
+	mp.locals = append(mp.locals, names...)
+	mp.codes = append(mp.codes, newCodeBlock(excerptOf(n.Expression), len(mp.slots)))
+	return nil
+}
+#+end_src
 
 #+name: livegen-raw-elements
 #+begin_src go :tangle generator/templ.go
@@ -1646,8 +1715,9 @@ test('bar: a css argument that changes restyles the element', async ({ page }) =
 
 The raw page of the e2e tests gives a style element and a script element
 attributes from its state, and a click changes both. The page also holds an
-HTML comment and a Go comment. A second template, =doctypePage=, opens with a
-doctype. A test compares both trees with templ's render.
+HTML comment, a Go comment, and a Go code block whose variable a slot renders.
+A second template, =doctypePage=, opens with a doctype. A test compares both
+trees with templ's render.
 
 #+name: raw-templ
 #+begin_src go :tangle e2e/support/raw.templ
@@ -1664,8 +1734,10 @@ templ rawPage(lv live.Ctx, r *raw) {
 		// The style follows r.Media.
 		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
 		<!-- data for scripts -->
+		{{ doubled := strconv.Itoa(r.Count * 2) }}
 		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
 		<p class="styled">styled</p>
+		<p class="doubled">{ doubled }</p>
 		<button phx-click={ r.Toggle }>toggle</button>
 	</div>
 }
@@ -1766,7 +1838,8 @@ func TestRawTreeMatchesRender(t *testing.T) {
 
 The spec reads the style's effect and the script's attribute before and
 after a click. A second test checks that the HTML comment stays in the page
-through the join and the click, and that the Go comment stays out.
+through the join and the click, and that the Go comment stays out. A third
+test reads the value of the code block's variable before and after a click.
 
 #+name: raw-spec
 #+begin_src js :tangle e2e/tests/raw.spec.js
@@ -1800,6 +1873,16 @@ test('raw: an HTML comment stays in the page and a Go comment stays out', async 
   await expect(page.locator('#raw script')).toHaveAttribute('data-count', '1');
   expect(await raw.innerHTML()).toContain('<!-- data for scripts -->');
   expect(await raw.innerHTML()).not.toContain('The style follows');
+});
+
+// A variable of a Go code block renders, and follows the state through a click.
+test('raw: a Go code block computes a value that follows the state', async ({ page }) => {
+  await page.goto('/raw');
+  await syncLV(page);
+  await expect(page.locator('#raw .doubled')).toHaveText('0');
+  await page.click('#raw button');
+  await syncLV(page);
+  await expect(page.locator('#raw .doubled')).toHaveText('2');
 });
 #+end_src
 
@@ -2331,6 +2414,7 @@ generated file of each test case below.
 | two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
 | a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := live.Style(s)~ |
 | the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, tree.Text(style_qd2))~ |
+| a code block runs before the slot after it             | ~templ p(lv live.Ctx, s string) { {{ x := s + "!" }} <b>{ x }</b> }~ | ~x := s + "!"\n\tt_qd1.Set(0, tree.Text(x))~ |
 | a doctype is static                                    | ~templ p(lv live.Ctx) { <!DOCTYPE html> }~ | ~[]string{"<!doctype html>"}~ |
 | a style element is static                              | ~templ p(lv live.Ctx) { <style>.a { color: red; }</style> }~ | ~[]string{"<style>.a { color: red; }</style>"}~ |
 | a script element is static                             | ~templ p(lv live.Ctx) { <script>let a = 1;</script> }~ | ~[]string{"<script>let a = 1;</script>"}~ |
@@ -2345,7 +2429,7 @@ generated file of each test case below.
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
-| a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), pick(func() *C { return &b.Left }))</div> }~                                                    | ~case "#Left":\n\t\treturn pick(func() *C { return &b.Left }), true~
+| a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }~                                                  | ~case "#Left":\n\t\treturn b.Pick(func() *C { return &b.Left }), true~
 | the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | <<generate-the-dispatchtarget-method-want>> |
 | an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | <<generate-an-inlined-entry-for-a-callee-in-the-file-want>> |
 | a method call as the state gets its text as the id    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())~                                                                                                                                            |
@@ -2527,6 +2611,8 @@ message that contains =rejects=.
 | a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | pass the value in a data attribute |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
+| a state from a function call             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | must start at the state parameter b |
+| a state from a code block                | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | from a Go code block |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
@@ -3451,9 +3537,12 @@ template. An id from an expression gets its value at run time, so
 =DispatchTarget= compares the walk's segment with the expression, and the
 page's table gets no inlined entries for the component. Every call has an id
 by then, so livegen never names a component after its type. The second
-argument is the state, copied into the generated code as written. The dispatch methods see
-only the template's state parameter, so livegen rejects a state argument that
-uses any other parameter.
+argument is the state, copied into the generated code as written. The dispatch
+methods see only the template's state parameter. So livegen rejects a state
+argument that uses another parameter or a variable of a Go code block, and a
+state argument that starts anywhere but at the state parameter, such as
+=pick(b)=. =ParsePrimary= reads the name at the start. See
+[[#state-argument][The state argument starts at the state]].
 
 A template from another package, =@ui.Counter(lv, &b.UI)=, works the same
 way. Its tree rendering function carries the package, =ui.CounterTree=, and
@@ -3490,6 +3579,20 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 	return call.Args[0], call.Args[1], call.Args[2:], true
 }
 
+// rejectNames fails when the state argument uses one of the names, which what describes.
+func rejectNames(state string, names []string, what string) error {
+	for _, name := range names {
+		used, err := gosrc.UsesIdent(state, name)
+		if err != nil {
+			return err
+		}
+		if used {
+			return fmt.Errorf("the state argument uses %s, but the dispatch methods see only the state", fmt.Sprintf(what, name))
+		}
+	}
+	return nil
+}
+
 // consumeComponentCall opens a slot for a call of another template.
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
@@ -3508,14 +3611,14 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
 	}
-	for _, name := range mp.outside {
-		used, err := gosrc.UsesIdent(state, name)
-		if err != nil {
-			return fmt.Errorf("@%s: %w", expr, err)
-		}
-		if used {
-			return fmt.Errorf("@%s: the state argument uses the parameter %s, but the dispatch methods see only the state", expr, name)
-		}
+	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if p, err := gosrc.ParsePrimary(state); mp.state != "" && (err != nil || p.Name != mp.state) {
+		return fmt.Errorf("@%s: the state argument must start at the state parameter %s", expr, mp.state)
 	}
 	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {

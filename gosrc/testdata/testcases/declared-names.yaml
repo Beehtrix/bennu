@@ -1,0 +1,60 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a short declaration
+  stmts: |-
+    n := 1
+  expectedNames: |-
+    n
+- description: |-
+    two names
+  stmts: |-
+    a, b := 1, 2
+  expectedNames: |-
+    a, b
+- description: |-
+    a blank name
+  stmts: |-
+    _, err := f()
+  expectedNames: |-
+    err
+- description: |-
+    a var
+  stmts: |-
+    var s string
+  expectedNames: |-
+    s
+- description: |-
+    a var group
+  stmts: |-
+    var (
+    	a int
+    	b string
+    )
+  expectedNames: |-
+    a, b
+- description: |-
+    a const
+  stmts: |-
+    const k = 2
+  expectedNames: |-
+    k
+- description: |-
+    two statements
+  stmts: |-
+    a := 1
+    b := 2
+  expectedNames: |-
+    a, b
+- description: |-
+    an assignment
+  stmts: |-
+    n = 2
+  expectedNames: |-
+
+- description: |-
+    a nested block
+  stmts: |-
+    if ok { x := 1; _ = x }
+  expectedNames: |-
+

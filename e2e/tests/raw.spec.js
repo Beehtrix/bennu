@@ -31,3 +31,13 @@ test('raw: an HTML comment stays in the page and a Go comment stays out', async 
   expect(await raw.innerHTML()).toContain('<!-- data for scripts -->');
   expect(await raw.innerHTML()).not.toContain('The style follows');
 });
+
+// A variable of a Go code block renders, and follows the state through a click.
+test('raw: a Go code block computes a value that follows the state', async ({ page }) => {
+  await page.goto('/raw');
+  await syncLV(page);
+  await expect(page.locator('#raw .doubled')).toHaveText('0');
+  await page.click('#raw button');
+  await syncLV(page);
+  await expect(page.locator('#raw .doubled')).toHaveText('2');
+});
