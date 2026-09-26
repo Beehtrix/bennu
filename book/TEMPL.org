@@ -44,3 +44,11 @@ fails, see [[#scripts-in-patches][Scripts in patches]]. livetempl will not
 extend this support. For a handler in markup from a patch, use
 =templ.JSFuncCall= with a function from a standalone file. It carries no
 definition, so it works in any patch.
+
+** Go expressions in scripts
+
+templ fills ={{ expr }}= inside a =<script>= with the value, as JSON, at each
+render. livetempl rejects it. A script runs once, at the page load, so a later
+value would change only the script's text. Pass the value in a data
+attribute, =data-count={ n }=, instead. A script reads it at the page load,
+and a hook reads each later value.

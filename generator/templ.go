@@ -186,7 +186,7 @@ func scriptText(n *parser.ScriptElement) (string, error) {
 	var text strings.Builder
 	for _, c := range n.Contents {
 		if c.GoCode != nil {
-			return "", errors.New("<script>: a Go expression is not supported yet")
+			return "", errors.New("<script>: a Go expression is not supported, pass the value in a data attribute")
 		}
 		text.WriteString(*c.Value)
 	}

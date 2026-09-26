@@ -1148,8 +1148,9 @@ source: =<div/>= renders as =<div></div>=, and =<br>= renders like =<br/>=.
 templ copies the contents of a style or a script element as they are, so
 both join the static. Their attributes open slots as on any other element, with one difference: templ
 writes no CSS components for a style or a script. So =parseRawElement= opens
-no style slots, and a class expression there falls to a text slot. A Go
-expression inside a script, ={{ n }}=, is rejected for now.
+no style slots, and a class expression there falls to a text slot. livegen
+rejects a Go expression inside a script, ={{ n }}=, and points to a data
+attribute instead, see [[#templ-differences][Differences from templ]].
 
 #+name: livegen-raw-elements
 #+begin_src go :tangle generator/templ.go
@@ -1174,7 +1175,7 @@ func scriptText(n *parser.ScriptElement) (string, error) {
 	var text strings.Builder
 	for _, c := range n.Contents {
 		if c.GoCode != nil {
-			return "", errors.New("<script>: a Go expression is not supported yet")
+			return "", errors.New("<script>: a Go expression is not supported, pass the value in a data attribute")
 		}
 		text.WriteString(*c.Value)
 	}
@@ -2483,7 +2484,7 @@ livegen rejects each template of the next table with a message that contains
 | a handler not on the state parameter     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, lv.Inc) }>hi</b> }~                                                               | want a method of c               |
 | a handler on a field                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Sub.Inc) }>hi</b> }~                                                            | embeds form.Form                 |
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
-| a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | a Go expression is not supported yet |
+| a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | pass the value in a data attribute |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
 | a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |

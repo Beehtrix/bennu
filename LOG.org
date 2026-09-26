@@ -223,3 +223,4 @@
 - Style attribute expression renders through templ's sanitizer.
 - Style and script elements render in live templates (once per render).
 - Documented script templates limitations.
+- Decided against Go expressions in a script: a data attribute carries a dynamic value instead.

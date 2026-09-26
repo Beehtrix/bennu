@@ -59,7 +59,7 @@
   template: |-
     templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }
   rejects: |-
-    a Go expression is not supported yet
+    pass the value in a data attribute
 - name: |-
     spread attributes
   template: |-
