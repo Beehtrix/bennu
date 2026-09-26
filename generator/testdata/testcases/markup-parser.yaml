@@ -193,6 +193,39 @@
   rejects: |-
 
 - name: |-
+    an HTML comment
+  body: |-
+    <!-- note -->
+    	<b>x</b>
+  statics: |-
+    "<!-- note --><b>x</b>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a Go comment
+  body: |-
+    // note
+    	<b>x</b>
+  statics: |-
+    "<b>x</b>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
+    a Go block comment
+  body: |-
+    /* note */
+    	<b>x</b>
+  statics: |-
+    "<b>x</b>"
+  slots: |-
+
+  rejects: |-
+
+- name: |-
     an if
   body: |-
     if s != "" {
@@ -216,14 +249,3 @@
 
   rejects: |-
     ForExpression is not supported yet
-- name: |-
-    a comment
-  body: |-
-    <!-- note -->
-    	<b>x</b>
-  statics: |-
-
-  slots: |-
-
-  rejects: |-
-    HTMLComment is not supported yet

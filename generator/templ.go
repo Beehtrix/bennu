@@ -149,6 +149,10 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			}
 		case *parser.DocType:
 			mp.append("<!doctype " + n.Value + ">")
+		case *parser.HTMLComment:
+			mp.append("<!--" + n.Contents + "-->")
+		case *parser.GoComment:
+			continue // templ writes nothing for a Go comment
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:

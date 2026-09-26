@@ -10,7 +10,9 @@ import (
 
 templ rawPage(lv live.Ctx, r *raw) {
 	<div id="raw">
+		// The style follows r.Media.
 		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
+		<!-- data for scripts -->
 		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
 		<p class="styled">styled</p>
 		<button phx-click={ r.Toggle }>toggle</button>

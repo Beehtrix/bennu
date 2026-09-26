@@ -1123,6 +1123,10 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement) {
 			}
 		case *parser.DocType:
 			mp.append("<!doctype " + n.Value + ">")
+		case *parser.HTMLComment:
+			mp.append("<!--" + n.Contents + "-->")
+		case *parser.GoComment:
+			continue // templ writes nothing for a Go comment
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -1155,6 +1159,10 @@ So =parseRawElement= opens no style slots, and a class expression there falls
 to a text slot. livegen rejects a Go expression inside a script, ={{ n }}=, and
 points to a data attribute instead, see
 [[#templ-differences][Differences from templ]].
+
+templ writes an HTML comment, =<!-- note -->=, as it stands, so the comment
+joins the static too. templ writes nothing for a Go comment, =// note= or
+=/* note */=, so the parser skips one.
 
 #+name: livegen-raw-elements
 #+begin_src go :tangle generator/templ.go
@@ -1637,9 +1645,9 @@ test('bar: a css argument that changes restyles the element', async ({ page }) =
 #+end_src
 
 The raw page of the e2e tests gives a style element and a script element
-attributes from its state, and a click changes both. A second template,
-=doctypePage=, opens with a doctype. A test compares both trees with templ's
-render.
+attributes from its state, and a click changes both. The page also holds an
+HTML comment and a Go comment. A second template, =doctypePage=, opens with a
+doctype. A test compares both trees with templ's render.
 
 #+name: raw-templ
 #+begin_src go :tangle e2e/support/raw.templ
@@ -1653,7 +1661,9 @@ import (
 
 templ rawPage(lv live.Ctx, r *raw) {
 	<div id="raw">
+		// The style follows r.Media.
 		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
+		<!-- data for scripts -->
 		<script type="application/json" class={ "data" } data-count={ strconv.Itoa(r.Count) }>{"static": true}</script>
 		<p class="styled">styled</p>
 		<button phx-click={ r.Toggle }>toggle</button>
@@ -1755,7 +1765,8 @@ func TestRawTreeMatchesRender(t *testing.T) {
 #+end_src
 
 The spec reads the style's effect and the script's attribute before and
-after a click.
+after a click. A second test checks that the HTML comment stays in the page
+through the join and the click, and that the Go comment stays out.
 
 #+name: raw-spec
 #+begin_src js :tangle e2e/tests/raw.spec.js
@@ -1776,6 +1787,19 @@ test('raw: attributes of style and script elements follow the state', async ({ p
   await expect(page.locator('#raw style')).toHaveAttribute('media', 'not all');
   await expect(styled).toHaveCSS('color', 'rgb(0, 0, 0)');
   await expect(page.locator('#raw script')).toHaveAttribute('data-count', '1');
+});
+
+// The HTML comment stays through the join and a patch, and the Go comment stays out.
+test('raw: an HTML comment stays in the page and a Go comment stays out', async ({ page }) => {
+  await page.goto('/raw');
+  await syncLV(page);
+  const raw = page.locator('#raw');
+  expect(await raw.innerHTML()).toContain('<!-- data for scripts -->');
+  await page.click('#raw button');
+  await syncLV(page);
+  await expect(page.locator('#raw script')).toHaveAttribute('data-count', '1');
+  expect(await raw.innerHTML()).toContain('<!-- data for scripts -->');
+  expect(await raw.innerHTML()).not.toContain('The style follows');
 });
 #+end_src
 
@@ -2229,9 +2253,11 @@ instead.
 | text outside ASCII                | ~<p>zażółć</p>~                                 | ~"<p>zażółć</p>"~                |        |                                    |
 | a void element                    | ~<p>a<br/>b</p>~                                | ~"<p>a<br>b</p>"~                |        |                                    |
 | a void element with attributes    | ~<input type="text"/>~                          | ~"<input type=\"text\">"~        |        |                                    |
+| an HTML comment                   | ~<!-- note -->\n\t<b>x</b>~                     | ~"<!-- note --><b>x</b>"~        |        |                                    |
+| a Go comment                      | ~// note\n\t<b>x</b>~                           | ~"<b>x</b>"~                     |        |                                    |
+| a Go block comment                | ~/* note */\n\t<b>x</b>~                        | ~"<b>x</b>"~                     |        |                                    |
 | an if                             | ~if s != "" {\n\t\t<b>x</b>\n\t}~               |                                  |        | IfExpression is not supported yet  |
 | a for                             | ~for _, x := range xs {\n\t\t<b>{ x }</b>\n\t}~ |                                  |        | ForExpression is not supported yet |
-| a comment                         | ~<!-- note -->\n\t<b>x</b>~                     |                                  |        | HTMLComment is not supported yet   |
 
 #+name: TestMarkupParser
 #+begin_src go :tangle generator/generator_test.go :exports none
