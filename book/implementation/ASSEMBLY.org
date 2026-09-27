@@ -241,6 +241,20 @@ import (
 <<wire-diff>>
 #+end_src
 
+#+begin_src go :tangle wire/row_templates.go :noweb yes :exports none
+<<source-wire-row-templates-go>>
+
+<<wire-row-templates-code>>
+#+end_src
+
+#+begin_src go :tangle wire/row_templates_test.go :noweb yes :exports none
+<<source-wire-row-templates-test-go>>
+
+<<TestRenderedRowTemplates>>
+
+<<TestDiffCarriesANewRowsTemplate>>
+#+end_src
+
 #+begin_src go :tangle wire/list_test.go :noweb yes :exports none
 <<source-wire-list-test-go>>
 

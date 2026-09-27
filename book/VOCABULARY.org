@@ -15,6 +15,9 @@ definition links to its own entry.
   never change and the values between them.
 - <<term-statics>> statics :: the constant strings of that render tree, sent once
   at [[term-join][join]] and cached by the client.
+- <<term-row-templates>> row templates :: the "p" table of a payload, with
+  each [[term-statics][statics]] array of the rows once, which a nested tree's
+  "s" indexes. Phoenix calls them templates.
 - <<term-dynamics>> dynamics :: the changing values between the
   [[term-statics][statics]], re-sent after every change.
 - <<term-stitching>> stitching :: concatenating [[term-statics][statics]] and

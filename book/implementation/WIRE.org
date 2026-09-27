@@ -54,22 +54,25 @@ func Rendered(t *tree.Tree) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
 	e.VisitTree(t)
+	e.writeTemplates()
 	return b.Bytes(), e.err
 }
 
 // encoder is the visitor writing JSON, keeping the first error.
 type encoder struct {
-	b   *bytes.Buffer
-	err error
+	b         *bytes.Buffer
+	err       error
+	rows      int           // the rows around the value being written
+	templates *rowTemplates // the statics written inside rows, for the "p" table
 }
 
-func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b} }
+func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b, templates: newRowTemplates()} }
 
 func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
 
 func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteString(`{"s":`)
-	e.raw(t.Statics)
+	e.statics(t.Statics)
 	if t.Root {
 		e.b.WriteString(`,"r":1`)
 	}
@@ -82,19 +85,29 @@ func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteByte('}')
 }
 
-// raw encodes v with encoding/json's HTML escaping off, so markup keeps
-// its bytes.
+// raw writes v as JSON, keeping the first error.
 func (e *encoder) raw(v any) {
 	if e.err != nil {
 		return
 	}
-	enc := json.NewEncoder(e.b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	text, err := rawJSON(v)
+	if err != nil {
 		e.err = err
 		return
 	}
-	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
+	e.b.Write(text)
+}
+
+// rawJSON encodes v with encoding/json's HTML escaping off, so markup keeps
+// its bytes.
+func rawJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 #+end_src
 
@@ -227,7 +240,9 @@ The client reads a list of rows as a keyed comprehension: the statics under
 "s", and under "k" each row's dynamics by position, with the count under
 "kc". A row's dynamics are a map from slot index to value, without statics,
 since the list holds them, and a tree or a list in a row's slot is its own
-map under the index, as anywhere else. An empty list is "kc" 0 with no rows.
+map under the index, as anywhere else, with its statics as an index into the
+payload's row templates (see [[#wire-row-templates][Row templates]]). An empty list is "kc"
+0 with no rows.
 The keys never reach the client: the server uses them to find a row's older
 self, and a diff names rows by position.
 
@@ -252,7 +267,7 @@ component per row would in Phoenix.
 // VisitList writes a list as the client's keyed comprehension, by position.
 func (e *encoder) VisitList(l *tree.List) {
 	e.b.WriteString(`{"s":`)
-	e.raw(l.Statics)
+	e.statics(l.Statics)
 	e.b.WriteString(`,"k":`)
 	indexes := make([]int, len(l.Rows))
 	for i := range indexes {
@@ -282,6 +297,8 @@ func (e *encoder) keyed(indexes []int, moved bool, count int, write func(i int))
 
 // row writes a row's dynamics by index, without the list's statics.
 func (e *encoder) row(t *tree.Tree) {
+	e.rows++
+	defer func() { e.rows-- }()
 	e.b.WriteByte('{')
 	for i, d := range t.Dyns {
 		if i > 0 {
@@ -376,7 +393,8 @@ func TestRenderedList(t *testing.T) {
 #+end_src
 
 A tree in a row's slot, and a list in a row's slot, nest under the slot's
-index as they do anywhere, and the markup stitches the same rows.
+index as they do anywhere, with their statics as row templates, and the
+markup stitches the same rows.
 
 #+name: TestRenderedRootMarksTheTree
 #+caption: wire/list_test.go
@@ -417,9 +435,242 @@ func TestListNestsOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","","</li>"],"k":{"0":{"0":{"s":["<b>","</b>"],"0":"a"},"1":{"s":["<i>","</i>"],"k":{"0":{"0":"x"},"1":{"0":"y"},"kc":2}}},"kc":1}}}`
+	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","","</li>"],"k":{"0":{"0":{"s":0,"0":"a"},"1":{"s":1,"k":{"0":{"0":"x"},"1":{"0":"y"},"kc":2}}},"kc":1}},"p":{"0":["<b>","</b>"],"1":["<i>","</i>"]}}`
 	if string(got) != want {
 		t.Errorf("Rendered gave %s, want %s", got, want)
+	}
+}
+#+end_src
+
+** Row templates
+:PROPERTIES:
+:CUSTOM_ID: wire-row-templates
+:END:
+
+A row's one element renders as a nested tree, and a component in a row as
+another, so a list of a hundred rows would send the same statics a hundred
+times, on the join and again with every new row. The client has a table for
+this, the row templates: a rendered map may carry a "p" map of statics
+arrays, and a nested rendered's "s" may be an index into it. The client takes
+"p" off the payload's root when it renders, hands the table down to every
+nested rendered, and resolves an index the first time it stitches the tree.
+Then it writes the array back into its copy of the tree, so the table is
+spent once used, and a later diff brings row templates of its own for the
+statics it carries.
+
+The encoder writes the statics of every tree and list inside a row, at any
+depth, as row templates, and leaves the statics outside the rows in place,
+since nothing repeats them. It numbers the arrays by first use and writes
+each once, under "p" at the root of the payload, after the visit has found
+them all: the root object is the last thing in the buffer, so the table goes
+in before its closing brace. A row of raw markup adds no template, and a
+payload without row templates has no "p". A diff carries the row templates
+of the rows it sends whole, a new row's tree or a row whose nested tree
+changed its statics. A change inside a row's tree sends no statics, so it
+needs none.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix collects the statics of the renders inside a
+comprehension as templates, under "p" at the root of the view's diff, and a
+row refers to them by index. livetempl does the same for every tree and list
+in a row, and calls them row templates, since a template alone is a templ
+template in this book.
+#+end_aside
+
+#+name: source-wire-row-templates-go
+#+begin_src go :tangle no :exports none
+package wire
+
+import "strconv"
+#+end_src
+
+#+name: wire-row-templates-code
+#+caption: wire/row_templates.go
+#+begin_src go :tangle no
+// rowTemplates holds the statics written inside rows, each array once.
+type rowTemplates struct {
+	entries []string       // each statics array as JSON, by index
+	indexes map[string]int // the index of each array's JSON
+}
+
+func newRowTemplates() *rowTemplates { return &rowTemplates{indexes: map[string]int{}} }
+
+// index returns the statics' position among the templates, adding them on first use.
+func (r *rowTemplates) index(statics []byte) int {
+	i, ok := r.indexes[string(statics)]
+	if !ok {
+		i = len(r.entries)
+		r.entries = append(r.entries, string(statics))
+		r.indexes[string(statics)] = i
+	}
+	return i
+}
+
+// statics writes the statics, or their template index inside a row.
+func (e *encoder) statics(s []string) {
+	if e.rows == 0 {
+		e.raw(s)
+		return
+	}
+	text, err := rawJSON(s)
+	if err != nil {
+		e.err = err
+		return
+	}
+	e.b.WriteString(strconv.Itoa(e.templates.index(text)))
+}
+
+// writeTemplates appends the "p" table to the payload's root object, which ends the buffer.
+func (e *encoder) writeTemplates() {
+	if len(e.templates.entries) == 0 || e.err != nil {
+		return
+	}
+	if e.b.Len() == 0 || e.b.Bytes()[e.b.Len()-1] != '}' {
+		panic("wire: row templates under a payload that is not an object")
+	}
+	e.b.Truncate(e.b.Len() - 1)
+	e.b.WriteString(`,"p":{`)
+	for i, entry := range e.templates.entries {
+		if i > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		e.b.WriteString(entry)
+	}
+	e.b.WriteString("}}")
+}
+#+end_src
+
+Each test case of =TestRenderedRowTemplates= gives a page as JSON shaped
+like the wire, with a list's rows as arrays led by their keys, and the payload
+the encoder writes for it. =build= reads such a page into a tree.
+=TestDiffCarriesANewRowsTemplate= adds a row with a nested tree to a list, and
+checks the diff carries that tree's statics as a row template.
+
+#+name: source-wire-row-templates-test-go
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"encoding/json"
+	"strconv"
+	"testing"
+
+	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+
+// build reads a tree from wire-shaped JSON, rows as arrays led by keys.
+func build(t *testing.T, text string) *tree.Tree {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		t.Fatal(err)
+	}
+	tr, ok := dyn(t, v).(*tree.Tree)
+	if !ok {
+		t.Fatal("the JSON is not a tree")
+	}
+	return tr
+}
+
+// dyn reads decoded JSON as a tree value, "k" marking a list.
+func dyn(t *testing.T, v any) tree.Dyn {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	if !ok {
+		return tree.Raw(v.(string))
+	}
+	statics := texts(t, m["s"])
+	if rows, ok := m["k"].([]any); ok {
+		l := tree.NewList(statics)
+		for _, r := range rows {
+			cells := r.([]any)
+			row := l.Row()
+			for i, c := range cells[1:] {
+				row.Set(i, dyn(t, c))
+			}
+			if err := l.Add(cells[0], row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return l
+	}
+	tr := tree.New(statics)
+	if m["r"] != nil {
+		tr = tree.NewRoot(statics)
+	}
+	for i := range len(statics) - 1 {
+		if c, ok := m[strconv.Itoa(i)]; ok {
+			tr.Set(i, dyn(t, c))
+		}
+	}
+	return tr
+}
+
+// texts reads a decoded JSON array of strings.
+func texts(t *testing.T, v any) []string {
+	t.Helper()
+	items, ok := v.([]any)
+	if !ok {
+		t.Fatalf("%v is not an array of strings", v)
+	}
+	list := make([]string, len(items))
+	for i, item := range items {
+		list[i] = item.(string)
+	}
+	return list
+}
+#+end_src
+
+#+name: row-templates-cases
+#+header: :tangle wire/testdata/testcases/row-templates.yaml
+#+caption: =TestRenderedRowTemplates=
+| name                                   | tree                                                                                                                            | wire                                                                                                                                                                  |
+|----------------------------------------+---------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| a tree repeated in two rows            | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<b>","</b>"],"0":"a"}],["b",{"s":["<b>","</b>"],"0":"b"}]]}}~ | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":{"s":0,"0":"a"}},"1":{"0":{"s":0,"0":"b"}},"kc":2}},"p":{"0":["<b>","</b>"]}}~                         |
+| two kinds of trees, by first use       | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<b>","</b>"],"0":"a"}],["b",{"s":["<i>","</i>"],"0":"b"}]]}}~ | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":{"s":0,"0":"a"}},"1":{"0":{"s":1,"0":"b"}},"kc":2}},"p":{"0":["<b>","</b>"],"1":["<i>","</i>"]}}~      |
+| a list in a row                        | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<i>","</i>"],"k":[["x","x"]]}]]}}~                            | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":{"s":0,"k":{"0":{"0":"x"},"kc":1}}},"kc":1}},"p":{"0":["<i>","</i>"]}}~                                |
+| a tree in a nested row                 | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<i>","</i>"],"k":[["x",{"s":["<b>","</b>"],"0":"x"}]]}]]}}~   | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":{"s":0,"k":{"0":{"0":{"s":1,"0":"x"}},"kc":1}}},"kc":1}},"p":{"0":["<i>","</i>"],"1":["<b>","</b>"]}}~ |
+| a tree outside the rows stays in place | ~{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"a"}}~                                                                         | ~{"s":["<p>","</p>"],"0":{"s":["<b>","</b>"],"0":"a"}}~                                                                                                               |
+| rows of markup alone                   | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a","a"]]}}~                                                             | ~{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":"a"},"kc":1}}}~                                                                                        |
+
+#+name: TestRenderedRowTemplates
+#+begin_src go :tangle no :exports none
+// TestRenderedRowTemplates checks the payload of each page, with its row templates.
+func TestRenderedRowTemplates(t *testing.T) {
+	type testCase struct{ Name, Tree, Wire string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/row-templates.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := wire.Rendered(build(t, c.Tree))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.Wire {
+				t.Errorf("Rendered gave %s, want %s", got, c.Wire)
+			}
+		})
+	}
+}
+#+end_src
+
+#+name: TestDiffCarriesANewRowsTemplate
+#+caption: wire/row_templates_test.go
+#+begin_src go :tangle no
+// TestDiffCarriesANewRowsTemplate checks a new row's statics go out as a row template.
+func TestDiffCarriesANewRowsTemplate(t *testing.T) {
+	old := build(t, `{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<b>","</b>"],"0":"a"}]]}}`)
+	next := build(t, `{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":[["a",{"s":["<b>","</b>"],"0":"a"}],["b",{"s":["<b>","</b>"],"0":"b"}]]}}`)
+	change, _ := tree.Compare(old, next)
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":{"k":{"1":{"0":{"s":0,"0":"b"}},"kc":2}},"p":{"0":["<b>","</b>"]}}`; string(got) != want {
+		t.Errorf("diff encoded %s, want %s", got, want)
 	}
 }
 #+end_src
@@ -450,6 +701,7 @@ func Diff(c tree.Change) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
 	c.AcceptChange(e)
+	e.writeTemplates()
 	return b.Bytes(), e.err
 }
 

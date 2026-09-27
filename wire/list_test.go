@@ -90,7 +90,7 @@ func TestListNestsOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","","</li>"],"k":{"0":{"0":{"s":["<b>","</b>"],"0":"a"},"1":{"s":["<i>","</i>"],"k":{"0":{"0":"x"},"1":{"0":"y"},"kc":2}}},"kc":1}}}`
+	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","","</li>"],"k":{"0":{"0":{"s":0,"0":"a"},"1":{"s":1,"k":{"0":{"0":"x"},"1":{"0":"y"},"kc":2}}},"kc":1}},"p":{"0":["<b>","</b>"],"1":["<i>","</i>"]}}`
 	if string(got) != want {
 		t.Errorf("Rendered gave %s, want %s", got, want)
 	}

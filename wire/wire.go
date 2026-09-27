@@ -18,22 +18,25 @@ func Rendered(t *tree.Tree) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
 	e.VisitTree(t)
+	e.writeTemplates()
 	return b.Bytes(), e.err
 }
 
 // encoder is the visitor writing JSON, keeping the first error.
 type encoder struct {
-	b   *bytes.Buffer
-	err error
+	b         *bytes.Buffer
+	err       error
+	rows      int           // the rows around the value being written
+	templates *rowTemplates // the statics written inside rows, for the "p" table
 }
 
-func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b} }
+func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b, templates: newRowTemplates()} }
 
 func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
 
 func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteString(`{"s":`)
-	e.raw(t.Statics)
+	e.statics(t.Statics)
 	if t.Root {
 		e.b.WriteString(`,"r":1`)
 	}
@@ -46,25 +49,35 @@ func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteByte('}')
 }
 
-// raw encodes v with encoding/json's HTML escaping off, so markup keeps
-// its bytes.
+// raw writes v as JSON, keeping the first error.
 func (e *encoder) raw(v any) {
 	if e.err != nil {
 		return
 	}
-	enc := json.NewEncoder(e.b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	text, err := rawJSON(v)
+	if err != nil {
 		e.err = err
 		return
 	}
-	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
+	e.b.Write(text)
+}
+
+// rawJSON encodes v with encoding/json's HTML escaping off, so markup keeps
+// its bytes.
+func rawJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // VisitList writes a list as the client's keyed comprehension, by position.
 func (e *encoder) VisitList(l *tree.List) {
 	e.b.WriteString(`{"s":`)
-	e.raw(l.Statics)
+	e.statics(l.Statics)
 	e.b.WriteString(`,"k":`)
 	indexes := make([]int, len(l.Rows))
 	for i := range indexes {
@@ -94,6 +107,8 @@ func (e *encoder) keyed(indexes []int, moved bool, count int, write func(i int))
 
 // row writes a row's dynamics by index, without the list's statics.
 func (e *encoder) row(t *tree.Tree) {
+	e.rows++
+	defer func() { e.rows-- }()
 	e.b.WriteByte('{')
 	for i, d := range t.Dyns {
 		if i > 0 {
@@ -113,6 +128,7 @@ func Diff(c tree.Change) ([]byte, error) {
 	var b bytes.Buffer
 	e := newEncoder(&b)
 	c.AcceptChange(e)
+	e.writeTemplates()
 	return b.Bytes(), e.err
 }
 
