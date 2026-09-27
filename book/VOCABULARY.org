@@ -44,6 +44,9 @@ definition links to its own entry.
 - <<term-dispatch-target>> dispatch target :: the
   [[term-nested-component][nested component]] an id names, which the generated
   =DispatchTarget= method returns for the walk.
+- <<term-row-id>> row id :: the id of a component called in a row of a loop:
+  the name of the loop's collection and the row's key in brackets, =Items[3]=,
+  which the generated =DispatchTarget= resolves by running the loop again.
 - <<term-inlined-entry>> inlined entry :: an entry of a page's
   [[term-dispatch-table][dispatch table]] for a nested component's handler,
   under the full [[term-event-name][event name]], written when livegen can

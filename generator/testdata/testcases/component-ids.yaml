@@ -555,32 +555,68 @@
   template: |-
     templ page(lv live.Ctx, b *B) {
     	for i := range b.Items {
-    		<div>@cell(lv, &b.Items[i])</div>
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
     	}
     }
   events: |-
-
+    Items[0]/C:Inc, Items[1]/C:Inc
   routes: |-
     Items.0, Items.1
   rejects: |-
 
   skip: |-
-    livegen7
+
 - name: |-
     a for inside a for
   template: |-
     templ page(lv live.Ctx, b *B) {
     	for i := range b.Grid {
-    		for j := range b.Grid[i] {
-    			<div>@cell(lv, &b.Grid[i][j])</div>
-    		}
+    		<div key={ i }>
+    			for j := range b.Grid[i] {
+    				<b key={ j }>@cell(lv, &b.Grid[i][j])</b>
+    			}
+    		</div>
     	}
     }
   events: |-
-
+    Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc
   routes: |-
     Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1
   rejects: |-
 
   skip: |-
-    livegen7
+
+- name: |-
+    a guard before the row
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	for i := range b.Items {
+    		{{ if i == 0 { continue } }}
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[1]/C:Inc
+  routes: |-
+    Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a stale row
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	for i := range b.Items {
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
+    	}
+    	<button phx-click="Items[9]/C:Inc">stale</button>
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc
+  routes: |-
+    Items.0, Items.1, none
+  rejects: |-
+
+  skip: |-
+

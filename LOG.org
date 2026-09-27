@@ -241,3 +241,4 @@
 - I created templsrc package for accessing info about live templates.
 - Moved the field path walk logic and the line directive helpers to gosrc.
 - Transform to check keys for duplication (instead of doing that at render time).
+- Support components in loops (row's key is added to the component's id).

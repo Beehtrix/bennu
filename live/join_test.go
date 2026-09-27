@@ -651,7 +651,7 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 }
 
 // pingBoard is a page state with two nested components, and the
-// DispatchTarget method livegen would write for it.
+// DispatchTarget method livegen would write for it, with an empty loop.
 type pingBoard struct{ Left, Right pinger }
 
 func (b *pingBoard) DispatchTarget(id string) (any, bool) {
@@ -660,6 +660,9 @@ func (b *pingBoard) DispatchTarget(id string) (any, bool) {
 		return &b.Left, true
 	case "Right":
 		return &b.Right, true
+	}
+	if component.RowKeys(id, "Rows") != nil {
+		return nil, true
 	}
 	return nil, false
 }
@@ -724,6 +727,35 @@ func TestAnIDNamingNoComponentCrashes(t *testing.T) {
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
 		t.Fatalf("an id naming no component answered %s, want phx_error", got)
+	}
+}
+
+// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]/pinger:Ping= gets
+// =phx_reply= and runs no handler, since the row left the collection.
+func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]/pinger:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("an event for a row that is gone answered %s, want phx_reply", got)
+	}
+	select {
+	case got := <-ran:
+		t.Fatalf("a handler ran under id %q for a row that is gone", got)
+	default:
 	}
 }
 

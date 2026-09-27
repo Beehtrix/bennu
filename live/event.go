@@ -4,6 +4,7 @@ package live
 
 import (
 	"fmt"
+	"log/slog"
 	"reflect"
 	"runtime"
 
@@ -113,6 +114,10 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 		next, err := target(state, id, e.Method)
 		if err != nil {
 			return err
+		}
+		if next == nil {
+			slog.Debug("live: an event for a row that is gone", "event", e.Method.String())
+			return nil
 		}
 		state, lv = next, lv.WithID(id)
 	}

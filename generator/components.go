@@ -5,11 +5,13 @@ package generator
 import (
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 
 // parseComponentCallArgs splits a component call's arguments: lv,
@@ -50,7 +52,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		return nil
 	}
 	if mp.row {
-		return fmt.Errorf("@%s: a component call in a loop is not supported yet", expr)
+		return mp.consumeRowCall(n, call, expr)
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -79,6 +81,102 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
+	return nil
+}
+
+// consumeRowCall opens a row call's slot under the row id the sugar wrote.
+func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call gosrc.Call, expr string) error {
+	lvArg, state, _, ok := parseComponentCallArgs(call)
+	if !ok {
+		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
+	}
+	if lvArg == mp.lv {
+		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
+	}
+	_, written, err := componentID(lvArg, mp.lv)
+	if err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	name, keys, ok := rowIDOf(written)
+	if !ok {
+		return fmt.Errorf("@%s: a component call in a row gets its id from the row's key, so write %s alone", expr, mp.lv)
+	}
+	if err := mp.checkRowCall(state); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if !slices.Equal(keys, mp.keyVars()) {
+		panic(fmt.Sprintf("livegen: @%s: the row id holds the keys %v, and the loops around the call %v", expr, keys, mp.keyVars()))
+	}
+	open := strings.IndexByte(expr, '(')
+	at := n.Expression.Range.From
+	at.Col += uint32(open + 1)
+	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
+	mp.openSlot(newRowComponentSlot(call.Fun, name, slices.Clone(mp.loops), state, len(n.Children) > 0, newExcerpt(argText, at)))
+	return nil
+}
+
+// rowIDOf reads the name and the key variables out of a live.RowID call.
+func rowIDOf(expr string) (string, []string, bool) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
+		return "", nil, false
+	}
+	name, err := gosrc.ParseStringLiteral(call.Args[0])
+	if err != nil {
+		return "", nil, false
+	}
+	return name, call.Args[1:], true
+}
+
+// keyVars lists the key variables of the loops around the parsed nodes.
+func (mp *markupParser) keyVars() []string {
+	keys := make([]string, len(mp.loops))
+	for i, l := range mp.loops {
+		keys[i] = l.key
+	}
+	return keys
+}
+
+// isLoopVar reports whether a name is a variable of an enclosing loop.
+func (mp *markupParser) isLoopVar(name string) bool {
+	for _, l := range mp.loops {
+		if slices.Contains(l.vars, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkRowCall rejects a row call the dispatch walk could not replay.
+func (mp *markupParser) checkRowCall(state string) error {
+	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
+		return err
+	}
+	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
+		return err
+	}
+	if p, err := gosrc.ParsePrimary(state); err != nil || (p.Name != mp.state && !mp.isLoopVar(p.Name)) {
+		return fmt.Errorf("the state argument must start at the state parameter %s or at a loop variable", mp.state)
+	}
+	var seen []string
+	for _, l := range mp.loops {
+		if p, err := gosrc.ParsePrimary(l.rangeOf); err != nil || (p.Name != mp.state && !slices.Contains(seen, p.Name)) {
+			return fmt.Errorf("for %s: the range does not start at the state parameter %s, so an event could not find the row again", l.header.text, mp.state)
+		}
+		if l.keyExpr == "" {
+			return fmt.Errorf("for %s: a component call in a row must follow the element with the key", l.header.text)
+		}
+		for _, name := range slices.Concat(mp.outside, mp.locals) {
+			used, err := gosrc.UsesIdent(l.keyExpr, name)
+			if err != nil {
+				return err
+			}
+			if used {
+				return fmt.Errorf("for %s: the key uses %s, which the dispatch walk cannot see, so write the key from the loop variables and the state", l.header.text, name)
+			}
+		}
+		seen = append(seen, l.vars...)
+	}
 	return nil
 }
 

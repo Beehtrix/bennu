@@ -5,6 +5,7 @@ package transform
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
@@ -130,4 +131,9 @@ func takeKey(f *parser.ForExpression) (*parser.Element, parser.Expression, error
 // goCode returns a code node with the text, on a line of its own.
 func goCode(text string, at parser.Range) *parser.GoCode {
 	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}, TrailingSpace: parser.SpaceVertical}
+}
+
+// KeyExpr reads the key expression out of keyVar's value block.
+func KeyExpr(code, keyVar string) (string, bool) {
+	return strings.CutPrefix(code, keyVar+" := ")
 }

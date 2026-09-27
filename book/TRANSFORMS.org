@@ -446,6 +446,8 @@ when the transform needs a method's parameters, and the transformed template.
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
 | a call of a template in another file gets the field's id |                                                           | ~templ p(lv live.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv live.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }~                        |
 | a call with lv alone is the method                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
+| a call in a loop gets a row id | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
+| a second loop over the collection | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
 | a call without arguments is the method            |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
 | an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv live.Ctx, by int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
@@ -456,7 +458,9 @@ when the transform needs a method's parameters, and the transformed template.
 The transform walks the file. The override for a template reads that
 template's =lv= and parameters, the override for an element rewrites the
 element's handler attributes, and the override for a component call gives a
-live call its id.
+live call its id. The override for a loop keeps the loops around the walked
+node, since a call inside a =for= gets a row id from the keys of those loops
+(see [[file:GENERATION.org::#loops-components][Components in loops]]).
 
 #+begin_src go :tangle transform/sugar.go :exports none
 package transform
@@ -480,11 +484,18 @@ import (
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
+		var loops []*parser.ForExpression
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
 			current = walkedTemplate(n)
 			return walkTemplate(n)
+		}
+		walkFor := v.ForExpression
+		v.ForExpression = func(n *parser.ForExpression) error {
+			loops = append(loops, n)
+			defer func() { loops = loops[:len(loops)-1] }()
+			return walkFor(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
@@ -497,7 +508,11 @@ func Sugar() Transform {
 		}
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
-			if current.lv != "" {
+			switch {
+			case current.lv == "":
+			case len(loops) > 0:
+				n.Expression.Value = desugarRowID(n.Expression.Value, current, loops)
+			default:
 				n.Expression.Value = desugarWithID(n.Expression.Value, current)
 			}
 			return walkCall(n)
@@ -526,11 +541,28 @@ func (t liveTemplate) generateUniqueID(callee, arg string) string {
 			id = p.Rest[1:]
 		}
 	}
+	return t.unique(id)
+}
+
+// unique counts an id's uses in the template, marking a repeat with its count.
+func (t liveTemplate) unique(id string) string {
 	t.ids[id]++
 	if n := t.ids[id]; n > 1 {
 		return id + "~" + strconv.Itoa(n)
 	}
 	return id
+}
+
+// rowName returns the row id's name, the loop's collection, counted like an id.
+func (t liveTemplate) rowName(f *parser.ForExpression) string {
+	name := f.Expression.Value
+	if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil {
+		name = loop.Range
+		if p, err := gosrc.ParsePrimary(loop.Range); err == nil && len(t.params) > 1 && p.Name == t.params[1].Name && strings.HasPrefix(p.Rest, ".") {
+			name = p.Rest[1:]
+		}
+	}
+	return t.unique(name)
 }
 
 // usesTemplateParam reports whether a selector without & starts at a template parameter.
@@ -690,6 +722,7 @@ package transform
 //go:generate qudy -runtime -o sugar_qudy_gen.go sugar_qudy.go
 
 import (
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 )
@@ -752,6 +785,21 @@ written with =WithID=, a literal or an expression. =generateUniqueID=
 reads the state argument through =gosrc.ParsePrimary=, and counts the ids of
 the template, so a repeated id gets its count.
 
+A call with =lv= alone inside a =for= gets a row id instead, from
+=desugarRowID=: the name of the outermost loop's collection, =Items= for
+=range b.Items=, counted like a derived id, so the rows of a second loop
+over the same collection get the name =Items~2=, and the key variable of
+every loop around the call, which the keys transform declares. The template
+then reads
+=@counter(lv.WithID(live.RowID("Items", _key6_6)), &it.Counter)=, and
+=live.RowID= builds =Items[3]= at render, so both renders give the row's
+component the same id, and livegen reads the same call. livegen replays the
+loops
+for the dispatch walk, in
+[[file:GENERATION.org::#loops-components][Components in loops]]. A loop
+whose range does not start at the state gets the range's text as its name,
+and livegen rejects a call inside it.
+
 #+name: sugar-rules
 #+begin_src go :tangle transform/sugar.go
 // isHandlerKey reports whether an attribute with this key holds a handler.
@@ -790,6 +838,23 @@ func desugarWithID(expr string, t liveTemplate) string {
 	})
 }
 
+// desugarRowID gives a live call in a row its id: the loop's name and the keys of the loops around it.
+func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
+	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
+		if first != t.lv {
+			return desugarExplicitID(first, t.lv)
+		}
+		name := t.rowName(loops[0])
+		keys := make([]string, len(loops))
+		for i, f := range loops {
+			keys[i] = KeyVar(f)
+		}
+		return qudyCapture(func() {
+			//`~{t.lv}.WithID(~{templsrc.LivePkgName}.RowID(~"name, ~@keys))\
+		})
+	})
+}
+
 // desugarExplicitID puts # in front of an lv.WithID call's id, literal or not.
 func desugarExplicitID(expr, lv string) string {
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, arg string) string {
@@ -823,6 +888,18 @@ import (
 	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/transform"
 )
+#+end_src
+
+#+name: sugar-a-second-loop-over-the-collection-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	for _, it := range b.Items {
+		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+	}
+	for _, it := range b.Items {
+		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items~2", _key6_5)), it)</li>
+	}
+}
 #+end_src
 
 #+name: TestSugar
@@ -928,9 +1005,9 @@ func TestSugarCompiles(t *testing.T) {
 :CUSTOM_ID: transform-keys
 :END:
 
-A =for= in a live template names its rows: =key={ expr }= on one of the
-body's top-level elements, unique across the collection, as the item's id,
-see [[file:GENERATION.org::#loops][Loops]]. Both renders need the key. The
+A =for= in a live template gives its rows a key: =key={ expr }= on one of
+the body's top-level elements, unique across the collection, such as the
+item's id, see [[file:GENERATION.org::#loops][Loops]]. Both renders need the key. The
 tree render adds each row under it, so the differ can tell a moved row from
 a changed one, and the dead render checks that no two rows share one, so a
 repeated key fails the page rather than the join. The keys transform rewrites
@@ -952,6 +1029,7 @@ package transform
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
@@ -1081,21 +1159,48 @@ func takeKey(f *parser.ForExpression) (*parser.Element, parser.Expression, error
 func goCode(text string, at parser.Range) *parser.GoCode {
 	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}, TrailingSpace: parser.SpaceVertical}
 }
+
+// KeyExpr reads the key expression out of keyVar's value block.
+func KeyExpr(code, keyVar string) (string, bool) {
+	return strings.CutPrefix(code, keyVar+" := ")
+}
 #+end_src
 
+livegen replays a loop with component calls in =DispatchTarget=, and compares
+each element's key with the event's segment, so it needs the key expression
+as written. =KeyExpr= reads it back out of the value block.
+
 The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
-imports already.
+imports already, and =live.RowID= builds a row id from a loop's name and the
+keys of the loops around a call, each escaped by =component.KeySegment=.
 
 #+begin_src go :tangle live/keys.go :exports none
 package live
 
-import "github.com/bilus/live-templ/tree"
+import (
+	"strings"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/tree"
+)
 #+end_src
 
 #+name: live-keys
 #+begin_src go :tangle live/keys.go
 // NewKeys creates the set of keys a dead render checks a loop against.
 func NewKeys() *tree.Keys { return tree.NewKeys() }
+#+end_src
+
+#+begin_src go :tangle live/keys.go
+// RowID joins the loop's name and the escaped keys into a row id.
+func RowID(name string, keys ...any) string {
+	var b strings.Builder
+	b.WriteString(name)
+	for _, key := range keys {
+		b.WriteString("[" + component.KeySegment(key) + "]")
+	}
+	return b.String()
+}
 #+end_src
 
 Each test case of =TestKeys= gives a template and its transformed version. The

@@ -7,6 +7,7 @@ package transform
 //go:generate qudy -runtime -o sugar_qudy_gen.go sugar_qudy.go
 
 import (
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 )
@@ -30,6 +31,23 @@ func desugarWithID(expr string, t liveTemplate) string {
 		id := t.generateUniqueID(call.Fun, call.Args[1])
 		return qudyCapture(func() {
 			//`~{t.lv}.WithID(~"id)\
+		})
+	})
+}
+
+// desugarRowID gives a live call in a row its id: the loop's name and the keys of the loops around it.
+func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
+	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
+		if first != t.lv {
+			return desugarExplicitID(first, t.lv)
+		}
+		name := t.rowName(loops[0])
+		keys := make([]string, len(loops))
+		for i, f := range loops {
+			keys[i] = KeyVar(f)
+		}
+		return qudyCapture(func() {
+			//`~{t.lv}.WithID(~{templsrc.LivePkgName}.RowID(~"name, ~@keys))\
 		})
 	})
 }

@@ -56,7 +56,9 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row     bool
+	row bool
+	// loops holds the loops around the parsed nodes, the outermost first.
+	loops   []loopScope
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -198,6 +200,9 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		return nil // the dead render's own code, see the keys transform
 	}
 	if mp.row {
+		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+			mp.loops[len(mp.loops)-1].keyExpr = expr
+		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
@@ -416,8 +421,10 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 		}
 	}
 	nodes := withoutEdgeWhitespace(n.Children)
+	key := transform.KeyVar(n)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
-	row.locals = append(slices.Clone(mp.locals), f.Vars...)
+	row.locals = slices.Clone(mp.locals)
+	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key))
 	row.row = true
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
@@ -427,7 +434,6 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if err != nil {
 		return err
 	}
-	key := transform.KeyVar(n)
 	if !slices.Contains(row.locals, key) {
 		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
 	}
@@ -466,6 +472,7 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 		case *parser.Element:
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
+			inner.loops = mp.loops
 			inner.row = true
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err

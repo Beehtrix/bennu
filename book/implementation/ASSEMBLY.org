@@ -104,6 +104,22 @@
 <<TestNewIDRejects>>
 #+end_src
 
+#+begin_src go :tangle component/row.go :noweb yes :exports none
+<<component-row-imports>>
+
+<<component-row>>
+#+end_src
+
+#+begin_src go :tangle component/row_test.go :noweb yes :exports none
+<<component-row-test-imports>>
+
+<<TestKeySegment>>
+
+<<TestRowKeys>>
+
+<<TestMatchKey>>
+#+end_src
+
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
 <<hello-templ>>
 #+end_src
@@ -377,6 +393,8 @@ import (
 <<TestEventReachesANestedComponent>>
 
 <<TestAnIDNamingNoComponentCrashes>>
+
+<<TestAnEventForARowThatIsGoneIsANoOp>>
 
 <<TestEventRunsTheHandler>>
 

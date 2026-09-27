@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/tree"
@@ -110,8 +111,15 @@ func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	if templName.MatchString(body) && !slices.Contains(paths, templPath) {
 		paths = append(paths, templPath)
 	}
+	componentPkgPath := reflect.TypeOf(component.ID{}).PkgPath()
+	if componentName.MatchString(body) && !slices.Contains(paths, componentPkgPath) {
+		paths = append(paths, componentPkgPath)
+	}
 	return paths, nil
 }
+
+// componentName matches a use of the component package's name.
+var componentName = regexp.MustCompile(`\bcomponent\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -307,13 +315,14 @@ func (c targetCase) label() string {
 	return strconv.Quote(c.name)
 }
 
-// targetCases lists a state type's DispatchTarget cases from each template on the type.
-func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
+// targetCases lists a state type's literal and row DispatchTarget cases from its templates.
+func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, []rowCase, error) {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []targetCase
+	var rows []rowCase
 	for _, t := range group {
 		calls := componentSlots(t.slots)
 		if len(calls) == 0 {
@@ -321,34 +330,46 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		}
 		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
+			return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
-		names := make([]string, len(calls))
-		for i, c := range calls {
-			if names[i], err = targetName(c); err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.Name, err)
+		var names []string
+		for _, c := range calls {
+			if c.rowName != "" {
+				row, err := g.rowCase(t.Name, c, state, owner)
+				if err != nil {
+					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
+				}
+				if rows, err = addRowCase(rows, row); err != nil {
+					return nil, nil, err
+				}
+				continue
 			}
-			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, names[i])
+			name, err := targetName(c)
+			if err != nil {
+				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-		}
-		for i, c := range calls {
+			if slices.Contains(names, name) {
+				return nil, nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
+			}
+			names = append(names, name)
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.Name, err)
+				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-			name := names[i]
 			if c.key != "" {
 				if name, err = renameState(name, state.Name, owner); err != nil {
-					return nil, fmt.Errorf("template %s: %w", t.Name, err)
+					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 				}
 			}
 			if list, err = addCase(list, newTargetCase(t.Name, name, c.key != "", nested)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return list, nil
+	if err := checkRowShapedIDs(list, rows); err != nil {
+		return nil, nil, err
+	}
+	return list, rows, nil
 }
 
 // addCase adds a case, skips a copy, and rejects another state for its name.
@@ -361,4 +382,88 @@ func addCase(list []targetCase, c targetCase) ([]targetCase, error) {
 		return nil, fmt.Errorf("template %s: the id %s names another state in %s", c.template, c.name, list[i].template)
 	}
 	return list, nil
+}
+
+// rowCase is one template's DispatchTarget block for a component call in a row.
+type rowCase struct {
+	template string
+	name     string    // the row id's name: Items
+	loops    []rowLoop // the loops to replay, the outermost first
+	state    string    // the call's state argument, over the receiver: &it.Counter
+}
+
+func newRowCase(template, name string, loops []rowLoop, state string) rowCase {
+	return rowCase{template: template, name: name, loops: loops, state: state}
+}
+
+// sameReplay reports whether two row cases replay the same loops to the same state.
+func (c rowCase) sameReplay(o rowCase) bool {
+	return c.state == o.state && slices.Equal(c.loops, o.loops)
+}
+
+// rowLoop is one loop of a row case, replayed as written over the receiver.
+type rowLoop struct {
+	lhs     string // the header before the range expression, as written: _, it := range
+	rangeOf string
+	keyExpr string
+	nilVar  string // the element to skip when nil, for a visible pointer type
+}
+
+func newRowLoop(lhs, rangeOf, keyExpr, nilVar string) rowLoop {
+	return rowLoop{lhs: lhs, rangeOf: rangeOf, keyExpr: keyExpr, nilVar: nilVar}
+}
+
+// header returns the loop's header as the replay writes it.
+func (l rowLoop) header() string { return l.lhs + l.rangeOf }
+
+// rowCase builds a row call's case with owner as the receiver's name.
+func (g *liveGenerator) rowCase(template string, c componentSlot, state gosrc.Param, owner string) (rowCase, error) {
+	loops := make([]rowLoop, len(c.loops))
+	for i, l := range c.loops {
+		if owner != state.Name && slices.Contains(l.vars, owner) {
+			return rowCase{}, fmt.Errorf("for %s: the loop variable %s is the name of another template's state parameter, which the shared DispatchTarget uses", l.header.text, owner)
+		}
+		rangeOf, err := renameState(l.rangeOf, state.Name, owner)
+		if err != nil {
+			return rowCase{}, err
+		}
+		keyExpr, err := renameState(l.keyExpr, state.Name, owner)
+		if err != nil {
+			return rowCase{}, err
+		}
+		nilVar := ""
+		if typ, ok := fieldTypeOf(g.pkg, state, l.rangeOf); ok && l.value != "" && pointerElements(typ.Text) {
+			nilVar = l.value
+		}
+		loops[i] = newRowLoop(strings.TrimSuffix(l.header.text, l.rangeOf), rangeOf, keyExpr, nilVar)
+	}
+	nested, err := renameState(c.state, state.Name, owner)
+	if err != nil {
+		return rowCase{}, err
+	}
+	return newRowCase(template, c.rowName, loops, nested), nil
+}
+
+// addRowCase adds a row case, skips a copy, and rejects another replay.
+func addRowCase(list []rowCase, c rowCase) ([]rowCase, error) {
+	i := slices.IndexFunc(list, func(o rowCase) bool { return o.name == c.name })
+	if i < 0 {
+		return append(list, c), nil
+	}
+	if !list[i].sameReplay(c) {
+		return nil, fmt.Errorf("template %s: the row id %s replays another loop in %s", c.template, c.name, list[i].template)
+	}
+	return list, nil
+}
+
+// checkRowShapedIDs rejects a literal id the walk would read as a row.
+func checkRowShapedIDs(cases []targetCase, rows []rowCase) error {
+	for _, c := range cases {
+		for _, r := range rows {
+			if !c.key && component.RowKeys(c.name, r.name) != nil {
+				return fmt.Errorf("template %s: the id %s reads as a row of the loop %s, so give the call an id with WithID", c.template, c.name, r.name)
+			}
+		}
+	}
+	return nil
 }

@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a plain key
+  key: |-
+    user
+  expected: |-
+    user
+- description: |-
+    a slash
+  key: |-
+    a/b
+  expected: |-
+    a%2Fb
+- description: |-
+    a colon
+  key: |-
+    a:b
+  expected: |-
+    a%3Ab
+- description: |-
+    a percent sign
+  key: |-
+    50%
+  expected: |-
+    50%25
+- description: |-
+    brackets
+  key: |-
+    x[1]
+  expected: |-
+    x%5B1%5D

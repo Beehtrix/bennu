@@ -11,7 +11,6 @@ const row = (page, list, title) => page.locator(`${list} li`, { hasText: title }
 
 // A component per row: a click counts on its own row only.
 test('rows: each row\'s counter counts its own clicks', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(0).locator('.inc').click();
@@ -22,7 +21,6 @@ test('rows: each row\'s counter counts its own clicks', async ({ page }) => {
 // The row's id comes from its key, so a click after a reverse still reaches
 // the same item.
 test('rows: a click after a reverse reaches the same item', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#reverse');
@@ -35,7 +33,6 @@ test('rows: a click after a reverse reaches the same item', async ({ page }) => 
 
 // An event naming a row that is gone is a no-op, and the session lives on.
 test('rows: a stale event is a no-op', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#stale');
@@ -47,7 +44,6 @@ test('rows: a stale event is a no-op', async ({ page }) => {
 
 // A guard hides rows, and the visible rows keep routing.
 test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#filter');
@@ -60,7 +56,6 @@ test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
 
 // A guard hides the item whose key would panic, and the other rows route.
 test('rows: a panicking key behind a guard does not break routing', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await expect(page.locator('#owned li')).toHaveCount(2);
@@ -72,7 +67,6 @@ test('rows: a panicking key behind a guard does not break routing', async ({ pag
 // Two loops over one collection give their rows distinct ids, and a click in
 // one loop changes the shared item in both.
 test('rows: two loops over one collection route separately', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   const first = page.locator('#first li').nth(0).locator('.inc');
@@ -86,7 +80,6 @@ test('rows: two loops over one collection route separately', async ({ page }) =>
 
 // A loop inside a nested component prefixes its rows with the component's id.
 test('rows: a loop inside a nested component routes', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   const inc = page.locator('#panel li').nth(0).locator('.inc');
@@ -98,7 +91,6 @@ test('rows: a loop inside a nested component routes', async ({ page }) => {
 
 // A loop over a method's result, a collection computed from the state, routes.
 test('rows: a loop over a computed collection routes', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await expect(page.locator('#visible li')).toHaveCount(2);
@@ -109,7 +101,6 @@ test('rows: a loop over a computed collection routes', async ({ page }) => {
 
 // A plain templ call renders beside a live component in the same row.
 test('rows: a plain call renders beside a component', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   expect(await page.locator('#first .badge').allTextContents()).toEqual(['1', '2', '3']);

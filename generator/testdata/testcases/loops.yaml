@@ -98,6 +98,39 @@
     		_key5_5 := s
     		root_qd4 := tree.NewRoot(
 - name: |-
+    a component in a row
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)
+- name: |-
+    a row's DispatchTarget replays the loop
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    for _, it := range b.Items {
+    			if it == nil {
+    				continue
+    			}
+    			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+    				continue
+    			}
+    			return it, true
+- name: |-
     a handler takes a loop variable's value
   state: |-
     type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}

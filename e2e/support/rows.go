@@ -4,27 +4,32 @@ package main
 
 import (
 	"context"
+	"slices"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-// item is an item of the rows page: its id, title, owner and click count.
+// item is an item of the rows page, with a counter of its own.
 type item struct {
-	ID     int
-	Title  string
-	Hidden bool
-	Owner  *owner
-	N      int
+	ID      int
+	Title   string
+	Hidden  bool
+	Owner   *owner
+	Counter counter
 }
 
 // owner names who owns an item.
 type owner struct{ Name string }
 
-// rows is the page state of /rows: the items, the limit of #first-n and the filter.
+// panel is the state of the nested component #panel, with items of its own.
+type panel struct{ Items []*item }
+
+// rows is the page state of /rows.
 type rows struct {
 	Items  []*item
+	Panel  panel
 	Limit  int
 	Filter bool
 }
@@ -36,12 +41,37 @@ func mountRows(live.Ctx) (*rows, error) {
 			{ID: 2, Title: "b", Hidden: true},
 			{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
 		},
+		Panel: panel{Items: []*item{{ID: 1, Title: "p"}}},
 		Limit: 1,
 	}, nil
 }
 
+// Visible returns the items that are not hidden.
+func (r *rows) Visible() []*item {
+	var visible []*item
+	for _, it := range r.Items {
+		if !it.Hidden {
+			visible = append(visible, it)
+		}
+	}
+	return visible
+}
+
 // MoreLimit shows one more row in #first-n.
 func (r *rows) MoreLimit(lv live.Ctx) { r.Limit++ }
+
+// Reverse reverses the items.
+func (r *rows) Reverse(lv live.Ctx) { slices.Reverse(r.Items) }
+
+// RemoveLast drops the last item.
+func (r *rows) RemoveLast(lv live.Ctx) {
+	if len(r.Items) > 0 {
+		r.Items = r.Items[:len(r.Items)-1]
+	}
+}
+
+// ToggleFilter hides or shows the hidden items in #first.
+func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
 
 func rowsComponent(lv live.Ctx, r *rows) live.Component {
 	return component.Must(component.New(

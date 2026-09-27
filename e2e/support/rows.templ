@@ -2,16 +2,64 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
 
 templ rowsPage(lv live.Ctx, r *rows) {
 	<div id="rows">
+		<ul id="first">
+			for _, it := range r.Items {
+				{{ if r.Filter && it.Hidden { continue } }}
+				<li key={ it.ID }><span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)</li>
+			}
+		</ul>
+		<ul id="second">
+			for _, it := range r.Items {
+				<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
+		<ul id="owned">
+			for _, it := range r.Items {
+				{{ if it.Owner == nil { continue } }}
+				<li key={ it.Owner.Name }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
+		<ul id="visible">
+			for _, it := range r.Visible() {
+				<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
 		<ul id="first-n">
 			for i, it := range r.Items {
 				{{ if i >= r.Limit { break } }}
 				<li key={ it.ID }>{ it.Title }</li>
 			}
 		</ul>
+		@rowsPanel(lv, &r.Panel)
 		<button id="limit" phx-click={ r.MoreLimit }>more</button>
+		<button id="reverse" phx-click={ r.Reverse }>reverse</button>
+		<button id="remove-last" phx-click={ r.RemoveLast }>remove last</button>
+		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
+		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
 	</div>
+}
+
+templ rowsPanel(lv live.Ctx, p *panel) {
+	<ul id="panel">
+		for _, it := range p.Items {
+			<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+		}
+	</ul>
+}
+
+templ rowCounter(lv live.Ctx, c *counter) {
+	<span class="count">{ c.Count }</span>
+	<button class="inc" phx-click={ c.Inc }>+</button>
+}
+
+templ badge(n int) {
+	<span class="badge">{ strconv.Itoa(n) }</span>
 }

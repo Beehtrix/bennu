@@ -155,6 +155,12 @@
     	}
     </ul>
 - name: |-
+    a component in a row
+  body: |-
+    for i := range s.Cells {
+    	<div key={ i }>@cell(lv, &s.Cells[i])</div>
+    }
+- name: |-
     a loop of inline elements before text
   body: |-
     for _, n := range s.Names {

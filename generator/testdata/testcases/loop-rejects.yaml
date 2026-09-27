@@ -1,18 +1,86 @@
 # Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 - name: |-
-    a component call in a loop
+    a call with an id in a row
   state: |-
-    type B struct{ Items []*C }; type C struct{}
+    type B struct{ Items []*C }; type C struct{ ID int }
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> }
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv.WithID("x"), it)</div>
+    	}
+    }
+  rejects: |-
+    gets its id from the row's key
+- name: |-
+    the address of a copy of the element
+  state: |-
+    type B struct{ Items []C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv, &it)</div>
+    	}
+    }
+  rejects: |-
+    address of a copy of the element
+- name: |-
+    a call before the element with the key
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<b>@child(lv, it)</b>
+    		<i key={ it.ID }>x</i>
+    	}
+    }
+  rejects: |-
+    must follow the element with the key
+- name: |-
+    a key from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ k := it.ID }}
+    		<div key={ k }>@child(lv, it)</div>
+    	}
+    }
+  rejects: |-
+    the key uses k
+- name: |-
+    a loop over another parameter
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B, xs []*C) {
+    	for _, it := range xs {
     		<div key={ it.ID }>@child(lv, it)</div>
     	}
     }
   rejects: |-
-    not supported yet
+    does not start at the state parameter
+- name: |-
+    a state argument from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ c := it }}
+    		<div key={ it.ID }>@child(lv, c)</div>
+    	}
+    }
+  rejects: |-
+    c from a Go code block
 - name: |-
     a continue after the row's markup
   state: |-

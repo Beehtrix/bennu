@@ -80,7 +80,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 		}
 		for _, c := range componentSlots(t.slots) {
 			found, ok := in.templates.Lookup(c.callee)
-			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
+			if !ok || c.key != "" || c.rowName != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
 			state, err := found.State()

@@ -60,21 +60,49 @@ parameter of the template. A function call, =@cell(lv, pick(b))=, might return
 another value when it runs again for an event. livegen rejects all three.
 Write the path from the state in the call instead.
 
-** Every loop names its rows with a key
+** Every loop gives its rows a key
 
 templ repeats a =for= body as it is. livetempl needs to know which row is
 which between two renders, so every loop gives its rows a key: a =key={ expr }=
 attribute on one of the body's top-level elements, with a value unique
-across the whole collection, such as the item's id. livetempl reads the key
-and drops the attribute, so it never reaches the page, and it rejects a loop
-without a key. Two rows with one key fail the render. A row that moves then
-costs its old position on the wire and nothing else.
+across the whole collection, such as the item's id. Unique among the hidden
+rows too: an event for a component in a row visits every element, not only
+the rendered ones. livetempl reads the key and drops the attribute, so it
+never reaches the page, and it rejects a loop without a key. Two rows with
+one key fail the render. A row that moves then costs its old position on the
+wire and nothing else.
 
 A row whose body is one element keeps that element's DOM node through a
 move, with its inputs and its focus, since the client tracks the element by
 an id of its own. A row of several top-level elements, a =dt= and a =dd=,
 needs an =id= attribute on each element whose state matters, since the
 client matches such nodes by their DOM ids.
+
+** A component in a row gets its id from the key
+
+templ calls a component in a =for= body like any other call. livetempl gives
+the call an id built from the loop's collection and the row's key,
+=Items[3]=, so an event from the component finds its row again from the
+page's state: the dispatch walk runs the loop over the state and compares
+keys. Write =lv=
+alone in the call, since the id is the row's, and a second loop over the same
+collection gets the name =Items~2=. The call's state argument starts at the
+state or at a loop variable, =@counter(lv, &it.Counter)=, and the loop ranges
+over an expression that starts at the state: a field, or a method that
+returns the rows, but not another parameter, a code block's variable or
+=slices.Sorted(maps.Keys(b.M))=. The key, too, uses only the loop variables
+and the state, since a code block's variable is gone when the event arrives.
+A row that is gone by the time its click arrives is a no-op. Load the rows
+into a state field in =mount= or in a handler rather than ranging over a
+query: the range runs on every render and again for every event.
+
+** The address of a loop variable
+
+Since Go 1.22 each iteration of a =for= has a variable of its own, so for a
+slice of values =&it= is the address of a copy, and a handler of the
+component would change the copy. livetempl rejects =&it= where it can see
+that the elements are not pointers. Range over pointers, =[]*Item=, or pass
+the element by index, =&b.Items[i]=.
 
 ** break and continue after a row's markup
 

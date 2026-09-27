@@ -28,6 +28,7 @@ package live
 
 import (
 	"fmt"
+	"log/slog"
 	"reflect"
 	"runtime"
 
@@ -1002,7 +1003,10 @@ template, in [[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]].
 *** The dispatch target
 
 =DispatchTarget(id string) (any, bool)= returns the state that a segment names
-and true, or nil and false for any other segment.
+and true, or nil and false for any other segment. A row id whose row is gone
+gets nil and true: the segment is one of the method's own, but the element
+left the collection after the render (see
+[[file:implementation/STATE.org::#row-keys][A component in a row]]).
 
 The return type is =any= because the nested components of a page have different types.
 
@@ -1053,7 +1057,10 @@ own template, in [[file:GENERATION.org::#dispatch-table][The event dispatch tabl
 
 A state without =DispatchTarget= ends the walk with an error, and so does a
 segment without a case in the method. So does a component whose table lacks
-the method, or which does not have a table at all.
+the method, or which does not have a table at all. A row that is gone ends
+the walk without an error: a click can arrive after its row left the
+collection, so the event is a no-op, logged at debug level, and the session
+lives on.
 
 livegen writes the method, its cases, the table and its entries, so the error
 for a missing handler, below, tells the developer to run livegen.
@@ -1078,6 +1085,10 @@ func dispatchNested(lv Ctx, state any, e Event) error {
 		next, err := target(state, id, e.Method)
 		if err != nil {
 			return err
+		}
+		if next == nil {
+			slog.Debug("live: an event for a row that is gone", "event", e.Method.String())
+			return nil
 		}
 		state, lv = next, lv.WithID(id)
 	}
@@ -1130,8 +1141,11 @@ hand-written types, distinct from the e2e board.
 table is hand-written, as livegen would write it.
 
 =pingBoard= is a page state with two pingers, and its =DispatchTarget= method
-is hand-written, as livegen would write it. It does not have a table, so every
-event goes through the walk. =pingBoardPage= renders it as a fixed paragraph.
+is hand-written, as livegen would write it, with a loop named =Rows= that has
+no rows. It does not have a table, so every event goes through the walk.
+=pingBoardPage= renders it as a fixed paragraph.
+=TestAnEventForARowThatIsGoneIsANoOp= sends an event for a row of that loop,
+and checks the reply and that no handler ran.
 
 #+name: board-fixture
 #+caption: live/join_test.go
@@ -1150,7 +1164,7 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 }
 
 // pingBoard is a page state with two nested components, and the
-// DispatchTarget method livegen would write for it.
+// DispatchTarget method livegen would write for it, with an empty loop.
 type pingBoard struct{ Left, Right pinger }
 
 func (b *pingBoard) DispatchTarget(id string) (any, bool) {
@@ -1159,6 +1173,9 @@ func (b *pingBoard) DispatchTarget(id string) (any, bool) {
 		return &b.Left, true
 	case "Right":
 		return &b.Right, true
+	}
+	if component.RowKeys(id, "Rows") != nil {
+		return nil, true
 	}
 	return nil, false
 }
@@ -1231,6 +1248,39 @@ func TestAnIDNamingNoComponentCrashes(t *testing.T) {
 	}
 	if got := replyEvent(t, conn); got != `"phx_error"` {
 		t.Fatalf("an id naming no component answered %s, want phx_error", got)
+	}
+}
+#+end_src
+
+#+name: TestAnEventForARowThatIsGoneIsANoOp
+#+caption: live/join_test.go
+#+begin_src go :tangle no
+// TestAnEventForARowThatIsGoneIsANoOp checks that =Rows[9]/pinger:Ping= gets
+// =phx_reply= and runs no handler, since the row left the collection.
+func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Rows[9]/pinger:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("an event for a row that is gone answered %s, want phx_reply", got)
+	}
+	select {
+	case got := <-ran:
+		t.Fatalf("a handler ran under id %q for a row that is gone", got)
+	default:
 	}
 }
 #+end_src

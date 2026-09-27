@@ -56,7 +56,6 @@ test('grid: reversing the rows moves the inner lists intact', async ({ page }) =
 
 // A cell's component keeps its id through an outer reorder.
 test('grid: a click reaches a cell before and after a reorder', async ({ page }) => {
-  waits(4);
   await page.goto('/grid');
   await syncLV(page);
   await page.locator('#grid td').nth(1).locator('.inc').click();

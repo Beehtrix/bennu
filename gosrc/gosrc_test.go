@@ -309,15 +309,15 @@ func TestDeclaredNames(t *testing.T) {
 }
 
 func TestParseFor(t *testing.T) {
-	type testCase struct{ Description, Header, ExpectedVars, ExpectedRange string }
+	type testCase struct{ Description, Header, ExpectedVars, ExpectedValue, ExpectedRange string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			f, err := gosrc.ParseFor(c.Header)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Range != c.ExpectedRange {
-				t.Errorf("ParseFor(%s) = %q over %q, want %q over %q", c.Header, got, f.Range, c.ExpectedVars, c.ExpectedRange)
+			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Value != c.ExpectedValue || f.Range != c.ExpectedRange {
+				t.Errorf("ParseFor(%s) = %q, element %q, over %q, want %q, %q, %q", c.Header, got, f.Value, f.Range, c.ExpectedVars, c.ExpectedValue, c.ExpectedRange)
 			}
 		})
 	}

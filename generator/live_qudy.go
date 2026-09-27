@@ -163,8 +163,8 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 
 // generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
 func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
-	cases, err := g.targetCases(group)
-	if err != nil || len(cases) == 0 {
+	cases, rows, err := g.targetCases(group)
+	if err != nil || len(cases)+len(rows) == 0 {
 		return err
 	}
 	state, err := group[0].State()
@@ -173,14 +173,47 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	}
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
-	//`	switch id {
-	for _, c := range cases {
-		//`	case ~{c.label()}:
-		//`		return ~c.state, true
+	if len(cases) > 0 {
+		//`	switch id {
+		for _, c := range cases {
+			//`	case ~{c.label()}:
+			//`		return ~c.state, true
+		}
+		//`	}
 	}
-	//`	}
+	for _, r := range rows {
+		g.generateRowCase(r)
+	}
 	//`	return nil, false
 	//`}
 	//`
 	return nil
+}
+
+// generateRowCase writes the DispatchTarget block that replays a row case's loops.
+func (g *liveGenerator) generateRowCase(c rowCase) {
+	//`	if keys := component.RowKeys(id, ~"c.name); len(keys) == ~{len(c.loops)} {
+	g.generateRowLoops(c, 0)
+	//`		return nil, true
+	//`	}
+}
+
+// generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
+func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
+	if i == len(c.loops) {
+		//`		return ~c.state, true
+		return
+	}
+	l := c.loops[i]
+	//`		for ~{l.header()} {
+	if l.nilVar != "" {
+		//`			if ~l.nilVar == nil {
+		//`				continue
+		//`			}
+	}
+	//`			if !component.MatchKey(keys[~i], func() any { return ~l.keyExpr }) {
+	//`				continue
+	//`			}
+	g.generateRowLoops(c, i+1)
+	//`		}
 }

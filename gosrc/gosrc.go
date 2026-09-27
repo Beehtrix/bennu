@@ -593,12 +593,16 @@ func ParseFor(header string) (For, error) {
 	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
 	case *goast.RangeStmt:
 		add(s.Key, s.Value)
-		return newFor(vars, textOf(src, fset, s.X)), nil
+		value := ""
+		if id, ok := s.Value.(*goast.Ident); ok && id.Name != "_" {
+			value = id.Name
+		}
+		return newFor(vars, value, textOf(src, fset, s.X)), nil
 	case *goast.ForStmt:
 		if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
 			add(init.Lhs...)
 		}
-		return newFor(vars, ""), nil
+		return newFor(vars, "", ""), nil
 	}
 	return For{}, fmt.Errorf("for %s: not a loop", header)
 }
@@ -606,10 +610,13 @@ func ParseFor(header string) (For, error) {
 // For is a parsed for header: the loop's variables and the ranged expression.
 type For struct {
 	Vars  []string
+	Value string // the variable holding the element, or nothing
 	Range string // the ranged expression, or nothing for a three-clause loop
 }
 
-func newFor(vars []string, rangeOf string) For { return For{Vars: vars, Range: rangeOf} }
+func newFor(vars []string, value, rangeOf string) For {
+	return For{Vars: vars, Value: value, Range: rangeOf}
+}
 
 // HasBranch reports whether the statements leave or continue the loop around them.
 func HasBranch(stmts string) (bool, error) {

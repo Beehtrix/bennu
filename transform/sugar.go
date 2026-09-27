@@ -18,11 +18,18 @@ import (
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
+		var loops []*parser.ForExpression
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
 			current = walkedTemplate(n)
 			return walkTemplate(n)
+		}
+		walkFor := v.ForExpression
+		v.ForExpression = func(n *parser.ForExpression) error {
+			loops = append(loops, n)
+			defer func() { loops = loops[:len(loops)-1] }()
+			return walkFor(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
@@ -35,7 +42,11 @@ func Sugar() Transform {
 		}
 		walkCall := v.TemplElementExpression
 		v.TemplElementExpression = func(n *parser.TemplElementExpression) error {
-			if current.lv != "" {
+			switch {
+			case current.lv == "":
+			case len(loops) > 0:
+				n.Expression.Value = desugarRowID(n.Expression.Value, current, loops)
+			default:
 				n.Expression.Value = desugarWithID(n.Expression.Value, current)
 			}
 			return walkCall(n)
@@ -64,11 +75,28 @@ func (t liveTemplate) generateUniqueID(callee, arg string) string {
 			id = p.Rest[1:]
 		}
 	}
+	return t.unique(id)
+}
+
+// unique counts an id's uses in the template, marking a repeat with its count.
+func (t liveTemplate) unique(id string) string {
 	t.ids[id]++
 	if n := t.ids[id]; n > 1 {
 		return id + "~" + strconv.Itoa(n)
 	}
 	return id
+}
+
+// rowName returns the row id's name, the loop's collection, counted like an id.
+func (t liveTemplate) rowName(f *parser.ForExpression) string {
+	name := f.Expression.Value
+	if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil {
+		name = loop.Range
+		if p, err := gosrc.ParsePrimary(loop.Range); err == nil && len(t.params) > 1 && p.Name == t.params[1].Name && strings.HasPrefix(p.Rest, ".") {
+			name = p.Rest[1:]
+		}
+	}
+	return t.unique(name)
 }
 
 // usesTemplateParam reports whether a selector without & starts at a template parameter.

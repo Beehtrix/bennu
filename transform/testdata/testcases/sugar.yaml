@@ -209,6 +209,44 @@
   want: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }
 - name: |-
+    a call in a loop gets a row id
+  state: |-
+
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+    	}
+    }
+- name: |-
+    a second loop over the collection
+  state: |-
+
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, it)</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+    	}
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items~2", _key6_5)), it)</li>
+    	}
+    }
+- name: |-
     a call without arguments is the method
   state: |-
 

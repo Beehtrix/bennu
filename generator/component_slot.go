@@ -14,19 +14,31 @@ type componentSlot struct {
 	id       component.ID
 	key      string // an id from an expression, as Go source: "#" + b.Key
 	state    string
-	children bool // the call passes children
+	children bool        // the call passes children
+	rowName  string      // the row id's name for a call in a row: Items
+	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
 func newComponentSlot(callee string, id component.ID, key, state string, children bool, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 
-// componentSlots is the template's component calls, in tree order.
+// newRowComponentSlot returns the slot of a call in a row, under its row id.
+func newRowComponentSlot(callee, rowName string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, rowName: rowName, loops: loops, state: state, children: children}
+}
+
+// componentSlots lists the template's component calls in tree order, the rows' included.
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot
 	for _, s := range slots {
-		if c, ok := s.(componentSlot); ok {
-			calls = append(calls, c)
+		switch s := s.(type) {
+		case componentSlot:
+			calls = append(calls, s)
+		case loopSlot:
+			calls = append(calls, componentSlots(s.slots)...)
+		case rootSlot:
+			calls = append(calls, componentSlots(s.slots)...)
 		}
 	}
 	return calls

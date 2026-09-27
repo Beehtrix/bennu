@@ -1713,12 +1713,16 @@ func ParseFor(header string) (For, error) {
 	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
 	case *goast.RangeStmt:
 		add(s.Key, s.Value)
-		return newFor(vars, textOf(src, fset, s.X)), nil
+		value := ""
+		if id, ok := s.Value.(*goast.Ident); ok && id.Name != "_" {
+			value = id.Name
+		}
+		return newFor(vars, value, textOf(src, fset, s.X)), nil
 	case *goast.ForStmt:
 		if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
 			add(init.Lhs...)
 		}
-		return newFor(vars, ""), nil
+		return newFor(vars, "", ""), nil
 	}
 	return For{}, fmt.Errorf("for %s: not a loop", header)
 }
@@ -1726,39 +1730,43 @@ func ParseFor(header string) (For, error) {
 // For is a parsed for header: the loop's variables and the ranged expression.
 type For struct {
 	Vars  []string
+	Value string // the variable holding the element, or nothing
 	Range string // the ranged expression, or nothing for a three-clause loop
 }
 
-func newFor(vars []string, rangeOf string) For { return For{Vars: vars, Range: rangeOf} }
+func newFor(vars []string, value, rangeOf string) For {
+	return For{Vars: vars, Value: value, Range: rangeOf}
+}
 #+end_src
 
 Each test case of =TestParseFor= gives a header, its variables joined by a
-comma, and the ranged expression. Text that is not a loop fails.
+comma, the variable holding the element, and the ranged expression. Text that
+is not a loop fails.
 
 #+name: gosrc-parse-for-cases
 #+header: :tangle gosrc/testdata/testcases/parse-for.yaml
 #+caption: =TestParseFor=
-| description         | header                   | expectedVars | expectedRange |
-|---------------------+--------------------------+--------------+---------------|
-| a key and a value   | ~i, it := range b.Items~ | i, it        | ~b.Items~     |
-| a value alone       | ~_, it := range b.Items~ | it           | ~b.Items~     |
-| an index alone      | ~i := range b.Items~     | i            | ~b.Items~     |
-| a count             | ~i := range 3~           | i            | ~3~           |
-| no variable         | ~range b.Items~          |              | ~b.Items~     |
-| a three-clause loop | ~i := 0; i < 3; i++~     | i            |               |
+| description         | header                   | expectedVars | expectedValue | expectedRange |
+|---------------------+--------------------------+--------------+---------------+---------------|
+| a key and a value   | ~i, it := range b.Items~ | i, it        | it            | ~b.Items~     |
+| a value alone       | ~_, it := range b.Items~ | it           | it            | ~b.Items~     |
+| an index alone      | ~i := range b.Items~     | i            |               | ~b.Items~     |
+| a count             | ~i := range 3~           | i            |               | ~3~           |
+| no variable         | ~range b.Items~          |              |               | ~b.Items~     |
+| a three-clause loop | ~i := 0; i < 3; i++~     | i            |               |               |
 
 #+name: TestParseFor
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
 func TestParseFor(t *testing.T) {
-	type testCase struct{ Description, Header, ExpectedVars, ExpectedRange string }
+	type testCase struct{ Description, Header, ExpectedVars, ExpectedValue, ExpectedRange string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			f, err := gosrc.ParseFor(c.Header)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Range != c.ExpectedRange {
-				t.Errorf("ParseFor(%s) = %q over %q, want %q over %q", c.Header, got, f.Range, c.ExpectedVars, c.ExpectedRange)
+			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Value != c.ExpectedValue || f.Range != c.ExpectedRange {
+				t.Errorf("ParseFor(%s) = %q, element %q, over %q, want %q, %q, %q", c.Header, got, f.Value, f.Range, c.ExpectedVars, c.ExpectedValue, c.ExpectedRange)
 			}
 		})
 	}

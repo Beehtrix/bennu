@@ -15,7 +15,7 @@ templ gridPage(lv live.Ctx, g *grid) {
 				for _, row := range g.Rows {
 					<tr key={ row.ID }>
 						for _, c := range row.Cells {
-							<td key={ c.ID }><span class="n">{ strconv.Itoa(c.N) }</span></td>
+							<td key={ c.ID }>@gridCell(lv, c)</td>
 						}
 					</tr>
 				}
@@ -26,4 +26,9 @@ templ gridPage(lv live.Ctx, g *grid) {
 		<button id="bump" phx-click={ g.Bump }>bump</button>
 		<button id="reverse-rows" phx-click={ g.ReverseRows }>reverse rows</button>
 	</div>
+}
+
+templ gridCell(lv live.Ctx, c *gcell) {
+	<span class="n">{ strconv.Itoa(c.N) }</span>
+	<button class="inc" phx-click={ c.Inc }>+</button>
 }

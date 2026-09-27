@@ -14,6 +14,9 @@ import (
 // gcell is a cell of the grid page: an id and a count.
 type gcell struct{ ID, N int }
 
+// Inc counts a click on the cell's own button.
+func (c *gcell) Inc(lv live.Ctx) { c.N++ }
+
 // grow is a row of the grid page: an id and its cells.
 type grow struct {
 	ID    int

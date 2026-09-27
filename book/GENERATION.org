@@ -374,6 +374,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/tree"
@@ -546,7 +547,9 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 The =_live.go= file needs an import for each package in use by the generated
 code, and =usedImports= returns their paths. A template file can name =templ=,
 as in =templ.KV=, without an import, since templ's generated file always has
-one. So =usedImports= adds templ's path whenever the body names it.
+one. So =usedImports= adds templ's path whenever the body names it, and the
+=component= package's path the same way, for a =DispatchTarget= that replays
+a loop.
 
 #+name: livegen-kept-imports
 #+begin_src go :tangle generator/live.go
@@ -582,8 +585,15 @@ func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	if templName.MatchString(body) && !slices.Contains(paths, templPath) {
 		paths = append(paths, templPath)
 	}
+	componentPkgPath := reflect.TypeOf(component.ID{}).PkgPath()
+	if componentName.MatchString(body) && !slices.Contains(paths, componentPkgPath) {
+		paths = append(paths, componentPkgPath)
+	}
 	return paths, nil
 }
+
+// componentName matches a use of the component package's name.
+var componentName = regexp.MustCompile(`\bcomponent\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -1092,7 +1102,9 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row     bool
+	row bool
+	// loops holds the loops around the parsed nodes, the outermost first.
+	loops   []loopScope
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -1301,6 +1313,9 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		return nil // the dead render's own code, see the keys transform
 	}
 	if mp.row {
+		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+			mp.loops[len(mp.loops)-1].keyExpr = expr
+		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
@@ -3536,11 +3551,18 @@ type componentSlot struct {
 	id       component.ID
 	key      string // an id from an expression, as Go source: "#" + b.Key
 	state    string
-	children bool // the call passes children
+	children bool        // the call passes children
+	rowName  string      // the row id's name for a call in a row: Items
+	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
 func newComponentSlot(callee string, id component.ID, key, state string, children bool, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
+}
+
+// newRowComponentSlot returns the slot of a call in a row, under its row id.
+func newRowComponentSlot(callee, rowName string, loops []loopScope, state string, children bool, args excerpt) componentSlot {
+	return componentSlot{excerpt: args, callee: callee, rowName: rowName, loops: loops, state: state, children: children}
 }
 #+end_src
 
@@ -3565,12 +3587,17 @@ func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 #+end_src
 
 #+begin_src go :tangle generator/component_slot.go
-// componentSlots is the template's component calls, in tree order.
+// componentSlots lists the template's component calls in tree order, the rows' included.
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot
 	for _, s := range slots {
-		if c, ok := s.(componentSlot); ok {
-			calls = append(calls, c)
+		switch s := s.(type) {
+		case componentSlot:
+			calls = append(calls, s)
+		case loopSlot:
+			calls = append(calls, componentSlots(s.slots)...)
+		case rootSlot:
+			calls = append(calls, componentSlots(s.slots)...)
 		}
 	}
 	return calls
@@ -3612,11 +3639,13 @@ package generator
 import (
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
 
@@ -3660,7 +3689,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		return nil
 	}
 	if mp.row {
-		return fmt.Errorf("@%s: a component call in a loop is not supported yet", expr)
+		return mp.consumeRowCall(n, call, expr)
 	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -3689,6 +3718,102 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	at.Col += uint32(open + 1)
 	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
 	mp.openSlot(newComponentSlot(call.Fun, id, key, state, len(n.Children) > 0, newExcerpt(argText, at)))
+	return nil
+}
+
+// consumeRowCall opens a row call's slot under the row id the sugar wrote.
+func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call gosrc.Call, expr string) error {
+	lvArg, state, _, ok := parseComponentCallArgs(call)
+	if !ok {
+		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
+	}
+	if lvArg == mp.lv {
+		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
+	}
+	_, written, err := componentID(lvArg, mp.lv)
+	if err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	name, keys, ok := rowIDOf(written)
+	if !ok {
+		return fmt.Errorf("@%s: a component call in a row gets its id from the row's key, so write %s alone", expr, mp.lv)
+	}
+	if err := mp.checkRowCall(state); err != nil {
+		return fmt.Errorf("@%s: %w", expr, err)
+	}
+	if !slices.Equal(keys, mp.keyVars()) {
+		panic(fmt.Sprintf("livegen: @%s: the row id holds the keys %v, and the loops around the call %v", expr, keys, mp.keyVars()))
+	}
+	open := strings.IndexByte(expr, '(')
+	at := n.Expression.Range.From
+	at.Col += uint32(open + 1)
+	argText := expr[open+1 : strings.LastIndexByte(expr, ')')]
+	mp.openSlot(newRowComponentSlot(call.Fun, name, slices.Clone(mp.loops), state, len(n.Children) > 0, newExcerpt(argText, at)))
+	return nil
+}
+
+// rowIDOf reads the name and the key variables out of a live.RowID call.
+func rowIDOf(expr string) (string, []string, bool) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
+		return "", nil, false
+	}
+	name, err := gosrc.ParseStringLiteral(call.Args[0])
+	if err != nil {
+		return "", nil, false
+	}
+	return name, call.Args[1:], true
+}
+
+// keyVars lists the key variables of the loops around the parsed nodes.
+func (mp *markupParser) keyVars() []string {
+	keys := make([]string, len(mp.loops))
+	for i, l := range mp.loops {
+		keys[i] = l.key
+	}
+	return keys
+}
+
+// isLoopVar reports whether a name is a variable of an enclosing loop.
+func (mp *markupParser) isLoopVar(name string) bool {
+	for _, l := range mp.loops {
+		if slices.Contains(l.vars, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkRowCall rejects a row call the dispatch walk could not replay.
+func (mp *markupParser) checkRowCall(state string) error {
+	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
+		return err
+	}
+	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
+		return err
+	}
+	if p, err := gosrc.ParsePrimary(state); err != nil || (p.Name != mp.state && !mp.isLoopVar(p.Name)) {
+		return fmt.Errorf("the state argument must start at the state parameter %s or at a loop variable", mp.state)
+	}
+	var seen []string
+	for _, l := range mp.loops {
+		if p, err := gosrc.ParsePrimary(l.rangeOf); err != nil || (p.Name != mp.state && !slices.Contains(seen, p.Name)) {
+			return fmt.Errorf("for %s: the range does not start at the state parameter %s, so an event could not find the row again", l.header.text, mp.state)
+		}
+		if l.keyExpr == "" {
+			return fmt.Errorf("for %s: a component call in a row must follow the element with the key", l.header.text)
+		}
+		for _, name := range slices.Concat(mp.outside, mp.locals) {
+			used, err := gosrc.UsesIdent(l.keyExpr, name)
+			if err != nil {
+				return err
+			}
+			if used {
+				return fmt.Errorf("for %s: the key uses %s, which the dispatch walk cannot see, so write the key from the loop variables and the state", l.header.text, name)
+			}
+		}
+		seen = append(seen, l.vars...)
+	}
 	return nil
 }
 
@@ -3777,8 +3902,8 @@ func (b *board) DispatchTarget(id string) (any, bool) {
 #+begin_src go :tangle generator/live_qudy.go
 // generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
 func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
-	cases, err := g.targetCases(group)
-	if err != nil || len(cases) == 0 {
+	cases, rows, err := g.targetCases(group)
+	if err != nil || len(cases)+len(rows) == 0 {
 		return err
 	}
 	state, err := group[0].State()
@@ -3787,12 +3912,17 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	}
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
-	//`	switch id {
-	for _, c := range cases {
-		//`	case ~{c.label()}:
-		//`		return ~c.state, true
+	if len(cases) > 0 {
+		//`	switch id {
+		for _, c := range cases {
+			//`	case ~{c.label()}:
+			//`		return ~c.state, true
+		}
+		//`	}
 	}
-	//`	}
+	for _, r := range rows {
+		g.generateRowCase(r)
+	}
 	//`	return nil, false
 	//`}
 	//`
@@ -4460,7 +4590,7 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 		}
 		for _, c := range componentSlots(t.slots) {
 			found, ok := in.templates.Lookup(c.callee)
-			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
+			if !ok || c.key != "" || c.rowName != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
 			state, err := found.State()
@@ -5072,13 +5202,14 @@ func (c targetCase) label() string {
 	return strconv.Quote(c.name)
 }
 
-// targetCases lists a state type's DispatchTarget cases from each template on the type.
-func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
+// targetCases lists a state type's literal and row DispatchTarget cases from its templates.
+func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, []rowCase, error) {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []targetCase
+	var rows []rowCase
 	for _, t := range group {
 		calls := componentSlots(t.slots)
 		if len(calls) == 0 {
@@ -5086,34 +5217,46 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		}
 		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
+			return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
-		names := make([]string, len(calls))
-		for i, c := range calls {
-			if names[i], err = targetName(c); err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.Name, err)
+		var names []string
+		for _, c := range calls {
+			if c.rowName != "" {
+				row, err := g.rowCase(t.Name, c, state, owner)
+				if err != nil {
+					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
+				}
+				if rows, err = addRowCase(rows, row); err != nil {
+					return nil, nil, err
+				}
+				continue
 			}
-			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, names[i])
+			name, err := targetName(c)
+			if err != nil {
+				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-		}
-		for i, c := range calls {
+			if slices.Contains(names, name) {
+				return nil, nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
+			}
+			names = append(names, name)
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.Name, err)
+				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-			name := names[i]
 			if c.key != "" {
 				if name, err = renameState(name, state.Name, owner); err != nil {
-					return nil, fmt.Errorf("template %s: %w", t.Name, err)
+					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
 				}
 			}
 			if list, err = addCase(list, newTargetCase(t.Name, name, c.key != "", nested)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return list, nil
+	if err := checkRowShapedIDs(list, rows); err != nil {
+		return nil, nil, err
+	}
+	return list, rows, nil
 }
 
 // addCase adds a case, skips a copy, and rejects another state for its name.
@@ -5268,8 +5411,10 @@ livegen fails with an error containing the rejection text of the test case.
 | inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |          |
 | an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         | livegen8 |
 | an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         | livegen8 |
-| a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> |                                          | ~Items.0, Items.1~                       |         | livegen7 |
-| a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> |                                | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         | livegen7 |
+| a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~         | ~Items.0, Items.1~                       |         |          |
+| a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> | ~Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc~ | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |          |
+| a guard before the row                             | <<component-ids-a-guard-before-the-row-template>> | ~Items[1]/C:Inc~                     | ~Items.1~                                |         |          |
+| a stale row                                        | <<component-ids-a-stale-row-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc~ | ~Items.0, Items.1, none~          |         |          |
 
 #+name: component-ids-an-if-around-a-call-template
 #+begin_src go -i :exports none
@@ -5295,7 +5440,7 @@ templ page(lv live.Ctx, b *B) {
 #+begin_src go -i :exports none
 templ page(lv live.Ctx, b *B) {
 	for i := range b.Items {
-		<div>@cell(lv, &b.Items[i])</div>
+		<div key={ i }>@cell(lv, &b.Items[i])</div>
 	}
 }
 #+end_src
@@ -5304,10 +5449,32 @@ templ page(lv live.Ctx, b *B) {
 #+begin_src go -i :exports none
 templ page(lv live.Ctx, b *B) {
 	for i := range b.Grid {
-		for j := range b.Grid[i] {
-			<div>@cell(lv, &b.Grid[i][j])</div>
-		}
+		<div key={ i }>
+			for j := range b.Grid[i] {
+				<b key={ j }>@cell(lv, &b.Grid[i][j])</b>
+			}
+		</div>
 	}
+}
+#+end_src
+
+#+name: component-ids-a-guard-before-the-row-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i := range b.Items {
+		{{ if i == 0 { continue } }}
+		<div key={ i }>@cell(lv, &b.Items[i])</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-stale-row-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i := range b.Items {
+		<div key={ i }>@cell(lv, &b.Items[i])</div>
+	}
+	<button phx-click="Items[9]/C:Inc">stale</button>
 }
 #+end_src
 
@@ -6136,6 +6303,7 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a written id                             | ~<div>@cell(lv.WithID("Left"), &s.Left)</div>~                            |
 | a plain templ call                       | ~<div>@badge(s.Count)</div>~                                              |
 | a loop                                   | ~<ul>\n\tfor _, n := range s.Names {\n\t\t<li key={ n }>{ n }</li>\n\t}\n</ul>~ |
+| a component in a row                     | ~for i := range s.Cells {\n\t<div key={ i }>@cell(lv, &s.Cells[i])</div>\n}~ |
 | a loop of inline elements before text    | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\ntail~ |
 | a loop of block elements before text     | ~for _, n := range s.Names {\n\t<li key={ n }>{ n }</li>\n}\ntail~ |
 | a loop before an inline element          | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\n<i>x</i>~ |
@@ -6399,19 +6567,21 @@ the parser reads it with a =markupParser= of its own, a row parser. The
 header is copied as written, and =gosrc.ParseFor= reads the loop's variables
 and the ranged expression from it. livegen rejects a loop variable named like
 the state parameter or =lv=, since its analysis takes every use of those
-names for the template's parameters. The row parser adds the loop's variables
-to =locals=: like a code block's variables, they are gone when an event
-arrives, so a component call's state argument cannot use them. A live
-component call in a row is rejected for now, and so is a =break= or
-=continue= after the row's first markup, since templ has written that markup
-by the time the statement runs, while the tree drops the row whole. The row
+names for the template's parameters. The row parser keeps the loops around
+it in =loops=, the outermost first, with each loop's header, variables, key
+variable and, once its value block is read, the key expression, for the
+component calls of [[#loops-components][Components in loops]]. A =break= or
+=continue= after the row's first markup is rejected, since templ has written
+that markup by the time the statement runs, while the tree drops the row
+whole. The row
 parser gets the node after the loop as its =next=, as templ's generator gives
 it to the body's last node, so a space after the last element survives in
 both renders alike. The body's source elements join the template's, so
 handlers in a row bind like any other.
 
-Every loop names its rows: =key={ expr }= on one of the body's top-level
-elements, unique across the collection, as the item's id. The keys
+Every loop gives its rows a key: =key={ expr }= on one of the body's
+top-level elements, unique across the collection, such as the item's id. The
+keys
 transform of [[file:TRANSFORMS.org::#transform-keys][The key of a row]]
 has rewritten the loop by the time livegen parses it: the attribute is
 gone, a code block before the element holds the key's value in a variable
@@ -6457,6 +6627,20 @@ type loopSlot struct {
 func newLoopSlot(header excerpt, f gosrc.For, key string, statics []string, slots []slot, codes []codeBlock) loopSlot {
 	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
 }
+
+// loopScope is a loop around a row, seen from a component call inside.
+type loopScope struct {
+	header  excerpt  // the header as written
+	vars    []string // the loop's variables
+	value   string   // the variable holding the element, or nothing
+	rangeOf string   // the ranged expression
+	key     string   // the variable holding the row's key
+	keyExpr string   // the key as written, once its value block is read
+}
+
+func newLoopScope(header excerpt, f gosrc.For, key string) loopScope {
+	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key}
+}
 #+end_src
 
 #+begin_src go :tangle generator/root_slot.go :exports none
@@ -6495,8 +6679,10 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 		}
 	}
 	nodes := withoutEdgeWhitespace(n.Children)
+	key := transform.KeyVar(n)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
-	row.locals = append(slices.Clone(mp.locals), f.Vars...)
+	row.locals = slices.Clone(mp.locals)
+	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key))
 	row.row = true
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
@@ -6506,7 +6692,6 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if err != nil {
 		return err
 	}
-	key := transform.KeyVar(n)
 	if !slices.Contains(row.locals, key) {
 		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
 	}
@@ -6545,6 +6730,7 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 		case *parser.Element:
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
+			inner.loops = mp.loops
 			inner.row = true
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err
@@ -6599,6 +6785,12 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 			}
 			continue
 		}
+		if c, ok := s.(componentSlot); ok && c.rowName != "" {
+			if err := checkRowElement(c, state, pkg); err != nil {
+				return err
+			}
+			continue
+		}
 		l, ok := s.(loopSlot)
 		if !ok {
 			continue
@@ -6611,6 +6803,25 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 		}
 	}
 	return nil
+}
+
+// checkRowElement rejects the address of a loop variable over elements that are not pointers.
+func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) error {
+	l := c.loops[len(c.loops)-1]
+	p, err := gosrc.ParsePrimary(c.state)
+	if err != nil || !p.Ptr || p.Rest != "" || l.value == "" || p.Name != l.value {
+		return nil
+	}
+	if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && !pointerElements(typ.Text) {
+		return fmt.Errorf("@%s: &%s is the address of a copy of the element, so a handler would change the copy; range over pointers, or pass the element by index", c.callee, p.Name)
+	}
+	return nil
+}
+
+// pointerElements reports whether a slice or array type text has pointer elements.
+func pointerElements(text string) bool {
+	i := strings.IndexByte(text, ']')
+	return strings.HasPrefix(text, "[") && i >= 0 && strings.HasPrefix(text[i+1:], "*")
 }
 
 // fieldTypeOf resolves a path of fields from the state, b.A.B, through the scan.
@@ -6671,13 +6882,212 @@ func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 A handler in a row may take a loop variable's value through =phx-value=, and
 =typeSlots= types such a slot inside a loop as it does at the top level.
 
+*** Components in loops
+:PROPERTIES:
+:CUSTOM_ID: loops-components
+:END:
+
+A row may call a component, =@counter(lv, &it.Counter)=, and a click in
+that component has to find the row again from the page's state, since the
+loop variables are gone by then. The sugar transform gives the call an id
+built from the loop's collection and the row's key, =Items[3]=, through
+=live.RowID= in the template (see
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]),
+so both renders give the button the event name =Items[3]/counter:Inc=, and
+=consumeRowCall= reads that name back out of the call: the row id's name and
+the key variable of each loop around the call, which must be the variables
+of the loops the parser is in. A call written with =WithID= in a row is
+rejected, since the row's id is the key's, and the state argument may start
+at a loop variable as well as at the state parameter: =&it.Counter= is a
+field of the element =it=.
+
+=DispatchTarget= finds the row by running the loop again over the state and
+comparing each element's key with the segment, so =checkRowCall= rejects what
+the replay could not reproduce: a range that does not start at the state
+parameter or at an outer loop's variable, a call before the element with
+the key, whose expression the parser has not read yet, and a key that uses
+a Go code block's variable or another parameter. The replay repeats no guard,
+so a hidden element's key runs too, under =component.MatchKey=, which
+recovers a panicking key as a no-match (see
+[[file:implementation/STATE.org::#row-keys][A component in a row]]). A
+range over pointers gets a nil check before the key, where livegen can see
+the element type, which spares the panic for a nil element. The user
+documentation asks for keys unique across the whole collection, hidden rows
+included, for the same reason.
+
+The address of a loop variable is a trap: since Go 1.22 each iteration has
+a variable of its own, so for =[]Item= the argument =&it= is the address of
+a copy, and the handler would change the copy. =checkRowElement= rejects
+=&it= where the scan shows elements that are not pointers, with =checkLoops=.
+
+A row call gets no inlined entry, like a call whose id is an expression,
+since the rows exist at render time and the page's table is fixed. The walk
+reaches the
+component through =DispatchTarget= alone, and a row that is gone by the
+time its click arrives returns nil and true, which the walk takes as a
+no-op.
+
+A =rowCase= is the =DispatchTarget= block for one row call: the row id's
+name, the loops to replay, the outermost first, each with its variables,
+range and key over the receiver's name, and the call's state argument. Two
+templates on one state type may give one name, when both render the same
+loop with the same call, and the block is written once. Two different
+replays under one name are rejected, like two states under one id. A literal
+id shaped like a row id of one of the loops, =Items[0]= from a call on
+=&b.Items[0]=, would shadow that row in the walk, so it is rejected too.
+
+#+name: livegen-row-case
+#+begin_src go :tangle generator/live.go
+// rowCase is one template's DispatchTarget block for a component call in a row.
+type rowCase struct {
+	template string
+	name     string    // the row id's name: Items
+	loops    []rowLoop // the loops to replay, the outermost first
+	state    string    // the call's state argument, over the receiver: &it.Counter
+}
+
+func newRowCase(template, name string, loops []rowLoop, state string) rowCase {
+	return rowCase{template: template, name: name, loops: loops, state: state}
+}
+
+// sameReplay reports whether two row cases replay the same loops to the same state.
+func (c rowCase) sameReplay(o rowCase) bool {
+	return c.state == o.state && slices.Equal(c.loops, o.loops)
+}
+
+// rowLoop is one loop of a row case, replayed as written over the receiver.
+type rowLoop struct {
+	lhs     string // the header before the range expression, as written: _, it := range
+	rangeOf string
+	keyExpr string
+	nilVar  string // the element to skip when nil, for a visible pointer type
+}
+
+func newRowLoop(lhs, rangeOf, keyExpr, nilVar string) rowLoop {
+	return rowLoop{lhs: lhs, rangeOf: rangeOf, keyExpr: keyExpr, nilVar: nilVar}
+}
+
+// header returns the loop's header as the replay writes it.
+func (l rowLoop) header() string { return l.lhs + l.rangeOf }
+
+// rowCase builds a row call's case with owner as the receiver's name.
+func (g *liveGenerator) rowCase(template string, c componentSlot, state gosrc.Param, owner string) (rowCase, error) {
+	loops := make([]rowLoop, len(c.loops))
+	for i, l := range c.loops {
+		if owner != state.Name && slices.Contains(l.vars, owner) {
+			return rowCase{}, fmt.Errorf("for %s: the loop variable %s is the name of another template's state parameter, which the shared DispatchTarget uses", l.header.text, owner)
+		}
+		rangeOf, err := renameState(l.rangeOf, state.Name, owner)
+		if err != nil {
+			return rowCase{}, err
+		}
+		keyExpr, err := renameState(l.keyExpr, state.Name, owner)
+		if err != nil {
+			return rowCase{}, err
+		}
+		nilVar := ""
+		if typ, ok := fieldTypeOf(g.pkg, state, l.rangeOf); ok && l.value != "" && pointerElements(typ.Text) {
+			nilVar = l.value
+		}
+		loops[i] = newRowLoop(strings.TrimSuffix(l.header.text, l.rangeOf), rangeOf, keyExpr, nilVar)
+	}
+	nested, err := renameState(c.state, state.Name, owner)
+	if err != nil {
+		return rowCase{}, err
+	}
+	return newRowCase(template, c.rowName, loops, nested), nil
+}
+
+// addRowCase adds a row case, skips a copy, and rejects another replay.
+func addRowCase(list []rowCase, c rowCase) ([]rowCase, error) {
+	i := slices.IndexFunc(list, func(o rowCase) bool { return o.name == c.name })
+	if i < 0 {
+		return append(list, c), nil
+	}
+	if !list[i].sameReplay(c) {
+		return nil, fmt.Errorf("template %s: the row id %s replays another loop in %s", c.template, c.name, list[i].template)
+	}
+	return list, nil
+}
+
+// checkRowShapedIDs rejects a literal id the walk would read as a row.
+func checkRowShapedIDs(cases []targetCase, rows []rowCase) error {
+	for _, c := range cases {
+		for _, r := range rows {
+			if !c.key && component.RowKeys(c.name, r.name) != nil {
+				return fmt.Errorf("template %s: the id %s reads as a row of the loop %s, so give the call an id with WithID", c.template, c.name, r.name)
+			}
+		}
+	}
+	return nil
+}
+#+end_src
+
+The block reads the keys out of the segment with =component.RowKeys=, one
+per loop, and replays the loops from the outermost in, each with its header
+as written, the nil check where the type allows one, and the key comparison.
+The innermost loop returns the call's state argument. When no element
+matches, the block returns nil and true: the segment is a row of this loop,
+and the row is gone.
+
+#+name: livegen-row-case-set
+#+begin_src go :tangle generator/live_qudy.go
+// generateRowCase writes the DispatchTarget block that replays a row case's loops.
+func (g *liveGenerator) generateRowCase(c rowCase) {
+	//`	if keys := component.RowKeys(id, ~"c.name); len(keys) == ~{len(c.loops)} {
+	g.generateRowLoops(c, 0)
+	//`		return nil, true
+	//`	}
+}
+
+// generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
+func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
+	if i == len(c.loops) {
+		//`		return ~c.state, true
+		return
+	}
+	l := c.loops[i]
+	//`		for ~{l.header()} {
+	if l.nilVar != "" {
+		//`			if ~l.nilVar == nil {
+		//`				continue
+		//`			}
+	}
+	//`			if !component.MatchKey(keys[~i], func() any { return ~l.keyExpr }) {
+	//`				continue
+	//`			}
+	g.generateRowLoops(c, i+1)
+	//`		}
+}
+#+end_src
+
+For the rows page of the e2e tests, livegen writes this block for =ul#first=,
+whose items are pointers:
+
+#+caption: A row case in e2e/support/rows_live.go
+#+begin_src go :tangle no
+	if keys := component.RowKeys(id, "Items"); len(keys) == 1 {
+		for _, it := range r.Items {
+			if it == nil {
+				continue
+			}
+			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+				continue
+			}
+			return &it.Counter, true
+		}
+		return nil, true
+	}
+#+end_src
+
 *** Tests
 
 =TestLoops= checks the loop code livegen writes for each test case, and
 =TestLoopRejects= its rejections. Both write the state type beside the
 template, since the map check reads the scan. =TestRenderMatchesTempl= gets
 test cases for loops too, and the specs of stage 0 that wait for this stage
-lose their mark.
+lose their mark. =TestComponentIDs= covers the routing of a row call, a
+nested loop, a guard and a stale row.
 
 #+name: loops-cases
 #+header: :tangle generator/testdata/testcases/loops.yaml
@@ -6690,6 +7100,8 @@ lose their mark.
 | a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot([]string{"<b>", "</b>"})\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
+| a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
+| a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~for _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !component.MatchKey(keys[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
 #+name: loop-rejects
@@ -6697,7 +7109,12 @@ lose their mark.
 #+caption: =TestLoopRejects=
 | name                                   | state                                                         | template                                                                                                                                           | rejects                                     |
 |----------------------------------------+---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------|
-| a component call in a loop             | ~type B struct{ Items []*C }; type C struct{}~                | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | not supported yet                           |
+| a call with an id in a row              | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID("x"), it)</div>\n\t}\n}~ | gets its id from the row's key |
+| the address of a copy of the element    | ~type B struct{ Items []C }; type C struct{ ID int }~         | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, &it)</div>\n\t}\n}~ | address of a copy of the element |
+| a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
+| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | the key uses k |
+| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | does not start at the state parameter |
+| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c from a Go code block |
 | a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
 | a loop variable named lv               | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, lv := range b.Items {\n\t\t<b key={ lv }>{ lv }</b>\n\t}\n}~                                                          | shadows the template's parameter            |
@@ -6961,27 +7378,32 @@ package main
 
 import (
 	"context"
+	"slices"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-// item is an item of the rows page: its id, title, owner and click count.
+// item is an item of the rows page, with a counter of its own.
 type item struct {
-	ID     int
-	Title  string
-	Hidden bool
-	Owner  *owner
-	N      int
+	ID      int
+	Title   string
+	Hidden  bool
+	Owner   *owner
+	Counter counter
 }
 
 // owner names who owns an item.
 type owner struct{ Name string }
 
-// rows is the page state of /rows: the items, the limit of #first-n and the filter.
+// panel is the state of the nested component #panel, with items of its own.
+type panel struct{ Items []*item }
+
+// rows is the page state of /rows.
 type rows struct {
 	Items  []*item
+	Panel  panel
 	Limit  int
 	Filter bool
 }
@@ -6993,12 +7415,37 @@ func mountRows(live.Ctx) (*rows, error) {
 			{ID: 2, Title: "b", Hidden: true},
 			{ID: 3, Title: "c", Owner: &owner{Name: "cid"}},
 		},
+		Panel: panel{Items: []*item{{ID: 1, Title: "p"}}},
 		Limit: 1,
 	}, nil
 }
 
+// Visible returns the items that are not hidden.
+func (r *rows) Visible() []*item {
+	var visible []*item
+	for _, it := range r.Items {
+		if !it.Hidden {
+			visible = append(visible, it)
+		}
+	}
+	return visible
+}
+
 // MoreLimit shows one more row in #first-n.
 func (r *rows) MoreLimit(lv live.Ctx) { r.Limit++ }
+
+// Reverse reverses the items.
+func (r *rows) Reverse(lv live.Ctx) { slices.Reverse(r.Items) }
+
+// RemoveLast drops the last item.
+func (r *rows) RemoveLast(lv live.Ctx) {
+	if len(r.Items) > 0 {
+		r.Items = r.Items[:len(r.Items)-1]
+	}
+}
+
+// ToggleFilter hides or shows the hidden items in #first.
+func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
 
 func rowsComponent(lv live.Ctx, r *rows) live.Component {
 	return component.Must(component.New(
@@ -7014,18 +7461,66 @@ func rowsComponent(lv live.Ctx, r *rows) live.Component {
 #+begin_src go :tangle e2e/support/rows.templ
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
 
 templ rowsPage(lv live.Ctx, r *rows) {
 	<div id="rows">
+		<ul id="first">
+			for _, it := range r.Items {
+				{{ if r.Filter && it.Hidden { continue } }}
+				<li key={ it.ID }><span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)</li>
+			}
+		</ul>
+		<ul id="second">
+			for _, it := range r.Items {
+				<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
+		<ul id="owned">
+			for _, it := range r.Items {
+				{{ if it.Owner == nil { continue } }}
+				<li key={ it.Owner.Name }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
+		<ul id="visible">
+			for _, it := range r.Visible() {
+				<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+			}
+		</ul>
 		<ul id="first-n">
 			for i, it := range r.Items {
 				{{ if i >= r.Limit { break } }}
 				<li key={ it.ID }>{ it.Title }</li>
 			}
 		</ul>
+		@rowsPanel(lv, &r.Panel)
 		<button id="limit" phx-click={ r.MoreLimit }>more</button>
+		<button id="reverse" phx-click={ r.Reverse }>reverse</button>
+		<button id="remove-last" phx-click={ r.RemoveLast }>remove last</button>
+		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
+		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
 	</div>
+}
+
+templ rowsPanel(lv live.Ctx, p *panel) {
+	<ul id="panel">
+		for _, it := range p.Items {
+			<li key={ it.ID }>@rowCounter(lv, &it.Counter)</li>
+		}
+	</ul>
+}
+
+templ rowCounter(lv live.Ctx, c *counter) {
+	<span class="count">{ c.Count }</span>
+	<button class="inc" phx-click={ c.Inc }>+</button>
+}
+
+templ badge(n int) {
+	<span class="badge">{ strconv.Itoa(n) }</span>
 }
 #+end_src
 
@@ -7044,6 +7539,9 @@ import (
 
 // gcell is a cell of the grid page: an id and a count.
 type gcell struct{ ID, N int }
+
+// Inc counts a click on the cell's own button.
+func (c *gcell) Inc(lv live.Ctx) { c.N++ }
 
 // grow is a row of the grid page: an id and its cells.
 type grow struct {
@@ -7125,7 +7623,7 @@ templ gridPage(lv live.Ctx, g *grid) {
 				for _, row := range g.Rows {
 					<tr key={ row.ID }>
 						for _, c := range row.Cells {
-							<td key={ c.ID }><span class="n">{ strconv.Itoa(c.N) }</span></td>
+							<td key={ c.ID }>@gridCell(lv, c)</td>
 						}
 					</tr>
 				}
@@ -7136,6 +7634,11 @@ templ gridPage(lv live.Ctx, g *grid) {
 		<button id="bump" phx-click={ g.Bump }>bump</button>
 		<button id="reverse-rows" phx-click={ g.ReverseRows }>reverse rows</button>
 	</div>
+}
+
+templ gridCell(lv live.Ctx, c *gcell) {
+	<span class="n">{ strconv.Itoa(c.N) }</span>
+	<button class="inc" phx-click={ c.Inc }>+</button>
 }
 #+end_src
 
@@ -7393,7 +7896,6 @@ const row = (page, list, title) => page.locator(`${list} li`, { hasText: title }
 
 // A component per row: a click counts on its own row only.
 test('rows: each row\'s counter counts its own clicks', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(0).locator('.inc').click();
@@ -7404,7 +7906,6 @@ test('rows: each row\'s counter counts its own clicks', async ({ page }) => {
 // The row's id comes from its key, so a click after a reverse still reaches
 // the same item.
 test('rows: a click after a reverse reaches the same item', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#reverse');
@@ -7417,7 +7918,6 @@ test('rows: a click after a reverse reaches the same item', async ({ page }) => 
 
 // An event naming a row that is gone is a no-op, and the session lives on.
 test('rows: a stale event is a no-op', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#stale');
@@ -7429,7 +7929,6 @@ test('rows: a stale event is a no-op', async ({ page }) => {
 
 // A guard hides rows, and the visible rows keep routing.
 test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#filter');
@@ -7442,7 +7941,6 @@ test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
 
 // A guard hides the item whose key would panic, and the other rows route.
 test('rows: a panicking key behind a guard does not break routing', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await expect(page.locator('#owned li')).toHaveCount(2);
@@ -7454,7 +7952,6 @@ test('rows: a panicking key behind a guard does not break routing', async ({ pag
 // Two loops over one collection give their rows distinct ids, and a click in
 // one loop changes the shared item in both.
 test('rows: two loops over one collection route separately', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   const first = page.locator('#first li').nth(0).locator('.inc');
@@ -7468,7 +7965,6 @@ test('rows: two loops over one collection route separately', async ({ page }) =>
 
 // A loop inside a nested component prefixes its rows with the component's id.
 test('rows: a loop inside a nested component routes', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   const inc = page.locator('#panel li').nth(0).locator('.inc');
@@ -7480,7 +7976,6 @@ test('rows: a loop inside a nested component routes', async ({ page }) => {
 
 // A loop over a method's result, a collection computed from the state, routes.
 test('rows: a loop over a computed collection routes', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await expect(page.locator('#visible li')).toHaveCount(2);
@@ -7491,7 +7986,6 @@ test('rows: a loop over a computed collection routes', async ({ page }) => {
 
 // A plain templ call renders beside a live component in the same row.
 test('rows: a plain call renders beside a component', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   expect(await page.locator('#first .badge').allTextContents()).toEqual(['1', '2', '3']);
@@ -7566,7 +8060,6 @@ test('grid: reversing the rows moves the inner lists intact', async ({ page }) =
 
 // A cell's component keeps its id through an outer reorder.
 test('grid: a click reaches a cell before and after a reorder', async ({ page }) => {
-  waits(4);
   await page.goto('/grid');
   await syncLV(page);
   await page.locator('#grid td').nth(1).locator('.inc').click();

@@ -25,6 +25,20 @@ func newLoopSlot(header excerpt, f gosrc.For, key string, statics []string, slot
 	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
 }
 
+// loopScope is a loop around a row, seen from a component call inside.
+type loopScope struct {
+	header  excerpt  // the header as written
+	vars    []string // the loop's variables
+	value   string   // the variable holding the element, or nothing
+	rangeOf string   // the ranged expression
+	key     string   // the variable holding the row's key
+	keyExpr string   // the key as written, once its value block is read
+}
+
+func newLoopScope(header excerpt, f gosrc.For, key string) loopScope {
+	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key}
+}
+
 // checkLoops rejects a loop over a map field, whose order changes on every render.
 func checkLoops(t liveTempl, pkg gosrc.Package) error {
 	state, err := t.State()
@@ -43,6 +57,12 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 			}
 			continue
 		}
+		if c, ok := s.(componentSlot); ok && c.rowName != "" {
+			if err := checkRowElement(c, state, pkg); err != nil {
+				return err
+			}
+			continue
+		}
 		l, ok := s.(loopSlot)
 		if !ok {
 			continue
@@ -55,6 +75,25 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 		}
 	}
 	return nil
+}
+
+// checkRowElement rejects the address of a loop variable over elements that are not pointers.
+func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) error {
+	l := c.loops[len(c.loops)-1]
+	p, err := gosrc.ParsePrimary(c.state)
+	if err != nil || !p.Ptr || p.Rest != "" || l.value == "" || p.Name != l.value {
+		return nil
+	}
+	if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && !pointerElements(typ.Text) {
+		return fmt.Errorf("@%s: &%s is the address of a copy of the element, so a handler would change the copy; range over pointers, or pass the element by index", c.callee, p.Name)
+	}
+	return nil
+}
+
+// pointerElements reports whether a slice or array type text has pointer elements.
+func pointerElements(text string) bool {
+	i := strings.IndexByte(text, ']')
+	return strings.HasPrefix(text, "[") && i >= 0 && strings.HasPrefix(text[i+1:], "*")
 }
 
 // fieldTypeOf resolves a path of fields from the state, b.A.B, through the scan.
