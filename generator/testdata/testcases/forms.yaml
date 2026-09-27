@@ -73,3 +73,9 @@
   want: |-
     "Profile:Validate": func(lv live.Ctx, _ live.Event) error {
     			s.MyForm.Validate(lv)
+- name: |-
+    a field behind a pointer fills
+  template: |-
+    templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Optional.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Optional, e_qd1)

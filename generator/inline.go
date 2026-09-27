@@ -3,14 +3,12 @@
 package generator
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 
 // dispatchTarget is the state that a dispatch entry calls its handler on.
@@ -56,13 +54,17 @@ func newInlinedEntry(target dispatchTarget, local string, h handlerBinding) inli
 // dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
-	templates templateSet // the package's live templates
+	templates templsrc.Package // the package's live templates
 	pkg       gosrc.Package
 }
 
-// newDispatchInliner reads the package's templates from its path.
-func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
-	return dispatchInliner{templates: packageTemplates(pkg), pkg: pkg}
+// newDispatchInliner loads the package's templates from its path.
+func newDispatchInliner(pkg gosrc.Package) (dispatchInliner, error) {
+	templates, err := packageTemplates(pkg)
+	if err != nil {
+		return dispatchInliner{}, err
+	}
+	return dispatchInliner{templates: templates, pkg: pkg}, nil
 }
 
 // entries lists the entries for the handlers of every nested component a
@@ -73,15 +75,19 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	expand = func(t liveTempl, from dispatchTarget, chain []string) {
 		param := ""
 		// A page without a state parameter has no state for an argument to name.
-		if p, err := t.stateParam(); err == nil {
+		if p, err := t.State(); err == nil {
 			param = p.Name
 		}
 		for _, c := range componentSlots(t.slots) {
-			callee, ok := in.templates.lookup(c.callee)
+			found, ok := in.templates.Lookup(c.callee)
 			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
-			state, err := callee.stateParam()
+			state, err := found.State()
+			if err != nil {
+				continue
+			}
+			callee, err := parseLiveTemplate(found)
 			if err != nil {
 				continue
 			}
@@ -99,72 +105,14 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			expand(callee, target, append(slices.Clone(chain), c.callee))
 		}
 	}
-	expand(t, pageTarget(), []string{t.name})
+	expand(t, pageTarget(), []string{t.Name})
 	return list
 }
 
-// packageTemplates returns the package's live templates, by file name and position.
-func packageTemplates(pkg gosrc.Package) templateSet {
-	var list []liveTempl
-	entries, err := os.ReadDir(pkg.Path)
-	if err != nil {
-		return newTemplateSet(nil)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
-			continue
-		}
-		tf, err := parseTemplate(filepath.Join(pkg.Path, entry.Name()), pkg)
-		if err != nil {
-			continue
-		}
-		for _, n := range tf.Nodes {
-			t, ok := n.(*parser.HTMLTemplate)
-			if !ok {
-				continue
-			}
-			if lt, err := parseLiveTemplate(t); err == nil {
-				list = append(list, lt)
-			}
-		}
-	}
-	return newTemplateSet(list)
-}
-
-// templateSet holds the package's live templates, by file name and position.
-type templateSet struct {
-	list []liveTempl
-}
-
-func newTemplateSet(list []liveTempl) templateSet {
-	return templateSet{list: list}
-}
-
-// lookup returns the template with the name.
-func (s templateSet) lookup(name string) (liveTempl, bool) {
-	i := slices.IndexFunc(s.list, func(t liveTempl) bool { return t.name == name })
-	if i < 0 {
-		return liveTempl{}, false
-	}
-	return s.list[i], true
-}
-
-// sharingState returns the set's templates on t's state type in order, or t alone.
-func (s templateSet) sharingState(t liveTempl) []liveTempl {
-	state, err := t.stateParam()
-	if err != nil {
-		return []liveTempl{t}
-	}
-	var group []liveTempl
-	for _, u := range s.list {
-		if p, err := u.stateParam(); err == nil && p.Type.Name == state.Type.Name {
-			group = append(group, u)
-		}
-	}
-	if _, ok := newTemplateSet(group).lookup(t.name); !ok {
-		return []liveTempl{t}
-	}
-	return group
+// packageTemplates loads the package's live templates, as the transforms leave them.
+func packageTemplates(pkg gosrc.Package) (templsrc.Package, error) {
+	parse := func(path string) (*parser.TemplateFile, error) { return parseTemplate(path, pkg) }
+	return templsrc.Load(pkg.Path, parse)
 }
 
 // renamed returns the target with the name from replaced by to in its state.

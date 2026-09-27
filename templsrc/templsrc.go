@@ -1,0 +1,79 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+// Package templsrc reads the templates of templ files, their signatures and their positions.
+package templsrc
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"reflect"
+	"strings"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
+)
+
+// Template is a template of a file, with its signature read.
+type Template struct {
+	Name   string
+	Params []gosrc.Param
+	Node   *parser.HTMLTemplate
+}
+
+func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate) Template {
+	return Template{Name: name, Params: params, Node: node}
+}
+
+// ParseTemplate reads a template's name and parameters from its node.
+func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
+	name, list, ok := strings.Cut(n.Expression.Value, "(")
+	if !ok {
+		return Template{}, fmt.Errorf("template %q: no parameter list", n.Expression.Value)
+	}
+	name = strings.TrimSpace(name)
+	params, err := gosrc.ParseParams(strings.TrimSuffix(strings.TrimSpace(list), ")"))
+	if err != nil {
+		return Template{}, fmt.Errorf("template %s: %w", name, err)
+	}
+	return newTemplate(name, params, n), nil
+}
+
+// LivePkgName is the live package's name, as a template without an alias writes it.
+var LivePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+
+var ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
+
+// IsCtx reports whether a parameter has the type live.Ctx, by value.
+func IsCtx(p gosrc.Param) bool {
+	return p.Type.Pkg == LivePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+}
+
+// LeadsWithCtx reports whether a parameter list starts with live.Ctx.
+func LeadsWithCtx(params []gosrc.Param) bool {
+	return len(params) > 0 && IsCtx(params[0])
+}
+
+// Lv returns the lv parameter's name, when the template's first parameter is live.Ctx.
+func (t Template) Lv() (string, bool) {
+	if !LeadsWithCtx(t.Params) {
+		return "", false
+	}
+	return t.Params[0].Name, true
+}
+
+// State returns the state parameter, the one after lv.
+func (t Template) State() (gosrc.Param, error) {
+	if !LeadsWithCtx(t.Params) {
+		return gosrc.Param{}, errors.New("a plain template has no state parameter")
+	}
+	if len(t.Params) < 2 {
+		return gosrc.Param{}, errors.New("handlers and component calls need a state parameter after lv")
+	}
+	state := t.Params[1]
+	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
+		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
+	}
+	return state, nil
+}

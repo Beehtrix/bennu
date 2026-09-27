@@ -33,7 +33,7 @@ func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 
 // Pipeline returns every transform, in the order ApplyAll applies them.
 func Pipeline() []Transform {
-	return []Transform{Sugar(), CheckboxHiddenInput()}
+	return []Transform{Sugar(), Keys(), CheckboxHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.

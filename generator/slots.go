@@ -16,8 +16,8 @@ type excerpt struct {
 	at   position
 }
 
-func newExcerpt(text string, at parser.Position) excerpt {
-	return excerpt{text: text, at: positionOf(at)}
+func newExcerpt(text string, at position) excerpt {
+	return excerpt{text: text, at: at}
 }
 
 // excerptOf is a parsed expression's excerpt.
@@ -37,14 +37,8 @@ type slot interface {
 // value is a slot whose Go expression writes itself.
 type value interface{ write(g *liveGenerator) }
 
-// position is a line and column in the template, counted from one.
-type position struct{ line, col int }
-
-// positionOf is the position of a templ parser position, which counts
-// from zero.
-func positionOf(at parser.Position) position {
-	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
-}
+// position is a place in the template, as templ's parser counts it, from zero.
+type position = parser.Position
 
 // typedArgSlots is the template's slots, in tree order, with an argument slot
 // in the place of each that a handler takes as an argument. A slot fed to

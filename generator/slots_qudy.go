@@ -84,22 +84,20 @@ func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 }
 
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
-	header := g.marked(s.excerpt)
-	rows, row := qudyGensym("rows"), qudyGensym("row")
-	key := g.marked(s.key)
-	//`~rows := tree.NewList([]string{~@"s.statics})
-	//`for ~header {
-	//`	~row := ~{rows}.Row()
+	row := qudyGensym("row")
+	//`rows# := tree.NewList([]string{~@"s.statics})
+	//`for ~{g.marked(s.excerpt)} {
+	//`	~row := rows#.Row()
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	if err# := ~{rows}.Add(~key, ~row); err# != nil {
+	//`	if err# := rows#.Add(~{s.key}, ~row); err# != nil {
 	//`		return nil, err#
 	//`	}
 	//`}
-	//`~{tree}.Set(~i, ~rows)
+	//`~{tree}.Set(~i, rows#)
 }
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {

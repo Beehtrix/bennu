@@ -13,21 +13,22 @@ var _ = livegen_rows
 
 func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"rows\"><ul id=\"first-n\">", "</ul><button id=\"limit\" phx-click=\"", "\">more</button></div>"})
-	rows_qd2 := tree.NewList([]string{"", ""})
+	rows_qd3 := tree.NewList([]string{"", ""})
 	for/*line e2e/support/rows.templ:10:8*/i, it := range r.Items/*line e2e/support/rows_live.go:17:103*/{
-		row_qd3 := rows_qd2.Row()
+		row_qd2 := rows_qd3.Row()
 		/*line e2e/support/rows.templ:11:8*/if i >= r.Limit {
 			break
 		}/*line e2e/support/rows_live.go:21:43*/
+		/*line e2e/support/rows.templ:12:15*/_key9_7 := it.ID/*line e2e/support/rows_live.go:22:95*/
 		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
-		root_qd4.Set(0, tree.Text(/*line e2e/support/rows.templ:12:25*/it.Title/*line e2e/support/rows_live.go:23:114*/))
-		row_qd3.Set(0, root_qd4)
-		if err_qd5 := rows_qd2.Add(/*line e2e/support/rows.templ:12:15*/it.ID/*line e2e/support/rows_live.go:25:112*/, row_qd3); err_qd5 != nil {
+		root_qd4.Set(0, tree.Text(/*line e2e/support/rows.templ:12:25*/it.Title/*line e2e/support/rows_live.go:24:114*/))
+		row_qd2.Set(0, root_qd4)
+		if err_qd5 := rows_qd3.Add(_key9_7, row_qd2); err_qd5 != nil {
 			return nil, err_qd5
 		}
 	}
-	t_qd1.Set(0, rows_qd2)
-	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:15:34*/live.On(lv, r.MoreLimit)/*line e2e/support/rows_live.go:30:126*/))
+	t_qd1.Set(0, rows_qd3)
+	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:15:34*/live.On(lv, r.MoreLimit)/*line e2e/support/rows_live.go:31:126*/))
 	return t_qd1, nil
 }
 

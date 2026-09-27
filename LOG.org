@@ -237,4 +237,7 @@
 - Playwright specs for loops.
 - Added for loops to live templates, rendered naively.
 - Lists of rows on the wire, diffed by position.
-- Keyed rows: moves on the wire, and a row keeps its DOM node through a move.
+- Keyed comprehensions.
+- I created templsrc package for accessing info about live templates.
+- Moved the field path walk logic and the line directive helpers to gosrc.
+- Transform to check keys for duplication (instead of doing that at render time).

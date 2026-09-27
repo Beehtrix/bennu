@@ -61,11 +61,11 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	}
 	defer qudyScope()()
 	local := qudyGensym("t")
-	name := renderTreeFuncName(t.name)
+	name := renderTreeFuncName(t.Name)
 //line live_qudy.go:48
 	qudyOut(`func %v(`, name)
 //line live_qudy.go:48
-	for qudyI, qudyX := range t.params {
+	for qudyI, qudyX := range t.Params {
 		if qudyI > 0 {
 			qudyOut(", ")
 		}
@@ -122,9 +122,9 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	if err != nil || len(entries) == 0 {
 		return err
 	}
-	state, err := group[0].stateParam()
+	state, err := group[0].State()
 	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].name, err)
+		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	var names []string
 	for _, e := range entries {
@@ -271,9 +271,9 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	if err != nil || len(cases) == 0 {
 		return err
 	}
-	state, err := group[0].stateParam()
+	state, err := group[0].State()
 	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].name, err)
+		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 //line live_qudy.go:174
 	qudyOut(`// DispatchTarget is the nested component an id names, for the dispatch walk.

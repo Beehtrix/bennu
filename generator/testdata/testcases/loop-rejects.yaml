@@ -63,43 +63,6 @@
   rejects: |-
     range slices.Sorted(maps.Keys(b.M)) instead
 - name: |-
-    a loop without a key
-  state: |-
-    type B struct{ Items []string }
-  template: |-
-    templ p(lv live.Ctx, b *B) {
-    	for _, s := range b.Items {
-    		<b>{ s }</b>
-    	}
-    }
-  rejects: |-
-    needs key={ expr }
-- name: |-
-    a loop with two keys
-  state: |-
-    type B struct{ Items []string }
-  template: |-
-    templ p(lv live.Ctx, b *B) {
-    	for _, s := range b.Items {
-    		<b key={ s }>{ s }</b>
-    		<i key={ s }>{ s }</i>
-    	}
-    }
-  rejects: |-
-    two elements have a key
-- name: |-
-    a constant key
-  state: |-
-    type B struct{ Items []string }
-  template: |-
-    templ p(lv live.Ctx, b *B) {
-    	for _, s := range b.Items {
-    		<b key="x">{ s }</b>
-    	}
-    }
-  rejects: |-
-    the same for every row
-- name: |-
     a range over a map behind a field
   state: |-
     type B struct{ Inner I }; type I struct{ M map[string]int }

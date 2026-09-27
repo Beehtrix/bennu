@@ -9,6 +9,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/templsrc"
 )
 
 // handlerBinding is an event's binding to a handler method.
@@ -51,7 +52,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, !found || leadsWithCtx(sig.Params), fill))
+		list = append(list, newHandlerBinding(method, ref.field, sig, !found || templsrc.LeadsWithCtx(sig.Params), fill))
 	}
 	return list, nil
 }
@@ -62,7 +63,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	if len(t.sources) == 0 {
 		return nil, nil
 	}
-	state, err := t.stateParam()
+	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +111,7 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 
 // valueParams returns the parameters a handler takes from phx-value attributes.
 func valueParams(sig gosrc.Signature) []gosrc.Param {
-	if leadsWithCtx(sig.Params) {
+	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:]
 	}
 	return sig.Params
@@ -118,7 +119,12 @@ func valueParams(sig gosrc.Signature) []gosrc.Param {
 
 // bindable reports whether livegen can bind a parameter of this type.
 func bindable(typ gosrc.TypeRef) bool {
-	return read.Reads(typ.Name) && !typ.Pointer && typ.Pkg == ""
+	return fillable(typ) && !typ.Pointer
+}
+
+// fillable reports whether Decode reads a form field of this type, pointer or not.
+func fillable(typ gosrc.TypeRef) bool {
+	return read.Reads(typ.Name) && typ.Pkg == ""
 }
 
 // parses reports whether a phx-value literal can be converted from a string to
@@ -203,7 +209,7 @@ func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Packag
 // collectValueBindings lists the template's value bindings, checked
 // against the state type.
 func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error) {
-	state, err := t.stateParam()
+	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +238,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 		}
-		selected = field.Type
+		selected = field
 	}
 	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
 		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
@@ -242,13 +248,12 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	return selected.Name, typ, nil
 }
 
-// formTypeOf is the state's field and its type, which must embed form.Form.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.Field, gosrc.Type, error) {
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
-	field, declared := typ.Field(name)
-	formType, found := pkg.Type(field.Type)
+// formTypeOf returns the state's field type, which must embed form.Form, and its declarations.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRef, gosrc.Type, error) {
+	field, declared := pkg.FieldType(state.Type, name)
+	formType, found := pkg.Type(field)
 	if !declared || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.Field{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 	}
 	return field, formType, nil
 }
@@ -266,7 +271,7 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 		return fmt.Errorf("live.For(lv, %s.%s): %w", state.Name, target.field, err)
 	}
 	for _, f := range formType.Fields() {
-		if f.Tag("form") != "" && !bindable(f.Type) {
+		if f.Tag("form") != "" && !fillable(f.Type) {
 			return fmt.Errorf("%s.%s.%s has type %s, which livegen cannot fill", state.Name, target.field, f.Name, f.Type.Text)
 		}
 	}

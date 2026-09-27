@@ -122,6 +122,19 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 	}
 }
 
+// TestABrokenSiblingFailsThePage checks that the error names the sibling that does not parse.
+func TestABrokenSiblingFailsThePage(t *testing.T) {
+	dir := t.TempDir()
+	broken := "package fixture\n\ntempl broken() {\n\t<div>\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "broken.templ"), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>x</div>\n}")
+	if err == nil || !strings.Contains(err.Error(), "broken.templ") {
+		t.Fatalf("livegen answered %v, want a rejection naming broken.templ", err)
+	}
+}
+
 // TestInliningNestsTwoLevels checks that a component inside a component gets its
 // entry under both ids, with its state as an expression over the page's state.
 // Without it livegen could leave out a second level, or write an entry that

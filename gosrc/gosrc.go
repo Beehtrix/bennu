@@ -153,6 +153,23 @@ func (t Type) Embeds(path, name string) bool {
 	return false
 }
 
+// FieldType returns the type at the end of a path of fields from root.
+func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
+	ref := root
+	for _, name := range path {
+		typ, ok := p.Type(ref)
+		if !ok {
+			return TypeRef{}, false
+		}
+		f, found := typ.Field(name)
+		if !found {
+			return TypeRef{}, false
+		}
+		ref = f.Type
+	}
+	return ref, true
+}
+
 // DeclaringType returns the type that declares a method of t, through embedded fields.
 func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
 	seen := map[string]bool{}

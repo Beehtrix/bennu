@@ -14,4 +14,6 @@ type Draft struct{ Form }
 
 type Form struct{}
 
+type Account struct{ Owner Profile }
+
 type ID string

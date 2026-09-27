@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
-	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -24,15 +24,14 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner                // lists what a page's table gets for its nested components
-	keys      map[*parser.ForExpression]bool // the keyed loops, whose sets of keys templ's render declares
+	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
 // over the package scan.
 func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, keys: map[*parser.ForExpression]bool{}}
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
 }
 
 // generate writes formatted text to the file.
@@ -43,24 +42,29 @@ func (g *liveGenerator) generate(format string, args ...any) {
 // run generates the file for a parsed template file that has live
 // templates.
 func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	g.inliner = newDispatchInliner(g.pkg)
+	inliner, err := newDispatchInliner(g.pkg)
+	if err != nil {
+		return nil, err
+	}
+	g.inliner = inliner
 	for _, n := range tf.Nodes {
-		t, ok := n.(*parser.HTMLTemplate)
+		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
+		}
+		t, err := templsrc.ParseTemplate(node)
+		if err != nil {
+			return nil, err
 		}
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
 	}
-	if err := insertKeyChecks(tf, g.keys); err != nil {
-		return nil, err
-	}
 	if g.buf.Len() == 0 {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := keptImports(tf, body)
+	paths, err := usedImports(tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -71,12 +75,12 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("format: %w", err)
 	}
-	return placeDirectives(src, g.livePath), nil
+	return gosrc.PlaceDirectives(src, g.livePath), nil
 }
 
-// keptImports is the template file's imports that are in use by the
+// usedImports is the template file's imports that are in use by the
 // generated code.
-func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
+func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
 	for _, n := range tf.Nodes {
@@ -116,7 +120,7 @@ const templPath = "github.com/a-h/templ"
 var templName = regexp.MustCompile(`\btempl\.`)
 
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
-func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
+func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	templ, err := parseLiveTemplate(t)
 	if errors.Is(err, errPlainTemplate) {
 		return nil
@@ -124,15 +128,14 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
-	maps.Copy(g.keys, templ.keys)
 	if err := g.checkChildren(templ); err != nil {
 		return err
 	}
 	if err := g.generateTreeFunc(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+		return fmt.Errorf("template %s: %w", templ.Name, err)
 	}
-	group := g.inliner.templates.sharingState(templ)
-	if group[0].name != templ.name {
+	group := g.liveGroup(templ)
+	if group[0].Name != templ.Name {
 		return nil
 	}
 	if err := g.generateDispatchTable(group); err != nil {
@@ -144,8 +147,8 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 // checkChildren rejects children for a callee without a template in the package.
 func (g *liveGenerator) checkChildren(t liveTempl) error {
 	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.inliner.templates.lookup(c.callee); c.children && !ok {
-			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.name, c.callee)
+		if _, ok := g.inliner.templates.Lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
 		}
 	}
 	return nil
@@ -157,58 +160,9 @@ func renderTreeFuncName(templateName string) string {
 	return fmt.Sprintf("%sTree", templateName)
 }
 
-// marked is the excerpt between a directive to the template and one back.
+// marked wraps the excerpt in a directive to the template and one back.
 func (g *liveGenerator) marked(e excerpt) string {
-	if strings.Contains(e.text, atMarkerPrefix) || strings.Contains(e.text, backMarker) {
-		panic("livegen: a marked excerpt inside another: " + e.text)
-	}
-	return atMarker(g.templPath, e.at) + e.text + backMarker
-}
-
-// atMarker stands in for a directive to a template position, and
-// backMarker for one back to the generated file, until placeDirectives
-// writes them.
-const (
-	atMarkerPrefix = "/*@at "
-	backMarker     = "/*@back@*/"
-)
-
-func atMarker(path string, at position) string {
-	return fmt.Sprintf("%s%s:%d:%d@*/", atMarkerPrefix, path, at.line, at.col)
-}
-
-// placeDirectives writes the line directives over their markers in the
-// formatted file, the returning ones at their own positions.
-func placeDirectives(src []byte, livePath string) []byte {
-	text := string(src)
-	for {
-		i := strings.Index(text, atMarkerPrefix)
-		if i < 0 {
-			break
-		}
-		end := strings.Index(text[i:], "@*/") + i
-		spec := text[i+len(atMarkerPrefix) : end]
-		head := strings.TrimSuffix(text[:i], " ")
-		rest := strings.TrimPrefix(text[end+len("@*/"):], " ")
-		text = fmt.Sprintf("%s/*line %s*/%s", head, spec, rest)
-	}
-	for {
-		i := strings.Index(text, backMarker)
-		if i < 0 {
-			break
-		}
-		head := strings.TrimSuffix(text[:i], " ")
-		tail := strings.TrimPrefix(text[i+len(backMarker):], " ")
-		line := 1 + strings.Count(head, "\n")
-		start := len(head) - strings.LastIndex(head, "\n")
-		directive := fmt.Sprintf("/*line %s:%d:%d*/", livePath, line, start)
-		for width := 0; width != len(directive); {
-			width = len(directive)
-			directive = fmt.Sprintf("/*line %s:%d:%d*/", livePath, line, start+width)
-		}
-		text = head + directive + tail
-	}
-	return []byte(text)
+	return gosrc.Marked(e.text, g.templPath, int(e.at.Line)+1, int(e.at.Col)+1)
 }
 
 // targetName returns the id or the key naming a call's component.
@@ -220,6 +174,29 @@ func targetName(c componentSlot) (string, error) {
 		return "", fmt.Errorf("@%s: the call has no id", c.callee)
 	}
 	return c.id.String(), nil
+}
+
+// liveGroup parses the templates on t's state type in package order, or t alone.
+func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
+	state, err := t.State()
+	if err != nil {
+		return []liveTempl{t}
+	}
+	found := g.inliner.templates.FindByStateParam(state)
+	if !slices.ContainsFunc(found, func(u templsrc.Template) bool { return u.Name == t.Name }) {
+		return []liveTempl{t}
+	}
+	var group []liveTempl
+	for _, u := range found {
+		if u.Name == t.Name {
+			group = append(group, t)
+			continue
+		}
+		if parsed, err := parseLiveTemplate(u); err == nil {
+			group = append(group, parsed)
+		}
+	}
+	return group
 }
 
 // tableEntry is one entry of a state type's dispatch table, from one template.
@@ -253,7 +230,7 @@ func (e tableEntry) sameHandler(o tableEntry) bool {
 // tableEntries lists a state type's table entries from each template on the type.
 func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 	owner := ""
-	if state, err := group[0].stateParam(); err == nil {
+	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []tableEntry
@@ -262,24 +239,24 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 		if len(t.sources) == 0 && len(inlined) == 0 {
 			continue
 		}
-		state, err := t.stateParam()
+		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		bindings, err := collectHandlerBindings(t, g.pkg)
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
 		for _, h := range bindings {
-			entries = append(entries, newTableEntry(t.name, pageTarget(), owner, h))
+			entries = append(entries, newTableEntry(t.Name, pageTarget(), owner, h))
 		}
 		for _, in := range inlined {
 			target, err := in.target.renamed(state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-			entries = append(entries, newTableEntry(t.name, target, in.local, in.h))
+			entries = append(entries, newTableEntry(t.Name, target, in.local, in.h))
 		}
 		for _, e := range entries {
 			if list, err = addEntry(list, e); err != nil {
@@ -333,7 +310,7 @@ func (c targetCase) label() string {
 // targetCases lists a state type's DispatchTarget cases from each template on the type.
 func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 	owner := ""
-	if state, err := group[0].stateParam(); err == nil {
+	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []targetCase
@@ -342,31 +319,31 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		if len(calls) == 0 {
 			continue
 		}
-		state, err := t.stateParam()
+		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		names := make([]string, len(calls))
 		for i, c := range calls {
 			if names[i], err = targetName(c); err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
 			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.name, c.callee, names[i])
+				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, names[i])
 			}
 		}
 		for i, c := range calls {
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
 			name := names[i]
 			if c.key != "" {
 				if name, err = renameState(name, state.Name, owner); err != nil {
-					return nil, fmt.Errorf("template %s: %w", t.name, err)
+					return nil, fmt.Errorf("template %s: %w", t.Name, err)
 				}
 			}
-			if list, err = addCase(list, newTargetCase(t.name, name, c.key != "", nested)); err != nil {
+			if list, err = addCase(list, newTargetCase(t.Name, name, c.key != "", nested)); err != nil {
 				return nil, err
 			}
 		}

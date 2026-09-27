@@ -38,6 +38,31 @@ func TestParamString(t *testing.T) {
 	}
 }
 
+// TestFieldType resolves each path of fields through the scan of the fixture package.
+func TestFieldType(t *testing.T) {
+	type testCase struct{ Description, Root, Path, Expected string }
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/field-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			root, err := gosrc.ParseType(c.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var path []string
+			if c.Path != "" {
+				path = strings.Split(c.Path, ".")
+			}
+			got, ok := pkg.FieldType(root, path...)
+			if ok != (c.Expected != "") || got.Text != c.Expected {
+				t.Errorf("FieldType(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
+			}
+		})
+	}
+}
+
 // TestParseRecordsMethodsByReceiverType reads the fixture directory: the method on
 // the pointer and the one on the value reach the type, while the method in the
 // test file, the generic receiver, the plain function and a reference into

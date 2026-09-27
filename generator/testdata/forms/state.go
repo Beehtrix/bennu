@@ -9,10 +9,11 @@ import (
 
 // S is a page state with forms and a field that is not one.
 type S struct {
-	MyForm Profile
-	Other  Profile
-	Notes  Notes
-	Draft  Draft
+	MyForm   Profile
+	Other    Profile
+	Notes    Notes
+	Draft    Draft
+	Optional Optional
 }
 
 func (s *S) Save(lv live.Ctx) {}
@@ -38,3 +39,11 @@ type Draft struct {
 }
 
 func (d *Draft) Validate(lv live.Ctx) {}
+
+// Optional is a form with a field behind a pointer.
+type Optional struct {
+	form.Form
+	Nick *string `form:"nick"`
+}
+
+func (o *Optional) Validate(lv live.Ctx) {}

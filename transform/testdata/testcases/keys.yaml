@@ -1,0 +1,103 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a loop keys its rows
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>{ s }</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	for _, s := range b.Items {
+    		{{ _key3_5 := s }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>{ s }</li>
+    	}
+    }
+- name: |-
+    a key from a code block's variable
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul>
+    		for _, it := range b.Items {
+    			{{ k := it.ID }}
+    			<li key={ k }>{ it.Title }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul>
+    		{{ /* dead render only */ _keys4_6 := live.NewKeys() }}
+    		for _, it := range b.Items {
+    			{{ k := it.ID }}
+    			{{ _key4_6 := k }}
+    			{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}
+    			<li>{ it.Title }</li>
+    		}
+    	</ul>
+    }
+- name: |-
+    a nested loop has a set of its own per row
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for i, r := range b.Grid {
+    		<tr key={ i }>
+    			for _, c := range r {
+    				<td key={ c }>{ c }</td>
+    			}
+    		</tr>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	for i, r := range b.Grid {
+    		{{ _key3_5 := i }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<tr>
+    			{{ /* dead render only */ _keys5_7 := live.NewKeys() }}
+    			for _, c := range r {
+    				{{ _key5_7 := c }}
+    				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
+    				<td>{ c }</td>
+    			}
+    		</tr>
+    	}
+    }
+- name: |-
+    a row of two elements
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<dt key={ it.ID }>{ it.Title }</dt>
+    		<dd>{ it.Note }</dd>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<dt>{ it.Title }</dt>
+    		<dd>{ it.Note }</dd>
+    	}
+    }
+- name: |-
+    a plain template stays as it is
+  template: |-
+    templ p(b *B) {
+    	for _, s := range b.Items {
+    		<li>{ s }</li>
+    	}
+    }
+  want: |-
+    templ p(b *B) {
+    	for _, s := range b.Items {
+    		<li>{ s }</li>
+    	}
+    }

@@ -5,70 +5,44 @@ package generator
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"path"
-	"reflect"
 	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/templsrc"
+	"github.com/bilus/live-templ/transform"
 )
 
-// liveTempl represents a single live template.
+// liveTempl is a live template with its parsed markup.
 type liveTempl struct {
-	name    string
-	params  []gosrc.Param
+	templsrc.Template
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	codes   []codeBlock
-	keys    map[*parser.ForExpression]bool
 }
 
-// parseLiveTemplate parses a single templ template AST into a live template.
-func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
-	name, list, ok := strings.Cut(t.Expression.Value, "(")
-	if !ok {
-		return templ, fmt.Errorf("template %q: no parameter list", t.Expression.Value)
-	}
-	templ.name = name
-	if templ.params, err = gosrc.ParseParams(strings.TrimSuffix(list, ")")); err != nil {
-		return templ, fmt.Errorf("template %s: %w", name, err)
-	}
-	if !leadsWithCtx(templ.params) {
-		return templ, fmt.Errorf("template %s: %w", name, errPlainTemplate)
-	}
-	m := newMarkupParser(templ.params[0].Name, stateName(templ.params), outsideParams(templ.params))
-	if err := m.parse(t.Children, nil); err != nil {
-		return templ, fmt.Errorf("template %s: %w", templ.name, err)
-	}
-	templ.statics, templ.slots, templ.sources, templ.codes = m.done()
-	templ.keys = m.keys
+func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources []sourceElement, codes []codeBlock) liveTempl {
+	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
+}
 
-	return templ, nil
+// parseLiveTemplate parses a live template's markup, and reports a plain template.
+func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
+	lv, live := t.Lv()
+	if !live {
+		return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, errPlainTemplate)
+	}
+	m := newMarkupParser(lv, stateName(t.Params), outsideParams(t.Params))
+	if err := m.parse(t.Node.Children, nil); err != nil {
+		return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, err)
+	}
+	statics, slots, sources, codes := m.done()
+	return newLiveTempl(t, statics, slots, sources, codes), nil
 }
 
 // errPlainTemplate marks a template without live.Ctx first, a plain templ template.
 var errPlainTemplate = errors.New("the first parameter is not live.Ctx")
-
-// ctxType is live.Ctx.
-var ctxType = gosrc.TypeRef{
-	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),
-	Pkg:  livePkgName,
-	Name: ctxTypeName,
-}
-
-var (
-	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
-	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
-)
-
-// leadsWithCtx reports whether a parameter list starts with a live.Ctx.
-func leadsWithCtx(params []gosrc.Param) bool {
-	return len(params) > 0 && params[0].Type == ctxType
-}
 
 // markupParser parses template markup into statics, slots and source
 // elements.
@@ -82,10 +56,7 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row bool
-	// keys holds the keyed loops, and checks the key checks put into their bodies.
-	keys    map[*parser.ForExpression]bool
-	checks  map[parser.Node]bool
+	row     bool
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -95,7 +66,7 @@ type markupParser struct {
 
 // newMarkupParser returns a parser for a template's lv, state and outside names.
 func newMarkupParser(lv, state string, outside []string) markupParser {
-	return markupParser{lv: lv, state: state, outside: outside, keys: map[*parser.ForExpression]bool{}, checks: map[parser.Node]bool{}}
+	return markupParser{lv: lv, state: state, outside: outside}
 }
 
 // stateName returns the name of the state parameter, the one after lv, or nothing.
@@ -182,9 +153,6 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.CallTemplateExpression:
 			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
-			if mp.checks[n] {
-				continue // a key check, for templ's render alone
-			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -225,6 +193,9 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.TrimSpace(n.Expression.Value) == "" {
 		return nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(n.Expression.Value), transform.DeadRenderOnly) {
+		return nil // the dead render's own code, see the keys transform
 	}
 	if mp.row {
 		branch, err := gosrc.HasBranch(n.Expression.Value)
@@ -432,18 +403,6 @@ func isURLAttribute(element, name string) bool {
 	return false
 }
 
-// stateParam is the template's state parameter, the one after lv.
-func (t liveTempl) stateParam() (gosrc.Param, error) {
-	if len(t.params) < 2 {
-		return gosrc.Param{}, errors.New("handlers and component calls need a state parameter after lv")
-	}
-	state := t.params[1]
-	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
-		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
-	}
-	return state, nil
-}
-
 // consumeFor opens a loop slot from the header and the body, a row.
 func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) error {
 	header := n.Expression.Value
@@ -456,21 +415,10 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
-	keyed, keyExpr, err := takeKey(withoutEdgeWhitespace(n.Children), header)
-	if err != nil {
-		return err
-	}
-	key := excerptOf(keyExpr)
-	// the key check is for templ's render, and the row parser skips it
-	check := goCode("if err := "+keySet(n)+".Add("+keyExpr.Value+"); err != nil { return err }", keyExpr.Range)
-	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(check))
-	mp.checks[check] = true
-	mp.keys[n] = true
 	nodes := withoutEdgeWhitespace(n.Children)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
-	row.checks = mp.checks
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
@@ -479,47 +427,14 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if err != nil {
 		return err
 	}
+	key := transform.KeyVar(n)
+	if !slices.Contains(row.locals, key) {
+		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
+	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	maps.Copy(mp.keys, row.keys)
 	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
 	return nil
-}
-
-// takeKey returns the keyed element and its key, and takes the attribute out.
-func takeKey(nodes []parser.Node, header string) (*parser.Element, parser.Expression, error) {
-	var keyed *parser.Element
-	var keys []parser.Expression
-	for _, n := range nodes {
-		el, ok := n.(*parser.Element)
-		if !ok {
-			continue
-		}
-		for i, a := range el.Attributes {
-			switch a := a.(type) {
-			case *parser.ConstantAttribute:
-				if a.Key.String() == "key" {
-					return nil, parser.Expression{}, fmt.Errorf("for %s: the key %q is the same for every row, so write key={ expr }", header, a.Value)
-				}
-			case *parser.ExpressionAttribute:
-				if a.Key.String() == "key" {
-					keyed = el
-					keys = append(keys, a.Expression)
-					el.Attributes = slices.Delete(el.Attributes, i, i+1)
-				}
-			}
-			if len(keys) > 0 && i >= len(el.Attributes) {
-				break
-			}
-		}
-	}
-	switch len(keys) {
-	case 0:
-		return nil, parser.Expression{}, fmt.Errorf("for %s: a loop needs key={ expr } on one of its top-level elements", header)
-	case 1:
-		return keyed, keys[0], nil
-	}
-	return nil, parser.Expression{}, fmt.Errorf("for %s: two elements have a key, and a row has one", header)
 }
 
 // singleElement returns the body's one element, beside code blocks and comments only.
@@ -545,9 +460,6 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.GoCode:
-			if mp.checks[n] {
-				continue
-			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -555,13 +467,11 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
 			inner.row = true
-			inner.checks = mp.checks
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err
 			}
 			statics, slots, sources, codes := inner.done()
 			mp.sources = append(mp.sources, sources...)
-			maps.Copy(mp.keys, inner.keys)
 			mp.openSlot(newRootSlot(statics, slots, codes))
 			mp.consumeTrailingSpace(el, next)
 		}
@@ -569,7 +479,7 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	return nil
 }
 
-// withoutEdgeWhitespace drops the whitespace nodes at both ends of a loop body, as templ does.
+// withoutEdgeWhitespace drops the whitespace nodes at a loop body's ends, as templ does.
 func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 	isSpace := func(n parser.Node) bool { _, ok := n.(*parser.Whitespace); return ok }
 	for len(nodes) > 0 && isSpace(nodes[0]) {

@@ -10,23 +10,26 @@ package transform
 import "fmt"
 
 //line sugar_qudy.go:9
-import "github.com/bilus/live-templ/gosrc"
+import (
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
+)
 
 // desugarOnCall returns the live.On call for a method value.
 func desugarOnCall(lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:13
+//line sugar_qudy.go:16
 	return qudyCapture(func() {
-//line sugar_qudy.go:14
-		qudyOut(`%v.On(%v, %v)`, livePkgName, lv, method)
-//line sugar_qudy.go:15
+//line sugar_qudy.go:17
+		qudyOut(`%v.On(%v, %v)`, templsrc.LivePkgName, lv, method)
+//line sugar_qudy.go:18
 	})
 }
 
 // desugarWithID gives a live call its derived id, or marks the written one.
 func desugarWithID(expr string, t liveTemplate) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:20
+//line sugar_qudy.go:23
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
 			return desugarExplicitID(first, t.lv)
@@ -36,9 +39,9 @@ func desugarWithID(expr string, t liveTemplate) string {
 		}
 		id := t.generateUniqueID(call.Fun, call.Args[1])
 		return qudyCapture(func() {
-//line sugar_qudy.go:29
+//line sugar_qudy.go:32
 			qudyOut(`%v.WithID(%q)`, t.lv, fmt.Sprint(id))
-//line sugar_qudy.go:30
+//line sugar_qudy.go:33
 		})
 	})
 }
@@ -46,7 +49,7 @@ func desugarWithID(expr string, t liveTemplate) string {
 // desugarExplicitID puts # in front of an lv.WithID call's id, literal or not.
 func desugarExplicitID(expr, lv string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:36
+//line sugar_qudy.go:39
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, arg string) string {
 		if call.Fun != lv+".WithID" || len(call.Args) != 1 {
 			return arg
@@ -59,13 +62,13 @@ func desugarExplicitID(expr, lv string) string {
 		return qudyCapture(func() {
 			if isStringLiteral {
 				hashed := "#" + id
-//line sugar_qudy.go:48
-				qudyOut(`%q`, fmt.Sprint(hashed))
-//line sugar_qudy.go:49
-			} else {
-//line sugar_qudy.go:50
-				qudyOut(`"#" + %v`, arg)
 //line sugar_qudy.go:51
+				qudyOut(`%q`, fmt.Sprint(hashed))
+//line sugar_qudy.go:52
+			} else {
+//line sugar_qudy.go:53
+				qudyOut(`"#" + %v`, arg)
+//line sugar_qudy.go:54
 			}
 		})
 	})

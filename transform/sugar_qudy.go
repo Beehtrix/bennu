@@ -6,12 +6,15 @@ package transform
 
 //go:generate qudy -runtime -o sugar_qudy_gen.go sugar_qudy.go
 
-import "github.com/bilus/live-templ/gosrc"
+import (
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
+)
 
 // desugarOnCall returns the live.On call for a method value.
 func desugarOnCall(lv, method string) string {
 	return qudyCapture(func() {
-		//`~{livePkgName}.On(~lv, ~method)\
+		//`~{templsrc.LivePkgName}.On(~lv, ~method)\
 	})
 }
 

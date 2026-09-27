@@ -13,10 +13,11 @@
     	</ul>
     }
   want: |-
-    row_qd3 := rows_qd2.Row()
+    row_qd2 := rows_qd3.Row()
+    		_key6_6 := s
     		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
     		root_qd4.Set(0, tree.Text(s))
-    		row_qd3.Set(0, root_qd4)
+    		row_qd2.Set(0, root_qd4)
 - name: |-
     the loop's slot holds the list
   state: |-
@@ -30,7 +31,7 @@
     	</ul>
     }
   want: |-
-    t_qd1.Set(0, rows_qd2)
+    t_qd1.Set(0, rows_qd3)
 - name: |-
     a row is added under its key
   state: |-
@@ -44,7 +45,7 @@
     	</ul>
     }
   want: |-
-    if err_qd5 := rows_qd2.Add(s, row_qd3); err_qd5 != nil {
+    if err_qd5 := rows_qd3.Add(_key6_6, row_qd2); err_qd5 != nil {
     			return nil, err_qd5
     		}
 - name: |-
@@ -60,6 +61,7 @@
     }
   want: |-
     n := len(s)
+    		_key5_5 := s
     		root_qd4 := tree.NewRoot([]string{"<b>", "</b>"})
     		root_qd4.Set(0, tree.Text(strconv.Itoa(n)))
 - name: |-
@@ -77,7 +79,7 @@
     	}
     }
   want: |-
-    root_qd4.Set(0, rows_qd5)
+    root_qd4.Set(0, rows_qd6)
 - name: |-
     a break before the row's markup
   state: |-
@@ -93,6 +95,7 @@
     if i >= b.N {
     			break
     		}
+    		_key5_5 := s
     		root_qd4 := tree.NewRoot(
 - name: |-
     a handler takes a loop variable's value

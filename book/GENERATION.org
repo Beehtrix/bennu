@@ -174,16 +174,17 @@ func generateFile(templatePath string) (err error) {
 	if err != nil {
 		return err
 	}
-	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
-	if err != nil {
-		return err
-	}
 	templSrc, err := runTemplGenerator(tf, templatePath)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(outputName(templatePath, "_templ.go"), templSrc, 0o644); err != nil {
+		return err
+	}
+
+	livePath := outputName(templatePath, "_live.go")
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
+	if err != nil {
 		return err
 	}
 	if len(liveSrc) == 0 {
@@ -193,9 +194,7 @@ func generateFile(templatePath string) (err error) {
 }
 #+end_src
 
-=generateFile= runs the live generator before templ's, since the live
-generator takes each loop's =key= attribute out of the parsed file, and the
-dead render must not write it either. It scans the package first, since a transform may need a Go
+=generateFile= scans the package first, since a transform may need a Go
 declaration: the sugar transform reads a handler's parameter names from the
 scan. =parseTemplate= parses a template and applies every transform to it
 with that scan. =generateFile= calls =parseTemplate=, and so does
@@ -368,7 +367,6 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
-	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -377,6 +375,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
@@ -388,15 +387,14 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner                // lists what a page's table gets for its nested components
-	keys      map[*parser.ForExpression]bool // the keyed loops, whose sets of keys templ's render declares
+	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
 // over the package scan.
 func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, keys: map[*parser.ForExpression]bool{}}
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
 }
 
 // generate writes formatted text to the file.
@@ -464,8 +462,10 @@ import (
 )
 #+end_src
 
-=run= builds the dispatch inliner from the scan of the package, generates
-the source code, formats it, and updates the line directives.
+=run= builds the dispatch inliner from the scan of the package, which fails
+when a file of the package does not parse, generates the source code,
+formats it, and places the line directives (see
+[[file:PKG.org::#gosrc-directives][Line directives]]).
 
 #+caption: A line directive
 #+begin_example
@@ -480,24 +480,29 @@ change line numbers, so =run= writes the line directives after formatting.
 // run generates the file for a parsed template file that has live
 // templates.
 func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	g.inliner = newDispatchInliner(g.pkg)
+	inliner, err := newDispatchInliner(g.pkg)
+	if err != nil {
+		return nil, err
+	}
+	g.inliner = inliner
 	for _, n := range tf.Nodes {
-		t, ok := n.(*parser.HTMLTemplate)
+		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
+		}
+		t, err := templsrc.ParseTemplate(node)
+		if err != nil {
+			return nil, err
 		}
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
 	}
-	if err := insertKeyChecks(tf, g.keys); err != nil {
-		return nil, err
-	}
 	if g.buf.Len() == 0 {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := keptImports(tf, body)
+	paths, err := usedImports(tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -508,7 +513,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("format: %w", err)
 	}
-	return placeDirectives(src, g.livePath), nil
+	return gosrc.PlaceDirectives(src, g.livePath), nil
 }
 #+end_src
 
@@ -539,15 +544,15 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 #+end_src
 
 The =_live.go= file needs an import for each package in use by the generated
-code, and =keptImports= returns their paths. A template file can name =templ=,
+code, and =usedImports= returns their paths. A template file can name =templ=,
 as in =templ.KV=, without an import, since templ's generated file always has
-one. So =keptImports= adds templ's path whenever the body names it.
+one. So =usedImports= adds templ's path whenever the body names it.
 
 #+name: livegen-kept-imports
 #+begin_src go :tangle generator/live.go
-// keptImports is the template file's imports that are in use by the
+// usedImports is the template file's imports that are in use by the
 // generated code.
-func keptImports(tf *parser.TemplateFile, body string) ([]string, error) {
+func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
 	for _, n := range tf.Nodes {
@@ -595,7 +600,7 @@ other templates may share, so only the type's first template writes them (see
 #+name: generate-for-template
 #+begin_src go :tangle generator/live.go
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
-func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
+func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	templ, err := parseLiveTemplate(t)
 	if errors.Is(err, errPlainTemplate) {
 		return nil
@@ -603,15 +608,14 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
-	maps.Copy(g.keys, templ.keys)
 	if err := g.checkChildren(templ); err != nil {
 		return err
 	}
 	if err := g.generateTreeFunc(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.name, err)
+		return fmt.Errorf("template %s: %w", templ.Name, err)
 	}
-	group := g.inliner.templates.sharingState(templ)
-	if group[0].name != templ.name {
+	group := g.liveGroup(templ)
+	if group[0].Name != templ.Name {
 		return nil
 	}
 	if err := g.generateDispatchTable(group); err != nil {
@@ -623,8 +627,8 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 // checkChildren rejects children for a callee without a template in the package.
 func (g *liveGenerator) checkChildren(t liveTempl) error {
 	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.inliner.templates.lookup(c.callee); c.children && !ok {
-			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.name, c.callee)
+		if _, ok := g.inliner.templates.Lookup(c.callee); c.children && !ok {
+			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
 		}
 	}
 	return nil
@@ -664,8 +668,8 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	}
 	defer qudyScope()()
 	local := qudyGensym("t")
-	name := renderTreeFuncName(t.name)
-	//`func ~name(~@t.params) (*tree.Tree, error) {
+	name := renderTreeFuncName(t.Name)
+	//`func ~name(~@t.Params) (*tree.Tree, error) {
 	//`	~local := tree.New([]string{~@"t.statics})
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
@@ -690,7 +694,7 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 #+end_src
 
 The output lines above splice two lists. =~@"t.statics= writes the statics as
-string literals with a comma between them. =~@t.params= does the same for the
+string literals with a comma between them. =~@t.Params= does the same for the
 parameters, without the quotes: a =gosrc.Param= has a =String= method, which
 returns the parameter the way a signature lists it, and qudy writes a value
 with such a method through it.
@@ -718,37 +722,35 @@ package generator
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"path"
-	"reflect"
 	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/templsrc"
+	"github.com/bilus/live-templ/transform"
 )
 #+end_src
 
 #+name: livegen-parse-live-template
 #+begin_src go :tangle generator/templ.go :noweb yes
-// liveTempl represents a single live template.
+// liveTempl is a live template with its parsed markup.
 type liveTempl struct {
-	name    string
-	params  []gosrc.Param
+	templsrc.Template
 	statics []string
 	slots   []slot
 	sources []sourceElement
 	codes   []codeBlock
-	keys    map[*parser.ForExpression]bool
 }
 
-// parseLiveTemplate parses a single templ template AST into a live template.
-func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
+func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources []sourceElement, codes []codeBlock) liveTempl {
+	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
+}
+
+// parseLiveTemplate parses a live template's markup, and reports a plain template.
+func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	<<generate-tree-templ>>
 	<<parse-template-body>>
-
-	return templ, nil
 }
 #+end_src
 
@@ -776,8 +778,8 @@ type excerpt struct {
 	at   position
 }
 
-func newExcerpt(text string, at parser.Position) excerpt {
-	return excerpt{text: text, at: positionOf(at)}
+func newExcerpt(text string, at position) excerpt {
+	return excerpt{text: text, at: at}
 }
 
 // excerptOf is a parsed expression's excerpt.
@@ -945,15 +947,12 @@ func newStyleSlot(classes excerpt) styleSlot { return styleSlot{classes} }
 func (s styleSlot) set(*liveGenerator, string, int) {}
 #+end_src
 
-#+begin_src go :tangle generator/slots.go
-// position is a line and column in the template, counted from one.
-type position struct{ line, col int }
+An excerpt's position is templ's, counted from zero. The line directives
+count from one, as the compiler does, and =marked= adds the one.
 
-// positionOf is the position of a templ parser position, which counts
-// from zero.
-func positionOf(at parser.Position) position {
-	return position{line: int(at.Line) + 1, col: int(at.Col) + 1}
-}
+#+begin_src go :tangle generator/slots.go
+// position is a place in the template, as templ's parser counts it, from zero.
+type position = parser.Position
 #+end_src
 
 =setValue= and the =write= methods are qudy templates. =setValue= writes the
@@ -1042,49 +1041,26 @@ context, and no other parameters, while the counter's template adds its state.
 <<counter-template-body>>
 #+end_src
 
-The first step separates the name and the parameter list. It will use them for
-generating the render tree function. The list is parsed once, by =gosrc=, and
-kept parsed: the signature, the checks and the state parameter all read it. A
-template whose first parameter isn't =live.Ctx= is a plain template, so
-=parseLiveTemplate= reports =errPlainTemplate=, and livegen leaves the
-template to templ (see [[#plain-calls][Plain calls]]).
+The template arrives with its signature read: a =templsrc.Template= holds
+the name, the parameter list parsed once by =gosrc=, and the node (see
+[[file:PKG.org::#templsrc-signature][A template's signature]]). The tree
+rendering function, the checks and the state parameter all read those
+parameters. A template whose first parameter isn't =live.Ctx= is a plain
+template, so =parseLiveTemplate= reports =errPlainTemplate=, and livegen
+leaves the template to templ (see [[#plain-calls][Plain calls]]).
 
 #+name: generate-tree-templ
 #+begin_src go :tangle no
-name, list, ok := strings.Cut(t.Expression.Value, "(")
-if !ok {
-	return templ, fmt.Errorf("template %q: no parameter list", t.Expression.Value)
-}
-templ.name = name
-if templ.params, err = gosrc.ParseParams(strings.TrimSuffix(list, ")")); err != nil {
-	return templ, fmt.Errorf("template %s: %w", name, err)
-}
-if !leadsWithCtx(templ.params) {
-	return templ, fmt.Errorf("template %s: %w", name, errPlainTemplate)
+lv, live := t.Lv()
+if !live {
+	return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, errPlainTemplate)
 }
 #+end_src
 
-#+name: livegen-leads-with-ctx
+#+name: livegen-plain-template
 #+begin_src go :tangle generator/templ.go
 // errPlainTemplate marks a template without live.Ctx first, a plain templ template.
 var errPlainTemplate = errors.New("the first parameter is not live.Ctx")
-
-// ctxType is live.Ctx.
-var ctxType = gosrc.TypeRef{
-	Text: fmt.Sprintf("%s.%s", livePkgName, ctxTypeName),
-	Pkg:  livePkgName,
-	Name: ctxTypeName,
-}
-
-var (
-	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
-	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
-)
-
-// leadsWithCtx reports whether a parameter list starts with a live.Ctx.
-func leadsWithCtx(params []gosrc.Param) bool {
-	return len(params) > 0 && params[0].Type == ctxType
-}
 #+end_src
 
 Then it parses the body of the template, splitting it into statics and slots,
@@ -1092,12 +1068,12 @@ and collecting the source elements (the elements with event handlers).
 
 #+name: parse-template-body
 #+begin_src go :tangle no
-m := newMarkupParser(templ.params[0].Name, stateName(templ.params), outsideParams(templ.params))
-if err := m.parse(t.Children, nil); err != nil {
-	return templ, fmt.Errorf("template %s: %w", templ.name, err)
+m := newMarkupParser(lv, stateName(t.Params), outsideParams(t.Params))
+if err := m.parse(t.Node.Children, nil); err != nil {
+	return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, err)
 }
-templ.statics, templ.slots, templ.sources, templ.codes = m.done()
-templ.keys = m.keys
+statics, slots, sources, codes := m.done()
+return newLiveTempl(t, statics, slots, sources, codes), nil
 #+end_src
 
 The generator uses a =markupParser= for that.
@@ -1116,10 +1092,7 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row bool
-	// keys holds the keyed loops, and checks the key checks put into their bodies.
-	keys    map[*parser.ForExpression]bool
-	checks  map[parser.Node]bool
+	row     bool
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -1129,7 +1102,7 @@ type markupParser struct {
 
 // newMarkupParser returns a parser for a template's lv, state and outside names.
 func newMarkupParser(lv, state string, outside []string) markupParser {
-	return markupParser{lv: lv, state: state, outside: outside, keys: map[*parser.ForExpression]bool{}, checks: map[parser.Node]bool{}}
+	return markupParser{lv: lv, state: state, outside: outside}
 }
 
 // stateName returns the name of the state parameter, the one after lv, or nothing.
@@ -1241,9 +1214,6 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 		case *parser.CallTemplateExpression:
 			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
-			if mp.checks[n] {
-				continue // a key check, for templ's render alone
-			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -1302,7 +1272,9 @@ block, as they run before the markup after them in templ's render.
 =generateTreeFunc= writes each block before its slot. The names declared by a
 block go to =locals=, since a component call's state argument cannot use
 them: the dispatch methods see only the state. templ skips an empty block, and
-so does the parser.
+so does the parser, and the parser also skips a block that opens with
+=transform.DeadRenderOnly=, which the keys transform writes for the dead
+render alone.
 
 templ has deprecated its old call syntax, ={! badge() }=, in favor of
 =@badge()=. The parser rejects the old syntax and gives templ's own advice:
@@ -1324,6 +1296,9 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.TrimSpace(n.Expression.Value) == "" {
 		return nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(n.Expression.Value), transform.DeadRenderOnly) {
+		return nil // the dead render's own code, see the keys transform
 	}
 	if mp.row {
 		branch, err := gosrc.HasBranch(n.Expression.Value)
@@ -2965,6 +2940,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
 
@@ -3010,7 +2986,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, !found || leadsWithCtx(sig.Params), fill))
+		list = append(list, newHandlerBinding(method, ref.field, sig, !found || templsrc.LeadsWithCtx(sig.Params), fill))
 	}
 	return list, nil
 }
@@ -3024,7 +3000,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	if len(t.sources) == 0 {
 		return nil, nil
 	}
-	state, err := t.stateParam()
+	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
@@ -3076,9 +3052,9 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	if err != nil || len(entries) == 0 {
 		return err
 	}
-	state, err := group[0].stateParam()
+	state, err := group[0].State()
 	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].name, err)
+		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	var names []string
 	for _, e := range entries {
@@ -3225,21 +3201,28 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 
 // valueParams returns the parameters a handler takes from phx-value attributes.
 func valueParams(sig gosrc.Signature) []gosrc.Param {
-	if leadsWithCtx(sig.Params) {
+	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:]
 	}
 	return sig.Params
 }
 #+end_src
 
-A parameter's type has to be one =live.Param= can convert from a string to a
-bindable type (=int=, =int64=, =float64= or =bool).
+A parameter's type has to be one =live.Param= converts from a string, by
+value: =string=, =int=, =int64=, =float64= or =bool=. A form field may
+also hold such a type behind a pointer, which =form.Decode= leaves nil for an
+empty input, so =fillable= admits the pointer and =bindable= does not.
 
 #+name: livegen-checks
 #+begin_src go :tangle generator/bindings.go
 // bindable reports whether livegen can bind a parameter of this type.
 func bindable(typ gosrc.TypeRef) bool {
-	return read.Reads(typ.Name) && !typ.Pointer && typ.Pkg == ""
+	return fillable(typ) && !typ.Pointer
+}
+
+// fillable reports whether Decode reads a form field of this type, pointer or not.
+func fillable(typ gosrc.TypeRef) bool {
+	return read.Reads(typ.Name) && typ.Pkg == ""
 }
 
 // parses reports whether a phx-value literal can be converted from a string to
@@ -3334,7 +3317,7 @@ func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Packag
 // collectValueBindings lists the template's value bindings, checked
 // against the state type.
 func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error) {
-	state, err := t.stateParam()
+	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
@@ -3408,87 +3391,21 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 }
 #+end_src
 
-Normally, these type errors would reported by the compiler at the place where
-they were found in the generated Go. That's not very helpful, so the generator
-inserts line directives into the generated source to point to the source
-template instead.
-
-For every such excerpt it actually inserts two line directives,
-one to point to the source template, and one after the excerpt, to point back
-to the Go sources. Because the source files are formatted by =gofmt=, the
-generator inserts markers first, and replaces them with actual directives after
-the code is formatted. Otherwise, the second directive would point to an
-incorrect line and column, from before =gofmt= moved code around.
+Normally, these type errors would be reported by the compiler at the place
+where they were found in the generated Go. That's not very helpful, so the
+generator puts line directives around every excerpt it copies, and the
+compiler reports an error in the excerpt at its place in the template.
+=marked= wraps an excerpt in the markers of =gosrc.Marked=, with the line
+and the column counted from one where templ's parser counts from zero, and
+=run= calls =gosrc.PlaceDirectives= once =gofmt= has formatted the file.
+[[file:PKG.org::#gosrc-directives][Line directives]] explains the markers
+and the two directives around each excerpt.
 
 #+name: livegen-from-template
 #+begin_src go :tangle generator/live.go
-// marked is the excerpt between a directive to the template and one back.
+// marked wraps the excerpt in a directive to the template and one back.
 func (g *liveGenerator) marked(e excerpt) string {
-	if strings.Contains(e.text, atMarkerPrefix) || strings.Contains(e.text, backMarker) {
-		panic("livegen: a marked excerpt inside another: " + e.text)
-	}
-	return atMarker(g.templPath, e.at) + e.text + backMarker
-}
-
-// atMarker stands in for a directive to a template position, and
-// backMarker for one back to the generated file, until placeDirectives
-// writes them.
-const (
-	atMarkerPrefix = "/*@at "
-	backMarker     = "/*@back@*/"
-)
-
-func atMarker(path string, at position) string {
-	return fmt.Sprintf("%s%s:%d:%d@*/", atMarkerPrefix, path, at.line, at.col)
-}
-
-// placeDirectives writes the line directives over their markers in the
-// formatted file, the returning ones at their own positions.
-func placeDirectives(src []byte, livePath string) []byte {
-	text := string(src)
-	for {
-		i := strings.Index(text, atMarkerPrefix)
-		if i < 0 {
-			break
-		}
-		end := strings.Index(text[i:], "@*/") + i
-		spec := text[i+len(atMarkerPrefix) : end]
-		head := strings.TrimSuffix(text[:i], " ")
-		rest := strings.TrimPrefix(text[end+len("@*/"):], " ")
-		text = fmt.Sprintf("%s/*line %s*/%s", head, spec, rest)
-	}
-	for {
-		i := strings.Index(text, backMarker)
-		if i < 0 {
-			break
-		}
-		head := strings.TrimSuffix(text[:i], " ")
-		tail := strings.TrimPrefix(text[i+len(backMarker):], " ")
-		line := 1 + strings.Count(head, "\n")
-		start := len(head) - strings.LastIndex(head, "\n")
-		directive := fmt.Sprintf("/*line %s:%d:%d*/", livePath, line, start)
-		for width := 0; width != len(directive); {
-			width = len(directive)
-			directive = fmt.Sprintf("/*line %s:%d:%d*/", livePath, line, start+width)
-		}
-		text = head + directive + tail
-	}
-	return []byte(text)
-}
-#+end_src
-
-#+name: livegen-state-param
-#+begin_src go :tangle generator/templ.go
-// stateParam is the template's state parameter, the one after lv.
-func (t liveTempl) stateParam() (gosrc.Param, error) {
-	if len(t.params) < 2 {
-		return gosrc.Param{}, errors.New("handlers and component calls need a state parameter after lv")
-	}
-	state := t.params[1]
-	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
-		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
-	}
-	return state, nil
+	return gosrc.Marked(e.text, g.templPath, int(e.at.Line)+1, int(e.at.Col)+1)
 }
 #+end_src
 
@@ -3864,9 +3781,9 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	if err != nil || len(cases) == 0 {
 		return err
 	}
-	state, err := group[0].stateParam()
+	state, err := group[0].State()
 	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].name, err)
+		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
@@ -4219,8 +4136,8 @@ When livegen can read the callee's template, and the callee does not reach
 itself, livegen writes an entry for each of the callee's handlers into the
 page's own table, under the full event name, =Left/cell:Inc=. This section calls
 such an entry an inlined entry. The package's templates, below, defines a
-readable template: a template in the page's directory that templ's parser and
-=parseLiveTemplate= accept.
+readable template: a live template in a file of the page's directory. A file
+that templ's parser or a transform rejects fails the whole package.
 
 Such an entry reaches the component's state through a local =c= declared as
 =&b.Left= and calls =c.Inc=, the cell's hand-written method. It does not use
@@ -4490,24 +4407,23 @@ The chain is the templates on the path from the page to this call.
 reaches itself. The chain does not hold every callee seen so far, so the
 board's two calls of =cellPanel= both get entries.
 
-=entries= also skips a callee missing from the map, and a callee for
-which =stateParam= returns an error: a template without a parameter after the
+=entries= also skips a callee missing from the package, and a callee for
+which =State= returns an error: a template without a parameter after the
 =lv=, or with a parameter that is not a pointer to a type of this package. It
-skips a callee with handlers that fail the checks of =collectHandlerBindings=
-too, and a call whose state argument =nested= rejects.
+skips a callee whose markup livegen rejects, a callee with handlers that fail
+the checks of =collectHandlerBindings=, and a call whose state argument
+=nested= rejects. The callee's own file reports the first two.
 
 #+begin_src go :tangle generator/inline.go :exports none
 package generator
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
 
@@ -4518,13 +4434,17 @@ import (
 // dispatchInliner lists what a page's table gets for its nested components,
 // from the package's templates and types.
 type dispatchInliner struct {
-	templates templateSet // the package's live templates
+	templates templsrc.Package // the package's live templates
 	pkg       gosrc.Package
 }
 
-// newDispatchInliner reads the package's templates from its path.
-func newDispatchInliner(pkg gosrc.Package) dispatchInliner {
-	return dispatchInliner{templates: packageTemplates(pkg), pkg: pkg}
+// newDispatchInliner loads the package's templates from its path.
+func newDispatchInliner(pkg gosrc.Package) (dispatchInliner, error) {
+	templates, err := packageTemplates(pkg)
+	if err != nil {
+		return dispatchInliner{}, err
+	}
+	return dispatchInliner{templates: templates, pkg: pkg}, nil
 }
 
 // entries lists the entries for the handlers of every nested component a
@@ -4535,15 +4455,19 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 	expand = func(t liveTempl, from dispatchTarget, chain []string) {
 		param := ""
 		// A page without a state parameter has no state for an argument to name.
-		if p, err := t.stateParam(); err == nil {
+		if p, err := t.State(); err == nil {
 			param = p.Name
 		}
 		for _, c := range componentSlots(t.slots) {
-			callee, ok := in.templates.lookup(c.callee)
+			found, ok := in.templates.Lookup(c.callee)
 			if !ok || c.key != "" || slices.Contains(chain, c.callee) {
 				continue
 			}
-			state, err := callee.stateParam()
+			state, err := found.State()
+			if err != nil {
+				continue
+			}
+			callee, err := parseLiveTemplate(found)
 			if err != nil {
 				continue
 			}
@@ -4561,76 +4485,40 @@ func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
 			expand(callee, target, append(slices.Clone(chain), c.callee))
 		}
 	}
-	expand(t, pageTarget(), []string{t.name})
+	expand(t, pageTarget(), []string{t.Name})
 	return list
 }
 #+end_src
 
 *** The package's templates
 
-=packageTemplates= reads the page's directory and parses every =.templ= file
-in it with templ's parser. =parseLiveTemplate= reads each template of a
-parsed file, and the set holds the accepted templates in the order of the
-file names and of the positions in each file. Template names are Go function
-names, so a name picks one template of the package.
+=packageTemplates= loads the package's live templates through =templsrc.Load=
+(see [[file:PKG.org::#templsrc-package][A package's live templates]]), with
+=parseTemplate= as the parse, so the package holds the templates as the
+transforms leave them. Template names are Go function names, so a name picks
+one template of the package.
 
-=newDispatchInliner= builds the set once, when =run=, shown in
+=newDispatchInliner= loads the package once, when =run=, shown in
 [[#generating-code][Generating static and dynamic code]], creates the inliner
 before it generates any template, so a callee in any file of the package is
 reachable, including the page's own file.
 
-=packageTemplates= does not report an error when templ's parser rejects a
-file, or when =parseLiveTemplate= rejects a template. It leaves that file or
-template out of the set, and livegen reports the error when it generates code
-for the file. A callee undefined in the directory's files is missing from the
-set as well.
+A file that templ's parser or a transform rejects fails =Load=, and with it
+the generation of every file in the package, with the broken file's path in
+the message. So a page never gets a table that lacks a sibling's handlers
+without a word. A callee undefined in the directory's files is missing from
+the package, and so is a plain template, since the package holds live
+templates alone. The
+package holds each template with its signature and its node. The inliner
+parses a callee's markup when it reaches a call, and skips a callee whose
+markup livegen rejects, since that callee's own file reports the error.
 
 #+name: livegen-package-templates
 #+begin_src go :tangle generator/inline.go
-// packageTemplates returns the package's live templates, by file name and position.
-func packageTemplates(pkg gosrc.Package) templateSet {
-	var list []liveTempl
-	entries, err := os.ReadDir(pkg.Path)
-	if err != nil {
-		return newTemplateSet(nil)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") {
-			continue
-		}
-		tf, err := parseTemplate(filepath.Join(pkg.Path, entry.Name()), pkg)
-		if err != nil {
-			continue
-		}
-		for _, n := range tf.Nodes {
-			t, ok := n.(*parser.HTMLTemplate)
-			if !ok {
-				continue
-			}
-			if lt, err := parseLiveTemplate(t); err == nil {
-				list = append(list, lt)
-			}
-		}
-	}
-	return newTemplateSet(list)
-}
-
-// templateSet holds the package's live templates, by file name and position.
-type templateSet struct {
-	list []liveTempl
-}
-
-func newTemplateSet(list []liveTempl) templateSet {
-	return templateSet{list: list}
-}
-
-// lookup returns the template with the name.
-func (s templateSet) lookup(name string) (liveTempl, bool) {
-	i := slices.IndexFunc(s.list, func(t liveTempl) bool { return t.name == name })
-	if i < 0 {
-		return liveTempl{}, false
-	}
-	return s.list[i], true
+// packageTemplates loads the package's live templates, as the transforms leave them.
+func packageTemplates(pkg gosrc.Package) (templsrc.Package, error) {
+	parse := func(path string) (*parser.TemplateFile, error) { return parseTemplate(path, pkg) }
+	return templsrc.Load(pkg.Path, parse)
 }
 #+end_src
 
@@ -4654,6 +4542,26 @@ func TestInliningReachesASiblingFile(t *testing.T) {
 	}
 	if want := "\"#Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"#Left\"))"; !strings.Contains(out, want) {
 		t.Fatalf("livegen wrote %s, want %s", out, want)
+	}
+}
+#+end_src
+
+TestABrokenSiblingFailsThePage puts a file templ's parser rejects beside the
+page, and checks that the page's generation fails with the sibling's name in
+the message.
+
+#+name: TestABrokenSiblingFailsThePage
+#+begin_src go :tangle generator/generator_test.go
+// TestABrokenSiblingFailsThePage checks that the error names the sibling that does not parse.
+func TestABrokenSiblingFailsThePage(t *testing.T) {
+	dir := t.TempDir()
+	broken := "package fixture\n\ntempl broken() {\n\t<div>\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "broken.templ"), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>x</div>\n}")
+	if err == nil || !strings.Contains(err.Error(), "broken.templ") {
+		t.Fatalf("livegen answered %v, want a rejection naming broken.templ", err)
 	}
 }
 #+end_src
@@ -4979,30 +4887,43 @@ holds the methods. So that file depends on every template on the type, as a
 page's table depends on its callees' templates, and livegen regenerates the
 package's files together.
 
-=sharingState= lists the templates on a template's state type, in the set's
+=liveGroup= asks the package for the templates whose state parameter has
+the template's state type, through =FindByStateParam=, in the package's
 order. A template without a state type of this package has no group, and
-gets the old treatment on its own.
+gets the old treatment on its own. So does a template the package does not
+list, such as a file without the =.templ= suffix that livegen was given by
+name. =liveGroup= parses the markup of each template in the group, and
+leaves out a template whose markup livegen rejects, since that template's
+own file reports the error.
 
-#+caption: generator/inline.go
-#+begin_src go :tangle generator/inline.go
-// sharingState returns the set's templates on t's state type in order, or t alone.
-func (s templateSet) sharingState(t liveTempl) []liveTempl {
-	state, err := t.stateParam()
+#+caption: generator/live.go
+#+begin_src go :tangle generator/live.go
+// liveGroup parses the templates on t's state type in package order, or t alone.
+func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
+	state, err := t.State()
 	if err != nil {
 		return []liveTempl{t}
 	}
-	var group []liveTempl
-	for _, u := range s.list {
-		if p, err := u.stateParam(); err == nil && p.Type.Name == state.Type.Name {
-			group = append(group, u)
-		}
-	}
-	if _, ok := newTemplateSet(group).lookup(t.name); !ok {
+	found := g.inliner.templates.FindByStateParam(state)
+	if !slices.ContainsFunc(found, func(u templsrc.Template) bool { return u.Name == t.Name }) {
 		return []liveTempl{t}
+	}
+	var group []liveTempl
+	for _, u := range found {
+		if u.Name == t.Name {
+			group = append(group, t)
+			continue
+		}
+		if parsed, err := parseLiveTemplate(u); err == nil {
+			group = append(group, parsed)
+		}
 	}
 	return group
 }
+#+end_src
 
+#+caption: generator/inline.go
+#+begin_src go :tangle generator/inline.go
 // renamed returns the target with the name from replaced by to in its state.
 func (d dispatchTarget) renamed(from, to string) (dispatchTarget, error) {
 	state, err := renameState(d.state, from, to)
@@ -5067,7 +4988,7 @@ with their states renamed to the receiver's name.
 // tableEntries lists a state type's table entries from each template on the type.
 func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 	owner := ""
-	if state, err := group[0].stateParam(); err == nil {
+	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []tableEntry
@@ -5076,24 +4997,24 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 		if len(t.sources) == 0 && len(inlined) == 0 {
 			continue
 		}
-		state, err := t.stateParam()
+		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		bindings, err := collectHandlerBindings(t, g.pkg)
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
 		for _, h := range bindings {
-			entries = append(entries, newTableEntry(t.name, pageTarget(), owner, h))
+			entries = append(entries, newTableEntry(t.Name, pageTarget(), owner, h))
 		}
 		for _, in := range inlined {
 			target, err := in.target.renamed(state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
-			entries = append(entries, newTableEntry(t.name, target, in.local, in.h))
+			entries = append(entries, newTableEntry(t.Name, target, in.local, in.h))
 		}
 		for _, e := range entries {
 			if list, err = addEntry(list, e); err != nil {
@@ -5154,7 +5075,7 @@ func (c targetCase) label() string {
 // targetCases lists a state type's DispatchTarget cases from each template on the type.
 func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 	owner := ""
-	if state, err := group[0].stateParam(); err == nil {
+	if state, err := group[0].State(); err == nil {
 		owner = state.Name
 	}
 	var list []targetCase
@@ -5163,31 +5084,31 @@ func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, error) {
 		if len(calls) == 0 {
 			continue
 		}
-		state, err := t.stateParam()
+		state, err := t.State()
 		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.name, err)
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		names := make([]string, len(calls))
 		for i, c := range calls {
 			if names[i], err = targetName(c); err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
 			if slices.Contains(names[:i], names[i]) {
-				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.name, c.callee, names[i])
+				return nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, names[i])
 			}
 		}
 		for i, c := range calls {
 			nested, err := renameState(c.state, state.Name, owner)
 			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.name, err)
+				return nil, fmt.Errorf("template %s: %w", t.Name, err)
 			}
 			name := names[i]
 			if c.key != "" {
 				if name, err = renameState(name, state.Name, owner); err != nil {
-					return nil, fmt.Errorf("template %s: %w", t.name, err)
+					return nil, fmt.Errorf("template %s: %w", t.Name, err)
 				}
 			}
-			if list, err = addCase(list, newTargetCase(t.name, name, c.key != "", nested)); err != nil {
+			if list, err = addCase(list, newTargetCase(t.Name, name, c.key != "", nested)); err != nil {
 				return nil, err
 			}
 		}
@@ -6490,18 +6411,17 @@ both renders alike. The body's source elements join the template's, so
 handlers in a row bind like any other.
 
 Every loop names its rows: =key={ expr }= on one of the body's top-level
-elements, unique across the collection, as the item's id. =takeKey= reads
-the key and takes the attribute out of the element, so neither render
-writes it, and rejects a body without a key, with two, or with a constant
-one, which every row would share. The dead render checks the keys too, so
-it answers with the error rather than the page: =consumeFor= puts a check
-of the row's key before the keyed element, a code block that fails templ's
-render on a repeated key, as the tree render fails, and the row parser
-skips that block, so both renders see one list of nodes and agree on the
-spaces around it. Once every template is parsed, =insertKeyChecks= declares
-each loop's set of keys at the top of the loop's node list, where the
-declaration follows no node and changes no space. The check also keeps a
-loop variable the key alone uses used in the dead render's Go. When the body is one element, with at
+elements, unique across the collection, as the item's id. The keys
+transform of [[file:TRANSFORMS.org::#transform-keys][The key of a row]]
+has rewritten the loop by the time livegen parses it: the attribute is
+gone, a code block before the element holds the key's value in a variable
+named after the loop's position, and the dead render's own blocks check it
+against the loop's set of keys. =consumeFor= names the variable the same
+way, through =transform.KeyVar=. A row without that variable means the
+transform did not run on the file, which no template can cause, so
+=consumeFor= panics rather than writing code that does not compile. The
+transform alone reports a loop without a key to the developer. When the body
+is one element, with at
 most code blocks and comments beside it, =parseRoot= parses that element
 into a =rootSlot=, a tree marked as a root inside the row, and the row
 keeps the element's trailing space. The client tracks a root tree through
@@ -6514,7 +6434,7 @@ package generator
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bilus/live-templ/gosrc"
@@ -6528,13 +6448,13 @@ type loopSlot struct {
 	excerpt          // the header, as written
 	vars    []string // the loop's variables
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
-	key     excerpt  // the row's key expression
+	key     string   // the variable holding the row's key
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, key excerpt, statics []string, slots []slot, codes []codeBlock) loopSlot {
+func newLoopSlot(header excerpt, f gosrc.For, key string, statics []string, slots []slot, codes []codeBlock) loopSlot {
 	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
 }
 #+end_src
@@ -6560,86 +6480,6 @@ func newRootSlot(statics []string, slots []slot, codes []codeBlock) rootSlot {
 func (s rootSlot) source() excerpt { return excerpt{} }
 #+end_src
 
-#+begin_src go :tangle generator/keys.go :exports none
-package generator
-
-import (
-	"fmt"
-	"slices"
-
-	parser "github.com/a-h/templ/parser/v2"
-	"github.com/a-h/templ/parser/v2/visitor"
-)
-#+end_src
-
-#+name: livegen-key-checks
-#+begin_src go :tangle generator/keys.go
-// keySet names the set of keys of a loop, after the loop's position.
-func keySet(f *parser.ForExpression) string {
-	return fmt.Sprintf("_keys%d_%d", f.Expression.Range.From.Line, f.Expression.Range.From.Col)
-}
-
-// insertKeyChecks declares each keyed loop's set of keys, for templ's render.
-func insertKeyChecks(tf *parser.TemplateFile, keys map[*parser.ForExpression]bool) error {
-	withSets := func(nodes []parser.Node) []parser.Node {
-		var sets []parser.Node
-		for _, node := range nodes {
-			if f, ok := node.(*parser.ForExpression); ok && keys[f] {
-				sets = append(sets, goCode(keySet(f)+" := live.NewKeys()", f.Expression.Range))
-			}
-		}
-		if len(sets) == 0 {
-			return nodes
-		}
-		lead := 0
-		for lead < len(nodes) {
-			if _, ok := nodes[lead].(*parser.Whitespace); !ok {
-				break
-			}
-			lead++
-		}
-		return slices.Concat(nodes[:lead], sets, nodes[lead:])
-	}
-	v := visitor.New()
-	walkTemplate := v.HTMLTemplate
-	v.HTMLTemplate = func(t *parser.HTMLTemplate) error {
-		t.Children = withSets(t.Children)
-		return walkTemplate(t)
-	}
-	walkElement := v.Element
-	v.Element = func(e *parser.Element) error {
-		e.Children = withSets(e.Children)
-		return walkElement(e)
-	}
-	walkFor := v.ForExpression
-	v.ForExpression = func(f *parser.ForExpression) error {
-		f.Children = withSets(f.Children)
-		return walkFor(f)
-	}
-	return tf.Visit(v)
-}
-
-// goCode returns a Go code node with the text, at the range.
-func goCode(text string, at parser.Range) *parser.GoCode {
-	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}}
-}
-#+end_src
-
-The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
-imports already.
-
-#+begin_src go :tangle live/keys.go :exports none
-package live
-
-import "github.com/bilus/live-templ/tree"
-#+end_src
-
-#+name: live-keys
-#+begin_src go :tangle live/keys.go
-// NewKeys creates the set of keys a dead render checks a loop against.
-func NewKeys() *tree.Keys { return tree.NewKeys() }
-#+end_src
-
 #+name: livegen-consume-for
 #+begin_src go :tangle generator/templ.go
 // consumeFor opens a loop slot from the header and the body, a row.
@@ -6654,21 +6494,10 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
-	keyed, keyExpr, err := takeKey(withoutEdgeWhitespace(n.Children), header)
-	if err != nil {
-		return err
-	}
-	key := excerptOf(keyExpr)
-	// the key check is for templ's render, and the row parser skips it
-	check := goCode("if err := "+keySet(n)+".Add("+keyExpr.Value+"); err != nil { return err }", keyExpr.Range)
-	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(check))
-	mp.checks[check] = true
-	mp.keys[n] = true
 	nodes := withoutEdgeWhitespace(n.Children)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
-	row.checks = mp.checks
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
@@ -6677,47 +6506,14 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if err != nil {
 		return err
 	}
+	key := transform.KeyVar(n)
+	if !slices.Contains(row.locals, key) {
+		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
+	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	maps.Copy(mp.keys, row.keys)
 	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
 	return nil
-}
-
-// takeKey returns the keyed element and its key, and takes the attribute out.
-func takeKey(nodes []parser.Node, header string) (*parser.Element, parser.Expression, error) {
-	var keyed *parser.Element
-	var keys []parser.Expression
-	for _, n := range nodes {
-		el, ok := n.(*parser.Element)
-		if !ok {
-			continue
-		}
-		for i, a := range el.Attributes {
-			switch a := a.(type) {
-			case *parser.ConstantAttribute:
-				if a.Key.String() == "key" {
-					return nil, parser.Expression{}, fmt.Errorf("for %s: the key %q is the same for every row, so write key={ expr }", header, a.Value)
-				}
-			case *parser.ExpressionAttribute:
-				if a.Key.String() == "key" {
-					keyed = el
-					keys = append(keys, a.Expression)
-					el.Attributes = slices.Delete(el.Attributes, i, i+1)
-				}
-			}
-			if len(keys) > 0 && i >= len(el.Attributes) {
-				break
-			}
-		}
-	}
-	switch len(keys) {
-	case 0:
-		return nil, parser.Expression{}, fmt.Errorf("for %s: a loop needs key={ expr } on one of its top-level elements", header)
-	case 1:
-		return keyed, keys[0], nil
-	}
-	return nil, parser.Expression{}, fmt.Errorf("for %s: two elements have a key, and a row has one", header)
 }
 
 // singleElement returns the body's one element, beside code blocks and comments only.
@@ -6743,9 +6539,6 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.GoCode:
-			if mp.checks[n] {
-				continue
-			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -6753,13 +6546,11 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
 			inner.row = true
-			inner.checks = mp.checks
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err
 			}
 			statics, slots, sources, codes := inner.done()
 			mp.sources = append(mp.sources, sources...)
-			maps.Copy(mp.keys, inner.keys)
 			mp.openSlot(newRootSlot(statics, slots, codes))
 			mp.consumeTrailingSpace(el, next)
 		}
@@ -6767,7 +6558,7 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	return nil
 }
 
-// withoutEdgeWhitespace drops the whitespace nodes at both ends of a loop body, as templ does.
+// withoutEdgeWhitespace drops the whitespace nodes at a loop body's ends, as templ does.
 func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 	isSpace := func(n parser.Node) bool { _, ok := n.(*parser.Whitespace); return ok }
 	for len(nodes) > 0 && isSpace(nodes[0]) {
@@ -6782,8 +6573,9 @@ func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 
 Go visits a map in a fresh order on every =range=, so a list over a map would
 jump on the join and after every event. livegen rejects a range over a map
-where it can see the type: a path of fields from the state parameter, resolved
-through the scan. A map behind a method's result stays invisible, and the
+where it can see the type: a path of fields from the state parameter, read
+by =gosrc.ParseSelector= and resolved through the scan by =FieldType=. A map
+behind a method's result stays invisible, and the
 documentation says to range over a state field. The check runs when the tree
 rendering function is generated, since the parser has no scan.
 
@@ -6791,7 +6583,7 @@ rendering function is generated, since the parser has no scan.
 #+begin_src go :tangle generator/loop_slot.go
 // checkLoops rejects a loop over a map field, whose order changes on every render.
 func checkLoops(t liveTempl, pkg gosrc.Package) error {
-	state, err := t.stateParam()
+	state, err := t.State()
 	if err != nil {
 		return nil // a template without a state has no fields to range over
 	}
@@ -6821,30 +6613,14 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	return nil
 }
 
-// fieldTypeOf resolves the type of a path of fields from the state, b.A.B, through the scan.
+// fieldTypeOf resolves a path of fields from the state, b.A.B, through the scan.
 func fieldTypeOf(pkg gosrc.Package, state gosrc.Param, expr string) (gosrc.TypeRef, bool) {
-	p, err := gosrc.ParsePrimary(expr)
-	if err != nil || p.Ptr || p.Name != state.Name || !fieldPath.MatchString(p.Rest) {
+	sel, err := gosrc.ParseSelector(expr)
+	if err != nil || sel.Ptr || sel.Path[0] != state.Name {
 		return gosrc.TypeRef{}, false
 	}
-	typ, ok := pkg.Type(state.Type)
-	var ref gosrc.TypeRef
-	for _, name := range strings.Split(strings.TrimPrefix(p.Rest, "."), ".") {
-		if !ok {
-			return gosrc.TypeRef{}, false
-		}
-		f, found := typ.Field(name)
-		if !found {
-			return gosrc.TypeRef{}, false
-		}
-		ref = f.Type
-		typ, ok = pkg.Type(ref)
-	}
-	return ref, true
+	return pkg.FieldType(state.Type, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 }
-
-// fieldPath matches the rest of a primary expression made of field selections only.
-var fieldPath = regexp.MustCompile(`^(\.[A-Za-z_][A-Za-z0-9_]*)+$`)
 #+end_src
 
 *** Rendering the rows
@@ -6864,22 +6640,20 @@ sends only the rows that changed, and a moved row as its old position.
 #+name: livegen-loop-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
-	header := g.marked(s.excerpt)
-	rows, row := qudyGensym("rows"), qudyGensym("row")
-	key := g.marked(s.key)
-	//`~rows := tree.NewList([]string{~@"s.statics})
-	//`for ~header {
-	//`	~row := ~{rows}.Row()
+	row := qudyGensym("row")
+	//`rows# := tree.NewList([]string{~@"s.statics})
+	//`for ~{g.marked(s.excerpt)} {
+	//`	~row := rows#.Row()
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	if err# := ~{rows}.Add(~key, ~row); err# != nil {
+	//`	if err# := rows#.Add(~{s.key}, ~row); err# != nil {
 	//`		return nil, err#
 	//`	}
 	//`}
-	//`~{tree}.Set(~i, ~rows)
+	//`~{tree}.Set(~i, rows#)
 }
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
@@ -6910,12 +6684,12 @@ lose their mark.
 #+caption: =TestLoops=
 | name                                    | state                                                                      | template                                                                                                                                                | want                                                                                                                                          |
 |-----------------------------------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------|
-| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd3 := rows_qd2.Row()\n\t\troot_qd4 := tree.NewRoot([]string{"<li>", "</li>"})\n\t\troot_qd4.Set(0, tree.Text(s))\n\t\trow_qd3.Set(0, root_qd4)~ |
-| the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd2)~                                                                                                    |
-| a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := rows_qd2.Add(s, row_qd3); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
-| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\troot_qd4 := tree.NewRoot([]string{"<b>", "</b>"})\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
-| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd5)~                                                                                                  |
-| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
+| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd2 := rows_qd3.Row()\n\t\t_key6_6 := s\n\t\troot_qd4 := tree.NewRoot([]string{"<li>", "</li>"})\n\t\troot_qd4.Set(0, tree.Text(s))\n\t\trow_qd2.Set(0, root_qd4)~ |
+| the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd3)~                                                                                                    |
+| a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := rows_qd3.Add(_key6_6, row_qd2); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
+| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot([]string{"<b>", "</b>"})\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
+| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
+| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
 #+name: loop-rejects
@@ -6928,9 +6702,6 @@ lose their mark.
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
 | a loop variable named lv               | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, lv := range b.Items {\n\t\t<b key={ lv }>{ lv }</b>\n\t}\n}~                                                          | shadows the template's parameter            |
 | a range over a map                     | ~type B struct{ M map[string]int }~                           | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}~                                                                   | range slices.Sorted(maps.Keys(b.M)) instead |
-| a loop without a key                   | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b>{ s }</b>\n\t}\n}~ | needs key={ expr } |
-| a loop with two keys                   | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t<i key={ s }>{ s }</i>\n\t}\n}~ | two elements have a key |
-| a constant key                         | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key="x">{ s }</b>\n\t}\n}~ | the same for every row |
 | a range over a map behind a field      | ~type B struct{ Inner I }; type I struct{ M map[string]int }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.Inner.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}~                                                             | fresh order                                 |
 
 #+begin_src go :tangle generator/loops_test.go :exports none
@@ -7848,7 +7619,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 		}
-		selected = field.Type
+		selected = field
 	}
 	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
 		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
@@ -7858,13 +7629,12 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	return selected.Name, typ, nil
 }
 
-// formTypeOf is the state's field and its type, which must embed form.Form.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.Field, gosrc.Type, error) {
-	typ, _ := pkg.Type(state.Type) // zero when the scan did not see it
-	field, declared := typ.Field(name)
-	formType, found := pkg.Type(field.Type)
+// formTypeOf returns the state's field type, which must embed form.Form, and its declarations.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRef, gosrc.Type, error) {
+	field, declared := pkg.FieldType(state.Type, name)
+	formType, found := pkg.Type(field)
 	if !declared || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.Field{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 	}
 	return field, formType, nil
 }
@@ -7928,7 +7698,8 @@ func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarg
 
 =checkFill= rejects a decode target unless =Decode= can read its form: the
 target's receiver is the state parameter, the field's type embeds =form.Form=,
-and every tagged field has a type =Decode= reads. livegen checks the struct at
+and every tagged field has a type =Decode= reads, by value or behind a
+pointer. livegen checks the struct at
 generation time, and =Decode='s runtime error stays for structs outside
 livegen's scan. The generated file imports the =form= package for the fill,
 even when the template has no import of it.
@@ -7948,7 +7719,7 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 		return fmt.Errorf("live.For(lv, %s.%s): %w", state.Name, target.field, err)
 	}
 	for _, f := range formType.Fields() {
-		if f.Tag("form") != "" && !bindable(f.Type) {
+		if f.Tag("form") != "" && !fillable(f.Type) {
 			return fmt.Errorf("%s.%s.%s has type %s, which livegen cannot fill", state.Name, target.field, f.Name, f.Type.Text)
 		}
 	}
@@ -7970,8 +7741,9 @@ template.
 bind one method on two form fields of one type under separate event names.)}}}
 
 The form cases run beside the =forms= fixture. =S= has two =Profile= fields,
-a =Notes= field that is not a form, and a =Draft= with a tagged field livegen
-cannot fill. The fixture's own template binds both handlers on one form, and
+a =Notes= field that is not a form, a =Draft= with a tagged field livegen
+cannot fill, and an =Optional= form with a field behind a pointer. The
+fixture's own template binds both handlers on one form, and
 TestFormEntriesCompile builds it, so the generated fill is checked against
 the =form= package.
 
@@ -7986,10 +7758,11 @@ import (
 
 // S is a page state with forms and a field that is not one.
 type S struct {
-	MyForm Profile
-	Other  Profile
-	Notes  Notes
-	Draft  Draft
+	MyForm   Profile
+	Other    Profile
+	Notes    Notes
+	Draft    Draft
+	Optional Optional
 }
 
 func (s *S) Save(lv live.Ctx) {}
@@ -8015,6 +7788,14 @@ type Draft struct {
 }
 
 func (d *Draft) Validate(lv live.Ctx) {}
+
+// Optional is a form with a field behind a pointer.
+type Optional struct {
+	form.Form
+	Nick *string `form:"nick"`
+}
+
+func (o *Optional) Validate(lv live.Ctx) {}
 #+end_src
 
 #+caption: generator/testdata/forms/p.templ
@@ -8073,6 +7854,7 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 | the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
 | a for that is not live.For is a text slot                                       | ~templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~tree.New([]string{"<label for=\"", "\">x</label>"})~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing                                 | ~templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
+| a field behind a pointer fills                                                  | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none

@@ -4,27 +4,24 @@ package transform
 
 import (
 	"fmt"
-	"path"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/templsrc"
 )
 
 // Sugar returns the transform that writes lv into handlers and ids into live calls.
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		lvs := lvNames(tf)
 		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			name, params := signature(n.Expression.Value)
-			current = newLiveTemplate(lvs[name], params)
+			current = walkedTemplate(n)
 			return walkTemplate(n)
 		}
 		walkElement := v.Element
@@ -88,43 +85,14 @@ func (t liveTemplate) usesTemplateParam(selector string) bool {
 	return false
 }
 
-var (
-	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
-	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
-)
-
-// isCtx reports whether a parameter has type live.Ctx.
-func isCtx(p gosrc.Param) bool {
-	return p.Type.Pkg == livePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
-}
-
-// lvNames returns the lv parameter's name of each live template in the file.
-func lvNames(tf *parser.TemplateFile) map[string]string {
-	lvs := map[string]string{}
-	for _, n := range tf.Nodes {
-		t, ok := n.(*parser.HTMLTemplate)
-		if !ok {
-			continue
-		}
-		name, params := signature(t.Expression.Value)
-		if len(params) > 0 && isCtx(params[0]) {
-			lvs[name] = params[0].Name
-		}
-	}
-	return lvs
-}
-
-// signature splits a template's signature into its name and its parameters.
-func signature(text string) (string, []gosrc.Param) {
-	name, rest, ok := strings.Cut(text, "(")
-	if !ok {
-		return strings.TrimSpace(text), nil
-	}
-	params, err := gosrc.ParseParams(strings.TrimSuffix(strings.TrimSpace(rest), ")"))
+// walkedTemplate reads the walked template's lv and parameters, or plain for a malformed signature.
+func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
+	t, err := templsrc.ParseTemplate(n)
 	if err != nil {
-		return strings.TrimSpace(name), nil
+		return newLiveTemplate("", nil)
 	}
-	return strings.TrimSpace(name), params
+	lv, _ := t.Lv()
+	return newLiveTemplate(lv, t.Params)
 }
 
 // desugarHandlers rewrites the element's handler attributes to live.On calls.
@@ -230,23 +198,15 @@ func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) (
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	var typ gosrc.Type
-	found := false
-	for _, p := range params {
-		if p.Name == sel.Path[0] {
-			typ, found = pkg.Type(p.Type)
-		}
+	i := slices.IndexFunc(params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] })
+	if i < 0 {
+		return nil, false
 	}
-	for _, name := range sel.Path[1:] {
-		if !found {
-			break
-		}
-		field, ok := typ.Field(name)
-		if !ok {
-			return nil, false
-		}
-		typ, found = pkg.Type(field.Type)
+	ref, ok := pkg.FieldType(params[i].Type, sel.Path[1:]...)
+	if !ok {
+		return nil, false
 	}
+	typ, found := pkg.Type(ref)
 	if !found {
 		return nil, false
 	}
@@ -254,7 +214,7 @@ func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) (
 	if !ok {
 		return nil, false
 	}
-	if len(sig.Params) > 0 && isCtx(sig.Params[0]) {
+	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:], true
 	}
 	return sig.Params, true

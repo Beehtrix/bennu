@@ -1,7 +1,8 @@
 * Supporting packages
 
-The packages in this chapter are generic support packages. Each could be
-extracted into a separate library.
+The packages in this chapter support the generator and the transforms.
+=gosrc= could be extracted into a separate library. =templsrc= knows
+=live.Ctx=, and stays here.
 
 ** gosrc: Go declarations as text
 :PROPERTIES:
@@ -291,6 +292,79 @@ func (t Type) Embeds(path, name string) bool {
 		}
 	}
 	return false
+}
+#+end_src
+
+A template names a field of the state by a path of names, =b.Grid.Cells=,
+or the =MyForm= of =s.MyForm.Validate=, and the generator and the transforms
+resolve such a path through the scan. =FieldType= walks the path from a
+type: each name selects a field of the type so far, and the result is the
+last field's type, which may lie outside the scan. A type outside the scan
+on the way, or a missing field, stops the walk. An empty path gives the type
+itself.
+
+FieldType returns the type at the end of a path of fields from root.
+
+#+name: gosrc-field-type
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
+	ref := root
+	for _, name := range path {
+		typ, ok := p.Type(ref)
+		if !ok {
+			return TypeRef{}, false
+		}
+		f, found := typ.Field(name)
+		if !found {
+			return TypeRef{}, false
+		}
+		ref = f.Type
+	}
+	return ref, true
+}
+#+end_src
+
+Each test case of =TestFieldType= resolves a path from a type of the fixture
+package below, or fails to.
+
+#+name: gosrc-field-type-cases
+#+header: :tangle gosrc/testdata/testcases/field-type.yaml
+#+caption: =TestFieldType=
+| description                          | root          | path          | expected      |
+|--------------------------------------+---------------+---------------+---------------|
+| a field of a struct                  | ~*Thermostat~ | ~Temperature~ | ~int~         |
+| a field of a field                   | ~Account~     | ~Owner.Name~  | ~string~      |
+| an embedded field by its type's name | ~Draft~       | ~Form~        | ~Form~        |
+| an empty path                        | ~*Thermostat~ |               | ~*Thermostat~ |
+| a missing field                      | ~*Thermostat~ | ~Degrees~     |               |
+| a field of a type outside the scan   | ~Profile~     | ~Form.Kind~   |               |
+| a type outside the scan              | ~f.Form~      | ~Kind~        |               |
+
+#+name: TestFieldType
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+// TestFieldType resolves each path of fields through the scan of the fixture package.
+func TestFieldType(t *testing.T) {
+	type testCase struct{ Description, Root, Path, Expected string }
+	pkg, err := gosrc.Parse("testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/field-type.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			root, err := gosrc.ParseType(c.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var path []string
+			if c.Path != "" {
+				path = strings.Split(c.Path, ".")
+			}
+			got, ok := pkg.FieldType(root, path...)
+			if ok != (c.Expected != "") || got.Text != c.Expected {
+				t.Errorf("FieldType(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
+			}
+		})
+	}
 }
 #+end_src
 
@@ -770,7 +844,8 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 
 A second fixture file declares types without methods. =Profile= embeds
 =form.Form= under the import name =f= and tags two fields with input names.
-=Draft= embeds a local type named =Form=. =ID= is a named string.
+=Draft= embeds a local type named =Form=. =Account= holds a =Profile= in a
+field. =ID= is a named string.
 
 #+begin_src go :tangle gosrc/testdata/pkg/form.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
@@ -788,6 +863,8 @@ type Profile struct {
 type Draft struct{ Form }
 
 type Form struct{}
+
+type Account struct{ Owner Profile }
 
 type ID string
 #+end_src
@@ -1898,6 +1975,612 @@ func TestParseImports(t *testing.T) {
 	}
 	if _, err := gosrc.ParseImports("import \"fmt\""); err == nil {
 		t.Fatal("a source without a package clause was accepted")
+	}
+}
+#+end_src
+
+*** Line directives
+:PROPERTIES:
+:CUSTOM_ID: gosrc-directives
+:END:
+
+livegen copies excerpts of a template into the Go it writes, and the
+compiler reports an error in an excerpt at its place in the generated file.
+That is not where the developer wrote it, so the generated code carries line
+directives: one in front of the excerpt, pointing at its position in the
+template, and one after it, pointing back into the generated file, so the
+lines that follow report as their own. The generated file goes through
+=gofmt= before it is written, and formatting moves code, so a directive
+written early would point at a line and column from before the move. The
+generator writes markers instead, through =Marked=, formats the file, and
+then =PlaceDirectives= replaces each marker with its directive. A directive
+back into the generated file names the position right after itself, so its
+own width counts. =PlaceDirectives= writes it with a guess and rewrites it
+until the width stays the same. =gofmt= puts a space between a comment and
+its neighbours in some positions, and =PlaceDirectives= removes one space on
+each side of a marker, so the directive stays glued to the excerpt.
+
+=Marked= takes the line and the column as the directive writes them,
+counted from one.
+
+#+begin_src go :tangle gosrc/directive.go :exports none
+package gosrc
+
+import (
+	"fmt"
+	"strings"
+)
+#+end_src
+
+#+name: gosrc-marked
+#+begin_src go :tangle gosrc/directive.go
+// Marked returns the text between a marker to path:line:col and one back.
+func Marked(text, path string, line, col int) string {
+	if strings.Contains(text, atMarkerPrefix) || strings.Contains(text, backMarker) {
+		panic("gosrc: a marked excerpt inside another: " + text)
+	}
+	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker)
+}
+
+// atMarkerPrefix and backMarker stand in for the two directives until
+// PlaceDirectives writes them.
+const (
+	atMarkerPrefix = "/*@at "
+	backMarker     = "/*@back@*/"
+)
+
+// PlaceDirectives writes a line directive over each marker of the formatted file.
+func PlaceDirectives(src []byte, generatedPath string) []byte {
+	text := string(src)
+	for {
+		i := strings.Index(text, atMarkerPrefix)
+		if i < 0 {
+			break
+		}
+		end := strings.Index(text[i:], "@*/") + i
+		spec := text[i+len(atMarkerPrefix) : end]
+		head := strings.TrimSuffix(text[:i], " ")
+		rest := strings.TrimPrefix(text[end+len("@*/"):], " ")
+		text = fmt.Sprintf("%s/*line %s*/%s", head, spec, rest)
+	}
+	for {
+		i := strings.Index(text, backMarker)
+		if i < 0 {
+			break
+		}
+		head := strings.TrimSuffix(text[:i], " ")
+		tail := strings.TrimPrefix(text[i+len(backMarker):], " ")
+		line := 1 + strings.Count(head, "\n")
+		start := len(head) - strings.LastIndex(head, "\n")
+		directive := fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start)
+		for width := 0; width != len(directive); {
+			width = len(directive)
+			directive = fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start+width)
+		}
+		text = head + directive + tail
+	}
+	return []byte(text)
+}
+#+end_src
+
+Each test case of =TestPlaceDirectives= marks the excerpt between ={{= and
+=}}= in the source at the position, places the directives and compares the
+line. =TestPlaceDirectivesCountsTheDirectivesBefore= marks two excerpts on
+one line, so the second returning directive counts the first pair.
+=TestMarkedRejectsANestedMarker= checks the panic on an excerpt that already
+holds a marker.
+
+#+name: gosrc-place-directives-cases
+#+header: :tangle gosrc/testdata/testcases/place-directives.yaml
+#+caption: =TestPlaceDirectives=
+| description                          | source                       | at     | expected                                                          |
+|--------------------------------------+------------------------------+--------+-------------------------------------------------------------------|
+| an excerpt in a statement            | ~x := f({{a + b}})~          | ~3:7~  | ~x := f(/*line p.templ:3:7*/a + b/*line p_live.go:1:56*/)~        |
+| an excerpt on a later line           | ~a := 1\n\tb := {{c}}~       | ~9:12~ | ~a := 1\n\tb :=/*line p.templ:9:12*/c/*line p_live.go:2:51*/~     |
+| gofmt's spaces around the markers go | ~for {{_, s := range xs}} {~ | ~4:5~  | ~for/*line p.templ:4:5*/_, s := range xs/*line p_live.go:1:63*/{~ |
+
+#+begin_src go :tangle gosrc/directive_test.go :exports none
+package gosrc_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/internal/testcases"
+)
+
+// lineCol reads a position written as line:col.
+func lineCol(t *testing.T, at string) (int, int) {
+	t.Helper()
+	var line, col int
+	if _, err := fmt.Sscanf(at, "%d:%d", &line, &col); err != nil {
+		t.Fatal(err)
+	}
+	return line, col
+}
+
+// TestPlaceDirectives writes the directives of each marked excerpt into its line.
+func TestPlaceDirectives(t *testing.T) {
+	type testCase struct{ Description, Source, At, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/place-directives.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			before, rest, _ := strings.Cut(c.Source, "{{")
+			excerpt, after, _ := strings.Cut(rest, "}}")
+			line, col := lineCol(t, c.At)
+			src := before + gosrc.Marked(excerpt, "p.templ", line, col) + after
+			if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != c.Expected {
+				t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, c.Expected)
+			}
+		})
+	}
+}
+
+// TestPlaceDirectivesCountsTheDirectivesBefore places two excerpts on one line.
+func TestPlaceDirectivesCountsTheDirectivesBefore(t *testing.T) {
+	src := "g(" + gosrc.Marked("x", "p.templ", 2, 3) + ", " + gosrc.Marked("y", "p.templ", 2, 6) + ")"
+	want := "g(/*line p.templ:2:3*/x/*line p_live.go:1:47*/,/*line p.templ:2:6*/y/*line p_live.go:1:92*/)"
+	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
+		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestMarkedRejectsANestedMarker checks the panic on an excerpt that holds a marker.
+func TestMarkedRejectsANestedMarker(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an excerpt with a marker inside was accepted")
+		}
+	}()
+	inner := gosrc.Marked("x", "p.templ", 1, 1)
+	gosrc.Marked(inner, "p.templ", 1, 1)
+}
+#+end_src
+
+** templsrc: templ declarations as text
+:PROPERTIES:
+:CUSTOM_ID: templsrc
+:END:
+
+=templsrc= reads what the generator and the transforms both need to know
+about templ source, and neither should decide alone: which templates a
+package declares and which of them are live, and what a live template's =lv=
+and state parameters are. Both packages import it, so a template the
+transforms rewrite is a template the generator treats as live, by one rule.
+The transforms also write calls into the =live= package, and take its name
+from =LivePkgName=.
+
+#+begin_src go :tangle templsrc/templsrc.go :exports none
+// Package templsrc reads the templates of templ files, their signatures and their positions.
+package templsrc
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"reflect"
+	"strings"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
+)
+#+end_src
+
+#+begin_src go :tangle templsrc/templsrc_test.go :exports none
+package templsrc_test
+
+import (
+	"strings"
+	"testing"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/live-templ/templsrc"
+)
+
+// parseFile parses templates as a templ file of package p, with live imported.
+func parseFile(t *testing.T, templates string) *parser.TemplateFile {
+	t.Helper()
+	tf, err := parser.ParseString("package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + templates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tf
+}
+
+// templateNode returns the node of a template with the signature and an empty body.
+func templateNode(t *testing.T, signature string) *parser.HTMLTemplate {
+	t.Helper()
+	for _, n := range parseFile(t, "templ "+signature+" {\n}\n").Nodes {
+		if node, ok := n.(*parser.HTMLTemplate); ok {
+			return node
+		}
+	}
+	t.Fatal("the file has no template")
+	return nil
+}
+#+end_src
+
+*** A template's signature
+:PROPERTIES:
+:CUSTOM_ID: templsrc-signature
+:END:
+
+templ's parser keeps a template's signature as text, =page(lv live.Ctx, b
+*B)=. =ParseTemplate= splits the name from the parameter list, and =gosrc=
+parses the list once, so the generator, the transforms and the checks all
+read the same =Param= values. A live template is a template whose first
+parameter is =live.Ctx=, by value. =IsCtx= is the one place that says so,
+and =Lv= returns that parameter's name. The parameter after =lv= is the
+state, a pointer to a type of this package, and =State= returns it or the
+reason there is none. The package and type names come from the =live=
+package itself, so a rename there reaches this check.
+
+#+name: templsrc-template
+#+begin_src go :tangle templsrc/templsrc.go
+// Template is a template of a file, with its signature read.
+type Template struct {
+	Name   string
+	Params []gosrc.Param
+	Node   *parser.HTMLTemplate
+}
+
+func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate) Template {
+	return Template{Name: name, Params: params, Node: node}
+}
+
+// ParseTemplate reads a template's name and parameters from its node.
+func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
+	name, list, ok := strings.Cut(n.Expression.Value, "(")
+	if !ok {
+		return Template{}, fmt.Errorf("template %q: no parameter list", n.Expression.Value)
+	}
+	name = strings.TrimSpace(name)
+	params, err := gosrc.ParseParams(strings.TrimSuffix(strings.TrimSpace(list), ")"))
+	if err != nil {
+		return Template{}, fmt.Errorf("template %s: %w", name, err)
+	}
+	return newTemplate(name, params, n), nil
+}
+
+// LivePkgName is the live package's name, as a template without an alias writes it.
+var LivePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+
+var ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
+
+// IsCtx reports whether a parameter has the type live.Ctx, by value.
+func IsCtx(p gosrc.Param) bool {
+	return p.Type.Pkg == LivePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+}
+
+// LeadsWithCtx reports whether a parameter list starts with live.Ctx.
+func LeadsWithCtx(params []gosrc.Param) bool {
+	return len(params) > 0 && IsCtx(params[0])
+}
+
+// Lv returns the lv parameter's name, when the template's first parameter is live.Ctx.
+func (t Template) Lv() (string, bool) {
+	if !LeadsWithCtx(t.Params) {
+		return "", false
+	}
+	return t.Params[0].Name, true
+}
+
+// State returns the state parameter, the one after lv.
+func (t Template) State() (gosrc.Param, error) {
+	if !LeadsWithCtx(t.Params) {
+		return gosrc.Param{}, errors.New("a plain template has no state parameter")
+	}
+	if len(t.Params) < 2 {
+		return gosrc.Param{}, errors.New("handlers and component calls need a state parameter after lv")
+	}
+	state := t.Params[1]
+	if !state.Type.Pointer || state.Type.Pkg != "" || state.Type.Name == "" {
+		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
+	}
+	return state, nil
+}
+#+end_src
+
+Each test case of =TestParseTemplate= reads a signature and checks the =lv=
+name and the state parameter, or the reason a call fails.
+
+#+name: templsrc-parse-template-cases
+#+header: :tangle templsrc/testdata/testcases/parse-template.yaml
+#+caption: =TestParseTemplate=
+| description                        | signature                        | lv    | state  | expectedError                               |
+|------------------------------------+----------------------------------+-------+--------+---------------------------------------------|
+| a live template with a state       | ~page(lv live.Ctx, b *B)~        | ~lv~  | ~b *B~ |                                             |
+| lv under another name              | ~page(ctx live.Ctx, s *S)~       | ~ctx~ | ~s *S~ |                                             |
+| parameters after the state         | ~page(lv live.Ctx, b *B, n int)~ | ~lv~  | ~b *B~ |                                             |
+| a live template without a state    | ~row(lv live.Ctx)~               | ~lv~  |        | need a state parameter after lv             |
+| a state by value                   | ~page(lv live.Ctx, b B)~         | ~lv~  |        | must be a pointer to a type of this package |
+| a state of another package         | ~page(lv live.Ctx, b *other.B)~  | ~lv~  |        | must be a pointer to a type of this package |
+| a plain template                   | ~card(x int)~                    |       |        | no state parameter                          |
+| live.Ctx behind a pointer is plain | ~page(lv *live.Ctx, b *B)~       |       |        | no state parameter                          |
+| a parameter without a type         | ~page(lv live.Ctx, b)~           |       |        | parameters:                                 |
+
+#+name: TestParseTemplate
+#+begin_src go :tangle templsrc/templsrc_test.go :exports none
+// TestParseTemplate checks the lv and state of each signature, or the rejection.
+func TestParseTemplate(t *testing.T) {
+	type testCase struct{ Description, Signature, Lv, State, ExpectedError string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-template.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			tmpl, err := templsrc.ParseTemplate(templateNode(t, c.Signature))
+			if err == nil {
+				if lv, _ := tmpl.Lv(); lv != c.Lv {
+					t.Errorf("Lv = %q, want %q", lv, c.Lv)
+				}
+				state, stateErr := tmpl.State()
+				if stateErr == nil && state.String() != c.State {
+					t.Errorf("State = %q, want %q", state.String(), c.State)
+				}
+				err = stateErr
+			}
+			if c.ExpectedError == "" && err != nil {
+				t.Fatal(err)
+			}
+			if c.ExpectedError != "" && (err == nil || !strings.Contains(err.Error(), c.ExpectedError)) {
+				t.Fatalf("templsrc answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
+	}
+}
+#+end_src
+
+*** A package's live templates
+:PROPERTIES:
+:CUSTOM_ID: templsrc-package
+:END:
+
+A page's dispatch table inlines the handlers of the components it calls, and
+two templates on one state type write that type's methods once, so the
+generator needs the live templates of the whole package, not of one file.
+=Package= is the live templates of one directory's =.templ= files, and =Load=
+builds it. It lists the files in name order, parses each through the
+function it is given, and keeps the live templates in the order of the files
+and of the positions in each file. The caller supplies the parse, since the
+generator reads templates the transforms have rewritten, and =transform=
+imports this package. A file the parse rejects fails the load, and the error
+names the file, so a page's generation reports a broken sibling rather than
+writing a table without its handlers. A template whose signature does not
+parse is left out, and the generator reports it from that template's own
+file.
+
+Template names are Go function names, unique in a package, so =Lookup= by
+name finds one template. A callee written with a package name, =other.Card=,
+belongs to another package, and finds nothing. =FindByStateParam= lists the
+templates whose state parameter has the type of the parameter given, in the
+package's order.
+
+#+begin_src go :tangle templsrc/package.go :exports none
+package templsrc
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+#+name: templsrc-package-type
+#+begin_src go :tangle templsrc/package.go
+// Package is the live templates of one directory's templ files.
+type Package struct {
+	// Path is the directory the package was loaded from.
+	Path string
+	list []Template
+}
+
+func newPackage(path string, list []Template) Package {
+	return Package{Path: path, list: list}
+}
+
+// ParseFn parses a templ file at a path, as the caller reads it.
+type ParseFn func(path string) (*parser.TemplateFile, error)
+
+// Load reads the directory's live templates through parse, or fails on a broken file.
+func Load(dir string, parse ParseFn) (Package, error) {
+	paths, err := files(dir)
+	if err != nil {
+		return Package{}, err
+	}
+	var list []Template
+	for _, path := range paths {
+		tf, err := parse(path)
+		if err != nil {
+			return Package{}, fmt.Errorf("%s: %w", path, err)
+		}
+		list = append(list, liveTemplates(tf)...)
+	}
+	return newPackage(dir, list), nil
+}
+
+// liveTemplates lists the file's live templates, in position order.
+func liveTemplates(tf *parser.TemplateFile) []Template {
+	var list []Template
+	for _, n := range tf.Nodes {
+		node, ok := n.(*parser.HTMLTemplate)
+		if !ok {
+			continue
+		}
+		t, err := ParseTemplate(node)
+		if err != nil {
+			continue
+		}
+		if _, live := t.Lv(); live {
+			list = append(list, t)
+		}
+	}
+	return list
+}
+
+// files lists the .templ files of a directory, in name order.
+func files(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".templ") {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return paths, nil
+}
+
+// Lookup returns the package's template with the name, and nothing for a qualified name.
+func (p Package) Lookup(name string) (Template, bool) {
+	i := slices.IndexFunc(p.list, func(t Template) bool { return t.Name == name })
+	if i < 0 {
+		return Template{}, false
+	}
+	return p.list[i], true
+}
+
+// FindByStateParam lists the templates whose state parameter has state's type, in order.
+func (p Package) FindByStateParam(state gosrc.Param) []Template {
+	var list []Template
+	for _, t := range p.list {
+		if s, err := t.State(); err == nil && s.Type.Name == state.Type.Name {
+			list = append(list, t)
+		}
+	}
+	return list
+}
+#+end_src
+
+=TestLoadKeepsTheLiveTemplates= loads two files and looks the templates up:
+the live ones are there, the plain one and a qualified name are not.
+=TestLoadReadsTheTemplFilesInNameOrder= records which files the parse sees,
+so a Go file beside them stays out and the names order the files.
+=TestLoadRejectsABrokenFile= puts a broken file beside a good one, and gets
+an error naming the broken file.
+=TestFindByStateParamKeepsThePackageOrder= checks the group of a shared state
+type in the order of the files, and a state type with one template.
+
+#+begin_src go :tangle templsrc/package_test.go :exports none
+package templsrc_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/templsrc"
+)
+
+// writeFiles writes each file of the map into a fresh directory and returns it.
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + text
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// twoFiles loads a package of two files, a plain card among the templates.
+func twoFiles(t *testing.T) templsrc.Package {
+	t.Helper()
+	dir := writeFiles(t, map[string]string{
+		"a.templ": "templ cell(lv live.Ctx, c *C) {\n}\n\ntempl card(x int) {\n}\n\ntempl panel(lv live.Ctx, b *B) {\n}\n",
+		"b.templ": "templ page(lv live.Ctx, b *B) {\n}\n",
+	})
+	pkg, err := templsrc.Load(dir, parser.Parse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+// names joins the templates' names with commas.
+func names(group []templsrc.Template) string {
+	list := make([]string, len(group))
+	for i, t := range group {
+		list[i] = t.Name
+	}
+	return strings.Join(list, ", ")
+}
+
+// TestLoadKeepsTheLiveTemplates looks up the live templates of two files, not the plain one.
+func TestLoadKeepsTheLiveTemplates(t *testing.T) {
+	pkg := twoFiles(t)
+	for _, name := range []string{"cell", "panel", "page"} {
+		if _, ok := pkg.Lookup(name); !ok {
+			t.Errorf("Lookup(%s) finds nothing", name)
+		}
+	}
+	for _, name := range []string{"card", "other.cell"} {
+		if _, ok := pkg.Lookup(name); ok {
+			t.Errorf("Lookup(%s) finds a template", name)
+		}
+	}
+}
+
+// TestLoadReadsTheTemplFilesInNameOrder records the paths parse sees.
+func TestLoadReadsTheTemplFilesInNameOrder(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"b.templ": "", "a.templ": "", "c.go": ""})
+	var seen []string
+	parse := func(path string) (*parser.TemplateFile, error) {
+		seen = append(seen, filepath.Base(path))
+		return parser.Parse(path)
+	}
+	pkg, err := templsrc.Load(dir, parse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.templ", "b.templ"}; !slices.Equal(seen, want) {
+		t.Errorf("Load parsed %v, want %v", seen, want)
+	}
+	if pkg.Path != dir {
+		t.Errorf("Path = %s, want %s", pkg.Path, dir)
+	}
+}
+
+// TestLoadRejectsABrokenFile loads a package with a file that does not parse.
+func TestLoadRejectsABrokenFile(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"a.templ": "templ broken(lv live.Ctx) {\n\t<div>\n}\n",
+		"b.templ": "templ page(lv live.Ctx, b *B) {\n}\n",
+	})
+	if _, err := templsrc.Load(dir, parser.Parse); err == nil || !strings.Contains(err.Error(), "a.templ") {
+		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)
+	}
+}
+
+// TestFindByStateParamKeepsThePackageOrder lists the templates on a shared state type.
+func TestFindByStateParamKeepsThePackageOrder(t *testing.T) {
+	pkg := twoFiles(t)
+	page, _ := pkg.Lookup("page")
+	state, err := page.State()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(pkg.FindByStateParam(state)); got != "panel, page" {
+		t.Errorf("FindByStateParam(b *B) = %s, want panel, page", got)
+	}
+	cell, _ := pkg.Lookup("cell")
+	if state, err = cell.State(); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(pkg.FindByStateParam(state)); got != "cell" {
+		t.Errorf("FindByStateParam(c *C) = %s, want cell", got)
 	}
 }
 #+end_src

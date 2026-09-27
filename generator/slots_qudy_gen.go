@@ -160,64 +160,63 @@ if %v != nil {
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line slots_qudy.go:87
-	header := g.marked(s.excerpt)
-	rows, row := qudyGensym("rows"), qudyGensym("row")
-	key := g.marked(s.key)
-//line slots_qudy.go:90
-	qudyOut(`%v := tree.NewList([]string{`, rows)
-//line slots_qudy.go:90
+	row := qudyGensym("row")
+	rows_qd := qudyGensym("rows")
+//line slots_qudy.go:88
+	qudyOut(`%v := tree.NewList([]string{`, rows_qd)
+//line slots_qudy.go:88
 	for qudyI, qudyX := range s.statics {
 		if qudyI > 0 {
 			qudyOut(", ")
 		}
 		qudyOut("%q", fmt.Sprint(qudyX))
 	}
-//line slots_qudy.go:90
+//line slots_qudy.go:88
 	qudyOut(`})
 for %v {
 	%v := %v.Row()
-`, /*line slots_qudy.go:91*/ header /*line slots_qudy.go:92*/, row, rows)
-//line slots_qudy.go:93
+`, /*line slots_qudy.go:89*/ g.marked(s.excerpt) /*line slots_qudy.go:90*/, row, rows_qd)
+//line slots_qudy.go:91
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:98
+//line slots_qudy.go:96
 	qudyOut(`	if %v := %v.Add(%v, %v); %v != nil {
 		return nil, %v
 	}
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:98*/ err_qd, rows, key, row, err_qd /*line slots_qudy.go:99*/, err_qd /*line slots_qudy.go:102*/, tree, i, rows)
-//line slots_qudy.go:103
+`, /*line slots_qudy.go:96*/ err_qd, rows_qd, s.key, row, err_qd /*line slots_qudy.go:97*/, err_qd /*line slots_qudy.go:100*/, tree, i, rows_qd)
+//line slots_qudy.go:101
 }
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:106
+//line slots_qudy.go:104
 	root := qudyGensym("root")
-//line slots_qudy.go:107
+//line slots_qudy.go:105
 	qudyOut(`%v := tree.NewRoot([]string{`, root)
-//line slots_qudy.go:107
+//line slots_qudy.go:105
 	for qudyI, qudyX := range s.statics {
 		if qudyI > 0 {
 			qudyOut(", ")
 		}
 		qudyOut("%q", fmt.Sprint(qudyX))
 	}
-//line slots_qudy.go:106
+//line slots_qudy.go:104
 	qudyOut(`})
 `)
-//line slots_qudy.go:108
+//line slots_qudy.go:106
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, root, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-//line slots_qudy.go:112
+//line slots_qudy.go:110
 	qudyOut(`%v.Set(%v, %v)
 `, tree, i, root)
-//line slots_qudy.go:114
+//line slots_qudy.go:112
 }

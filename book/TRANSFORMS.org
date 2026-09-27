@@ -57,13 +57,14 @@ func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 =Pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
 function, so a caller cannot change the list at run time. The sugar transform
 runs first, so every later transform and both generators see each handler as
-a =live.On= call and each live call with its id.
+a =live.On= call and each live call with its id. The keys transform follows,
+and gives every loop the check of its rows' keys.
 
 #+name: transform-pipeline
 #+begin_src go :tangle transform/transform.go
 // Pipeline returns every transform, in the order ApplyAll applies them.
 func Pipeline() []Transform {
-	return []Transform{Sugar(), CheckboxHiddenInput()}
+	return []Transform{Sugar(), Keys(), CheckboxHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
@@ -452,8 +453,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv live.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }~       |
 
-The transform reads the =lv= parameter of every live template in the file
-first, then walks the file. The override for a template stores that
+The transform walks the file. The override for a template reads that
 template's =lv= and parameters, the override for an element rewrites the
 element's handler attributes, and the override for a component call gives a
 live call its id.
@@ -463,15 +463,14 @@ package transform
 
 import (
 	"fmt"
-	"path"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
 
@@ -480,13 +479,11 @@ import (
 // Sugar returns the transform that writes lv into handlers and ids into live calls.
 func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
-		lvs := lvNames(tf)
 		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			name, params := signature(n.Expression.Value)
-			current = newLiveTemplate(lvs[name], params)
+			current = walkedTemplate(n)
 			return walkTemplate(n)
 		}
 		walkElement := v.Element
@@ -551,49 +548,23 @@ func (t liveTemplate) usesTemplateParam(selector string) bool {
 }
 #+end_src
 
-The generator defines a live template as a template whose first parameter
-is =live.Ctx=. =lvNames= maps each live template of the file to the name
-of that parameter.
+The generator and the transforms agree on what a live template is through
+=templsrc= (see [[file:PKG.org::#templsrc-signature][A template's signature]]):
+a template whose first parameter is =live.Ctx=. =walkedTemplate= reads the
+walked template's signature and keeps its =lv= and parameters. A template
+whose signature does not parse walks as a plain one, and the generator
+reports it.
 
-#+name: sugar-lv-names
+#+name: sugar-walked-template
 #+begin_src go :tangle transform/sugar.go
-var (
-	livePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
-	ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
-)
-
-// isCtx reports whether a parameter has type live.Ctx.
-func isCtx(p gosrc.Param) bool {
-	return p.Type.Pkg == livePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
-}
-
-// lvNames returns the lv parameter's name of each live template in the file.
-func lvNames(tf *parser.TemplateFile) map[string]string {
-	lvs := map[string]string{}
-	for _, n := range tf.Nodes {
-		t, ok := n.(*parser.HTMLTemplate)
-		if !ok {
-			continue
-		}
-		name, params := signature(t.Expression.Value)
-		if len(params) > 0 && isCtx(params[0]) {
-			lvs[name] = params[0].Name
-		}
-	}
-	return lvs
-}
-
-// signature splits a template's signature into its name and its parameters.
-func signature(text string) (string, []gosrc.Param) {
-	name, rest, ok := strings.Cut(text, "(")
-	if !ok {
-		return strings.TrimSpace(text), nil
-	}
-	params, err := gosrc.ParseParams(strings.TrimSuffix(strings.TrimSpace(rest), ")"))
+// walkedTemplate reads the walked template's lv and parameters, or plain for a malformed signature.
+func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
+	t, err := templsrc.ParseTemplate(n)
 	if err != nil {
-		return strings.TrimSpace(name), nil
+		return newLiveTemplate("", nil)
 	}
-	return strings.TrimSpace(name), params
+	lv, _ := t.Lv()
+	return newLiveTemplate(lv, t.Params)
 }
 #+end_src
 
@@ -718,7 +689,10 @@ package transform
 
 //go:generate qudy -runtime -o sugar_qudy_gen.go sugar_qudy.go
 
-import "github.com/bilus/live-templ/gosrc"
+import (
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
+)
 #+end_src
 
 =desugarOnCall= writes the =live.On= call for a method value.
@@ -728,15 +702,16 @@ import "github.com/bilus/live-templ/gosrc"
 // desugarOnCall returns the live.On call for a method value.
 func desugarOnCall(lv, method string) string {
 	return qudyCapture(func() {
-		//`~{livePkgName}.On(~lv, ~method)\
+		//`~{templsrc.LivePkgName}.On(~lv, ~method)\
 	})
 }
 #+end_src
 
 =methodValueParams= follows the method's selector through the scan. The
 selector's first name is a template parameter, each later name is a field,
-and the last name is the method. =methodValueParams= returns the parameters
-after =lv=, or every parameter of a method without =lv=.
+resolved through =gosrc.FieldType=, and the last name is the method.
+=methodValueParams= returns the parameters after =lv=, or every parameter of
+a method without =lv=.
 
 #+name: sugar-method-params
 #+begin_src go :tangle transform/sugar.go
@@ -746,23 +721,15 @@ func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) (
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	var typ gosrc.Type
-	found := false
-	for _, p := range params {
-		if p.Name == sel.Path[0] {
-			typ, found = pkg.Type(p.Type)
-		}
+	i := slices.IndexFunc(params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] })
+	if i < 0 {
+		return nil, false
 	}
-	for _, name := range sel.Path[1:] {
-		if !found {
-			break
-		}
-		field, ok := typ.Field(name)
-		if !ok {
-			return nil, false
-		}
-		typ, found = pkg.Type(field.Type)
+	ref, ok := pkg.FieldType(params[i].Type, sel.Path[1:]...)
+	if !ok {
+		return nil, false
 	}
+	typ, found := pkg.Type(ref)
 	if !found {
 		return nil, false
 	}
@@ -770,7 +737,7 @@ func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) (
 	if !ok {
 		return nil, false
 	}
-	if len(sig.Params) > 0 && isCtx(sig.Params[0]) {
+	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:], true
 	}
 	return sig.Params, true
@@ -952,6 +919,246 @@ TestSugarCompiles checks that the sugar fixture's generated files build.
 func TestSugarCompiles(t *testing.T) {
 	if out := compileFixture(t, "sugar"); out != "" {
 		t.Fatalf("the compiler said %q", out)
+	}
+}
+#+end_src
+
+** The key of a row
+:PROPERTIES:
+:CUSTOM_ID: transform-keys
+:END:
+
+A =for= in a live template names its rows: =key={ expr }= on one of the
+body's top-level elements, unique across the collection, as the item's id,
+see [[file:GENERATION.org::#loops][Loops]]. Both renders need the key. The
+tree render adds each row under it, so the differ can tell a moved row from
+a changed one, and the dead render checks that no two rows share one, so a
+repeated key fails the page rather than the join. The keys transform rewrites
+the loop for both: the attribute goes, and before the element two code blocks
+put the key's value into a variable named after the loop's position and add
+it to a set of keys, declared at the top of the loop's node list, where the
+declaration follows no node and so changes no space around the loop. The
+check and the declaration are for the dead render alone, since the tree
+render checks the keys as it adds the rows, and returns its errors with a
+tree: both open with the comment =DeadRenderOnly=, and livegen skips a code
+block that opens so, while the node stays in the list both renders see.
+livegen names the variable the same way, through =KeyVar=, and adds each row
+under it. The transform rejects a loop without a key, with two, or with a
+constant one, which every row would share.
+
+#+begin_src go :tangle transform/keys.go :exports none
+package transform
+
+import (
+	"fmt"
+	"slices"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+#+name: transform-keys
+#+begin_src go :tangle transform/keys.go
+// Keys gives every loop of a live template the check of its rows' keys.
+func Keys() Transform {
+	return newTransform("keys", func(tf *parser.TemplateFile, _ gosrc.Package) error {
+		live := false
+		v := visitor.New()
+		walkTemplate := v.HTMLTemplate
+		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
+			live = walkedTemplate(n).lv != ""
+			if err := rewriteLoops(&n.Children, live); err != nil {
+				return err
+			}
+			return walkTemplate(n)
+		}
+		walkElement := v.Element
+		v.Element = func(n *parser.Element) error {
+			if err := rewriteLoops(&n.Children, live); err != nil {
+				return err
+			}
+			return walkElement(n)
+		}
+		walkFor := v.ForExpression
+		v.ForExpression = func(n *parser.ForExpression) error {
+			if err := rewriteLoops(&n.Children, live); err != nil {
+				return err
+			}
+			return walkFor(n)
+		}
+		return tf.Visit(v)
+	})
+}
+
+// DeadRenderOnly opens a code block the tree render skips.
+const DeadRenderOnly = "/* dead render only */"
+
+// KeyVar names the variable holding a row's key, after the loop's position.
+func KeyVar(f *parser.ForExpression) string {
+	return fmt.Sprintf("_key%d_%d", f.Expression.Range.From.Line, f.Expression.Range.From.Col)
+}
+
+// keySet names a loop's set of keys, after the loop's position.
+func keySet(f *parser.ForExpression) string {
+	return fmt.Sprintf("_keys%d_%d", f.Expression.Range.From.Line, f.Expression.Range.From.Col)
+}
+
+// rewriteLoops rewrites the loops among the nodes of a live template.
+func rewriteLoops(nodes *[]parser.Node, live bool) error {
+	if !live {
+		return nil
+	}
+	var sets []parser.Node
+	for _, n := range *nodes {
+		f, ok := n.(*parser.ForExpression)
+		if !ok {
+			continue
+		}
+		keyed, key, err := takeKey(f)
+		if err != nil {
+			return err
+		}
+		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
+		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
+		f.Children = slices.Insert(f.Children, slices.Index(f.Children, parser.Node(keyed)), parser.Node(value), parser.Node(check))
+		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := live.NewKeys()", f.Expression.Range))
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	lead := 0
+	for lead < len(*nodes) {
+		if _, ok := (*nodes)[lead].(*parser.Whitespace); !ok {
+			break
+		}
+		lead++
+	}
+	*nodes = slices.Concat((*nodes)[:lead], sets, (*nodes)[lead:])
+	return nil
+}
+
+// takeKey returns a loop body's keyed element and key, and takes the attribute out.
+func takeKey(f *parser.ForExpression) (*parser.Element, parser.Expression, error) {
+	header := f.Expression.Value
+	var keyed *parser.Element
+	var keys []parser.Expression
+	for _, n := range f.Children {
+		el, ok := n.(*parser.Element)
+		if !ok {
+			continue
+		}
+		var at []int
+		for i, a := range el.Attributes {
+			switch a := a.(type) {
+			case *parser.ConstantAttribute:
+				if a.Key.String() == "key" {
+					return nil, parser.Expression{}, fmt.Errorf("for %s: the key %q is the same for every row, so write key={ expr }", header, a.Value)
+				}
+			case *parser.ExpressionAttribute:
+				if a.Key.String() == "key" {
+					keyed = el
+					keys = append(keys, a.Expression)
+					at = append(at, i)
+				}
+			}
+		}
+		for j := len(at) - 1; j >= 0; j-- {
+			el.Attributes = slices.Delete(el.Attributes, at[j], at[j]+1)
+		}
+	}
+	switch len(keys) {
+	case 0:
+		return nil, parser.Expression{}, fmt.Errorf("for %s: a loop needs key={ expr } on one of its top-level elements", header)
+	case 1:
+		return keyed, keys[0], nil
+	}
+	return nil, parser.Expression{}, fmt.Errorf("for %s: two elements have a key, and a row has one", header)
+}
+
+// goCode returns a code node with the text, on a line of its own.
+func goCode(text string, at parser.Range) *parser.GoCode {
+	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}, TrailingSpace: parser.SpaceVertical}
+}
+#+end_src
+
+The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
+imports already.
+
+#+begin_src go :tangle live/keys.go :exports none
+package live
+
+import "github.com/bilus/live-templ/tree"
+#+end_src
+
+#+name: live-keys
+#+begin_src go :tangle live/keys.go
+// NewKeys creates the set of keys a dead render checks a loop against.
+func NewKeys() *tree.Keys { return tree.NewKeys() }
+#+end_src
+
+Each test case of =TestKeys= gives a template and its transformed version. The
+names carry the loop's line and column in the parsed file, which starts with
+the package clause.
+
+#+name: keys-cases
+#+header: :tangle transform/testdata/testcases/keys.yaml
+#+caption: =TestKeys=
+| name                                       | template                                                                                                                                                                    | want                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|--------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| a loop keys its rows                       | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~                                                                         | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor _, s := range b.Items {\n\t\t{{ _key3_5 := s }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                           |
+| a key from a code block's variable         | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t<li key={ k }>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                  | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\t{{ /* dead render only */ _keys4_6 := live.NewKeys() }}\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t{{ _key4_6 := k }}\n\t\t\t{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}\n\t\t\t<li>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                                                                                                                                                                                              |
+| a nested loop has a set of its own per row | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor i, r := range b.Grid {\n\t\t{{ _key3_5 := i }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<tr>\n\t\t\t{{ /* dead render only */ _keys5_7 := live.NewKeys() }}\n\t\t\tfor _, c := range r {\n\t\t\t\t{{ _key5_7 := c }}\n\t\t\t\t{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ |
+| a row of two elements                      | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<dt key={ it.ID }>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                   | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<dt>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                                                                                                                                                                                                     |
+| a plain template stays as it is            | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+#+name: keys-rejects
+#+header: :tangle transform/testdata/testcases/keys-rejects.yaml
+#+caption: =TestKeysRejects=
+| name                 | template                                                                                                                      | expectedError           |
+|----------------------+-------------------------------------------------------------------------------------------------------------------------------+-------------------------|
+| a loop without a key | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b>{ s }</b>\n\t}\n}~                                       | needs key={ expr }      |
+| a loop with two keys | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t<i key={ s }>{ s }</i>\n\t}\n}~ | two elements have a key |
+| a constant key       | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key="x">{ s }</b>\n\t}\n}~                               | the same for every row  |
+
+#+begin_src go :tangle transform/keys_test.go :exports none
+package transform_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/live-templ/transform"
+)
+
+// TestKeys checks that the template of each test case transforms to its wanted template.
+func TestKeys(t *testing.T) {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/keys.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			tf := parse(t, c.Template)
+			if err := transform.Keys().Apply(tf, gosrc.Package{}); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
+				t.Errorf("transformed to\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// TestKeysRejects checks that the loop of each test case fails with the expected error.
+func TestKeysRejects(t *testing.T) {
+	type testCase struct{ Name, Template, ExpectedError string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/keys-rejects.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			err := transform.Keys().Apply(parse(t, c.Template), gosrc.Package{})
+			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
+				t.Fatalf("Keys answered %v, want a rejection naming %q", err, c.ExpectedError)
+			}
+		})
 	}
 }
 #+end_src

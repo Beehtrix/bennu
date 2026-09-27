@@ -1,0 +1,58 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a field of a struct
+  root: |-
+    *Thermostat
+  path: |-
+    Temperature
+  expected: |-
+    int
+- description: |-
+    a field of a field
+  root: |-
+    Account
+  path: |-
+    Owner.Name
+  expected: |-
+    string
+- description: |-
+    an embedded field by its type's name
+  root: |-
+    Draft
+  path: |-
+    Form
+  expected: |-
+    Form
+- description: |-
+    an empty path
+  root: |-
+    *Thermostat
+  path: |-
+
+  expected: |-
+    *Thermostat
+- description: |-
+    a missing field
+  root: |-
+    *Thermostat
+  path: |-
+    Degrees
+  expected: |-
+
+- description: |-
+    a field of a type outside the scan
+  root: |-
+    Profile
+  path: |-
+    Form.Kind
+  expected: |-
+
+- description: |-
+    a type outside the scan
+  root: |-
+    f.Form
+  path: |-
+    Kind
+  expected: |-
+

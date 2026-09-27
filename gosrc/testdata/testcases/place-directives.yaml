@@ -1,0 +1,28 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    an excerpt in a statement
+  source: |-
+    x := f({{a + b}})
+  at: |-
+    3:7
+  expected: |-
+    x := f(/*line p.templ:3:7*/a + b/*line p_live.go:1:56*/)
+- description: |-
+    an excerpt on a later line
+  source: |-
+    a := 1
+    	b := {{c}}
+  at: |-
+    9:12
+  expected: |-
+    a := 1
+    	b :=/*line p.templ:9:12*/c/*line p_live.go:2:51*/
+- description: |-
+    gofmt's spaces around the markers go
+  source: |-
+    for {{_, s := range xs}} {
+  at: |-
+    4:5
+  expected: |-
+    for/*line p.templ:4:5*/_, s := range xs/*line p_live.go:1:63*/{
