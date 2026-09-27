@@ -92,6 +92,7 @@ func If(cond bool, s string) Markup {
 type Tree struct {
 	Statics []string
 	Dyns    []Dyn
+	Root    bool // the tree is a row's one element, tracked by the client
 }
 
 // New creates a new [Tree] with len(statics)-1 dynamic slots, each
@@ -102,6 +103,13 @@ func New(statics []string) *Tree {
 		dyns[i] = Markup("")
 	}
 	return &Tree{Statics: statics, Dyns: dyns}
+}
+
+// NewRoot creates a tree marked as a row's one element.
+func NewRoot(statics []string) *Tree {
+	t := New(statics)
+	t.Root = true
+	return t
 }
 
 // Set assigns dynamic slot i. A slot's value is never nil.
@@ -279,20 +287,29 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 
 A =for= in a template renders its body once per element. Every row has the
 body's statics, and only its dynamics differ, so a slot holds the rows as a
-=List=: one set of statics and a tree per row. A row is a tree over the
-list's statics, which =Row= creates and =Add= appends, and =Add= panics on a
-row over other statics, since the rows share the list's. A list stitches as
-its rows in order, and the wire sends it as one set of statics with each
-row's dynamics, see [[file:implementation/WIRE.org::#wire-rows][Rows on the
-wire]]. A list with no rows stitches as nothing.
+=List=: one set of statics, a tree per row, and a key per row. A row is a
+tree over the list's statics, which =Row= creates and =Add= appends under
+the row's key, the template's =key= expression, as text. =Add= returns an
+error for a key the list already holds, since the differ finds a row by its
+key, and panics on a row over other statics, since the rows share the
+list's. A list stitches as its rows in order, and the wire sends it as one
+set of statics with each row's dynamics, see
+[[file:implementation/WIRE.org::#wire-rows][Rows on the wire]]; the keys
+stay on the server. A list with no rows stitches as nothing.
+
+A row whose body is one element renders that element as a tree marked as a
+root, =NewRoot=, inside the row. The client gives such a tree an identity
+of its own and keeps its DOM node when the row moves, see
+[[file:implementation/WIRE.org::#wire-rows][Rows on the wire]].
 
 #+name: tree-list
 #+caption: tree/list.go
 #+begin_src go :tangle no
-// List is a loop's slot value: rows over one set of statics.
+// List is a loop's slot value: keyed rows over one set of statics.
 type List struct {
 	Statics []string
 	Rows    []*Tree
+	Keys    []string
 }
 
 // NewList creates an empty list of rows over the statics.
@@ -301,12 +318,18 @@ func NewList(statics []string) *List { return &List{Statics: statics} }
 // Row creates a row over the list's statics, for Add.
 func (l *List) Row() *Tree { return New(l.Statics) }
 
-// Add appends a row, and panics on a row over other statics.
-func (l *List) Add(row *Tree) {
+// Add appends a row under its key, and rejects a repeated key.
+func (l *List) Add(key any, row *Tree) error {
 	if !slices.Equal(row.Statics, l.Statics) {
 		panic("tree: Add: the row's statics are not the list's")
 	}
+	k := fmt.Sprint(key)
+	if slices.Contains(l.Keys, k) {
+		return fmt.Errorf("tree: two rows have the key %q", k)
+	}
 	l.Rows = append(l.Rows, row)
+	l.Keys = append(l.Keys, k)
+	return nil
 }
 
 func (l *List) Accept(v visitor) { v.VisitList(l) }
@@ -324,13 +347,16 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// items returns a list of li rows, one per item.
-func items(items ...string) *tree.List {
+// items returns a list of li rows, one per item, keyed by the item.
+func items(t *testing.T, items ...string) *tree.List {
+	t.Helper()
 	l := tree.NewList([]string{"<li>", "</li>"})
 	for _, item := range items {
 		row := l.Row()
 		row.Set(0, tree.Raw(item))
-		l.Add(row)
+		if err := l.Add(item, row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return l
 }
@@ -342,11 +368,11 @@ func items(items ...string) *tree.List {
 // TestListStitchesRows checks a list renders as its rows, and an empty one as nothing.
 func TestListStitchesRows(t *testing.T) {
 	page := tree.New([]string{"<ul>", "</ul>"})
-	page.Set(0, items("a", "b"))
+	page.Set(0, items(t, "a", "b"))
 	if got := string(page.MarshalHTML()); got != "<ul><li>a</li><li>b</li></ul>" {
 		t.Fatalf("two rows stitched to %q", got)
 	}
-	page.Set(0, items())
+	page.Set(0, items(t))
 	if got := string(page.MarshalHTML()); got != "<ul></ul>" {
 		t.Fatalf("no rows stitched to %q", got)
 	}
@@ -363,7 +389,20 @@ func TestAddRejectsARowOverOtherStatics(t *testing.T) {
 			t.Fatal("Add accepted a row over other statics")
 		}
 	}()
-	items().Add(tree.New([]string{"<p>", "</p>"}))
+	if err := items(t).Add("x", tree.New([]string{"<p>", "</p>"})); err != nil {
+		t.Fatal(err)
+	}
+}
+#+end_src
+
+#+name: TestAddRejectsADuplicateKey
+#+caption: tree/list_test.go
+#+begin_src go :tangle no
+// TestAddRejectsADuplicateKey checks Add fails on a key the list holds.
+func TestAddRejectsADuplicateKey(t *testing.T) {
+	if err := items(t, "a").Add("a", tree.New([]string{"<li>", "</li>"})); err == nil {
+		t.Fatal("Add accepted a second row with the key a")
+	}
 }
 #+end_src
 
@@ -376,9 +415,10 @@ A comparison takes an old tree and a new tree and returns a =Change=.
 When the statics match, that change contains only differing slots. When they
 do not match, the change is the new tree itself. A nested tree follows the
 same rule independently of its parent, and so does a list: its change holds
-each changed row's diff by position, a new row whole, and the new count,
-which drops the rows past it. A row that moved reads as a changed row at
-its old position and another at its new one; keys will tell moves apart.
+each changed row's diff at its new position, a new key's row whole, the old
+position of each row that moved, and the new count, which drops the rows
+past it. The keys find a row's older self, so a moved row costs its old
+position on the wire and nothing else.
 
 The comparison knows nothing about the event or state behind either tree.
 Its caller only needs to retain the previous render and supply the next one.
@@ -494,11 +534,11 @@ func (c *comparer) VisitList(l *List) {
 }
 #+end_src
 
-A list's change is a =ListDiff=. =compareLists= walks the new rows by
-position: a row with an older one at the same position contributes its own
-diff, if any, and a row past the old count travels whole. The count goes
-out with every list diff, since the client drops the rows past it and keeps
-it for the next render.
+A list's change is a =ListDiff=. =compareLists= walks the new rows: a row
+whose key the old list holds contributes its own diff, if any, and its old
+position when that differs from the new one, and a row with a new key
+travels whole. The count goes out with every list diff, since the client
+drops the rows past it and keeps it for the next render.
 
 #+name: tree-list-diff
 #+caption: tree/list.go
@@ -507,9 +547,10 @@ func (l *List) AcceptChange(v changeVisitor) { v.VisitValue(l) }
 
 func (*List) change() {}
 
-// ListDiff is a list's change by position, with the new count.
+// ListDiff is a list's change by position, with moves and the count.
 type ListDiff struct {
 	Rows  map[int]Change
+	Moves map[int]int // a moved row's old position, by its new one
 	Count int
 }
 
@@ -517,22 +558,30 @@ func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }
 
 func (ListDiff) change() {}
 
-// compareLists finds the rows that changed or arrived, by position.
+// compareLists finds the rows that changed, moved or arrived, by key.
 func compareLists(old, new *List) (Change, bool) {
-	rows := map[int]Change{}
+	at := map[string]int{}
+	for j, k := range old.Keys {
+		at[k] = j
+	}
+	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(new.Rows)}
 	for i, row := range new.Rows {
-		if i >= len(old.Rows) {
-			rows[i] = row
+		j, found := at[new.Keys[i]]
+		if !found {
+			d.Rows[i] = row
 			continue
 		}
-		if sub, changed := Compare(old.Rows[i], row); changed {
-			rows[i] = sub
+		if j != i {
+			d.Moves[i] = j
+		}
+		if sub, changed := Compare(old.Rows[j], row); changed {
+			d.Rows[i] = sub
 		}
 	}
-	if len(rows) == 0 && len(new.Rows) == len(old.Rows) {
+	if len(d.Rows) == 0 && len(d.Moves) == 0 && len(new.Rows) == len(old.Rows) {
 		return nil, false
 	}
-	return ListDiff{Rows: rows, Count: len(new.Rows)}, true
+	return d, true
 }
 #+end_src
 
@@ -571,7 +620,7 @@ func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
 // TestCompareResendsAListOverOtherStatics checks such a list travels whole under its slot.
 func TestCompareResendsAListOverOtherStatics(t *testing.T) {
 	old := tree.New([]string{"<ul>", "</ul>"})
-	old.Set(0, items("a"))
+	old.Set(0, items(t, "a"))
 	next := tree.New([]string{"<ul>", "</ul>"})
 	other := tree.NewList([]string{"<li class=\"x\">", "</li>"})
 	next.Set(0, other)

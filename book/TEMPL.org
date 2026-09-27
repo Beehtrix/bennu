@@ -60,6 +60,22 @@ parameter of the template. A function call, =@cell(lv, pick(b))=, might return
 another value when it runs again for an event. livegen rejects all three.
 Write the path from the state in the call instead.
 
+** Every loop names its rows with a key
+
+templ repeats a =for= body as it is. livetempl needs to know which row is
+which between two renders, so every loop gives its rows a key: a =key={ expr }=
+attribute on one of the body's top-level elements, with a value unique
+across the whole collection, such as the item's id. livetempl reads the key
+and drops the attribute, so it never reaches the page, and it rejects a loop
+without a key. Two rows with one key fail the render. A row that moves then
+costs its old position on the wire and nothing else.
+
+A row whose body is one element keeps that element's DOM node through a
+move, with its inputs and its focus, since the client tracks the element by
+an id of its own. A row of several top-level elements, a =dt= and a =dd=,
+needs an =id= attribute on each element whose state matters, since the
+client matches such nodes by their DOM ids.
+
 ** break and continue after a row's markup
 
 templ writes a row of a =for= as it goes, so a =continue= after part of the

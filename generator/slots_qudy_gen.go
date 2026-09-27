@@ -162,30 +162,62 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 //line slots_qudy.go:87
 	header := g.marked(s.excerpt)
 	rows, row := qudyGensym("rows"), qudyGensym("row")
-//line slots_qudy.go:89
+	key := g.marked(s.key)
+//line slots_qudy.go:90
 	qudyOut(`%v := tree.NewList([]string{`, rows)
-//line slots_qudy.go:89
+//line slots_qudy.go:90
 	for qudyI, qudyX := range s.statics {
 		if qudyI > 0 {
 			qudyOut(", ")
 		}
 		qudyOut("%q", fmt.Sprint(qudyX))
 	}
-//line slots_qudy.go:89
+//line slots_qudy.go:90
 	qudyOut(`})
 for %v {
 	%v := %v.Row()
-`, /*line slots_qudy.go:90*/ header /*line slots_qudy.go:91*/, row, rows)
-//line slots_qudy.go:92
+`, /*line slots_qudy.go:91*/ header /*line slots_qudy.go:92*/, row, rows)
+//line slots_qudy.go:93
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-//line slots_qudy.go:97
-	qudyOut(`	%v.Add(%v)
+	err_qd := qudyGensym("err")
+//line slots_qudy.go:98
+	qudyOut(`	if %v := %v.Add(%v, %v); %v != nil {
+		return nil, %v
+	}
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:97*/ rows, row /*line slots_qudy.go:99*/, tree, i, rows)
-//line slots_qudy.go:100
+`, /*line slots_qudy.go:98*/ err_qd, rows, key, row, err_qd /*line slots_qudy.go:99*/, err_qd /*line slots_qudy.go:102*/, tree, i, rows)
+//line slots_qudy.go:103
+}
+
+func (s rootSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:106
+	root := qudyGensym("root")
+//line slots_qudy.go:107
+	qudyOut(`%v := tree.NewRoot([]string{`, root)
+//line slots_qudy.go:107
+	for qudyI, qudyX := range s.statics {
+		if qudyI > 0 {
+			qudyOut(", ")
+		}
+		qudyOut("%q", fmt.Sprint(qudyX))
+	}
+//line slots_qudy.go:106
+	qudyOut(`})
+`)
+//line slots_qudy.go:108
+	for j, slot := range s.slots {
+		g.writeCodeBlocks(s.codes, j)
+		slot.set(g, root, j)
+	}
+	g.writeCodeBlocks(s.codes, len(s.slots))
+//line slots_qudy.go:112
+	qudyOut(`%v.Set(%v, %v)
+`, tree, i, root)
+//line slots_qudy.go:114
 }

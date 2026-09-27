@@ -9,7 +9,7 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="first-n">
 			for i, it := range r.Items {
 				{{ if i >= r.Limit { break } }}
-				<li>{ it.Title }</li>
+				<li key={ it.ID }>{ it.Title }</li>
 			}
 		</ul>
 		<button id="limit" phx-click={ r.MoreLimit }>more</button>

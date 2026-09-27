@@ -8,14 +8,15 @@
     templ p(lv live.Ctx, b *B) {
     	<ul>
     		for _, s := range b.Items {
-    			<li>{ s }</li>
+    			<li key={ s }>{ s }</li>
     		}
     	</ul>
     }
   want: |-
     row_qd3 := rows_qd2.Row()
-    		row_qd3.Set(0, tree.Text(s))
-    		rows_qd2.Add(row_qd3)
+    		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
+    		root_qd4.Set(0, tree.Text(s))
+    		row_qd3.Set(0, root_qd4)
 - name: |-
     the loop's slot holds the list
   state: |-
@@ -24,26 +25,28 @@
     templ p(lv live.Ctx, b *B) {
     	<ul>
     		for _, s := range b.Items {
-    			<li>{ s }</li>
+    			<li key={ s }>{ s }</li>
     		}
     	</ul>
     }
   want: |-
     t_qd1.Set(0, rows_qd2)
 - name: |-
-    the list has the body's statics
+    a row is added under its key
   state: |-
     type B struct{ Items []string }
   template: |-
     templ p(lv live.Ctx, b *B) {
     	<ul>
     		for _, s := range b.Items {
-    			<li>{ s }</li>
+    			<li key={ s }>{ s }</li>
     		}
     	</ul>
     }
   want: |-
-    rows_qd2 := tree.NewList([]string{"<li>", "</li>"})
+    if err_qd5 := rows_qd2.Add(s, row_qd3); err_qd5 != nil {
+    			return nil, err_qd5
+    		}
 - name: |-
     a code block runs once per row
   state: |-
@@ -52,28 +55,29 @@
     templ p(lv live.Ctx, b *B) {
     	for _, s := range b.Items {
     		{{ n := len(s) }}
-    		<b>{ strconv.Itoa(n) }</b>
+    		<b key={ s }>{ strconv.Itoa(n) }</b>
     	}
     }
   want: |-
     n := len(s)
-    		row_qd3.Set(0, tree.Text(strconv.Itoa(n)))
+    		root_qd4 := tree.NewRoot([]string{"<b>", "</b>"})
+    		root_qd4.Set(0, tree.Text(strconv.Itoa(n)))
 - name: |-
     a nested loop fills a row's slot
   state: |-
     type B struct{ Grid [][]string }
   template: |-
     templ p(lv live.Ctx, b *B) {
-    	for _, r := range b.Grid {
-    		<tr>
+    	for i, r := range b.Grid {
+    		<tr key={ i }>
     			for _, c := range r {
-    				<td>{ c }</td>
+    				<td key={ c }>{ c }</td>
     			}
     		</tr>
     	}
     }
   want: |-
-    row_qd3.Set(0, rows_qd4)
+    root_qd4.Set(0, rows_qd5)
 - name: |-
     a break before the row's markup
   state: |-
@@ -82,14 +86,14 @@
     templ p(lv live.Ctx, b *B) {
     	for i, s := range b.Items {
     		{{ if i >= b.N { break } }}
-    		<b>{ s }</b>
+    		<b key={ s }>{ s }</b>
     	}
     }
   want: |-
     if i >= b.N {
     			break
     		}
-    		row_qd3.Set(0, tree.Text(s))
+    		root_qd4 := tree.NewRoot(
 - name: |-
     a handler takes a loop variable's value
   state: |-
@@ -97,8 +101,8 @@
   template: |-
     templ p(lv live.Ctx, b *B) {
     	for i := range b.Items {
-    		<button phx-click={ b.Pick(lv, i) }>x</button>
+    		<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>
     	}
     }
   want: |-
-    row_qd3.Set(1, tree.Text(live.Arg[int](i)))
+    root_qd4.Set(1, tree.Text(live.Arg[int](i)))

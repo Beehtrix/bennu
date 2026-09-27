@@ -34,6 +34,9 @@ func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
 func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteString(`{"s":`)
 	e.raw(t.Statics)
+	if t.Root {
+		e.b.WriteString(`,"r":1`)
+	}
 	for i, d := range t.Dyns {
 		e.b.WriteString(`,"`)
 		e.b.WriteString(strconv.Itoa(i))
@@ -67,12 +70,12 @@ func (e *encoder) VisitList(l *tree.List) {
 	for i := range indexes {
 		indexes[i] = i
 	}
-	e.keyed(indexes, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
+	e.keyed(indexes, false, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
 	e.b.WriteByte('}')
 }
 
-// keyed writes the "k" map, the rows at the indexes and then the count.
-func (e *encoder) keyed(indexes []int, count int, write func(i int)) {
+// keyed writes the "k" map with the rows, the move flag and the count.
+func (e *encoder) keyed(indexes []int, moved bool, count int, write func(i int)) {
 	e.b.WriteByte('{')
 	for _, i := range indexes {
 		e.b.WriteByte('"')
@@ -80,6 +83,9 @@ func (e *encoder) keyed(indexes []int, count int, write func(i int)) {
 		e.b.WriteString(`":`)
 		write(i)
 		e.b.WriteByte(',')
+	}
+	if moved {
+		e.b.WriteString(`"km":true,`)
 	}
 	e.b.WriteString(`"kc":`)
 	e.b.WriteString(strconv.Itoa(count))
@@ -126,15 +132,36 @@ func (e *encoder) VisitDiff(d tree.Diff) {
 	e.b.WriteByte('}')
 }
 
-// VisitListDiff writes the changed rows, new rows whole, and the count under "k".
+// VisitListDiff writes the changed rows, new rows whole, the moves and the count.
 func (e *encoder) VisitListDiff(d tree.ListDiff) {
+	indexes := slices.Sorted(maps.Keys(d.Rows))
+	for i := range d.Moves {
+		if _, changed := d.Rows[i]; !changed {
+			indexes = append(indexes, i)
+		}
+	}
+	slices.Sort(indexes)
 	e.b.WriteString(`{"k":`)
-	e.keyed(slices.Sorted(maps.Keys(d.Rows)), d.Count, func(i int) {
-		if row, ok := d.Rows[i].(*tree.Tree); ok {
-			e.row(row)
+	e.keyed(indexes, len(d.Moves) > 0, d.Count, func(i int) {
+		from, moved := d.Moves[i]
+		change, changed := d.Rows[i]
+		if moved && !changed {
+			e.b.WriteString(strconv.Itoa(from))
 			return
 		}
-		d.Rows[i].AcceptChange(e)
+		if moved {
+			e.b.WriteByte('[')
+			e.b.WriteString(strconv.Itoa(from))
+			e.b.WriteByte(',')
+		}
+		if row, ok := change.(*tree.Tree); ok {
+			e.row(row)
+		} else {
+			change.AcceptChange(e)
+		}
+		if moved {
+			e.b.WriteByte(']')
+		}
 	})
 	e.b.WriteByte('}')
 }

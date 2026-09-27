@@ -75,9 +75,14 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 	typed := make([]slot, len(slots))
 	for i, s := range slots {
 		typed[i] = s
-		if l, ok := s.(loopSlot); ok {
-			l.slots = typeSlots(l.slots, arguments)
-			typed[i] = l
+		switch nested := s.(type) {
+		case loopSlot:
+			nested.slots = typeSlots(nested.slots, arguments)
+			typed[i] = nested
+			continue
+		case rootSlot:
+			nested.slots = typeSlots(nested.slots, arguments)
+			typed[i] = nested
 			continue
 		}
 		b, ok := arguments[s.source().at]

@@ -11,7 +11,7 @@ import (
 	"github.com/bilus/live-templ/wire"
 )
 
-// rows builds a list from the statics and the rows' markups, both as JSON.
+// rows builds a list from JSON statics and keyed rows.
 func rows(t *testing.T, statics, rows string) *tree.List {
 	t.Helper()
 	var s []string
@@ -23,12 +23,14 @@ func rows(t *testing.T, statics, rows string) *tree.List {
 		t.Fatal(err)
 	}
 	l := tree.NewList(s)
-	for _, dyns := range r {
+	for _, keyed := range r {
 		row := l.Row()
-		for i, d := range dyns {
+		for i, d := range keyed[1:] {
 			row.Set(i, tree.Raw(d))
 		}
-		l.Add(row)
+		if err := l.Add(keyed[0], row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return l
 }
@@ -56,6 +58,19 @@ func TestRenderedList(t *testing.T) {
 	}
 }
 
+// TestRenderedRootMarksTheTree checks a root tree writes "r" after its statics.
+func TestRenderedRootMarksTheTree(t *testing.T) {
+	root := tree.NewRoot([]string{"<li>", "</li>"})
+	root.Set(0, tree.Raw("a"))
+	got, err := wire.Rendered(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":["<li>","</li>"],"r":1,"0":"a"}`; string(got) != want {
+		t.Errorf("Rendered gave %s, want %s", got, want)
+	}
+}
+
 // TestListNestsOnTheWire checks nested values in a row nest under the row's slot.
 func TestListNestsOnTheWire(t *testing.T) {
 	inner := tree.New([]string{"<b>", "</b>"})
@@ -63,8 +78,10 @@ func TestListNestsOnTheWire(t *testing.T) {
 	l := tree.NewList([]string{"<li>", "", "</li>"})
 	row := l.Row()
 	row.Set(0, inner)
-	row.Set(1, rows(t, `["<i>","</i>"]`, `[["x"],["y"]]`))
-	l.Add(row)
+	row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","y"]]`))
+	if err := l.Add("k", row); err != nil {
+		t.Fatal(err)
+	}
 	page := inList(l)
 	if got, want := string(page.MarshalHTML()), "<ul><li><b>a</b><i>x</i><i>y</i></li></ul>"; got != want {
 		t.Errorf("MarshalHTML gave %q, want %q", got, want)
@@ -104,8 +121,10 @@ func TestListDiffNests(t *testing.T) {
 		l := tree.NewList([]string{"<li>", "", "</li>"})
 		row := l.Row()
 		row.Set(0, inner)
-		row.Set(1, rows(t, `["<i>","</i>"]`, `[["x"],["`+item+`"]]`))
-		l.Add(row)
+		row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","`+item+`"]]`))
+		if err := l.Add("k", row); err != nil {
+			t.Fatal(err)
+		}
 		return inList(l)
 	}
 	change, _ := tree.Compare(page("a", "y"), page("A", "Y"))

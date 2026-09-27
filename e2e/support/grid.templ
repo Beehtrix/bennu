@@ -13,9 +13,9 @@ templ gridPage(lv live.Ctx, g *grid) {
 		<table id="grid">
 			<tbody>
 				for _, row := range g.Rows {
-					<tr>
+					<tr key={ row.ID }>
 						for _, c := range row.Cells {
-							<td><span class="n">{ strconv.Itoa(c.N) }</span></td>
+							<td key={ c.ID }><span class="n">{ strconv.Itoa(c.N) }</span></td>
 						}
 					</tr>
 				}

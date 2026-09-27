@@ -20,6 +20,7 @@ func main() {
 	mux.Handle(app.Handler("/raw", rawComponent, mountRaw))
 	mux.Handle(app.Handler("/list", listComponent, mountList))
 	mux.Handle(app.Handler("/list-empty", listComponent, mountEmptyList))
+	mux.Handle(app.Handler("/list-dup", listComponent, mountDupList))
 	mux.Handle(app.Handler("/rows", rowsComponent, mountRows))
 	mux.Handle(app.Handler("/grid", gridComponent, mountGrid))
 	mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))

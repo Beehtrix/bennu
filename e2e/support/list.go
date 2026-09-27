@@ -49,6 +49,13 @@ func (l *list) next() string { return string(rune('a' + l.Added)) }
 func mountList(live.Ctx) (*list, error)      { return newList("a", "b", "c"), nil }
 func mountEmptyList(live.Ctx) (*list, error) { return newList(), nil }
 
+// mountDupList gives two items one id, a duplicate key.
+func mountDupList(live.Ctx) (*list, error) {
+	l := newList("a", "b")
+	l.Items[1].ID = l.Items[0].ID
+	return l, nil
+}
+
 // Add appends the next letter.
 func (l *list) Add(lv live.Ctx) { l.add(l.next()) }
 

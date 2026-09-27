@@ -151,51 +151,51 @@
   body: |-
     <ul>
     	for _, n := range s.Names {
-    		<li>{ n }</li>
+    		<li key={ n }>{ n }</li>
     	}
     </ul>
 - name: |-
     a loop of inline elements before text
   body: |-
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
     tail
 - name: |-
     a loop of block elements before text
   body: |-
     for _, n := range s.Names {
-    	<li>{ n }</li>
+    	<li key={ n }>{ n }</li>
     }
     tail
 - name: |-
     a loop before an inline element
   body: |-
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
     <i>x</i>
 - name: |-
     a loop before a block element
   body: |-
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
     <div>x</div>
 - name: |-
     two loops in a row
   body: |-
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
     for _, n := range s.Names {
-    	<i>{ n }</i>
+    	<i key={ n }>{ n }</i>
     }
 - name: |-
     a loop before a code block
   body: |-
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
     {{ u := "!" }}
     <i>{ u }</i>
@@ -204,30 +204,30 @@
   body: |-
     head
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
 - name: |-
     an inline element before a loop
   body: |-
     <i>x</i>
     for _, n := range s.Names {
-    	<b>{ n }</b>
+    	<b key={ n }>{ n }</b>
     }
 - name: |-
     a loop in an element
   body: |-
     <p>
     	for _, n := range s.Names {
-    		<b>{ n }</b>
+    		<b key={ n }>{ n }</b>
     	}
     </p>
 - name: |-
     a nested loop
   body: |-
-    for _, r := range s.Grid {
-    	<p>
+    for i, r := range s.Grid {
+    	<p key={ i }>
     		for _, c := range r {
-    			<i>{ strconv.Itoa(c) }</i>
+    			<i key={ c }>{ strconv.Itoa(c) }</i>
     		}
     	</p>
     }
@@ -236,39 +236,39 @@
   body: |-
     for _, n := range s.Names {
     	{{ u := n + "!" }}
-    	<i>{ u }</i>
+    	<i key={ n }>{ u }</i>
     }
 - name: |-
     a handler with a loop variable
   body: |-
     for i := range s.Names {
-    	<button phx-click={ s.Add(lv, i) }>x</button>
+    	<button key={ i } phx-click={ s.Add(lv, i) }>x</button>
     }
 - name: |-
     a break before the row
   body: |-
     for i, n := range s.Names {
     	{{ if i >= s.Count - 2 { break } }}
-    	<li>{ n }</li>
+    	<li key={ n }>{ n }</li>
     }
 - name: |-
     a continue before the row
   body: |-
     for _, n := range s.Names {
     	{{ if n == "x" { continue } }}
-    	<li>{ n }</li>
+    	<li key={ n }>{ n }</li>
     }
 - name: |-
     a loop over the elements' fields
   body: |-
     for _, c := range s.Cells {
-    	<b>{ strconv.Itoa(c.N) }</b>
+    	<b key={ c.N }>{ strconv.Itoa(c.N) }</b>
     }
 - name: |-
     a loop over an index
   body: |-
     for i := range s.Cells {
-    	<b>{ strconv.Itoa(s.Cells[i].N) }</b>
+    	<b key={ i }>{ strconv.Itoa(s.Cells[i].N) }</b>
     }
 - name: |-
     a template of another package

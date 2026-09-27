@@ -14,23 +14,31 @@ var _ = livegen_grid
 
 func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"grid-page\"><table id=\"grid\"><tbody>", "</tbody></table><button id=\"add-row\" phx-click=\"", "\">add row</button> <button id=\"add-col\" phx-click=\"", "\">add column</button> <button id=\"bump\" phx-click=\"", "\">bump</button> <button id=\"reverse-rows\" phx-click=\"", "\">reverse rows</button></div>"})
-	rows_qd2 := tree.NewList([]string{"<tr>", "</tr>"})
+	rows_qd2 := tree.NewList([]string{"", ""})
 	for/*line e2e/support/grid.templ:15:9*/_, row := range g.Rows/*line e2e/support/grid_live.go:18:103*/{
 		row_qd3 := rows_qd2.Row()
-		rows_qd4 := tree.NewList([]string{"<td><span class=\"n\">", "</span></td>"})
-		for/*line e2e/support/grid.templ:17:11*/_, c := range row.Cells/*line e2e/support/grid_live.go:21:106*/{
-			row_qd5 := rows_qd4.Row()
-			row_qd5.Set(0, tree.Text(/*line e2e/support/grid.templ:18:30*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:23:123*/))
-			rows_qd4.Add(row_qd5)
+		root_qd4 := tree.NewRoot([]string{"<tr>", "</tr>"})
+		rows_qd5 := tree.NewList([]string{"", ""})
+		for/*line e2e/support/grid.templ:17:11*/_, c := range row.Cells/*line e2e/support/grid_live.go:22:106*/{
+			row_qd6 := rows_qd5.Row()
+			root_qd7 := tree.NewRoot([]string{"<td><span class=\"n\">", "</span></td>"})
+			root_qd7.Set(0, tree.Text(/*line e2e/support/grid.templ:18:43*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:25:124*/))
+			row_qd6.Set(0, root_qd7)
+			if err_qd8 := rows_qd5.Add(/*line e2e/support/grid.templ:18:18*/c.ID/*line e2e/support/grid_live.go:27:112*/, row_qd6); err_qd8 != nil {
+				return nil, err_qd8
+			}
 		}
-		row_qd3.Set(0, rows_qd4)
-		rows_qd2.Add(row_qd3)
+		root_qd4.Set(0, rows_qd5)
+		row_qd3.Set(0, root_qd4)
+		if err_qd9 := rows_qd2.Add(/*line e2e/support/grid.templ:16:16*/row.ID/*line e2e/support/grid_live.go:33:113*/, row_qd3); err_qd9 != nil {
+			return nil, err_qd9
+		}
 	}
 	t_qd1.Set(0, rows_qd2)
-	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:24:36*/live.On(lv, g.AddRow)/*line e2e/support/grid_live.go:30:123*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/grid.templ:25:36*/live.On(lv, g.AddCol)/*line e2e/support/grid_live.go:31:123*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/grid.templ:26:33*/live.On(lv, g.Bump)/*line e2e/support/grid_live.go:32:121*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line e2e/support/grid_live.go:33:128*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:24:36*/live.On(lv, g.AddRow)/*line e2e/support/grid_live.go:38:123*/))
+	t_qd1.Set(2, tree.Text(/*line e2e/support/grid.templ:25:36*/live.On(lv, g.AddCol)/*line e2e/support/grid_live.go:39:123*/))
+	t_qd1.Set(3, tree.Text(/*line e2e/support/grid.templ:26:33*/live.On(lv, g.Bump)/*line e2e/support/grid_live.go:40:121*/))
+	t_qd1.Set(4, tree.Text(/*line e2e/support/grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line e2e/support/grid_live.go:41:128*/))
 	return t_qd1, nil
 }
 

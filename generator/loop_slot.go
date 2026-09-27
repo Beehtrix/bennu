@@ -15,13 +15,14 @@ type loopSlot struct {
 	excerpt          // the header, as written
 	vars    []string // the loop's variables
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
+	key     excerpt  // the row's key expression
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key excerpt, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
 }
 
 // checkLoops rejects a loop over a map field, whose order changes on every render.
@@ -36,6 +37,12 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
+		if r, ok := s.(rootSlot); ok {
+			if err := checkLoopSlots(r.slots, state, pkg); err != nil {
+				return err
+			}
+			continue
+		}
 		l, ok := s.(loopSlot)
 		if !ok {
 			continue

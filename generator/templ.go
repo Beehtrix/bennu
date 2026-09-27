@@ -447,15 +447,107 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
+	nodes := withoutEdgeWhitespace(n.Children)
+	keyed, keyExpr, err := takeKey(nodes, header)
+	if err != nil {
+		return err
+	}
+	key := excerptOf(keyExpr)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
-	if err := row.parse(withoutEdgeWhitespace(n.Children), next); err != nil {
+	if el, ok := singleElement(nodes); ok {
+		err = row.parseRoot(nodes, el, next)
+	} else {
+		err = row.parse(nodes, next)
+	}
+	if err != nil {
 		return err
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
+	// a discard of the key's value goes before the element, for templ's render
+	discard := &parser.GoCode{Expression: parser.Expression{Value: "_ = " + keyExpr.Value, Range: keyExpr.Range}}
+	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(discard))
+	return nil
+}
+
+// takeKey returns the keyed element and its key, and takes the attribute out.
+func takeKey(nodes []parser.Node, header string) (*parser.Element, parser.Expression, error) {
+	var keyed *parser.Element
+	var keys []parser.Expression
+	for _, n := range nodes {
+		el, ok := n.(*parser.Element)
+		if !ok {
+			continue
+		}
+		for i, a := range el.Attributes {
+			switch a := a.(type) {
+			case *parser.ConstantAttribute:
+				if a.Key.String() == "key" {
+					return nil, parser.Expression{}, fmt.Errorf("for %s: the key %q is the same for every row, so write key={ expr }", header, a.Value)
+				}
+			case *parser.ExpressionAttribute:
+				if a.Key.String() == "key" {
+					keyed = el
+					keys = append(keys, a.Expression)
+					el.Attributes = slices.Delete(el.Attributes, i, i+1)
+				}
+			}
+			if len(keys) > 0 && i >= len(el.Attributes) {
+				break
+			}
+		}
+	}
+	switch len(keys) {
+	case 0:
+		return nil, parser.Expression{}, fmt.Errorf("for %s: a loop needs key={ expr } on one of its top-level elements", header)
+	case 1:
+		return keyed, keys[0], nil
+	}
+	return nil, parser.Expression{}, fmt.Errorf("for %s: two elements have a key, and a row has one", header)
+}
+
+// singleElement returns the body's one element, beside code blocks and comments only.
+func singleElement(nodes []parser.Node) (*parser.Element, bool) {
+	var el *parser.Element
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if el != nil {
+				return nil, false
+			}
+			el = n
+		case *parser.GoCode, *parser.GoComment, *parser.Whitespace:
+		default:
+			return nil, false
+		}
+	}
+	return el, el != nil
+}
+
+// parseRoot parses a one-element body, the element as a root tree in one slot.
+func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next parser.Node) error {
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.GoCode:
+			if err := mp.consumeCode(n); err != nil {
+				return err
+			}
+		case *parser.Element:
+			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
+			inner.locals = mp.locals
+			inner.row = true
+			if err := inner.parse([]parser.Node{n}, nil); err != nil {
+				return err
+			}
+			statics, slots, sources, codes := inner.done()
+			mp.sources = append(mp.sources, sources...)
+			mp.openSlot(newRootSlot(statics, slots, codes))
+			mp.consumeTrailingSpace(el, next)
+		}
+	}
 	return nil
 }
 

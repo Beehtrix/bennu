@@ -43,7 +43,6 @@ test('grid: adding a row and a column', async ({ page }) => {
 
 // Reversing the outer rows moves each inner list whole, with its node.
 test('grid: reversing the rows moves the inner lists intact', async ({ page }) => {
-  waits(3);
   await page.goto('/grid');
   await syncLV(page);
   await page.click('#bump');

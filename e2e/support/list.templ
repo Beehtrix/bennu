@@ -14,7 +14,7 @@ templ listPage(lv live.Ctx, l *list) {
 			for _, it := range l.Items {
 				{{ n := len(it.Title) }}
 				{{ twice := it.ID * 2 }}
-				<li>
+				<li key={ it.ID }>
 					<span class="title">{ it.Title }</span>
 					<span class="len">{ strconv.Itoa(n) }</span>
 					<input class="note" phx-keyup={ l.Churn }/>
@@ -26,13 +26,13 @@ templ listPage(lv live.Ctx, l *list) {
 		</ul>
 		<dl id="pairs">
 			for _, it := range l.Items {
-				<dt>{ it.Title }</dt>
+				<dt key={ it.ID }>{ it.Title }</dt>
 				<dd><input class="pair-note" id={ "pair-" + strconv.Itoa(it.ID) } phx-keyup={ l.Reverse }/></dd>
 			}
 		</dl>
 		<ul id="tags">
 			for _, tag := range l.Tags {
-				<li>{ tag }</li>
+				<li key={ tag }>{ tag }</li>
 			}
 		</ul>
 		<p>tagged <span id="tagged">{ strconv.Itoa(l.Tagged) }</span></p>

@@ -179,7 +179,10 @@
 #+begin_src go :tangle tree/list.go :noweb yes :exports none
 package tree
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 <<tree-list>>
 
@@ -192,6 +195,8 @@ import "slices"
 <<TestListStitchesRows>>
 
 <<TestAddRejectsARowOverOtherStatics>>
+
+<<TestAddRejectsADuplicateKey>>
 
 <<TestCompareResendsAListOverOtherStatics>>
 #+end_src
@@ -224,6 +229,8 @@ import "slices"
 <<source-wire-list-test-go>>
 
 <<TestRenderedList>>
+
+<<TestRenderedRootMarksTheTree>>
 
 <<TestListNestsOnTheWire>>
 

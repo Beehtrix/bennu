@@ -8,13 +8,16 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// items returns a list of li rows, one per item.
-func items(items ...string) *tree.List {
+// items returns a list of li rows, one per item, keyed by the item.
+func items(t *testing.T, items ...string) *tree.List {
+	t.Helper()
 	l := tree.NewList([]string{"<li>", "</li>"})
 	for _, item := range items {
 		row := l.Row()
 		row.Set(0, tree.Raw(item))
-		l.Add(row)
+		if err := l.Add(item, row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return l
 }
@@ -22,11 +25,11 @@ func items(items ...string) *tree.List {
 // TestListStitchesRows checks a list renders as its rows, and an empty one as nothing.
 func TestListStitchesRows(t *testing.T) {
 	page := tree.New([]string{"<ul>", "</ul>"})
-	page.Set(0, items("a", "b"))
+	page.Set(0, items(t, "a", "b"))
 	if got := string(page.MarshalHTML()); got != "<ul><li>a</li><li>b</li></ul>" {
 		t.Fatalf("two rows stitched to %q", got)
 	}
-	page.Set(0, items())
+	page.Set(0, items(t))
 	if got := string(page.MarshalHTML()); got != "<ul></ul>" {
 		t.Fatalf("no rows stitched to %q", got)
 	}
@@ -39,13 +42,22 @@ func TestAddRejectsARowOverOtherStatics(t *testing.T) {
 			t.Fatal("Add accepted a row over other statics")
 		}
 	}()
-	items().Add(tree.New([]string{"<p>", "</p>"}))
+	if err := items(t).Add("x", tree.New([]string{"<p>", "</p>"})); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAddRejectsADuplicateKey checks Add fails on a key the list holds.
+func TestAddRejectsADuplicateKey(t *testing.T) {
+	if err := items(t, "a").Add("a", tree.New([]string{"<li>", "</li>"})); err == nil {
+		t.Fatal("Add accepted a second row with the key a")
+	}
 }
 
 // TestCompareResendsAListOverOtherStatics checks such a list travels whole under its slot.
 func TestCompareResendsAListOverOtherStatics(t *testing.T) {
 	old := tree.New([]string{"<ul>", "</ul>"})
-	old.Set(0, items("a"))
+	old.Set(0, items(t, "a"))
 	next := tree.New([]string{"<ul>", "</ul>"})
 	other := tree.NewList([]string{"<li class=\"x\">", "</li>"})
 	next.Set(0, other)

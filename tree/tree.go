@@ -51,6 +51,7 @@ func If(cond bool, s string) Markup {
 type Tree struct {
 	Statics []string
 	Dyns    []Dyn
+	Root    bool // the tree is a row's one element, tracked by the client
 }
 
 // New creates a new [Tree] with len(statics)-1 dynamic slots, each
@@ -61,6 +62,13 @@ func New(statics []string) *Tree {
 		dyns[i] = Markup("")
 	}
 	return &Tree{Statics: statics, Dyns: dyns}
+}
+
+// NewRoot creates a tree marked as a row's one element.
+func NewRoot(statics []string) *Tree {
+	t := New(statics)
+	t.Root = true
+	return t
 }
 
 // Set assigns dynamic slot i. A slot's value is never nil.

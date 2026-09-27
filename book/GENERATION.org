@@ -174,17 +174,16 @@ func generateFile(templatePath string) (err error) {
 	if err != nil {
 		return err
 	}
+	livePath := outputName(templatePath, "_live.go")
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
+	if err != nil {
+		return err
+	}
 	templSrc, err := runTemplGenerator(tf, templatePath)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(outputName(templatePath, "_templ.go"), templSrc, 0o644); err != nil {
-		return err
-	}
-
-	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
-	if err != nil {
 		return err
 	}
 	if len(liveSrc) == 0 {
@@ -194,7 +193,9 @@ func generateFile(templatePath string) (err error) {
 }
 #+end_src
 
-=generateFile= scans the package first, since a transform may need a Go
+=generateFile= runs the live generator before templ's, since the live
+generator takes each loop's =key= attribute out of the parsed file, and the
+dead render must not write it either. It scans the package first, since a transform may need a Go
 declaration: the sugar transform reads a handler's parameter names from the
 scan. =parseTemplate= parses a template and applies every transform to it
 with that scan. =generateFile= calls =parseTemplate=, and so does
@@ -3369,9 +3370,14 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 	typed := make([]slot, len(slots))
 	for i, s := range slots {
 		typed[i] = s
-		if l, ok := s.(loopSlot); ok {
-			l.slots = typeSlots(l.slots, arguments)
-			typed[i] = l
+		switch nested := s.(type) {
+		case loopSlot:
+			nested.slots = typeSlots(nested.slots, arguments)
+			typed[i] = nested
+			continue
+		case rootSlot:
+			nested.slots = typeSlots(nested.slots, arguments)
+			typed[i] = nested
 			continue
 		}
 		b, ok := arguments[s.source().at]
@@ -6193,23 +6199,23 @@ expectation. =go test -short= skips the test, since it builds a module.
 | two calls of one component               | ~<div>@cell(lv, &s.Left)</div><div>@cell(lv, &s.Right)</div>~             |
 | a written id                             | ~<div>@cell(lv.WithID("Left"), &s.Left)</div>~                            |
 | a plain templ call                       | ~<div>@badge(s.Count)</div>~                                              |
-| a loop                                   | ~<ul>\n\tfor _, n := range s.Names {\n\t\t<li>{ n }</li>\n\t}\n</ul>~ |
-| a loop of inline elements before text    | ~for _, n := range s.Names {\n\t<b>{ n }</b>\n}\ntail~ |
-| a loop of block elements before text     | ~for _, n := range s.Names {\n\t<li>{ n }</li>\n}\ntail~ |
-| a loop before an inline element          | ~for _, n := range s.Names {\n\t<b>{ n }</b>\n}\n<i>x</i>~ |
-| a loop before a block element            | ~for _, n := range s.Names {\n\t<b>{ n }</b>\n}\n<div>x</div>~ |
-| two loops in a row                       | ~for _, n := range s.Names {\n\t<b>{ n }</b>\n}\nfor _, n := range s.Names {\n\t<i>{ n }</i>\n}~ |
-| a loop before a code block               | ~for _, n := range s.Names {\n\t<b>{ n }</b>\n}\n{{ u := "!" }}\n<i>{ u }</i>~ |
-| text before a loop                       | ~head\nfor _, n := range s.Names {\n\t<b>{ n }</b>\n}~ |
-| an inline element before a loop          | ~<i>x</i>\nfor _, n := range s.Names {\n\t<b>{ n }</b>\n}~ |
-| a loop in an element                     | ~<p>\n\tfor _, n := range s.Names {\n\t\t<b>{ n }</b>\n\t}\n</p>~ |
-| a nested loop                            | ~for _, r := range s.Grid {\n\t<p>\n\t\tfor _, c := range r {\n\t\t\t<i>{ strconv.Itoa(c) }</i>\n\t\t}\n\t</p>\n}~ |
-| a code block in a loop                   | ~for _, n := range s.Names {\n\t{{ u := n + "!" }}\n\t<i>{ u }</i>\n}~ |
-| a handler with a loop variable           | ~for i := range s.Names {\n\t<button phx-click={ s.Add(lv, i) }>x</button>\n}~ |
-| a break before the row                   | ~for i, n := range s.Names {\n\t{{ if i >= s.Count - 2 { break } }}\n\t<li>{ n }</li>\n}~ |
-| a continue before the row                | ~for _, n := range s.Names {\n\t{{ if n == "x" { continue } }}\n\t<li>{ n }</li>\n}~ |
-| a loop over the elements' fields         | ~for _, c := range s.Cells {\n\t<b>{ strconv.Itoa(c.N) }</b>\n}~ |
-| a loop over an index                     | ~for i := range s.Cells {\n\t<b>{ strconv.Itoa(s.Cells[i].N) }</b>\n}~ |
+| a loop                                   | ~<ul>\n\tfor _, n := range s.Names {\n\t\t<li key={ n }>{ n }</li>\n\t}\n</ul>~ |
+| a loop of inline elements before text    | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\ntail~ |
+| a loop of block elements before text     | ~for _, n := range s.Names {\n\t<li key={ n }>{ n }</li>\n}\ntail~ |
+| a loop before an inline element          | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\n<i>x</i>~ |
+| a loop before a block element            | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\n<div>x</div>~ |
+| two loops in a row                       | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\nfor _, n := range s.Names {\n\t<i key={ n }>{ n }</i>\n}~ |
+| a loop before a code block               | ~for _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}\n{{ u := "!" }}\n<i>{ u }</i>~ |
+| text before a loop                       | ~head\nfor _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}~ |
+| an inline element before a loop          | ~<i>x</i>\nfor _, n := range s.Names {\n\t<b key={ n }>{ n }</b>\n}~ |
+| a loop in an element                     | ~<p>\n\tfor _, n := range s.Names {\n\t\t<b key={ n }>{ n }</b>\n\t}\n</p>~ |
+| a nested loop                            | ~for i, r := range s.Grid {\n\t<p key={ i }>\n\t\tfor _, c := range r {\n\t\t\t<i key={ c }>{ strconv.Itoa(c) }</i>\n\t\t}\n\t</p>\n}~ |
+| a code block in a loop                   | ~for _, n := range s.Names {\n\t{{ u := n + "!" }}\n\t<i key={ n }>{ u }</i>\n}~ |
+| a handler with a loop variable           | ~for i := range s.Names {\n\t<button key={ i } phx-click={ s.Add(lv, i) }>x</button>\n}~ |
+| a break before the row                   | ~for i, n := range s.Names {\n\t{{ if i >= s.Count - 2 { break } }}\n\t<li key={ n }>{ n }</li>\n}~ |
+| a continue before the row                | ~for _, n := range s.Names {\n\t{{ if n == "x" { continue } }}\n\t<li key={ n }>{ n }</li>\n}~ |
+| a loop over the elements' fields         | ~for _, c := range s.Cells {\n\t<b key={ c.N }>{ strconv.Itoa(c.N) }</b>\n}~ |
+| a loop over an index                     | ~for i := range s.Cells {\n\t<b key={ i }>{ strconv.Itoa(s.Cells[i].N) }</b>\n}~ |
 | a template of another package            | ~<div>@ui.Counter(lv, &s.UI)</div>~                                       |
 
 The templates render one state type, =S=, whose slices feed the loops. The
@@ -6468,6 +6474,21 @@ it to the body's last node, so a space after the last element survives in
 both renders alike. The body's source elements join the template's, so
 handlers in a row bind like any other.
 
+Every loop names its rows: =key={ expr }= on one of the body's top-level
+elements, unique across the collection, as the item's id. =takeKey= reads
+the key and takes the attribute out of the element, so neither render
+writes it, and rejects a body without a key, with two, or with a constant
+one, which every row would share. Once the row is parsed, a discard of the
+key's value, =_ = i=, goes before the element in the body templ's generator
+sees, since a loop variable the key alone uses would otherwise be unused
+in the dead render's Go, which does not compile. When the body is one element, with at
+most code blocks and comments beside it, =parseRoot= parses that element
+into a =rootSlot=, a tree marked as a root inside the row, and the row
+keeps the element's trailing space. The client tracks a root tree through
+a move, see [[file:implementation/WIRE.org::#wire-rows][Rows on the wire]].
+A body of several elements is a row of several elements, and the client
+matches its nodes by their DOM ids.
+
 #+begin_src go :tangle generator/loop_slot.go :exports none
 package generator
 
@@ -6487,14 +6508,36 @@ type loopSlot struct {
 	excerpt          // the header, as written
 	vars    []string // the loop's variables
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
+	key     excerpt  // the row's key expression
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key excerpt, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
 }
+#+end_src
+
+#+begin_src go :tangle generator/root_slot.go :exports none
+package generator
+#+end_src
+
+#+name: livegen-root-slot
+#+begin_src go :tangle generator/root_slot.go
+// rootSlot renders a row's one element as a root tree the client tracks.
+type rootSlot struct {
+	statics []string
+	slots   []slot
+	codes   []codeBlock
+}
+
+func newRootSlot(statics []string, slots []slot, codes []codeBlock) rootSlot {
+	return rootSlot{statics: statics, slots: slots, codes: codes}
+}
+
+// source returns an empty excerpt: a root slot binds no value of its own.
+func (s rootSlot) source() excerpt { return excerpt{} }
 #+end_src
 
 #+name: livegen-consume-for
@@ -6511,15 +6554,107 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
+	nodes := withoutEdgeWhitespace(n.Children)
+	keyed, keyExpr, err := takeKey(nodes, header)
+	if err != nil {
+		return err
+	}
+	key := excerptOf(keyExpr)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
-	if err := row.parse(withoutEdgeWhitespace(n.Children), next); err != nil {
+	if el, ok := singleElement(nodes); ok {
+		err = row.parseRoot(nodes, el, next)
+	} else {
+		err = row.parse(nodes, next)
+	}
+	if err != nil {
 		return err
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
+	// a discard of the key's value goes before the element, for templ's render
+	discard := &parser.GoCode{Expression: parser.Expression{Value: "_ = " + keyExpr.Value, Range: keyExpr.Range}}
+	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(discard))
+	return nil
+}
+
+// takeKey returns the keyed element and its key, and takes the attribute out.
+func takeKey(nodes []parser.Node, header string) (*parser.Element, parser.Expression, error) {
+	var keyed *parser.Element
+	var keys []parser.Expression
+	for _, n := range nodes {
+		el, ok := n.(*parser.Element)
+		if !ok {
+			continue
+		}
+		for i, a := range el.Attributes {
+			switch a := a.(type) {
+			case *parser.ConstantAttribute:
+				if a.Key.String() == "key" {
+					return nil, parser.Expression{}, fmt.Errorf("for %s: the key %q is the same for every row, so write key={ expr }", header, a.Value)
+				}
+			case *parser.ExpressionAttribute:
+				if a.Key.String() == "key" {
+					keyed = el
+					keys = append(keys, a.Expression)
+					el.Attributes = slices.Delete(el.Attributes, i, i+1)
+				}
+			}
+			if len(keys) > 0 && i >= len(el.Attributes) {
+				break
+			}
+		}
+	}
+	switch len(keys) {
+	case 0:
+		return nil, parser.Expression{}, fmt.Errorf("for %s: a loop needs key={ expr } on one of its top-level elements", header)
+	case 1:
+		return keyed, keys[0], nil
+	}
+	return nil, parser.Expression{}, fmt.Errorf("for %s: two elements have a key, and a row has one", header)
+}
+
+// singleElement returns the body's one element, beside code blocks and comments only.
+func singleElement(nodes []parser.Node) (*parser.Element, bool) {
+	var el *parser.Element
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if el != nil {
+				return nil, false
+			}
+			el = n
+		case *parser.GoCode, *parser.GoComment, *parser.Whitespace:
+		default:
+			return nil, false
+		}
+	}
+	return el, el != nil
+}
+
+// parseRoot parses a one-element body, the element as a root tree in one slot.
+func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next parser.Node) error {
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.GoCode:
+			if err := mp.consumeCode(n); err != nil {
+				return err
+			}
+		case *parser.Element:
+			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
+			inner.locals = mp.locals
+			inner.row = true
+			if err := inner.parse([]parser.Node{n}, nil); err != nil {
+				return err
+			}
+			statics, slots, sources, codes := inner.done()
+			mp.sources = append(mp.sources, sources...)
+			mp.openSlot(newRootSlot(statics, slots, codes))
+			mp.consumeTrailingSpace(el, next)
+		}
+	}
 	return nil
 }
 
@@ -6557,6 +6692,12 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
+		if r, ok := s.(rootSlot); ok {
+			if err := checkLoopSlots(r.slots, state, pkg); err != nil {
+				return err
+			}
+			continue
+		}
 		l, ok := s.(loopSlot)
 		if !ok {
 			continue
@@ -6605,15 +6746,18 @@ The slot holds a =tree.List= over the body's statics, see
 [[file:implementation/TREE.org::#tree-rows][Rows of a loop]]. Each iteration
 takes a row from the list, runs the body's code blocks and sets the row's
 slots, like the tree rendering function does for the template, and adds the
-row. A =continue= before the row's markup skips the add, so the row is not
-in the list. The wire sends the list as one set of statics with each row's
-dynamics, and a diff sends only the rows that changed, by position.
+row under its key. A second row with the same key fails the render. A
+=continue= before the row's markup skips the add, so the row is not in the
+list. The root slot writes the row's one element as a root tree. The wire
+sends the list as one set of statics with each row's dynamics, and a diff
+sends only the rows that changed, and a moved row as its old position.
 
 #+name: livegen-loop-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	header := g.marked(s.excerpt)
 	rows, row := qudyGensym("rows"), qudyGensym("row")
+	key := g.marked(s.key)
 	//`~rows := tree.NewList([]string{~@"s.statics})
 	//`for ~header {
 	//`	~row := ~{rows}.Row()
@@ -6622,9 +6766,22 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	~{rows}.Add(~row)
+	//`	if err# := ~{rows}.Add(~key, ~row); err# != nil {
+	//`		return nil, err#
+	//`	}
 	//`}
 	//`~{tree}.Set(~i, ~rows)
+}
+
+func (s rootSlot) set(g *liveGenerator, tree string, i int) {
+	root := qudyGensym("root")
+	//`~root := tree.NewRoot([]string{~@"s.statics})
+	for j, slot := range s.slots {
+		g.writeCodeBlocks(s.codes, j)
+		slot.set(g, root, j)
+	}
+	g.writeCodeBlocks(s.codes, len(s.slots))
+	//`~{tree}.Set(~i, ~root)
 }
 #+end_src
 
@@ -6644,25 +6801,28 @@ lose their mark.
 #+caption: =TestLoops=
 | name                                    | state                                                                      | template                                                                                                                                                | want                                                                                                                                          |
 |-----------------------------------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------|
-| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd3 := rows_qd2.Row()\n\t\trow_qd3.Set(0, tree.Text(s))\n\t\trows_qd2.Add(row_qd3)~ |
-| the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd2)~                                                                                                    |
-| the list has the body's statics        | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~rows_qd2 := tree.NewList([]string{"<li>", "</li>"})~ |
-| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\trow_qd3.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
-| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor _, r := range b.Grid {\n\t\t<tr>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~row_qd3.Set(0, rows_qd4)~                                                                                                  |
-| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\trow_qd3.Set(0, tree.Text(s))~                                                                         |
-| a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~row_qd3.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
+| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd3 := rows_qd2.Row()\n\t\troot_qd4 := tree.NewRoot([]string{"<li>", "</li>"})\n\t\troot_qd4.Set(0, tree.Text(s))\n\t\trow_qd3.Set(0, root_qd4)~ |
+| the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd2)~                                                                                                    |
+| a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := rows_qd2.Add(s, row_qd3); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
+| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\troot_qd4 := tree.NewRoot([]string{"<b>", "</b>"})\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
+| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd5)~                                                                                                  |
+| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
+| a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
 #+name: loop-rejects
 #+header: :tangle generator/testdata/testcases/loop-rejects.yaml
 #+caption: =TestLoopRejects=
 | name                                   | state                                                         | template                                                                                                                                           | rejects                                     |
 |----------------------------------------+---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------|
-| a component call in a loop             | ~type B struct{ Items []*C }; type C struct{}~                | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div>@child(lv, it)</div>\n\t}\n}~ | not supported yet                           |
-| a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
-| a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
-| a loop variable named lv               | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, lv := range b.Items {\n\t\t<b>{ lv }</b>\n\t}\n}~                                                          | shadows the template's parameter            |
-| a range over a map                     | ~type B struct{ M map[string]int }~                           | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b>{ k }</b>\n\t}\n}~                                                                   | range slices.Sorted(maps.Keys(b.M)) instead |
-| a range over a map behind a field      | ~type B struct{ Inner I }; type I struct{ M map[string]int }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.Inner.M {\n\t\t<b>{ k }</b>\n\t}\n}~                                                             | fresh order                                 |
+| a component call in a loop             | ~type B struct{ Items []*C }; type C struct{}~                | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | not supported yet                           |
+| a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
+| a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
+| a loop variable named lv               | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, lv := range b.Items {\n\t\t<b key={ lv }>{ lv }</b>\n\t}\n}~                                                          | shadows the template's parameter            |
+| a range over a map                     | ~type B struct{ M map[string]int }~                           | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}~                                                                   | range slices.Sorted(maps.Keys(b.M)) instead |
+| a loop without a key                   | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b>{ s }</b>\n\t}\n}~ | needs key={ expr } |
+| a loop with two keys                   | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t<i key={ s }>{ s }</i>\n\t}\n}~ | two elements have a key |
+| a constant key                         | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key="x">{ s }</b>\n\t}\n}~ | the same for every row |
+| a range over a map behind a field      | ~type B struct{ Inner I }; type I struct{ M map[string]int }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor k := range b.Inner.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}~                                                             | fresh order                                 |
 
 #+begin_src go :tangle generator/loops_test.go :exports none
 package generator_test
@@ -6779,6 +6939,13 @@ func (l *list) next() string { return string(rune('a' + l.Added)) }
 func mountList(live.Ctx) (*list, error)      { return newList("a", "b", "c"), nil }
 func mountEmptyList(live.Ctx) (*list, error) { return newList(), nil }
 
+// mountDupList gives two items one id, a duplicate key.
+func mountDupList(live.Ctx) (*list, error) {
+	l := newList("a", "b")
+	l.Items[1].ID = l.Items[0].ID
+	return l, nil
+}
+
 // Add appends the next letter.
 func (l *list) Add(lv live.Ctx) { l.add(l.next()) }
 
@@ -6874,7 +7041,7 @@ templ listPage(lv live.Ctx, l *list) {
 			for _, it := range l.Items {
 				{{ n := len(it.Title) }}
 				{{ twice := it.ID * 2 }}
-				<li>
+				<li key={ it.ID }>
 					<span class="title">{ it.Title }</span>
 					<span class="len">{ strconv.Itoa(n) }</span>
 					<input class="note" phx-keyup={ l.Churn }/>
@@ -6886,13 +7053,13 @@ templ listPage(lv live.Ctx, l *list) {
 		</ul>
 		<dl id="pairs">
 			for _, it := range l.Items {
-				<dt>{ it.Title }</dt>
+				<dt key={ it.ID }>{ it.Title }</dt>
 				<dd><input class="pair-note" id={ "pair-" + strconv.Itoa(it.ID) } phx-keyup={ l.Reverse }/></dd>
 			}
 		</dl>
 		<ul id="tags">
 			for _, tag := range l.Tags {
-				<li>{ tag }</li>
+				<li key={ tag }>{ tag }</li>
 			}
 		</ul>
 		<p>tagged <span id="tagged">{ strconv.Itoa(l.Tagged) }</span></p>
@@ -6974,7 +7141,7 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="first-n">
 			for i, it := range r.Items {
 				{{ if i >= r.Limit { break } }}
-				<li>{ it.Title }</li>
+				<li key={ it.ID }>{ it.Title }</li>
 			}
 		</ul>
 		<button id="limit" phx-click={ r.MoreLimit }>more</button>
@@ -7076,9 +7243,9 @@ templ gridPage(lv live.Ctx, g *grid) {
 		<table id="grid">
 			<tbody>
 				for _, row := range g.Rows {
-					<tr>
+					<tr key={ row.ID }>
 						for _, c := range row.Cells {
-							<td><span class="n">{ strconv.Itoa(c.N) }</span></td>
+							<td key={ c.ID }><span class="n">{ strconv.Itoa(c.N) }</span></td>
 						}
 					</tr>
 				}
@@ -7233,7 +7400,6 @@ const titles = (page) => page.locator('#items .title').allTextContents();
 
 // A reverse moves the rows, and each row keeps its DOM node.
 test('keyed: a reverse keeps each row\'s node', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   const first = page.locator('#items li').first();
@@ -7247,7 +7413,6 @@ test('keyed: a reverse keeps each row\'s node', async ({ page }) => {
 // A keyup in a row's note churns the list: a reverse, an insert at the
 // front and a rename. The typed text stays with its item.
 test('keyed: typed text stays with its item through a churn', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   const note = page.locator('#items li').nth(1).locator('.note');
@@ -7260,7 +7425,6 @@ test('keyed: typed text stays with its item through a churn', async ({ page }) =
 
 // The same churn keeps the focus in the input that triggered it.
 test('keyed: focus stays in the input through a churn', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   const note = page.locator('#items li').nth(1).locator('.note');
@@ -7273,7 +7437,6 @@ test('keyed: focus stays in the input through a churn', async ({ page }) => {
 // A move with a change at once puts the right text in the right place and
 // keeps the nodes.
 test('keyed: a move with a change keeps the nodes', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   await markNode(page.locator('#items li').first());
@@ -7285,7 +7448,6 @@ test('keyed: a move with a change keeps the nodes', async ({ page }) => {
 
 // Removing the row that holds the focus leaves the page working.
 test('keyed: removing the focused row leaves the page working', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   await page.locator('#items li').nth(1).locator('.remove').click();
@@ -7297,7 +7459,6 @@ test('keyed: removing the focused row leaves the page working', async ({ page })
 
 // A row of two top-level elements, a dt and a dd, moves as one.
 test('keyed: multi-root rows move together', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   await page.click('#reverse');
@@ -7310,7 +7471,6 @@ test('keyed: multi-root rows move together', async ({ page }) => {
 // In a multi-root row, an input with an id keeps its text and focus through a
 // reverse triggered by its own keyup.
 test('keyed: an input with an id in a multi-root row keeps its text', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   const note = page.locator('#pair-2');
@@ -7324,7 +7484,6 @@ test('keyed: an input with an id in a multi-root row keeps its text', async ({ p
 
 // A key may hold the id separators, since the segment escapes them.
 test('keyed: keys with special characters survive a reorder', async ({ page }) => {
-  waits(3);
   await page.goto('/list');
   await syncLV(page);
   expect(await page.locator('#tags li').allTextContents()).toEqual(['plain', 'a/b:c%', 'x y']);
@@ -7333,11 +7492,13 @@ test('keyed: keys with special characters survive a reorder', async ({ page }) =
   expect(await page.locator('#tags li').allTextContents()).toEqual(['x y', 'a/b:c%', 'plain']);
 });
 
-// Two rows with one key fail the render.
-test('keyed: a duplicate key fails the render', async ({ page }) => {
-  waits(3);
+// Two rows with one key fail the tree render, which the join runs, so the
+// dead render arrives and the client shows the join's error state.
+test('keyed: a duplicate key fails the join', async ({ page }) => {
   const resp = await page.goto('/list-dup');
-  expect(resp.status()).toBe(500);
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('.phx-error').first()).toBeVisible();
+  await expect(page.locator('.phx-connected')).toHaveCount(0);
 });
 #+end_src
 
@@ -7514,7 +7675,6 @@ test('grid: adding a row and a column', async ({ page }) => {
 
 // Reversing the outer rows moves each inner list whole, with its node.
 test('grid: reversing the rows moves the inner lists intact', async ({ page }) => {
-  waits(3);
   await page.goto('/grid');
   await syncLV(page);
   await page.click('#bump');

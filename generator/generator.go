@@ -35,17 +35,16 @@ func generateFile(templatePath string) (err error) {
 	if err != nil {
 		return err
 	}
+	livePath := outputName(templatePath, "_live.go")
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
+	if err != nil {
+		return err
+	}
 	templSrc, err := runTemplGenerator(tf, templatePath)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(outputName(templatePath, "_templ.go"), templSrc, 0o644); err != nil {
-		return err
-	}
-
-	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
-	if err != nil {
 		return err
 	}
 	if len(liveSrc) == 0 {
