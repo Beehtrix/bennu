@@ -176,6 +176,26 @@
 <<tree-marshalhtml>>
 #+end_src
 
+#+begin_src go :tangle tree/list.go :noweb yes :exports none
+package tree
+
+import "slices"
+
+<<tree-list>>
+
+<<tree-list-diff>>
+#+end_src
+
+#+begin_src go :tangle tree/list_test.go :noweb yes :exports none
+<<source-tree-list-test-go>>
+
+<<TestListStitchesRows>>
+
+<<TestAddRejectsARowOverOtherStatics>>
+
+<<TestCompareResendsAListOverOtherStatics>>
+#+end_src
+
 #+begin_src go :tangle tree/tree_test.go :noweb yes :exports none
 <<source-tree-tree-test-go-5>>
 
@@ -195,7 +215,21 @@
 
 <<wire-rendered>>
 
+<<wire-list>>
+
 <<wire-diff>>
+#+end_src
+
+#+begin_src go :tangle wire/list_test.go :noweb yes :exports none
+<<source-wire-list-test-go>>
+
+<<TestRenderedList>>
+
+<<TestListNestsOnTheWire>>
+
+<<TestListDiff>>
+
+<<TestListDiffNests>>
 #+end_src
 
 #+begin_src go :tangle wire/wire_test.go :noweb yes :exports none

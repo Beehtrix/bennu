@@ -25,3 +25,10 @@ func (s stitcher) VisitTree(t *Tree) {
 		}
 	}
 }
+
+// VisitList stitches the rows in order, each with the list's statics.
+func (s stitcher) VisitList(l *List) {
+	for _, row := range l.Rows {
+		s.VisitTree(row)
+	}
+}

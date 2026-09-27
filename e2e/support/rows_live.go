@@ -13,16 +13,16 @@ var _ = livegen_rows
 
 func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"rows\"><ul id=\"first-n\">", "</ul><button id=\"limit\" phx-click=\"", "\">more</button></div>"})
-	var rows_qd2 []byte
+	rows_qd2 := tree.NewList([]string{"<li>", "</li>"})
 	for/*line e2e/support/rows.templ:10:8*/i, it := range r.Items/*line e2e/support/rows_live.go:17:103*/{
-		row_qd3 := tree.New([]string{"<li>", "</li>"})
+		row_qd3 := rows_qd2.Row()
 		/*line e2e/support/rows.templ:11:8*/if i >= r.Limit {
 			break
 		}/*line e2e/support/rows_live.go:21:43*/
 		row_qd3.Set(0, tree.Text(/*line e2e/support/rows.templ:12:11*/it.Title/*line e2e/support/rows_live.go:22:113*/))
-		rows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)
+		rows_qd2.Add(row_qd3)
 	}
-	t_qd1.Set(0, tree.Raw(string(rows_qd2)))
+	t_qd1.Set(0, rows_qd2)
 	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:15:34*/live.On(lv, r.MoreLimit)/*line e2e/support/rows_live.go:26:126*/))
 	return t_qd1, nil
 }

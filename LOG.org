@@ -236,3 +236,4 @@
 * 2026-09-27
 - Playwright specs for loops.
 - Added for loops to live templates, rendered naively.
+- Lists of rows on the wire, diffed by position.

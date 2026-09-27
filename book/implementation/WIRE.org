@@ -215,6 +215,177 @@ func TestRenderedAgreesWithHTML(t *testing.T) {
 }
 #+end_src
 
+** Rows on the wire
+:PROPERTIES:
+:CUSTOM_ID: wire-rows
+:END:
+
+The client reads a list of rows as a keyed comprehension: the statics under
+"s", and under "k" each row's dynamics by position, with the count under
+"kc". A row's dynamics are a map from slot index to value, without statics,
+since the list holds them, and a tree or a list in a row's slot is its own
+map under the index, as anywhere else. An empty list is "kc" 0 with no rows.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix sends a comprehension keyed by index unless
+the template gives a =:key=, and its client merges the rows by position.
+livetempl sends the same shape, and keys arrive in the next stage.
+#+end_aside
+
+#+name: wire-list
+#+caption: wire/wire.go
+#+begin_src go :tangle no
+// VisitList writes a list as the client's keyed comprehension, by position.
+func (e *encoder) VisitList(l *tree.List) {
+	e.b.WriteString(`{"s":`)
+	e.raw(l.Statics)
+	e.b.WriteString(`,"k":`)
+	indexes := make([]int, len(l.Rows))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	e.keyed(indexes, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
+	e.b.WriteByte('}')
+}
+
+// keyed writes the "k" map, the rows at the indexes and then the count.
+func (e *encoder) keyed(indexes []int, count int, write func(i int)) {
+	e.b.WriteByte('{')
+	for _, i := range indexes {
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		write(i)
+		e.b.WriteByte(',')
+	}
+	e.b.WriteString(`"kc":`)
+	e.b.WriteString(strconv.Itoa(count))
+	e.b.WriteByte('}')
+}
+
+// row writes a row's dynamics by index, without the list's statics.
+func (e *encoder) row(t *tree.Tree) {
+	e.b.WriteByte('{')
+	for i, d := range t.Dyns {
+		if i > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d.Accept(e)
+	}
+	e.b.WriteByte('}')
+}
+#+end_src
+
+Each test case of =TestRenderedList= gives a list's statics and rows as JSON,
+each row a list of raw markups, and the wire form of the list. =rows= builds
+such a list, for the diff test cases too.
+
+#+name: source-wire-list-test-go
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+
+// rows builds a list from the statics and the rows' markups, both as JSON.
+func rows(t *testing.T, statics, rows string) *tree.List {
+	t.Helper()
+	var s []string
+	var r [][]string
+	if err := json.Unmarshal([]byte(statics), &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(rows), &r); err != nil {
+		t.Fatal(err)
+	}
+	l := tree.NewList(s)
+	for _, dyns := range r {
+		row := l.Row()
+		for i, d := range dyns {
+			row.Set(i, tree.Raw(d))
+		}
+		l.Add(row)
+	}
+	return l
+}
+
+// inList puts a list into the one slot of a page.
+func inList(l *tree.List) *tree.Tree {
+	page := tree.New([]string{"<ul>", "</ul>"})
+	page.Set(0, l)
+	return page
+}
+#+end_src
+
+#+name: rendered-list-cases
+#+header: :tangle wire/testdata/testcases/rendered-list.yaml
+#+caption: =TestRenderedList=
+| name                | statics                    | rows            | wire                                                                |
+|---------------------+----------------------------+-----------------+---------------------------------------------------------------------|
+| no rows             | ~["<li>","</li>"]~         | ~[]~            | ~{"s":["<li>","</li>"],"k":{"kc":0}}~                               |
+| one row             | ~["<li>","</li>"]~         | ~[["a"]]~       | ~{"s":["<li>","</li>"],"k":{"0":{"0":"a"},"kc":1}}~                 |
+| two rows            | ~["<li>","</li>"]~         | ~[["a"],["b"]]~ | ~{"s":["<li>","</li>"],"k":{"0":{"0":"a"},"1":{"0":"b"},"kc":2}}~   |
+| two slots per row   | ~["<b>","</b><i>","</i>"]~ | ~[["a","b"]]~   | ~{"s":["<b>","</b><i>","</i>"],"k":{"0":{"0":"a","1":"b"},"kc":1}}~ |
+| a row without slots | ~["<hr>"]~                 | ~[[]]~          | ~{"s":["<hr>"],"k":{"0":{},"kc":1}}~                                |
+
+#+name: TestRenderedList
+#+begin_src go :tangle no :exports none
+// TestRenderedList checks the wire form of each list.
+func TestRenderedList(t *testing.T) {
+	type testCase struct{ Name, Statics, Rows, Wire string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/rendered-list.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := wire.Rendered(inList(rows(t, c.Statics, c.Rows)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `{"s":["<ul>","</ul>"],"0":` + c.Wire + `}`; string(got) != want {
+				t.Errorf("Rendered gave %s, want %s", got, want)
+			}
+		})
+	}
+}
+#+end_src
+
+A tree in a row's slot, and a list in a row's slot, nest under the slot's
+index as they do anywhere, and the markup stitches the same rows.
+
+#+name: TestListNestsOnTheWire
+#+caption: wire/list_test.go
+#+begin_src go :tangle no
+// TestListNestsOnTheWire checks nested values in a row nest under the row's slot.
+func TestListNestsOnTheWire(t *testing.T) {
+	inner := tree.New([]string{"<b>", "</b>"})
+	inner.Set(0, tree.Raw("a"))
+	l := tree.NewList([]string{"<li>", "", "</li>"})
+	row := l.Row()
+	row.Set(0, inner)
+	row.Set(1, rows(t, `["<i>","</i>"]`, `[["x"],["y"]]`))
+	l.Add(row)
+	page := inList(l)
+	if got, want := string(page.MarshalHTML()), "<ul><li><b>a</b><i>x</i><i>y</i></li></ul>"; got != want {
+		t.Errorf("MarshalHTML gave %q, want %q", got, want)
+	}
+	got, err := wire.Rendered(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","","</li>"],"k":{"0":{"0":{"s":["<b>","</b>"],"0":"a"},"1":{"s":["<i>","</i>"],"k":{"0":{"0":"x"},"1":{"0":"y"},"kc":2}}},"kc":1}}}`
+	if string(got) != want {
+		t.Errorf("Rendered gave %s, want %s", got, want)
+	}
+}
+#+end_src
+
 ** Encoding a change
 
 The wire writes a diff the way it writes the join payload's dynamics: keys are
@@ -223,7 +394,10 @@ the same diff always encodes to the same bytes (map's key order is
 non-deterministic). A nested tree's diff encodes under its slot's index the
 same way, where the join payload put the tree itself. A change that is a whole
 tree writes the rendered map, with its statics under "s", which is what tells
-the client to replace rather than merge. The encoder of
+the client to replace rather than merge. A list's diff writes "k" with the
+changed rows by position, a new row as its whole dynamics, and the count
+under "kc", which the client needs in every list diff: it drops the rows
+past the count and keeps the count for the next render. The encoder of
 [[file:implementation/WIRE.org::#tree-wire][The tree on the wire]] is the
 change visitor too.
 
@@ -253,6 +427,87 @@ func (e *encoder) VisitDiff(d tree.Diff) {
 		d[i].AcceptChange(e)
 	}
 	e.b.WriteByte('}')
+}
+
+// VisitListDiff writes the changed rows, new rows whole, and the count under "k".
+func (e *encoder) VisitListDiff(d tree.ListDiff) {
+	e.b.WriteString(`{"k":`)
+	e.keyed(slices.Sorted(maps.Keys(d.Rows)), d.Count, func(i int) {
+		if row, ok := d.Rows[i].(*tree.Tree); ok {
+			e.row(row)
+			return
+		}
+		d.Rows[i].AcceptChange(e)
+	})
+	e.b.WriteByte('}')
+}
+#+end_src
+
+Each test case of =TestListDiff= gives a list's statics, its old rows and
+its new rows, and the diff of a page with the list in its one slot. By
+position, an insert at the front changes every row; the next stage brings
+keys.
+
+#+name: list-diff-cases
+#+header: :tangle wire/testdata/testcases/list-diff.yaml
+#+caption: =TestListDiff=
+| name                     | statics                    | old             | new                   | diff                                                             |
+|--------------------------+----------------------------+-----------------+-----------------------+------------------------------------------------------------------|
+| no change                | ~["<li>","</li>"]~         | ~[["a"],["b"]]~ | ~[["a"],["b"]]~       | ~{}~                                                             |
+| one changed row          | ~["<li>","</li>"]~         | ~[["a"],["b"]]~ | ~[["a"],["B"]]~       | ~{"0":{"k":{"1":{"0":"B"},"kc":2}}}~                             |
+| an appended row          | ~["<li>","</li>"]~         | ~[["a"]]~       | ~[["a"],["b"]]~       | ~{"0":{"k":{"1":{"0":"b"},"kc":2}}}~                             |
+| a dropped row            | ~["<li>","</li>"]~         | ~[["a"],["b"]]~ | ~[["a"]]~             | ~{"0":{"k":{"kc":1}}}~                                           |
+| every row dropped        | ~["<li>","</li>"]~         | ~[["a"]]~       | ~[]~                  | ~{"0":{"k":{"kc":0}}}~                                           |
+| rows from none           | ~["<li>","</li>"]~         | ~[]~            | ~[["a"]]~             | ~{"0":{"k":{"0":{"0":"a"},"kc":1}}}~                             |
+| an insert at the front   | ~["<li>","</li>"]~         | ~[["a"],["b"]]~ | ~[["z"],["a"],["b"]]~ | ~{"0":{"k":{"0":{"0":"z"},"1":{"0":"a"},"2":{"0":"b"},"kc":3}}}~ |
+| a changed slot among two | ~["<b>","</b><i>","</i>"]~ | ~[["a","b"]]~   | ~[["a","c"]]~         | ~{"0":{"k":{"0":{"1":"c"},"kc":1}}}~                             |
+
+#+name: TestListDiff
+#+begin_src go :tangle no :exports none
+// TestListDiff checks the diff of each pair of lists.
+func TestListDiff(t *testing.T) {
+	type testCase struct{ Name, Statics, Old, New, Diff string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/list-diff.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			change, _ := tree.Compare(inList(rows(t, c.Statics, c.Old)), inList(rows(t, c.Statics, c.New)))
+			got, err := wire.Diff(change)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.Diff {
+				t.Errorf("diff encoded %s, want %s", got, c.Diff)
+			}
+		})
+	}
+}
+#+end_src
+
+A change inside a tree in a row, or inside a list in a row, nests under the
+row's slot, as a nested tree's diff does anywhere.
+
+#+name: TestListDiffNests
+#+caption: wire/list_test.go
+#+begin_src go :tangle no
+// TestListDiffNests checks a change nested in a row arrives under the row's slot.
+func TestListDiffNests(t *testing.T) {
+	page := func(text, item string) *tree.Tree {
+		inner := tree.New([]string{"<b>", "</b>"})
+		inner.Set(0, tree.Raw(text))
+		l := tree.NewList([]string{"<li>", "", "</li>"})
+		row := l.Row()
+		row.Set(0, inner)
+		row.Set(1, rows(t, `["<i>","</i>"]`, `[["x"],["`+item+`"]]`))
+		l.Add(row)
+		return inList(l)
+	}
+	change, _ := tree.Compare(page("a", "y"), page("A", "Y"))
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":{"k":{"0":{"0":{"0":"A"},"1":{"k":{"1":{"0":"Y"},"kc":2}}},"kc":1}}}`; string(got) != want {
+		t.Errorf("diff encoded %s, want %s", got, want)
+	}
 }
 #+end_src
 

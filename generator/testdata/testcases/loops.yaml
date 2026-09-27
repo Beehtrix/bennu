@@ -13,11 +13,11 @@
     	</ul>
     }
   want: |-
-    row_qd3 := tree.New([]string{"<li>", "</li>"})
+    row_qd3 := rows_qd2.Row()
     		row_qd3.Set(0, tree.Text(s))
-    		rows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)
+    		rows_qd2.Add(row_qd3)
 - name: |-
-    the loop's slot holds the rows' markup
+    the loop's slot holds the list
   state: |-
     type B struct{ Items []string }
   template: |-
@@ -29,7 +29,21 @@
     	</ul>
     }
   want: |-
-    t_qd1.Set(0, tree.Raw(string(rows_qd2)))
+    t_qd1.Set(0, rows_qd2)
+- name: |-
+    the list has the body's statics
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    rows_qd2 := tree.NewList([]string{"<li>", "</li>"})
 - name: |-
     a code block runs once per row
   state: |-
@@ -59,7 +73,7 @@
     	}
     }
   want: |-
-    row_qd3.Set(0, tree.Raw(string(rows_qd4)))
+    row_qd3.Set(0, rows_qd4)
 - name: |-
     a break before the row's markup
   state: |-

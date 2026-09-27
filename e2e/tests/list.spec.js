@@ -65,7 +65,6 @@ test('list: clearing empties the list and an append refills it', async ({ page }
 
 // A change to one row sends that row's slots, so the other rows' nodes stay.
 test('list: a change to one row keeps the other rows\' nodes', async ({ page }) => {
-  waits(2);
   await page.goto('/list');
   await syncLV(page);
   const rows = page.locator('#items li');

@@ -58,6 +58,49 @@ func (e *encoder) raw(v any) {
 	e.b.Truncate(e.b.Len() - 1) // drop Encode's trailing newline
 }
 
+// VisitList writes a list as the client's keyed comprehension, by position.
+func (e *encoder) VisitList(l *tree.List) {
+	e.b.WriteString(`{"s":`)
+	e.raw(l.Statics)
+	e.b.WriteString(`,"k":`)
+	indexes := make([]int, len(l.Rows))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	e.keyed(indexes, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
+	e.b.WriteByte('}')
+}
+
+// keyed writes the "k" map, the rows at the indexes and then the count.
+func (e *encoder) keyed(indexes []int, count int, write func(i int)) {
+	e.b.WriteByte('{')
+	for _, i := range indexes {
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		write(i)
+		e.b.WriteByte(',')
+	}
+	e.b.WriteString(`"kc":`)
+	e.b.WriteString(strconv.Itoa(count))
+	e.b.WriteByte('}')
+}
+
+// row writes a row's dynamics by index, without the list's statics.
+func (e *encoder) row(t *tree.Tree) {
+	e.b.WriteByte('{')
+	for i, d := range t.Dyns {
+		if i > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('"')
+		e.b.WriteString(strconv.Itoa(i))
+		e.b.WriteString(`":`)
+		d.Accept(e)
+	}
+	e.b.WriteByte('}')
+}
+
 // Diff writes a render's change: the changed slots with their markup raw,
 // or a whole tree with its statics.
 func Diff(c tree.Change) ([]byte, error) {
@@ -80,5 +123,18 @@ func (e *encoder) VisitDiff(d tree.Diff) {
 		e.b.WriteString(`":`)
 		d[i].AcceptChange(e)
 	}
+	e.b.WriteByte('}')
+}
+
+// VisitListDiff writes the changed rows, new rows whole, and the count under "k".
+func (e *encoder) VisitListDiff(d tree.ListDiff) {
+	e.b.WriteString(`{"k":`)
+	e.keyed(slices.Sorted(maps.Keys(d.Rows)), d.Count, func(i int) {
+		if row, ok := d.Rows[i].(*tree.Tree); ok {
+			e.row(row)
+			return
+		}
+		d.Rows[i].AcceptChange(e)
+	})
 	e.b.WriteByte('}')
 }

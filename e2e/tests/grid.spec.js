@@ -20,7 +20,6 @@ test('grid: a nested loop renders rows by columns', async ({ page }) => {
 
 // A change to one cell sends that cell, and the other cells keep their nodes.
 test('grid: a change to one cell keeps the other cells\' nodes', async ({ page }) => {
-  waits(2);
   await page.goto('/grid');
   await syncLV(page);
   await markNode(page.locator('#grid td').first());

@@ -20,6 +20,7 @@ type Change interface {
 type changeVisitor interface {
 	VisitValue(d Dyn)
 	VisitDiff(d Diff)
+	VisitListDiff(d ListDiff)
 }
 
 func (m Markup) AcceptChange(v changeVisitor) { v.VisitValue(m) }
@@ -72,6 +73,18 @@ func (c *comparer) VisitTree(t *Tree) {
 		return
 	}
 	if sub, changed := Compare(oldTree, t); changed {
+		c.change = sub
+	}
+}
+
+// VisitList compares rows by position, or takes a list over other statics whole.
+func (c *comparer) VisitList(l *List) {
+	old, ok := c.old.(*List)
+	if !ok || !slices.Equal(old.Statics, l.Statics) {
+		c.change = l
+		return
+	}
+	if sub, changed := compareLists(old, l); changed {
 		c.change = sub
 	}
 }

@@ -1,0 +1,82 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    no change
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"],["b"]]
+  new: |-
+    [["a"],["b"]]
+  diff: |-
+    {}
+- name: |-
+    one changed row
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"],["b"]]
+  new: |-
+    [["a"],["B"]]
+  diff: |-
+    {"0":{"k":{"1":{"0":"B"},"kc":2}}}
+- name: |-
+    an appended row
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"]]
+  new: |-
+    [["a"],["b"]]
+  diff: |-
+    {"0":{"k":{"1":{"0":"b"},"kc":2}}}
+- name: |-
+    a dropped row
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"],["b"]]
+  new: |-
+    [["a"]]
+  diff: |-
+    {"0":{"k":{"kc":1}}}
+- name: |-
+    every row dropped
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"]]
+  new: |-
+    []
+  diff: |-
+    {"0":{"k":{"kc":0}}}
+- name: |-
+    rows from none
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    []
+  new: |-
+    [["a"]]
+  diff: |-
+    {"0":{"k":{"0":{"0":"a"},"kc":1}}}
+- name: |-
+    an insert at the front
+  statics: |-
+    ["<li>","</li>"]
+  old: |-
+    [["a"],["b"]]
+  new: |-
+    [["z"],["a"],["b"]]
+  diff: |-
+    {"0":{"k":{"0":{"0":"z"},"1":{"0":"a"},"2":{"0":"b"},"kc":3}}}
+- name: |-
+    a changed slot among two
+  statics: |-
+    ["<b>","</b><i>","</i>"]
+  old: |-
+    [["a","b"]]
+  new: |-
+    [["a","c"]]
+  diff: |-
+    {"0":{"k":{"0":{"1":"c"},"kc":1}}}

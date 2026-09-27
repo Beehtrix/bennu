@@ -14,19 +14,19 @@ var _ = livegen_grid
 
 func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"grid-page\"><table id=\"grid\"><tbody>", "</tbody></table><button id=\"add-row\" phx-click=\"", "\">add row</button> <button id=\"add-col\" phx-click=\"", "\">add column</button> <button id=\"bump\" phx-click=\"", "\">bump</button> <button id=\"reverse-rows\" phx-click=\"", "\">reverse rows</button></div>"})
-	var rows_qd2 []byte
+	rows_qd2 := tree.NewList([]string{"<tr>", "</tr>"})
 	for/*line e2e/support/grid.templ:15:9*/_, row := range g.Rows/*line e2e/support/grid_live.go:18:103*/{
-		row_qd3 := tree.New([]string{"<tr>", "</tr>"})
-		var rows_qd4 []byte
+		row_qd3 := rows_qd2.Row()
+		rows_qd4 := tree.NewList([]string{"<td><span class=\"n\">", "</span></td>"})
 		for/*line e2e/support/grid.templ:17:11*/_, c := range row.Cells/*line e2e/support/grid_live.go:21:106*/{
-			row_qd5 := tree.New([]string{"<td><span class=\"n\">", "</span></td>"})
+			row_qd5 := rows_qd4.Row()
 			row_qd5.Set(0, tree.Text(/*line e2e/support/grid.templ:18:30*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:23:123*/))
-			rows_qd4 = append(rows_qd4, row_qd5.MarshalHTML()...)
+			rows_qd4.Add(row_qd5)
 		}
-		row_qd3.Set(0, tree.Raw(string(rows_qd4)))
-		rows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)
+		row_qd3.Set(0, rows_qd4)
+		rows_qd2.Add(row_qd3)
 	}
-	t_qd1.Set(0, tree.Raw(string(rows_qd2)))
+	t_qd1.Set(0, rows_qd2)
 	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:24:36*/live.On(lv, g.AddRow)/*line e2e/support/grid_live.go:30:123*/))
 	t_qd1.Set(2, tree.Text(/*line e2e/support/grid.templ:25:36*/live.On(lv, g.AddCol)/*line e2e/support/grid_live.go:31:123*/))
 	t_qd1.Set(3, tree.Text(/*line e2e/support/grid.templ:26:33*/live.On(lv, g.Bump)/*line e2e/support/grid_live.go:32:121*/))

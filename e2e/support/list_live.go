@@ -14,9 +14,9 @@ var _ = livegen_list
 
 func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<div id=\"list\"><ul id=\"items\">", "</ul><dl id=\"pairs\">", "</dl><ul id=\"tags\">", "</ul><p>tagged <span id=\"tagged\">", "</span></p><button id=\"add\" phx-click=\"", "\">add</button> <button id=\"add-first\" phx-click=\"", "\">add first</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"clear\" phx-click=\"", "\">clear</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"rotate\" phx-click=\"", "\">rotate</button> <button id=\"rename\" phx-click=\"", "\">rename</button> <button id=\"rotate-rename\" phx-click=\"", "\">rotate and rename</button></div>"})
-	var rows_qd2 []byte
+	rows_qd2 := tree.NewList([]string{"<li><span class=\"title\">", "</span> <span class=\"len\">", "</span> <input class=\"note\" phx-keyup=\"", "\"> <button class=\"shout\" phx-click=\"", "\" phx-value-id=\"", "\">^</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">x</button> <button class=\"tag\" phx-click=\"", "\" phx-value-n=\"", "\">#</button></li>"})
 	for/*line e2e/support/list.templ:14:8*/_, it := range l.Items/*line e2e/support/list_live.go:18:103*/{
-		row_qd3 := tree.New([]string{"<li><span class=\"title\">", "</span> <span class=\"len\">", "</span> <input class=\"note\" phx-keyup=\"", "\"> <button class=\"shout\" phx-click=\"", "\" phx-value-id=\"", "\">^</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">x</button> <button class=\"tag\" phx-click=\"", "\" phx-value-n=\"", "\">#</button></li>"})
+		row_qd3 := rows_qd2.Row()
 		/*line e2e/support/list.templ:15:8*/n := len(it.Title)/*line e2e/support/list_live.go:20:96*/
 		/*line e2e/support/list.templ:16:8*/twice := it.ID * 2/*line e2e/support/list_live.go:21:96*/
 		row_qd3.Set(0, tree.Text(/*line e2e/support/list.templ:18:28*/it.Title/*line e2e/support/list_live.go:22:113*/))
@@ -28,25 +28,25 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		row_qd3.Set(6, tree.Text(live.Arg[int](/*line e2e/support/list.templ:22:54*/it.ID/*line e2e/support/list_live.go:28:124*/)))
 		row_qd3.Set(7, tree.Text(/*line e2e/support/list.templ:23:38*/live.On(lv, l.Tag)/*line e2e/support/list_live.go:29:123*/))
 		row_qd3.Set(8, tree.Text(live.Arg[int](/*line e2e/support/list.templ:23:48*/twice/*line e2e/support/list_live.go:30:124*/)))
-		rows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)
+		rows_qd2.Add(row_qd3)
 	}
-	t_qd1.Set(0, tree.Raw(string(rows_qd2)))
-	var rows_qd4 []byte
+	t_qd1.Set(0, rows_qd2)
+	rows_qd4 := tree.NewList([]string{"<dt>", "</dt><dd><input class=\"pair-note\" id=\"", "\" phx-keyup=\"", "\"></dd>"})
 	for/*line e2e/support/list.templ:28:8*/_, it := range l.Items/*line e2e/support/list_live.go:35:103*/{
-		row_qd5 := tree.New([]string{"<dt>", "</dt><dd><input class=\"pair-note\" id=\"", "\" phx-keyup=\"", "\"></dd>"})
+		row_qd5 := rows_qd4.Row()
 		row_qd5.Set(0, tree.Text(/*line e2e/support/list.templ:29:11*/it.Title/*line e2e/support/list_live.go:37:113*/))
 		row_qd5.Set(1, tree.Text(/*line e2e/support/list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line e2e/support/list_live.go:38:132*/))
 		row_qd5.Set(2, tree.Text(/*line e2e/support/list.templ:30:83*/live.On(lv, l.Reverse)/*line e2e/support/list_live.go:39:127*/))
-		rows_qd4 = append(rows_qd4, row_qd5.MarshalHTML()...)
+		rows_qd4.Add(row_qd5)
 	}
-	t_qd1.Set(1, tree.Raw(string(rows_qd4)))
-	var rows_qd6 []byte
+	t_qd1.Set(1, rows_qd4)
+	rows_qd6 := tree.NewList([]string{"<li>", "</li>"})
 	for/*line e2e/support/list.templ:34:8*/_, tag := range l.Tags/*line e2e/support/list_live.go:44:103*/{
-		row_qd7 := tree.New([]string{"<li>", "</li>"})
+		row_qd7 := rows_qd6.Row()
 		row_qd7.Set(0, tree.Text(/*line e2e/support/list.templ:35:11*/tag/*line e2e/support/list_live.go:46:108*/))
-		rows_qd6 = append(rows_qd6, row_qd7.MarshalHTML()...)
+		rows_qd6.Add(row_qd7)
 	}
-	t_qd1.Set(2, tree.Raw(string(rows_qd6)))
+	t_qd1.Set(2, rows_qd6)
 	t_qd1.Set(3, tree.Text(/*line e2e/support/list.templ:38:33*/strconv.Itoa(l.Tagged)/*line e2e/support/list_live.go:50:124*/))
 	t_qd1.Set(4, tree.Text(/*line e2e/support/list.templ:39:32*/live.On(lv, l.Add)/*line e2e/support/list_live.go:51:120*/))
 	t_qd1.Set(5, tree.Text(/*line e2e/support/list.templ:40:38*/live.On(lv, l.AddFirst)/*line e2e/support/list_live.go:52:125*/))

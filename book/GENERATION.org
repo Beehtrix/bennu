@@ -6601,29 +6601,30 @@ var fieldPath = regexp.MustCompile(`^(\.[A-Za-z_][A-Za-z0-9_]*)+$`)
 
 The loop slot writes the loop into the tree rendering function: the header as
 written, through =marked=, so a compile error in it points at the template.
-Each iteration builds a row tree from the body's statics, runs the body's code
-blocks and sets its slots, like the tree rendering function does for the
-template, and appends the row's markup to a buffer. The slot then holds the
-buffer as raw markup. That is the naive rendering: a change inside the loop
-sends the loop's whole markup again. The wire learns about rows in the next
-stage.
+The slot holds a =tree.List= over the body's statics, see
+[[file:implementation/TREE.org::#tree-rows][Rows of a loop]]. Each iteration
+takes a row from the list, runs the body's code blocks and sets the row's
+slots, like the tree rendering function does for the template, and adds the
+row. A =continue= before the row's markup skips the add, so the row is not
+in the list. The wire sends the list as one set of statics with each row's
+dynamics, and a diff sends only the rows that changed, by position.
 
 #+name: livegen-loop-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	header := g.marked(s.excerpt)
 	rows, row := qudyGensym("rows"), qudyGensym("row")
-	//`var ~rows []byte
+	//`~rows := tree.NewList([]string{~@"s.statics})
 	//`for ~header {
-	//`	~row := tree.New([]string{~@"s.statics})
+	//`	~row := ~{rows}.Row()
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	~{rows} = append(~{rows}, ~{row}.MarshalHTML()...)
+	//`	~{rows}.Add(~row)
 	//`}
-	//`~{tree}.Set(~i, tree.Raw(string(~{rows})))
+	//`~{tree}.Set(~i, ~rows)
 }
 #+end_src
 
@@ -6643,10 +6644,11 @@ lose their mark.
 #+caption: =TestLoops=
 | name                                    | state                                                                      | template                                                                                                                                                | want                                                                                                                                          |
 |-----------------------------------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------|
-| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd3 := tree.New([]string{"<li>", "</li>"})\n\t\trow_qd3.Set(0, tree.Text(s))\n\t\trows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)~ |
-| the loop's slot holds the rows' markup  | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, tree.Raw(string(rows_qd2)))~                                                                                                    |
+| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd3 := rows_qd2.Row()\n\t\trow_qd3.Set(0, tree.Text(s))\n\t\trows_qd2.Add(row_qd3)~ |
+| the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd2)~                                                                                                    |
+| the list has the body's statics        | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~rows_qd2 := tree.NewList([]string{"<li>", "</li>"})~ |
 | a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\trow_qd3.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
-| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor _, r := range b.Grid {\n\t\t<tr>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~row_qd3.Set(0, tree.Raw(string(rows_qd4)))~                                                                                                  |
+| a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor _, r := range b.Grid {\n\t\t<tr>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~row_qd3.Set(0, rows_qd4)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\trow_qd3.Set(0, tree.Text(s))~                                                                         |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~row_qd3.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
@@ -7163,7 +7165,6 @@ test('list: clearing empties the list and an append refills it', async ({ page }
 
 // A change to one row sends that row's slots, so the other rows' nodes stay.
 test('list: a change to one row keeps the other rows\' nodes', async ({ page }) => {
-  waits(2);
   await page.goto('/list');
   await syncLV(page);
   const rows = page.locator('#items li');
@@ -7490,7 +7491,6 @@ test('grid: a nested loop renders rows by columns', async ({ page }) => {
 
 // A change to one cell sends that cell, and the other cells keep their nodes.
 test('grid: a change to one cell keeps the other cells\' nodes', async ({ page }) => {
-  waits(2);
   await page.goto('/grid');
   await syncLV(page);
   await markNode(page.locator('#grid td').first());

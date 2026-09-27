@@ -22,6 +22,7 @@ type Dyn interface {
 type visitor interface {
 	VisitMarkup(m Markup)
 	VisitTree(t *Tree)
+	VisitList(l *List)
 }
 
 // Markup is a slot holding escaped markup.

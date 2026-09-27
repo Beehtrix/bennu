@@ -63,6 +63,7 @@ type Dyn interface {
 type visitor interface {
 	VisitMarkup(m Markup)
 	VisitTree(t *Tree)
+	VisitList(l *List)
 }
 
 // Markup is a slot holding escaped markup.
@@ -117,7 +118,8 @@ func (*Tree) dyn() {}
 #+end_src
 
 A slot's value is a =Dyn=: =Markup=, the escaped text of a template's
-expression, or a tree, when a template calls another. =Dyn= is a sum type
+expression, a tree, when a template calls another, or a list of rows, when
+a template loops. =Dyn= is a sum type
 with a visitor. Each kind accepts a visitor and calls the method for its
 kind, so a reader of a tree handles every kind, or fails to compile when a
 new kind arrives: the stitcher below, the wire encoder of
@@ -169,6 +171,13 @@ func (s stitcher) VisitTree(t *Tree) {
 		if i < len(t.Dyns) {
 			t.Dyns[i].Accept(s)
 		}
+	}
+}
+
+// VisitList stitches the rows in order, each with the list's statics.
+func (s stitcher) VisitList(l *List) {
+	for _, row := range l.Rows {
+		s.VisitTree(row)
 	}
 }
 #+end_src
@@ -263,6 +272,101 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 #+end_src
 
 
+** Rows of a loop
+:PROPERTIES:
+:CUSTOM_ID: tree-rows
+:END:
+
+A =for= in a template renders its body once per element. Every row has the
+body's statics, and only its dynamics differ, so a slot holds the rows as a
+=List=: one set of statics and a tree per row. A row is a tree over the
+list's statics, which =Row= creates and =Add= appends, and =Add= panics on a
+row over other statics, since the rows share the list's. A list stitches as
+its rows in order, and the wire sends it as one set of statics with each
+row's dynamics, see [[file:implementation/WIRE.org::#wire-rows][Rows on the
+wire]]. A list with no rows stitches as nothing.
+
+#+name: tree-list
+#+caption: tree/list.go
+#+begin_src go :tangle no
+// List is a loop's slot value: rows over one set of statics.
+type List struct {
+	Statics []string
+	Rows    []*Tree
+}
+
+// NewList creates an empty list of rows over the statics.
+func NewList(statics []string) *List { return &List{Statics: statics} }
+
+// Row creates a row over the list's statics, for Add.
+func (l *List) Row() *Tree { return New(l.Statics) }
+
+// Add appends a row, and panics on a row over other statics.
+func (l *List) Add(row *Tree) {
+	if !slices.Equal(row.Statics, l.Statics) {
+		panic("tree: Add: the row's statics are not the list's")
+	}
+	l.Rows = append(l.Rows, row)
+}
+
+func (l *List) Accept(v visitor) { v.VisitList(l) }
+
+func (*List) dyn() {}
+#+end_src
+
+#+name: source-tree-list-test-go
+#+begin_src go :tangle no :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+
+// items returns a list of li rows, one per item.
+func items(items ...string) *tree.List {
+	l := tree.NewList([]string{"<li>", "</li>"})
+	for _, item := range items {
+		row := l.Row()
+		row.Set(0, tree.Raw(item))
+		l.Add(row)
+	}
+	return l
+}
+#+end_src
+
+#+name: TestListStitchesRows
+#+caption: tree/list_test.go
+#+begin_src go :tangle no
+// TestListStitchesRows checks a list renders as its rows, and an empty one as nothing.
+func TestListStitchesRows(t *testing.T) {
+	page := tree.New([]string{"<ul>", "</ul>"})
+	page.Set(0, items("a", "b"))
+	if got := string(page.MarshalHTML()); got != "<ul><li>a</li><li>b</li></ul>" {
+		t.Fatalf("two rows stitched to %q", got)
+	}
+	page.Set(0, items())
+	if got := string(page.MarshalHTML()); got != "<ul></ul>" {
+		t.Fatalf("no rows stitched to %q", got)
+	}
+}
+#+end_src
+
+#+name: TestAddRejectsARowOverOtherStatics
+#+caption: tree/list_test.go
+#+begin_src go :tangle no
+// TestAddRejectsARowOverOtherStatics checks Add panics on a row over other statics.
+func TestAddRejectsARowOverOtherStatics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Add accepted a row over other statics")
+		}
+	}()
+	items().Add(tree.New([]string{"<p>", "</p>"}))
+}
+#+end_src
+
 ** The differ
 :PROPERTIES:
 :CUSTOM_ID: tree-diff
@@ -271,7 +375,10 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 A comparison takes an old tree and a new tree and returns a =Change=.
 When the statics match, that change contains only differing slots. When they
 do not match, the change is the new tree itself. A nested tree follows the
-same rule independently of its parent.
+same rule independently of its parent, and so does a list: its change holds
+each changed row's diff by position, a new row whole, and the new count,
+which drops the rows past it. A row that moved reads as a changed row at
+its old position and another at its new one; keys will tell moves apart.
 
 The comparison knows nothing about the event or state behind either tree.
 Its caller only needs to retain the previous render and supply the next one.
@@ -317,6 +424,7 @@ type Change interface {
 type changeVisitor interface {
 	VisitValue(d Dyn)
 	VisitDiff(d Diff)
+	VisitListDiff(d ListDiff)
 }
 
 func (m Markup) AcceptChange(v changeVisitor) { v.VisitValue(m) }
@@ -372,6 +480,60 @@ func (c *comparer) VisitTree(t *Tree) {
 		c.change = sub
 	}
 }
+
+// VisitList compares rows by position, or takes a list over other statics whole.
+func (c *comparer) VisitList(l *List) {
+	old, ok := c.old.(*List)
+	if !ok || !slices.Equal(old.Statics, l.Statics) {
+		c.change = l
+		return
+	}
+	if sub, changed := compareLists(old, l); changed {
+		c.change = sub
+	}
+}
+#+end_src
+
+A list's change is a =ListDiff=. =compareLists= walks the new rows by
+position: a row with an older one at the same position contributes its own
+diff, if any, and a row past the old count travels whole. The count goes
+out with every list diff, since the client drops the rows past it and keeps
+it for the next render.
+
+#+name: tree-list-diff
+#+caption: tree/list.go
+#+begin_src go :tangle no
+func (l *List) AcceptChange(v changeVisitor) { v.VisitValue(l) }
+
+func (*List) change() {}
+
+// ListDiff is a list's change by position, with the new count.
+type ListDiff struct {
+	Rows  map[int]Change
+	Count int
+}
+
+func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }
+
+func (ListDiff) change() {}
+
+// compareLists finds the rows that changed or arrived, by position.
+func compareLists(old, new *List) (Change, bool) {
+	rows := map[int]Change{}
+	for i, row := range new.Rows {
+		if i >= len(old.Rows) {
+			rows[i] = row
+			continue
+		}
+		if sub, changed := Compare(old.Rows[i], row); changed {
+			rows[i] = sub
+		}
+	}
+	if len(rows) == 0 && len(new.Rows) == len(old.Rows) {
+		return nil, false
+	}
+	return ListDiff{Rows: rows, Count: len(new.Rows)}, true
+}
 #+end_src
 
 #+name: source-tree-diff-test-go-5
@@ -399,6 +561,25 @@ func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
 	c, changed := tree.Compare(old, next)
 	if !changed || c != tree.Change(next) {
 		t.Fatalf("Compare gave %v, %v; want the new tree", c, changed)
+	}
+}
+#+end_src
+
+#+name: TestCompareResendsAListOverOtherStatics
+#+caption: tree/list_test.go
+#+begin_src go :tangle no
+// TestCompareResendsAListOverOtherStatics checks such a list travels whole under its slot.
+func TestCompareResendsAListOverOtherStatics(t *testing.T) {
+	old := tree.New([]string{"<ul>", "</ul>"})
+	old.Set(0, items("a"))
+	next := tree.New([]string{"<ul>", "</ul>"})
+	other := tree.NewList([]string{"<li class=\"x\">", "</li>"})
+	next.Set(0, other)
+
+	c, changed := tree.Compare(old, next)
+	d, ok := c.(tree.Diff)
+	if !changed || !ok || d[0] != tree.Change(other) {
+		t.Fatalf("Compare gave %v, %v; want the new list under slot 0", c, changed)
 	}
 }
 #+end_src

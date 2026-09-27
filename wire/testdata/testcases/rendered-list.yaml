@@ -1,0 +1,42 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    no rows
+  statics: |-
+    ["<li>","</li>"]
+  rows: |-
+    []
+  wire: |-
+    {"s":["<li>","</li>"],"k":{"kc":0}}
+- name: |-
+    one row
+  statics: |-
+    ["<li>","</li>"]
+  rows: |-
+    [["a"]]
+  wire: |-
+    {"s":["<li>","</li>"],"k":{"0":{"0":"a"},"kc":1}}
+- name: |-
+    two rows
+  statics: |-
+    ["<li>","</li>"]
+  rows: |-
+    [["a"],["b"]]
+  wire: |-
+    {"s":["<li>","</li>"],"k":{"0":{"0":"a"},"1":{"0":"b"},"kc":2}}
+- name: |-
+    two slots per row
+  statics: |-
+    ["<b>","</b><i>","</i>"]
+  rows: |-
+    [["a","b"]]
+  wire: |-
+    {"s":["<b>","</b><i>","</i>"],"k":{"0":{"0":"a","1":"b"},"kc":1}}
+- name: |-
+    a row without slots
+  statics: |-
+    ["<hr>"]
+  rows: |-
+    [[]]
+  wire: |-
+    {"s":["<hr>"],"k":{"0":{},"kc":1}}
