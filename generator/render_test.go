@@ -19,6 +19,9 @@ import (
 // TestRenderMatchesTempl checks each template's tree against templ's render, in every state.
 func TestRenderMatchesTempl(t *testing.T) {
 	type testCase struct{ Name, Body string }
+	if testing.Short() {
+		t.Skip("builds a module of generated templates")
+	}
 	cases := testcases.Read[testCase](t, "testdata/testcases/render.yaml")
 	dir := fixtureModule(t, "render")
 	copyTestdata(t, filepath.Join(dir, "ui"), "ui")

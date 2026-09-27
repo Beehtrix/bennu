@@ -22,6 +22,9 @@ import (
 func TestComponentIDs(t *testing.T) {
 	type testCase struct{ Name, Template, Events, Routes, Rejects, Skip string }
 	type callee struct{ Name, File, Template string }
+	if testing.Short() {
+		t.Skip("builds a package for each test case")
+	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}

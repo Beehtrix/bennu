@@ -5819,7 +5819,8 @@ single =go test= run compiles every page. When livegen rejects one of the
 templates of a test case, the test deletes its package, so =go test= does not
 compile the test case. For a test case without a rejection, the subtest reads
 the package's =report.json=. Without a report, the subtest fails and shows the
-output of =go test= for the package.
+output of =go test= for the package. =go test -short= skips the whole test,
+since it builds a package for each test case.
 
 #+begin_src go :tangle generator/component_ids_test.go :exports none
 package generator_test
@@ -5848,6 +5849,9 @@ import (
 func TestComponentIDs(t *testing.T) {
 	type testCase struct{ Name, Template, Events, Routes, Rejects, Skip string }
 	type callee struct{ Name, File, Template string }
+	if testing.Short() {
+		t.Skip("builds a package for each test case")
+	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
@@ -6027,7 +6031,7 @@ body of one template, and the test wraps each body as
 package, runs livegen once and compiles the package once. A probe renders each
 template both ways, with a zero state and a full one, and the test compares the
 two markups. A test case states no expected markup: templ's render is the
-expectation.
+expectation. =go test -short= skips the test, since it builds a module.
 
 #+name: render-matches-templ-cases
 #+header: :tangle generator/testdata/testcases/render.yaml
@@ -6235,6 +6239,9 @@ import (
 // TestRenderMatchesTempl checks each template's tree against templ's render, in every state.
 func TestRenderMatchesTempl(t *testing.T) {
 	type testCase struct{ Name, Body string }
+	if testing.Short() {
+		t.Skip("builds a module of generated templates")
+	}
 	cases := testcases.Read[testCase](t, "testdata/testcases/render.yaml")
 	dir := fixtureModule(t, "render")
 	copyTestdata(t, filepath.Join(dir, "ui"), "ui")
