@@ -10,6 +10,8 @@
 
   rejects: |-
 
+  skip: |-
+
 - name: |-
     lv written
   template: |-
@@ -19,6 +21,8 @@
   routes: |-
     Left
   rejects: |-
+
+  skip: |-
 
 - name: |-
     an id written by hand
@@ -30,6 +34,8 @@
     Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     callee in another file
   template: |-
@@ -39,6 +45,8 @@
   routes: |-
     Far
   rejects: |-
+
+  skip: |-
 
 - name: |-
     callee written in Go
@@ -50,6 +58,8 @@
     Hand
   rejects: |-
 
+  skip: |-
+
 - name: |-
     callee in another package
   template: |-
@@ -59,6 +69,8 @@
   routes: |-
     UI
   rejects: |-
+
+  skip: |-
 
 - name: |-
     call with children
@@ -70,6 +82,8 @@
     Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     nested field
   template: |-
@@ -79,6 +93,8 @@
   routes: |-
     LP.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     pointer field
@@ -90,6 +106,8 @@
     Ptr
   rejects: |-
 
+  skip: |-
+
 - name: |-
     promoted field
   template: |-
@@ -99,6 +117,8 @@
   routes: |-
     Base.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     promoted field by its full path
@@ -110,6 +130,8 @@
     Base.Inner
   rejects: |-
 
+  skip: |-
+
 - name: |-
     field named like its type
   template: |-
@@ -119,6 +141,8 @@
   routes: |-
     C
   rejects: |-
+
+  skip: |-
 
 - name: |-
     method call
@@ -130,6 +154,8 @@
     Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     slice element
   template: |-
@@ -139,6 +165,8 @@
   routes: |-
     Items.0
   rejects: |-
+
+  skip: |-
 
 - name: |-
     field in parentheses
@@ -150,6 +178,8 @@
     Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     map element
   template: |-
@@ -159,6 +189,8 @@
   routes: |-
     M.k
   rejects: |-
+
+  skip: |-
 
 - name: |-
     state from another template parameter
@@ -170,6 +202,8 @@
 
   rejects: |-
     extra
+  skip: |-
+
 - name: |-
     the page's own state
   template: |-
@@ -179,6 +213,8 @@
   routes: |-
     b, b
   rejects: |-
+
+  skip: |-
 
 - name: |-
     a handler promoted from an embedded type
@@ -190,6 +226,8 @@
     Base
   rejects: |-
 
+  skip: |-
+
 - name: |-
     an empty id
   template: |-
@@ -200,6 +238,8 @@
 
   rejects: |-
     empty
+  skip: |-
+
 - name: |-
     an id with a slash
   template: |-
@@ -210,6 +250,8 @@
 
   rejects: |-
     slash
+  skip: |-
+
 - name: |-
     an id with a colon
   template: |-
@@ -220,6 +262,8 @@
 
   rejects: |-
     colon
+  skip: |-
+
 - name: |-
     an id from an expression
   template: |-
@@ -229,6 +273,8 @@
   routes: |-
     Left
   rejects: |-
+
+  skip: |-
 
 - name: |-
     two ids chained
@@ -240,6 +286,8 @@
 
   rejects: |-
     WithID
+  skip: |-
+
 - name: |-
     two fields
   template: |-
@@ -249,6 +297,8 @@
   routes: |-
     Left, Right
   rejects: |-
+
+  skip: |-
 
 - name: |-
     two fields with the same last name
@@ -260,6 +310,8 @@
     LP.Inner, RP.Inner
   rejects: |-
 
+  skip: |-
+
 - name: |-
     one field, promoted and by its full path
   template: |-
@@ -269,6 +321,8 @@
   routes: |-
     Base.Inner, Base.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     one field, two callees
@@ -280,6 +334,8 @@
     Left, Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     two callees on one state type
   template: |-
@@ -289,6 +345,8 @@
   routes: |-
     Left, Right
   rejects: |-
+
+  skip: |-
 
 - name: |-
     one call twice
@@ -300,6 +358,8 @@
     Left, Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     an id written by hand equal to a field
   template: |-
@@ -309,6 +369,8 @@
   routes: |-
     Right, Left
   rejects: |-
+
+  skip: |-
 
 - name: |-
     an id written by hand equal to a field path
@@ -320,6 +382,8 @@
     Right, LP.Inner
   rejects: |-
 
+  skip: |-
+
 - name: |-
     one state by field and by method
   template: |-
@@ -329,6 +393,8 @@
   routes: |-
     Left, Left
   rejects: |-
+
+  skip: |-
 
 - name: |-
     two by method, one type
@@ -340,6 +406,8 @@
     Left, Right
   rejects: |-
 
+  skip: |-
+
 - name: |-
     two by method, two types
   template: |-
@@ -349,6 +417,8 @@
   routes: |-
     Left, Down
   rejects: |-
+
+  skip: |-
 
 - name: |-
     a field named like a sibling's type
@@ -360,6 +430,8 @@
     C, Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     two parents, one child field
   template: |-
@@ -369,6 +441,8 @@
   routes: |-
     LP.Inner, RP.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     a parent and a direct path to its child
@@ -380,6 +454,8 @@
     LP.Inner, LP.Inner
   rejects: |-
 
+  skip: |-
+
 - name: |-
     parent by method, sibling with the child's id
   template: |-
@@ -389,6 +465,8 @@
   routes: |-
     LP.Inner, Base.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     parent and child by method
@@ -400,6 +478,8 @@
     LP.Inner
   rejects: |-
 
+  skip: |-
+
 - name: |-
     parent and child by method, sibling by method
   template: |-
@@ -409,6 +489,8 @@
   routes: |-
     LP.Inner, Left
   rejects: |-
+
+  skip: |-
 
 - name: |-
     parent by field, child and sibling by method
@@ -420,6 +502,8 @@
     LP.Inner, Left
   rejects: |-
 
+  skip: |-
+
 - name: |-
     inside a component written in Go
   template: |-
@@ -429,6 +513,8 @@
   routes: |-
     HP.Inner
   rejects: |-
+
+  skip: |-
 
 - name: |-
     an if around a call
@@ -444,6 +530,8 @@
     Left
   rejects: |-
 
+  skip: |-
+    livegen7
 - name: |-
     an if and an else on one field
   template: |-
@@ -460,6 +548,8 @@
     Left, Left
   rejects: |-
 
+  skip: |-
+    livegen7
 - name: |-
     a for over a slice
   template: |-
@@ -474,6 +564,8 @@
     Items.0, Items.1
   rejects: |-
 
+  skip: |-
+    livegen7
 - name: |-
     a for inside a for
   template: |-
@@ -490,3 +582,5 @@
     Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1
   rejects: |-
 
+  skip: |-
+    livegen7

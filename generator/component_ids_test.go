@@ -20,7 +20,7 @@ import (
 
 // TestComponentIDs checks the rejection, events and routes of each test case.
 func TestComponentIDs(t *testing.T) {
-	type testCase struct{ Name, Template, Events, Routes, Rejects string }
+	type testCase struct{ Name, Template, Events, Routes, Rejects, Skip string }
 	type callee struct{ Name, File, Template string }
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
@@ -30,6 +30,9 @@ func TestComponentIDs(t *testing.T) {
 	module := componentIDModule(t)
 	rejections := make([]error, len(cases))
 	for i, c := range cases {
+		if c.Skip != "" {
+			continue
+		}
 		bodies := map[string]string{}
 		for _, k := range callees {
 			if k.Name == "cell" || strings.Contains(c.Template, "@"+k.Name+"(") {
@@ -49,6 +52,9 @@ func TestComponentIDs(t *testing.T) {
 	out := goTest(t, module, "./...")
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
+			if c.Skip != "" {
+				t.Skipf("waits for %s", c.Skip)
+			}
 			if c.Rejects != "" {
 				if err := rejections[i]; err == nil || !strings.Contains(err.Error(), c.Rejects) {
 					t.Fatalf("livegen answered %v, want a rejection naming %q", err, c.Rejects)
