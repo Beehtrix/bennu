@@ -414,8 +414,10 @@ literals. The rest of the emitter is ordinary Go. It runs in livegen, and it
 computes the values for the output lines.
 
 The qudy templates of a Go file are in a second file beside it. The second
-file has =_qudy= in its name: =slots_qudy.go= has the qudy templates of
-=slots.go=. The qudy command compiles =slots_qudy.go= into
+file has =_qudy= in its name. Each slot type has a file of its own,
+=text_slot.go= or =loop_slot.go=, and =slots_qudy.go= holds the qudy
+templates of all of them, so the generated code reads in one place. The
+qudy command compiles =slots_qudy.go= into
 =slots_qudy_gen.go=, where each run of output lines is a call to =generate=.
 With =-runtime= the command also writes =qudy_runtime.go=, a file that every
 qudy template of the package shares. It declares =qudyCapture=, which runs a
@@ -750,11 +752,8 @@ package generator
 
 import (
 	"fmt"
-	"regexp"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
@@ -788,14 +787,30 @@ type slot interface {
 
 // value is a slot whose Go expression writes itself.
 type value interface{ write(g *liveGenerator) }
+#+end_src
 
+#+begin_src go :tangle generator/text_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/text_slot.go
 // textSlot renders an expression as text.
 type textSlot struct{ excerpt }
 
 func newTextSlot(f excerpt) textSlot { return textSlot{f} }
 
 func (s textSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+#+end_src
 
+#+begin_src go :tangle generator/arg_slot.go :exports none
+package generator
+
+import (
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
+#+begin_src go :tangle generator/arg_slot.go
 // argSlot renders a handler's argument inside live.Arg for the
 // parameter's type, so the compiler checks the type.
 type argSlot struct {
@@ -806,14 +821,26 @@ type argSlot struct {
 func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
 func (s argSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+#+end_src
 
+#+begin_src go :tangle generator/url_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/url_slot.go
 // urlSlot renders a URL attribute's value through templ's sanitizer.
 type urlSlot struct{ excerpt }
 
 func newURLSlot(f excerpt) urlSlot { return urlSlot{f} }
 
 func (s urlSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+#+end_src
 
+#+begin_src go :tangle generator/bool_attr_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/bool_attr_slot.go
 // boolAttrSlot renders a boolean attribute, present when its expression
 // holds.
 type boolAttrSlot struct {
@@ -826,7 +853,13 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 }
 
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
+#+end_src
 
+#+begin_src go :tangle generator/class_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/class_slot.go
 // classSlot sets a class attribute's value and its style slot from one evaluation.
 type classSlot struct {
 	excerpt
@@ -837,7 +870,13 @@ type classSlot struct {
 func newClassSlot(lv string, f excerpt, style int) classSlot {
 	return classSlot{excerpt: f, lv: lv, style: style}
 }
+#+end_src
 
+#+begin_src go :tangle generator/scripts_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/scripts_slot.go
 // scriptsSlot sets an element's script items and script attributes from one evaluation each.
 type scriptsSlot struct {
 	excerpt
@@ -856,7 +895,13 @@ type scriptCall struct {
 }
 
 func newScriptCall(f excerpt, at int) scriptCall { return scriptCall{excerpt: f, at: at} }
+#+end_src
 
+#+begin_src go :tangle generator/script_attr_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/script_attr_slot.go
 // scriptAttrSlot holds a script attribute's dynamic for the element's scripts slot.
 type scriptAttrSlot struct{ excerpt }
 
@@ -864,12 +909,24 @@ func newScriptAttrSlot(f excerpt) scriptAttrSlot { return scriptAttrSlot{f} }
 
 // set writes nothing: the element's scripts slot sets this dynamic.
 func (s scriptAttrSlot) set(*liveGenerator, string, int) {}
+#+end_src
 
+#+begin_src go :tangle generator/style_attr_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/style_attr_slot.go
 // styleAttrSlot renders a style attribute's value through templ's sanitizer.
 type styleAttrSlot struct{ excerpt }
 
 func newStyleAttrSlot(f excerpt) styleAttrSlot { return styleAttrSlot{f} }
+#+end_src
 
+#+begin_src go :tangle generator/style_slot.go :exports none
+package generator
+#+end_src
+
+#+begin_src go :tangle generator/style_slot.go
 // styleSlot holds the dynamic in front of an element for its CSS components' styles.
 type styleSlot struct{ excerpt }
 
@@ -877,7 +934,9 @@ func newStyleSlot(classes excerpt) styleSlot { return styleSlot{classes} }
 
 // set writes nothing: the element's class slot sets this dynamic.
 func (s styleSlot) set(*liveGenerator, string, int) {}
+#+end_src
 
+#+begin_src go :tangle generator/slots.go
 // position is a line and column in the template, counted from one.
 type position struct{ line, col int }
 
@@ -3521,8 +3580,16 @@ call itself is the compiler's to check: a template without a tree rendering
 function, or arguments of the wrong types, fail to compile in the generated
 file.
 
+#+begin_src go :tangle generator/component_slot.go :exports none
+package generator
+
+import (
+	"github.com/bilus/live-templ/component"
+)
+#+end_src
+
 #+name: livegen-component-slot
-#+begin_src go :tangle generator/slots.go
+#+begin_src go :tangle generator/component_slot.go
 // componentSlot renders another template's tree in the slot, and names
 // the component.
 type componentSlot struct {
@@ -3559,7 +3626,7 @@ func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 }
 #+end_src
 
-#+begin_src go :tangle generator/slots.go
+#+begin_src go :tangle generator/component_slot.go
 // componentSlots is the template's component calls, in tree order.
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot
@@ -3835,8 +3902,12 @@ A template whose first parameter is not =live.Ctx= is a plain template.
 livegen leaves it to templ, writes no tree rendering function for it, and
 accepts it beside the live templates of a file.
 
-#+caption: generator/slots.go
-#+begin_src go :tangle generator/slots.go
+#+begin_src go :tangle generator/plain_slot.go :exports none
+package generator
+#+end_src
+
+#+caption: generator/plain_slot.go
+#+begin_src go :tangle generator/plain_slot.go
 // plainSlot renders the markup of a plain templ call in the slot.
 type plainSlot struct {
 	excerpt
@@ -6397,8 +6468,20 @@ it to the body's last node, so a space after the last element survives in
 both renders alike. The body's source elements join the template's, so
 handlers in a row bind like any other.
 
+#+begin_src go :tangle generator/loop_slot.go :exports none
+package generator
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/bilus/live-templ/gosrc"
+)
+#+end_src
+
 #+name: livegen-loop-slot
-#+begin_src go :tangle generator/slots.go
+#+begin_src go :tangle generator/loop_slot.go
 // loopSlot renders a for loop: a row per element, from the body's own statics, slots and code blocks.
 type loopSlot struct {
 	excerpt          // the header, as written
@@ -6461,7 +6544,7 @@ documentation says to range over a state field. The check runs when the tree
 rendering function is generated, since the parser has no scan.
 
 #+name: livegen-check-loops
-#+begin_src go :tangle generator/slots.go
+#+begin_src go :tangle generator/loop_slot.go
 // checkLoops rejects a loop over a map field, whose order changes on every render.
 func checkLoops(t liveTempl, pkg gosrc.Package) error {
 	state, err := t.stateParam()
