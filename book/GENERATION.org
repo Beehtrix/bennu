@@ -2183,6 +2183,7 @@ package generator_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -5156,7 +5157,7 @@ event names. For a test case with a rejection, the test checks only that
 livegen fails with an error containing the rejection text of the test case.
 
 #+name: component-ids
-#+header: :tangle generator/idspec/testdata/testcases/component-ids.yaml
+#+header: :tangle generator/testdata/testcases/component-ids.yaml
 #+caption: =TestComponentIDs=
 | name                                               | template                                                                                                                            | events                                   | routes                                   | rejects |
 |----------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------+------------------------------------------+---------|
@@ -5257,7 +5258,7 @@ get =view= or =summary=: =view= shares =C= with =cell=, and =summary= shares =B=
 with the page.
 
 #+name: component-id-callees
-#+header: :tangle generator/idspec/testdata/testcases/callees.yaml
+#+header: :tangle generator/testdata/testcases/callees.yaml
 #+caption: The callees of =TestComponentIDs=
 | name    | file        | template                                                                  |
 |---------+-------------+---------------------------------------------------------------------------|
@@ -5281,7 +5282,7 @@ component and from another package, and methods that return a counter.
 =PageComponent= builds the page's =live.Component= from the generated =page=
 and =pageTree=, in the same way as the e2e pages.
 
-#+begin_src go :tangle generator/idspec/testdata/fixture/state.go :exports none
+#+begin_src go :tangle generator/testdata/componentids/state.go :exports none
 package p
 
 import (
@@ -5297,8 +5298,8 @@ import (
 )
 #+end_src
 
-#+caption: generator/idspec/testdata/fixture/state.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/state.go
+#+caption: generator/testdata/componentids/state.go
+#+begin_src go :tangle generator/testdata/componentids/state.go
 // C counts calls of Inc in N.
 type C struct{ N int }
 
@@ -5389,8 +5390,8 @@ func PageComponent(lv live.Ctx, b *B) live.Component {
 button. =handPair= renders the generated =cell= under the id =Inner=, and the
 =DispatchTarget= method of =HP= returns =&hp.Inner= for the id =Inner=.
 
-#+caption: The Go components of generator/idspec/testdata/fixture/state.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/state.go
+#+caption: The Go components of generator/testdata/componentids/state.go
+#+begin_src go :tangle generator/testdata/componentids/state.go
 // H holds the count of a component written in Go.
 type H struct{ N int }
 
@@ -5454,9 +5455,8 @@ func markup(t *tree.Tree, err error) templ.Component {
 The package =ui= holds =ui.Counter=, the callee from another package, and
 =ui.Tally=, the state type of =ui.Counter=.
 
-#+name: fixture-ui-tally
-#+caption: generator/idspec/testdata/fixture/ui/tally.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/ui/tally.go
+#+caption: generator/testdata/ui/tally.go
+#+begin_src go :tangle generator/testdata/ui/tally.go
 package ui
 
 import "github.com/bilus/live-templ/live"
@@ -5467,9 +5467,8 @@ type Tally struct{ N int }
 func (t *Tally) Inc(lv live.Ctx) { t.N++ }
 #+end_src
 
-#+name: fixture-ui-counter
-#+caption: generator/idspec/testdata/fixture/ui/counter.templ
-#+begin_src go :tangle generator/idspec/testdata/fixture/ui/counter.templ
+#+caption: generator/testdata/ui/counter.templ
+#+begin_src go :tangle generator/testdata/ui/counter.templ
 package ui
 
 import "github.com/bilus/live-templ/live"
@@ -5487,7 +5486,7 @@ findings to =report.json=. The probe imports the page's package as
 =fixture/page=, and =writeCase= replaces that path with the case's import
 path.
 
-#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go :exports none
+#+begin_src go :tangle generator/testdata/componentids/probe_test.go :exports none
 package p_test
 
 import (
@@ -5523,8 +5522,8 @@ The server mounts a fresh state for the dead render and for each join, and
 before each dead render the probe sets the =On= value of the next mounted
 state.
 
-#+caption: generator/idspec/testdata/fixture/probe_test.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+#+caption: generator/testdata/componentids/probe_test.go
+#+begin_src go :tangle generator/testdata/componentids/probe_test.go
 var (
 	// mu guards nextOn and lastState against the server's goroutines.
 	mu sync.Mutex
@@ -5573,8 +5572,8 @@ func newReport(events, routes, errs []string) report {
 component in both passes appears once in the list. Two components with one
 name in the same pass give an error.
 
-#+caption: generator/idspec/testdata/fixture/probe_test.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+#+caption: generator/testdata/componentids/probe_test.go
+#+begin_src go :tangle generator/testdata/componentids/probe_test.go
 // TestProbe writes report.json with the page's events and their routes.
 func TestProbe(t *testing.T) {
 	app := live.NewApp()
@@ -5684,8 +5683,8 @@ When the next frame's event is not =phx_reply=, the probe records the route
 =crash=. After the reply, =changed= walks the state and lists the path of
 each counter other than zero, with =b= for the page's own counter.
 
-#+caption: generator/idspec/testdata/fixture/probe_test.go
-#+begin_src go :tangle generator/idspec/testdata/fixture/probe_test.go
+#+caption: generator/testdata/componentids/probe_test.go
+#+begin_src go :tangle generator/testdata/componentids/probe_test.go
 // routeOf sends the event to a freshly joined page and returns the changed fields.
 func routeOf(srv *httptest.Server, name string, on bool) (string, error) {
 	conn, id, err := join(srv, on)
@@ -5822,17 +5821,11 @@ compile the test case. For a test case without a rejection, the subtest reads
 the package's =report.json=. Without a report, the subtest fails and shows the
 output of =go test= for the package.
 
-#+begin_src go :tangle generator/idspec/doc.go :exports none
-// Package idspec checks the component ids of every way to call a component.
-package idspec
-#+end_src
-
-#+begin_src go :tangle generator/idspec/idspec_test.go :exports none
-package idspec_test
+#+begin_src go :tangle generator/component_ids_test.go :exports none
+package generator_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -5849,8 +5842,8 @@ import (
 #+end_src
 
 #+name: TestComponentIDs
-#+caption: generator/idspec/idspec_test.go
-#+begin_src go :tangle generator/idspec/idspec_test.go
+#+caption: generator/component_ids_test.go
+#+begin_src go :tangle generator/component_ids_test.go
 // TestComponentIDs checks the rejection, events and routes of each test case.
 func TestComponentIDs(t *testing.T) {
 	type testCase struct{ Name, Template, Events, Routes, Rejects string }
@@ -5860,7 +5853,7 @@ func TestComponentIDs(t *testing.T) {
 	}
 	cases := testcases.Read[testCase](t, "testdata/testcases/component-ids.yaml")
 	callees := testcases.Read[callee](t, "testdata/testcases/callees.yaml")
-	module := fixtureModule(t)
+	module := componentIDModule(t)
 	rejections := make([]error, len(cases))
 	for i, c := range cases {
 		bodies := map[string]string{}
@@ -5879,7 +5872,7 @@ func TestComponentIDs(t *testing.T) {
 		}
 	}
 	runGo(t, module, "mod", "tidy")
-	out := goTest(t, module)
+	out := goTest(t, module, "./...")
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			if c.Rejects != "" {
@@ -5919,26 +5912,15 @@ func TestComponentIDs(t *testing.T) {
 The module replaces =live-templ= with this checkout and holds the package
 =ui=, which livegen generates once for all the cases.
 
-#+caption: generator/idspec/idspec_test.go
-#+begin_src go :tangle generator/idspec/idspec_test.go
-// fixtureModule creates the module for the cases and generates the package ui.
-func fixtureModule(t *testing.T) string {
+#+caption: generator/component_ids_test.go
+#+begin_src go :tangle generator/component_ids_test.go
+// componentIDModule creates the module for the test cases and generates the package ui.
+func componentIDModule(t *testing.T) string {
 	t.Helper()
 	module := t.TempDir()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goLine(t, root), root)
-	writeFile(t, filepath.Join(module, "go.mod"), gomod)
-	ui := filepath.Join(module, "ui")
-	if err := os.MkdirAll(ui, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"tally.go", "counter.templ"} {
-		writeFile(t, filepath.Join(ui, name), readFile(t, filepath.Join("testdata", "fixture", "ui", name)))
-	}
-	if err := generator.Generate(filepath.Join(ui, "counter.templ")); err != nil {
+	makeModule(t, module)
+	copyTestdata(t, filepath.Join(module, "ui"), "ui")
+	if err := generator.Generate(filepath.Join(module, "ui", "counter.templ")); err != nil {
 		t.Fatalf("livegen rejected the ui package: %v", err)
 	}
 	return module
@@ -5950,8 +5932,8 @@ func writeCase(t *testing.T, dir string, bodies map[string]string, importPath st
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "state.go"), readFile(t, filepath.Join("testdata", "fixture", "state.go")))
-	probe := strings.ReplaceAll(readFile(t, filepath.Join("testdata", "fixture", "probe_test.go")), `"fixture/page"`, importPath)
+	writeFile(t, filepath.Join(dir, "state.go"), readFile(t, filepath.Join("testdata", "componentids", "state.go")))
+	probe := strings.ReplaceAll(readFile(t, filepath.Join("testdata", "componentids", "probe_test.go")), `"fixture/page"`, importPath)
 	writeFile(t, filepath.Join(dir, "probe_test.go"), probe)
 	for name, body := range bodies {
 		writeFile(t, filepath.Join(dir, name), templHeader(body)+body)
@@ -5979,29 +5961,6 @@ func generateAll(dir string) error {
 		}
 	}
 	return nil
-}
-
-// runGo runs go with the arguments in the directory, or fails the test.
-func runGo(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-}
-
-// goTest runs every case's probe and returns go's output, including failures.
-func goTest(t *testing.T, dir string) string {
-	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "./...")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("go test: %v", err)
-	}
-	return string(out)
 }
 
 // outputFor returns go's output lines about the case's package.
@@ -6047,35 +6006,6 @@ func duplicate(names []string) (string, bool) {
 	return "", false
 }
 
-// goLine returns the go line of the go.mod in the directory.
-func goLine(t *testing.T, root string) string {
-	t.Helper()
-	for _, line := range strings.Split(readFile(t, filepath.Join(root, "go.mod")), "\n") {
-		if strings.HasPrefix(line, "go ") {
-			return line
-		}
-	}
-	t.Fatal("no go line in the module's go.mod")
-	return ""
-}
-
-// readFile returns a file's text, or fails the test.
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// writeFile writes a file's text, or fails the test.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 #+end_src
 
 ** The tree renders what templ renders
@@ -6139,8 +6069,8 @@ The templates render one state type, =S=. The full state gives every field a
 value, and two values need escaping or sanitizing: the markup =<b>&"'</b>= and
 the URL =javascript:alert(1)=. The templates call the templates, the CSS
 components and the script of the fixture's =helpers.templ=, and =ui.Counter=
-from the package =ui=, the same package as in
-[[#component-ids][Component ids, case by case]].
+from the package =ui= in =generator/testdata/ui=, which
+[[#component-ids][Component ids, case by case]] uses too.
 
 #+caption: generator/testdata/render/helpers.templ
 #+begin_src go :tangle generator/testdata/render/helpers.templ
@@ -6225,14 +6155,6 @@ type Case struct {
 }
 #+end_src
 
-#+begin_src go :tangle generator/testdata/render/ui/tally.go :noweb yes :exports none
-<<fixture-ui-tally>>
-#+end_src
-
-#+begin_src go :tangle generator/testdata/render/ui/counter.templ :noweb yes :exports none
-<<fixture-ui-counter>>
-#+end_src
-
 #+begin_src go :tangle generator/testdata/render/probe_test.go :exports none
 package fixture_test
 
@@ -6292,11 +6214,9 @@ package generator_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -6311,6 +6231,7 @@ func TestRenderMatchesTempl(t *testing.T) {
 	type testCase struct{ Name, Body string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/render.yaml")
 	dir := fixtureModule(t, "render")
+	copyTestdata(t, filepath.Join(dir, "ui"), "ui")
 	var templates, entries strings.Builder
 	for i, c := range cases {
 		fn := fmt.Sprintf("case%02d", i+1)
@@ -6320,13 +6241,7 @@ func TestRenderMatchesTempl(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "cases.templ"), casesHeader(templates.String())+templates.String())
 	writeFile(t, filepath.Join(dir, "cases.go"), "package fixture\n\n// Cases maps each test case's name to its template's renders.\nvar Cases = map[string]Case{\n"+entries.String()+"}\n")
 	generateModule(t, dir, dir)
-	probe := exec.Command("go", "test", "-count=1", "-run", "TestProbe", ".")
-	probe.Dir = dir
-	out, err := probe.CombinedOutput()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("go test: %v", err)
-	}
+	out := goTest(t, dir, "-run", "TestProbe", ".")
 	data, err := os.ReadFile(filepath.Join(dir, "report.json"))
 	if err != nil {
 		t.Fatalf("the probe did not run:\n%s", out)
@@ -6363,14 +6278,6 @@ func casesHeader(templates string) string {
 		imports = append(imports, `"fixture/ui"`)
 	}
 	return "package fixture\n\nimport (\n\t" + strings.Join(imports, "\n\t") + "\n)\n\n"
-}
-
-// writeFile writes the text to the file at path, or fails the test.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 #+end_src
 
@@ -6605,10 +6512,16 @@ directory, and =compileFixture= builds such a copy.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
+	copyTestdata(t, dir, name)
+	return dir
+}
+
+// copyTestdata copies the testdata directory name, with its subdirectories, into dir.
+func copyTestdata(t *testing.T, dir, name string) {
+	t.Helper()
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
 	}
-	return dir
 }
 
 // livegenBeside runs the generator over a template beside a fixture's files.
@@ -6850,7 +6763,8 @@ func (t *T) Pick(lv live.Ctx, n int) {}
 
 A fixture directory holds a template and the Go source it names.
 =fixtureModule= copies it, with its subdirectories, into a module of its own,
-which replaces live-templ with this checkout. =generateModule= runs livegen
+and =makeModule= writes the module's go.mod, which replaces live-templ with this
+checkout. =generateModule= runs livegen
 there and tidies the module, and =generateFixture= does both for the fixture's
 =p.templ=. =buildFixture= returns what the Go compiler reports for that module:
 nothing when the result compiled. =compileFixture= generates and builds. =goDirective= copies the go line of this module's
@@ -6875,19 +6789,23 @@ func generateFixture(t *testing.T, name string) string {
 // fixtureModule copies a fixture into a module of its own, named fixture.
 func fixtureModule(t *testing.T, name string) string {
 	t.Helper()
+	dir := copyFixture(t, name)
+	makeModule(t, dir)
+	return dir
+}
+
+// makeModule makes dir a module named fixture, with live-templ replaced by this checkout.
+func makeModule(t *testing.T, dir string) {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
-	dir := copyFixture(t, name)
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goDirective(t, root), root)
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	writeFile(t, filepath.Join(dir, "go.mod"), gomod)
 }
 
 // generateModule runs livegen over path in the module at dir, then tidies the module.
@@ -6896,10 +6814,47 @@ func generateModule(t *testing.T, dir, path string) {
 	if err := generator.Generate(path); err != nil {
 		t.Fatalf("livegen rejected the fixture: %v", err)
 	}
-	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir = dir
-	if out, err := tidy.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy: %v\n%s", err, out)
+	runGo(t, dir, "mod", "tidy")
+}
+
+// runGo runs go with the arguments in the directory, or fails the test.
+func runGo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// goTest runs go test in the directory and returns its output, failing or not.
+func goTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("go test: %v", err)
+	}
+	return string(out)
+}
+
+// readFile returns a file's text, or fails the test.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// writeFile writes a file's text, or fails the test.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

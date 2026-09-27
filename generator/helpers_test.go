@@ -4,6 +4,7 @@ package generator_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -85,10 +86,16 @@ func livegenWith(t *testing.T, state, template string) (string, error) {
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
+	copyTestdata(t, dir, name)
+	return dir
+}
+
+// copyTestdata copies the testdata directory name, with its subdirectories, into dir.
+func copyTestdata(t *testing.T, dir, name string) {
+	t.Helper()
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
 	}
-	return dir
 }
 
 // livegenBeside runs the generator over a template beside a fixture's files.
@@ -114,19 +121,23 @@ func generateFixture(t *testing.T, name string) string {
 // fixtureModule copies a fixture into a module of its own, named fixture.
 func fixtureModule(t *testing.T, name string) string {
 	t.Helper()
+	dir := copyFixture(t, name)
+	makeModule(t, dir)
+	return dir
+}
+
+// makeModule makes dir a module named fixture, with live-templ replaced by this checkout.
+func makeModule(t *testing.T, dir string) {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
-	dir := copyFixture(t, name)
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goDirective(t, root), root)
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	writeFile(t, filepath.Join(dir, "go.mod"), gomod)
 }
 
 // generateModule runs livegen over path in the module at dir, then tidies the module.
@@ -135,10 +146,47 @@ func generateModule(t *testing.T, dir, path string) {
 	if err := generator.Generate(path); err != nil {
 		t.Fatalf("livegen rejected the fixture: %v", err)
 	}
-	tidy := exec.Command("go", "mod", "tidy")
-	tidy.Dir = dir
-	if out, err := tidy.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy: %v\n%s", err, out)
+	runGo(t, dir, "mod", "tidy")
+}
+
+// runGo runs go with the arguments in the directory, or fails the test.
+func runGo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// goTest runs go test in the directory and returns its output, failing or not.
+func goTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("go test: %v", err)
+	}
+	return string(out)
+}
+
+// readFile returns a file's text, or fails the test.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// writeFile writes a file's text, or fails the test.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

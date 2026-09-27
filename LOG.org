@@ -231,3 +231,4 @@
 - Added HTML and Go comments to live templates.
 - Support for Go code blocks to live templates.
 - Table-driven test for matching dead and live renders.
+- Flattened the component id tests into the generator package.

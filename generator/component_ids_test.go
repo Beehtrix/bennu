@@ -1,10 +1,9 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package idspec_test
+package generator_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,7 +27,7 @@ func TestComponentIDs(t *testing.T) {
 	}
 	cases := testcases.Read[testCase](t, "testdata/testcases/component-ids.yaml")
 	callees := testcases.Read[callee](t, "testdata/testcases/callees.yaml")
-	module := fixtureModule(t)
+	module := componentIDModule(t)
 	rejections := make([]error, len(cases))
 	for i, c := range cases {
 		bodies := map[string]string{}
@@ -47,7 +46,7 @@ func TestComponentIDs(t *testing.T) {
 		}
 	}
 	runGo(t, module, "mod", "tidy")
-	out := goTest(t, module)
+	out := goTest(t, module, "./...")
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			if c.Rejects != "" {
@@ -83,24 +82,13 @@ func TestComponentIDs(t *testing.T) {
 	}
 }
 
-// fixtureModule creates the module for the cases and generates the package ui.
-func fixtureModule(t *testing.T) string {
+// componentIDModule creates the module for the test cases and generates the package ui.
+func componentIDModule(t *testing.T) string {
 	t.Helper()
 	module := t.TempDir()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	gomod := fmt.Sprintf("module fixture\n\n%s\n\nrequire github.com/bilus/live-templ v0.0.0\n\nreplace github.com/bilus/live-templ => %s\n", goLine(t, root), root)
-	writeFile(t, filepath.Join(module, "go.mod"), gomod)
-	ui := filepath.Join(module, "ui")
-	if err := os.MkdirAll(ui, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"tally.go", "counter.templ"} {
-		writeFile(t, filepath.Join(ui, name), readFile(t, filepath.Join("testdata", "fixture", "ui", name)))
-	}
-	if err := generator.Generate(filepath.Join(ui, "counter.templ")); err != nil {
+	makeModule(t, module)
+	copyTestdata(t, filepath.Join(module, "ui"), "ui")
+	if err := generator.Generate(filepath.Join(module, "ui", "counter.templ")); err != nil {
 		t.Fatalf("livegen rejected the ui package: %v", err)
 	}
 	return module
@@ -112,8 +100,8 @@ func writeCase(t *testing.T, dir string, bodies map[string]string, importPath st
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "state.go"), readFile(t, filepath.Join("testdata", "fixture", "state.go")))
-	probe := strings.ReplaceAll(readFile(t, filepath.Join("testdata", "fixture", "probe_test.go")), `"fixture/page"`, importPath)
+	writeFile(t, filepath.Join(dir, "state.go"), readFile(t, filepath.Join("testdata", "componentids", "state.go")))
+	probe := strings.ReplaceAll(readFile(t, filepath.Join("testdata", "componentids", "probe_test.go")), `"fixture/page"`, importPath)
 	writeFile(t, filepath.Join(dir, "probe_test.go"), probe)
 	for name, body := range bodies {
 		writeFile(t, filepath.Join(dir, name), templHeader(body)+body)
@@ -141,29 +129,6 @@ func generateAll(dir string) error {
 		}
 	}
 	return nil
-}
-
-// runGo runs go with the arguments in the directory, or fails the test.
-func runGo(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-}
-
-// goTest runs every case's probe and returns go's output, including failures.
-func goTest(t *testing.T, dir string) string {
-	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "./...")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("go test: %v", err)
-	}
-	return string(out)
 }
 
 // outputFor returns go's output lines about the case's package.
@@ -207,34 +172,4 @@ func duplicate(names []string) (string, bool) {
 		seen[name] = true
 	}
 	return "", false
-}
-
-// goLine returns the go line of the go.mod in the directory.
-func goLine(t *testing.T, root string) string {
-	t.Helper()
-	for _, line := range strings.Split(readFile(t, filepath.Join(root, "go.mod")), "\n") {
-		if strings.HasPrefix(line, "go ") {
-			return line
-		}
-	}
-	t.Fatal("no go line in the module's go.mod")
-	return ""
-}
-
-// readFile returns a file's text, or fails the test.
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// writeFile writes a file's text, or fails the test.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }

@@ -4,11 +4,9 @@ package generator_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -23,6 +21,7 @@ func TestRenderMatchesTempl(t *testing.T) {
 	type testCase struct{ Name, Body string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/render.yaml")
 	dir := fixtureModule(t, "render")
+	copyTestdata(t, filepath.Join(dir, "ui"), "ui")
 	var templates, entries strings.Builder
 	for i, c := range cases {
 		fn := fmt.Sprintf("case%02d", i+1)
@@ -32,13 +31,7 @@ func TestRenderMatchesTempl(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "cases.templ"), casesHeader(templates.String())+templates.String())
 	writeFile(t, filepath.Join(dir, "cases.go"), "package fixture\n\n// Cases maps each test case's name to its template's renders.\nvar Cases = map[string]Case{\n"+entries.String()+"}\n")
 	generateModule(t, dir, dir)
-	probe := exec.Command("go", "test", "-count=1", "-run", "TestProbe", ".")
-	probe.Dir = dir
-	out, err := probe.CombinedOutput()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("go test: %v", err)
-	}
+	out := goTest(t, dir, "-run", "TestProbe", ".")
 	data, err := os.ReadFile(filepath.Join(dir, "report.json"))
 	if err != nil {
 		t.Fatalf("the probe did not run:\n%s", out)
@@ -75,12 +68,4 @@ func casesHeader(templates string) string {
 		imports = append(imports, `"fixture/ui"`)
 	}
 	return "package fixture\n\nimport (\n\t" + strings.Join(imports, "\n\t") + "\n)\n\n"
-}
-
-// writeFile writes the text to the file at path, or fails the test.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
