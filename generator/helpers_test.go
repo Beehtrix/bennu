@@ -81,23 +81,12 @@ func livegenWith(t *testing.T, state, template string) (string, error) {
 	return livegenIn(t, dir, template)
 }
 
-// copyFixture copies a testdata directory into a temporary directory.
+// copyFixture copies a testdata directory, with its subdirectories, into a temporary directory.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join("testdata", name)
-	entries, err := os.ReadDir(src)
-	if err != nil {
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 	return dir
 }
@@ -117,6 +106,14 @@ func compileFixture(t *testing.T, name string) string {
 // generateFixture copies a fixture into a module of its own and runs livegen there.
 func generateFixture(t *testing.T, name string) string {
 	t.Helper()
+	dir := fixtureModule(t, name)
+	generateModule(t, dir, filepath.Join(dir, "p.templ"))
+	return dir
+}
+
+// fixtureModule copies a fixture into a module of its own, named fixture.
+func fixtureModule(t *testing.T, name string) string {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
@@ -129,7 +126,13 @@ func generateFixture(t *testing.T, name string) string {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
+	return dir
+}
+
+// generateModule runs livegen over path in the module at dir, then tidies the module.
+func generateModule(t *testing.T, dir, path string) {
+	t.Helper()
+	if err := generator.Generate(path); err != nil {
 		t.Fatalf("livegen rejected the fixture: %v", err)
 	}
 	tidy := exec.Command("go", "mod", "tidy")
@@ -137,7 +140,6 @@ func generateFixture(t *testing.T, name string) string {
 	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}
-	return dir
 }
 
 // buildFixture returns the compiler's output for a fixture's module.

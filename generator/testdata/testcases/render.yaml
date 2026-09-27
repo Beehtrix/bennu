@@ -1,0 +1,152 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    text
+  body: |-
+    hi
+- name: |-
+    entities
+  body: |-
+    <p>a &amp; b &lt; c</p>
+- name: |-
+    quotes and a backslash
+  body: |-
+    <p>say "hi" and \ back</p>
+- name: |-
+    text outside ASCII
+  body: |-
+    <p>zażółć gęślą jaźń</p>
+- name: |-
+    an escaped string expression
+  body: |-
+    <p>{ s.Markup }</p>
+- name: |-
+    a space between inline elements
+  body: |-
+    <b>a</b> <i>b</i>
+- name: |-
+    a newline between inline elements
+  body: |-
+    <b>a</b>
+    	<i>b</i>
+- name: |-
+    no space beside a block element
+  body: |-
+    <div>a</div> <div>b</div>
+- name: |-
+    a space on each side of a slot
+  body: |-
+    <b>a</b> { s.Name } <i>b</i>
+- name: |-
+    void elements
+  body: |-
+    <p>a<br/>b<input type="text"/></p>
+- name: |-
+    constant attributes
+  body: |-
+    <a href="/x" id="y" data-z="w">z</a>
+- name: |-
+    an attribute from an expression
+  body: |-
+    <p title={ s.Markup }>x</p>
+- name: |-
+    a URL attribute
+  body: |-
+    <a href={ s.URL }>x</a>
+- name: |-
+    a boolean attribute
+  body: |-
+    <input checked?={ s.On }/>
+- name: |-
+    a class list
+  body: |-
+    <p class={ "a", templ.KV("b", s.On) }>x</p>
+- name: |-
+    a CSS component
+  body: |-
+    <p class={ card() }>x</p>
+- name: |-
+    a CSS component with an argument
+  body: |-
+    <p class={ width(s.Count) }>x</p>
+- name: |-
+    a style expression
+  body: |-
+    <p style={ s.Style }>x</p>
+- name: |-
+    a style from templ.KV
+  body: |-
+    <p style={ templ.KV("font-weight: bold", s.On) }>x</p>
+- name: |-
+    a style element
+  body: |-
+    <style media={ s.Media }>p { color: red; }</style>
+- name: |-
+    a script element
+  body: |-
+    <script type="application/json" data-n={ s.Name }>{"a": 1}</script>
+- name: |-
+    a doctype
+  body: |-
+    <!DOCTYPE html>
+    	<p>x</p>
+- name: |-
+    an HTML comment
+  body: |-
+    <!-- note -->
+    	<b>x</b>
+- name: |-
+    a Go comment
+  body: |-
+    // note
+    	<b>x</b>
+- name: |-
+    a Go code block
+  body: |-
+    {{ n := s.Count * 2 }}
+    	<b>{ strconv.Itoa(n) }</b>
+- name: |-
+    a script call in an event attribute
+  body: |-
+    <button onclick={ greet(s.Name) }>x</button>
+- name: |-
+    a JavaScript function call
+  body: |-
+    <button onclick={ templ.JSFuncCall("alert", s.Name) }>x</button>
+- name: |-
+    a script component
+  body: |-
+    @greet("page")
+- name: |-
+    a handler
+  body: |-
+    <button phx-click={ s.Inc }>x</button>
+- name: |-
+    a handler with a value
+  body: |-
+    <button phx-click={ s.Add(lv, 5) }>x</button>
+- name: |-
+    a handler with a value from a code block
+  body: |-
+    {{ n := s.Count + 1 }}
+    	<button phx-click={ s.Add(lv, n) }>x</button>
+- name: |-
+    a live component call
+  body: |-
+    <div>@cell(lv, &s.Left)</div>
+- name: |-
+    two calls of one component
+  body: |-
+    <div>@cell(lv, &s.Left)</div><div>@cell(lv, &s.Right)</div>
+- name: |-
+    a written id
+  body: |-
+    <div>@cell(lv.WithID("Left"), &s.Left)</div>
+- name: |-
+    a plain templ call
+  body: |-
+    <div>@badge(s.Count)</div>
+- name: |-
+    a template of another package
+  body: |-
+    <div>@ui.Counter(lv, &s.UI)</div>

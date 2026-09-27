@@ -5454,6 +5454,7 @@ func markup(t *tree.Tree, err error) templ.Component {
 The package =ui= holds =ui.Counter=, the callee from another package, and
 =ui.Tally=, the state type of =ui.Counter=.
 
+#+name: fixture-ui-tally
 #+caption: generator/idspec/testdata/fixture/ui/tally.go
 #+begin_src go :tangle generator/idspec/testdata/fixture/ui/tally.go
 package ui
@@ -5466,6 +5467,7 @@ type Tally struct{ N int }
 func (t *Tally) Inc(lv live.Ctx) { t.N++ }
 #+end_src
 
+#+name: fixture-ui-counter
 #+caption: generator/idspec/testdata/fixture/ui/counter.templ
 #+begin_src go :tangle generator/idspec/testdata/fixture/ui/counter.templ
 package ui
@@ -6076,6 +6078,302 @@ func writeFile(t *testing.T, path, text string) {
 }
 #+end_src
 
+** The tree renders what templ renders
+:PROPERTIES:
+:CUSTOM_ID: render-matches-templ
+:END:
+
+A live page renders twice: through templ for the dead render, and through the
+tree for the join. The two must give the same markup, or the join changes the
+page in front of the user. Each test case of =TestRenderMatchesTempl= gives the
+body of one template, and the test wraps each body as
+=templ caseNN(lv live.Ctx, s *S)=. The test writes all the templates into one
+package, runs livegen once and compiles the package once. A probe renders each
+template both ways, with a zero state and a full one, and the test compares the
+two markups. A test case states no expected markup: templ's render is the
+expectation.
+
+#+name: render-matches-templ-cases
+#+header: :tangle generator/testdata/testcases/render.yaml
+#+caption: =TestRenderMatchesTempl=
+| name                                     | body                                                                      |
+|------------------------------------------+---------------------------------------------------------------------------|
+| text                                     | ~hi~                                                                      |
+| entities                                 | ~<p>a &amp; b &lt; c</p>~                                                 |
+| quotes and a backslash                   | ~<p>say "hi" and \ back</p>~                                              |
+| text outside ASCII                       | ~<p>zażółć gęślą jaźń</p>~                                                |
+| an escaped string expression             | ~<p>{ s.Markup }</p>~                                                     |
+| a space between inline elements          | ~<b>a</b> <i>b</i>~                                                       |
+| a newline between inline elements        | ~<b>a</b>\n\t<i>b</i>~                                                    |
+| no space beside a block element          | ~<div>a</div> <div>b</div>~                                               |
+| a space on each side of a slot           | ~<b>a</b> { s.Name } <i>b</i>~                                            |
+| void elements                            | ~<p>a<br/>b<input type="text"/></p>~                                      |
+| constant attributes                      | ~<a href="/x" id="y" data-z="w">z</a>~                                    |
+| an attribute from an expression          | ~<p title={ s.Markup }>x</p>~                                             |
+| a URL attribute                          | ~<a href={ s.URL }>x</a>~                                                 |
+| a boolean attribute                      | ~<input checked?={ s.On }/>~                                              |
+| a class list                             | ~<p class={ "a", templ.KV("b", s.On) }>x</p>~                             |
+| a CSS component                          | ~<p class={ card() }>x</p>~                                               |
+| a CSS component with an argument         | ~<p class={ width(s.Count) }>x</p>~                                       |
+| a style expression                       | ~<p style={ s.Style }>x</p>~                                              |
+| a style from templ.KV                    | ~<p style={ templ.KV("font-weight: bold", s.On) }>x</p>~                  |
+| a style element                          | ~<style media={ s.Media }>p { color: red; }</style>~                      |
+| a script element                         | ~<script type="application/json" data-n={ s.Name }>{"a": 1}</script>~     |
+| a doctype                                | ~<!DOCTYPE html>\n\t<p>x</p>~                                             |
+| an HTML comment                          | ~<!-- note -->\n\t<b>x</b>~                                               |
+| a Go comment                             | ~// note\n\t<b>x</b>~                                                     |
+| a Go code block                          | ~{{ n := s.Count * 2 }}\n\t<b>{ strconv.Itoa(n) }</b>~                    |
+| a script call in an event attribute      | ~<button onclick={ greet(s.Name) }>x</button>~                            |
+| a JavaScript function call               | ~<button onclick={ templ.JSFuncCall("alert", s.Name) }>x</button>~        |
+| a script component                       | ~@greet("page")~                                                          |
+| a handler                                | ~<button phx-click={ s.Inc }>x</button>~                                  |
+| a handler with a value                   | ~<button phx-click={ s.Add(lv, 5) }>x</button>~                           |
+| a handler with a value from a code block | ~{{ n := s.Count + 1 }}\n\t<button phx-click={ s.Add(lv, n) }>x</button>~ |
+| a live component call                    | ~<div>@cell(lv, &s.Left)</div>~                                           |
+| two calls of one component               | ~<div>@cell(lv, &s.Left)</div><div>@cell(lv, &s.Right)</div>~             |
+| a written id                             | ~<div>@cell(lv.WithID("Left"), &s.Left)</div>~                            |
+| a plain templ call                       | ~<div>@badge(s.Count)</div>~                                              |
+| a template of another package            | ~<div>@ui.Counter(lv, &s.UI)</div>~                                       |
+
+The templates render one state type, =S=. The full state gives every field a
+value, and two values need escaping or sanitizing: the markup =<b>&"'</b>= and
+the URL =javascript:alert(1)=. The templates call the templates, the CSS
+components and the script of the fixture's =helpers.templ=, and =ui.Counter=
+from the package =ui=, the same package as in
+[[#component-ids][Component ids, case by case]].
+
+#+caption: generator/testdata/render/helpers.templ
+#+begin_src go :tangle generator/testdata/render/helpers.templ
+package fixture
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ cell(lv live.Ctx, c *C) {
+	<b phx-click={ c.Inc }>{ strconv.Itoa(c.N) }</b>
+}
+
+templ badge(n int) {
+	<i>{ strconv.Itoa(n) }</i>
+}
+
+css card() {
+	border: 1px solid gray;
+}
+
+css width(px int) {
+	width: { fmt.Sprintf("%dpx", px) };
+}
+
+script greet(name string) {
+	alert(name);
+}
+#+end_src
+
+#+begin_src go :tangle generator/testdata/render/state.go :exports none
+package fixture
+
+import (
+	"github.com/a-h/templ"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+
+	"fixture/ui"
+)
+
+// S is the state of every template of TestRenderMatchesTempl.
+type S struct {
+	Name, Markup, URL, Style, Media string
+	Count                           int
+	On                              bool
+	Left, Right                     C
+	UI                              ui.Tally
+}
+
+// Inc counts a click.
+func (s *S) Inc(lv live.Ctx) { s.Count++ }
+
+// Add adds n to the count.
+func (s *S) Add(lv live.Ctx, n int) { s.Count += n }
+
+// C is the state of a nested component.
+type C struct{ N int }
+
+// Inc counts a click.
+func (c *C) Inc(lv live.Ctx) { c.N++ }
+
+// States returns the zero state and a full one, for the probe.
+func States() map[string]*S {
+	return map[string]*S{
+		"zero": {},
+		"full": {
+			Name: "Ann", Markup: `<b>&"'</b>`, URL: "javascript:alert(1)", Style: "color: red", Media: "print",
+			Count: 3, On: true, Left: C{N: 1}, Right: C{N: 2}, UI: ui.Tally{N: 4},
+		},
+	}
+}
+
+// Case is a template of TestRenderMatchesTempl: its templ component and its tree.
+type Case struct {
+	Render func(lv live.Ctx, s *S) templ.Component
+	Tree   func(lv live.Ctx, s *S) (*tree.Tree, error)
+}
+#+end_src
+
+#+begin_src go :tangle generator/testdata/render/ui/tally.go :noweb yes :exports none
+<<fixture-ui-tally>>
+#+end_src
+
+#+begin_src go :tangle generator/testdata/render/ui/counter.templ :noweb yes :exports none
+<<fixture-ui-counter>>
+#+end_src
+
+#+begin_src go :tangle generator/testdata/render/probe_test.go :exports none
+package fixture_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/a-h/templ"
+
+	"fixture"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// rendering holds a template's two renders with one state, or the error of either.
+type rendering struct{ Templ, Tree, Error string }
+
+// TestProbe renders every case both ways, in every state, into report.json.
+func TestProbe(t *testing.T) {
+	report := map[string]map[string]rendering{}
+	for name, c := range fixture.Cases {
+		report[name] = map[string]rendering{}
+		for state, s := range fixture.States() {
+			report[name][state] = render(t, c, s)
+		}
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("report.json", data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// render renders a case with templ and as a tree.
+func render(t *testing.T, c fixture.Case, s *fixture.S) rendering {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	var b strings.Builder
+	if err := c.Render(lv, s).Render(lv, &b); err != nil {
+		return rendering{Error: "templ: " + err.Error()}
+	}
+	// a fresh templ context, as View gives every render
+	tr, err := c.Tree(lv.WithContext(templ.InitializeContext(lv)), s)
+	if err != nil {
+		return rendering{Error: "tree: " + err.Error()}
+	}
+	return rendering{Templ: b.String(), Tree: string(tr.MarshalHTML())}
+}
+#+end_src
+
+#+begin_src go :tangle generator/render_test.go :exports none
+package generator_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/internal/testcases"
+)
+
+// TestRenderMatchesTempl checks each template's tree against templ's render, in every state.
+func TestRenderMatchesTempl(t *testing.T) {
+	type testCase struct{ Name, Body string }
+	cases := testcases.Read[testCase](t, "testdata/testcases/render.yaml")
+	dir := fixtureModule(t, "render")
+	var templates, entries strings.Builder
+	for i, c := range cases {
+		fn := fmt.Sprintf("case%02d", i+1)
+		fmt.Fprintf(&templates, "templ %s(lv live.Ctx, s *S) {\n\t%s\n}\n\n", fn, c.Body)
+		fmt.Fprintf(&entries, "\t%s: {%s, %sTree},\n", strconv.Quote(c.Name), fn, fn)
+	}
+	writeFile(t, filepath.Join(dir, "cases.templ"), casesHeader(templates.String())+templates.String())
+	writeFile(t, filepath.Join(dir, "cases.go"), "package fixture\n\n// Cases maps each test case's name to its template's renders.\nvar Cases = map[string]Case{\n"+entries.String()+"}\n")
+	generateModule(t, dir, dir)
+	probe := exec.Command("go", "test", "-count=1", "-run", "TestProbe", ".")
+	probe.Dir = dir
+	out, err := probe.CombinedOutput()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("go test: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "report.json"))
+	if err != nil {
+		t.Fatalf("the probe did not run:\n%s", out)
+	}
+	var report map[string]map[string]struct{ Templ, Tree, Error string }
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			states, ok := report[c.Name]
+			if !ok {
+				t.Fatal("the probe did not render the template")
+			}
+			for _, state := range slices.Sorted(maps.Keys(states)) {
+				switch r := states[state]; {
+				case r.Error != "":
+					t.Errorf("in the %s state: %s", state, r.Error)
+				case r.Tree != r.Templ:
+					t.Errorf("in the %s state the tree renders\n%s\nand templ\n%s", state, r.Tree, r.Templ)
+				}
+			}
+		})
+	}
+}
+
+// casesHeader returns the package clause and the imports for the templates.
+func casesHeader(templates string) string {
+	imports := []string{`"github.com/bilus/live-templ/live"`}
+	if strings.Contains(templates, "strconv.") {
+		imports = append(imports, `"strconv"`)
+	}
+	if strings.Contains(templates, "ui.") {
+		imports = append(imports, `"fixture/ui"`)
+	}
+	return "package fixture\n\nimport (\n\t" + strings.Join(imports, "\n\t") + "\n)\n\n"
+}
+
+// writeFile writes the text to the file at path, or fails the test.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+#+end_src
+
 ** Forms
 :PROPERTIES:
 :CUSTOM_ID: forms-generation
@@ -6303,23 +6601,12 @@ directory, and =compileFixture= builds such a copy.
 
 #+name: livegen-beside
 #+begin_src go :tangle generator/helpers_test.go
-// copyFixture copies a testdata directory into a temporary directory.
+// copyFixture copies a testdata directory, with its subdirectories, into a temporary directory.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join("testdata", name)
-	entries, err := os.ReadDir(src)
-	if err != nil {
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(src, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 	return dir
 }
@@ -6562,10 +6849,11 @@ func (t *T) Pick(lv live.Ctx, n int) {}
 #+end_src
 
 A fixture directory holds a template and the Go source it names.
-=generateFixture= copies it into a module of its own, which replaces live-templ
-with this checkout, and runs livegen there. =buildFixture= returns what the Go
-compiler reports for that module: nothing when the result compiled.
-=compileFixture= does both. =goDirective= copies the go line of this module's
+=fixtureModule= copies it, with its subdirectories, into a module of its own,
+which replaces live-templ with this checkout. =generateModule= runs livegen
+there and tidies the module, and =generateFixture= does both for the fixture's
+=p.templ=. =buildFixture= returns what the Go compiler reports for that module:
+nothing when the result compiled. =compileFixture= generates and builds. =goDirective= copies the go line of this module's
 go.mod, and the fixture module builds under the same language version.
 
 #+name: compile-fixture
@@ -6579,6 +6867,14 @@ func compileFixture(t *testing.T, name string) string {
 // generateFixture copies a fixture into a module of its own and runs livegen there.
 func generateFixture(t *testing.T, name string) string {
 	t.Helper()
+	dir := fixtureModule(t, name)
+	generateModule(t, dir, filepath.Join(dir, "p.templ"))
+	return dir
+}
+
+// fixtureModule copies a fixture into a module of its own, named fixture.
+func fixtureModule(t *testing.T, name string) string {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command on the path")
 	}
@@ -6591,7 +6887,13 @@ func generateFixture(t *testing.T, name string) string {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := generator.Generate(filepath.Join(dir, "p.templ")); err != nil {
+	return dir
+}
+
+// generateModule runs livegen over path in the module at dir, then tidies the module.
+func generateModule(t *testing.T, dir, path string) {
+	t.Helper()
+	if err := generator.Generate(path); err != nil {
 		t.Fatalf("livegen rejected the fixture: %v", err)
 	}
 	tidy := exec.Command("go", "mod", "tidy")
@@ -6599,7 +6901,6 @@ func generateFixture(t *testing.T, name string) string {
 	if out, err := tidy.CombinedOutput(); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}
-	return dir
 }
 
 // buildFixture returns the compiler's output for a fixture's module.
