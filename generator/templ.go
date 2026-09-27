@@ -167,6 +167,8 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			mp.append("<!--" + n.Contents + "-->")
 		case *parser.GoComment:
 			continue // templ writes nothing for a Go comment
+		case *parser.CallTemplateExpression:
+			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
 			if err := mp.consumeCode(n); err != nil {
 				return err

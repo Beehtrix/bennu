@@ -60,6 +60,12 @@ parameter of the template. A function call, =@cell(lv, pick(b))=, might return
 another value when it runs again for an event. livegen rejects all three.
 Write the path from the state in the call instead.
 
+** The old call syntax
+
+templ still parses its old call syntax, ={! badge() }=, but has deprecated it
+in favor of =@badge()=, and =templ fmt= rewrites every such call. livetempl
+rejects the deprecated syntax.
+
 ** Go expressions in scripts
 
 templ fills ={{ expr }}= inside a =<script>= with the value, as JSON, at each

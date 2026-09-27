@@ -127,6 +127,12 @@
   rejects: |-
     not supported yet
 - name: |-
+    the old call syntax
+  template: |-
+    templ badge() { <i>b</i> } templ p(lv live.Ctx, b *B) { <div>{! badge() }</div> }
+  rejects: |-
+    deprecated call syntax
+- name: |-
     a callee with two dots
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }

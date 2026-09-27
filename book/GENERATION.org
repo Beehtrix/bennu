@@ -1155,6 +1155,8 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 			mp.append("<!--" + n.Contents + "-->")
 		case *parser.GoComment:
 			continue // templ writes nothing for a Go comment
+		case *parser.CallTemplateExpression:
+			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
 			if err := mp.consumeCode(n); err != nil {
 				return err
@@ -1205,6 +1207,10 @@ block, as they run before the markup after them in templ's render.
 block go to =locals=, since a component call's state argument cannot use
 them: the dispatch methods see only the state. templ skips an empty block, and
 so does the parser.
+
+templ has deprecated its old call syntax, ={! badge() }=, in favor of
+=@badge()=. The parser rejects the old syntax and gives templ's own advice:
+write the new call, or run =templ fmt=.
 
 #+name: livegen-code-blocks
 #+begin_src go :tangle generator/templ.go
@@ -2621,6 +2627,7 @@ message that contains =rejects=.
 | one id, two states in two templates      | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | names another state |
 | a component call without a state         | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
+| the old call syntax                      | ~templ badge() { <i>b</i> } templ p(lv live.Ctx, b *B) { <div>{! badge() }</div> }~ | deprecated call syntax |
 | a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
 | a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
 
@@ -5204,8 +5211,8 @@ livegen fails with an error containing the rejection text of the test case.
 | parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }~                                            | ~Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
 | parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }~                                                | ~LP/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
 | inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |          |
-| an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         | livegen7 |
-| an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         | livegen7 |
+| an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         | livegen8 |
+| an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         | livegen8 |
 | a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> |                                          | ~Items.0, Items.1~                       |         | livegen7 |
 | a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> |                                | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         | livegen7 |
 

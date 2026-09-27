@@ -531,7 +531,7 @@
   rejects: |-
 
   skip: |-
-    livegen7
+    livegen8
 - name: |-
     an if and an else on one field
   template: |-
@@ -549,7 +549,7 @@
   rejects: |-
 
   skip: |-
-    livegen7
+    livegen8
 - name: |-
     a for over a slice
   template: |-

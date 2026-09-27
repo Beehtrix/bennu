@@ -232,3 +232,4 @@
 - Support for Go code blocks to live templates.
 - Table-driven test for matching dead and live renders.
 - Flattened the component id tests into the generator package.
+- Rejected templ's deprecated call syntax.
