@@ -156,3 +156,36 @@ if %v != nil {
 `, /*line slots_qudy.go:79*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:80*/, err_qd /*line slots_qudy.go:81*/, err_qd /*line slots_qudy.go:83*/, tree, i, markup_qd)
 //line slots_qudy.go:84
 }
+
+func (s loopSlot) set(g *liveGenerator, tree string, i int) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:87
+	header := g.marked(s.excerpt)
+	rows, row := qudyGensym("rows"), qudyGensym("row")
+//line slots_qudy.go:89
+	qudyOut(`var %v []byte
+for %v {
+	%v := tree.New([]string{`, /*line slots_qudy.go:89*/ rows /*line slots_qudy.go:90*/, header /*line slots_qudy.go:91*/, row)
+//line slots_qudy.go:91
+	for qudyI, qudyX := range s.statics {
+		if qudyI > 0 {
+			qudyOut(", ")
+		}
+		qudyOut("%q", fmt.Sprint(qudyX))
+	}
+//line slots_qudy.go:90
+	qudyOut(`})
+`)
+//line slots_qudy.go:92
+	for j, slot := range s.slots {
+		g.writeCodeBlocks(s.codes, j)
+		slot.set(g, row, j)
+	}
+	g.writeCodeBlocks(s.codes, len(s.slots))
+//line slots_qudy.go:97
+	qudyOut(`	%v = append(%v, %v.MarshalHTML()...)
+}
+%v.Set(%v, tree.Raw(string(%v)))
+`, /*line slots_qudy.go:97*/ rows, rows, row /*line slots_qudy.go:99*/, tree, i, rows)
+//line slots_qudy.go:100
+}

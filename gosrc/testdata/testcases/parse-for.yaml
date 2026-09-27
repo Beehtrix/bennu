@@ -1,0 +1,50 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a key and a value
+  header: |-
+    i, it := range b.Items
+  expectedVars: |-
+    i, it
+  expectedRange: |-
+    b.Items
+- description: |-
+    a value alone
+  header: |-
+    _, it := range b.Items
+  expectedVars: |-
+    it
+  expectedRange: |-
+    b.Items
+- description: |-
+    an index alone
+  header: |-
+    i := range b.Items
+  expectedVars: |-
+    i
+  expectedRange: |-
+    b.Items
+- description: |-
+    a count
+  header: |-
+    i := range 3
+  expectedVars: |-
+    i
+  expectedRange: |-
+    3
+- description: |-
+    no variable
+  header: |-
+    range b.Items
+  expectedVars: |-
+
+  expectedRange: |-
+    b.Items
+- description: |-
+    a three-clause loop
+  header: |-
+    i := 0; i < 3; i++
+  expectedVars: |-
+    i
+  expectedRange: |-
+

@@ -1,0 +1,48 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ listPage(lv live.Ctx, l *list) {
+	<div id="list">
+		<ul id="items">
+			for _, it := range l.Items {
+				{{ n := len(it.Title) }}
+				{{ twice := it.ID * 2 }}
+				<li>
+					<span class="title">{ it.Title }</span>
+					<span class="len">{ strconv.Itoa(n) }</span>
+					<input class="note" phx-keyup={ l.Churn }/>
+					<button class="shout" phx-click={ l.Shout(lv, it.ID) }>^</button>
+					<button class="remove" phx-click={ l.Remove(lv, it.ID) }>x</button>
+					<button class="tag" phx-click={ l.Tag(lv, twice) }>#</button>
+				</li>
+			}
+		</ul>
+		<dl id="pairs">
+			for _, it := range l.Items {
+				<dt>{ it.Title }</dt>
+				<dd><input class="pair-note" id={ "pair-" + strconv.Itoa(it.ID) } phx-keyup={ l.Reverse }/></dd>
+			}
+		</dl>
+		<ul id="tags">
+			for _, tag := range l.Tags {
+				<li>{ tag }</li>
+			}
+		</ul>
+		<p>tagged <span id="tagged">{ strconv.Itoa(l.Tagged) }</span></p>
+		<button id="add" phx-click={ l.Add }>add</button>
+		<button id="add-first" phx-click={ l.AddFirst }>add first</button>
+		<button id="remove-last" phx-click={ l.RemoveLast }>remove last</button>
+		<button id="clear" phx-click={ l.Clear }>clear</button>
+		<button id="reverse" phx-click={ l.Reverse }>reverse</button>
+		<button id="rotate" phx-click={ l.Rotate }>rotate</button>
+		<button id="rename" phx-click={ l.Rename }>rename</button>
+		<button id="rotate-rename" phx-click={ l.RotateRename }>rotate and rename</button>
+	</div>
+}

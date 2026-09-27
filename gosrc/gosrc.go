@@ -557,6 +557,62 @@ func DeclaredNames(stmts string) ([]string, error) {
 	return names, nil
 }
 
+// ParseFor reads the header of a for statement written as text.
+func ParseFor(header string) (For, error) {
+	src := "func() {\nfor " + header + " {\n}\n}"
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(src), 0)
+	if err != nil {
+		return For{}, fmt.Errorf("for %s: %w", header, err)
+	}
+	var vars []string
+	add := func(exprs ...goast.Expr) {
+		for _, e := range exprs {
+			if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
+				vars = append(vars, id.Name)
+			}
+		}
+	}
+	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
+	case *goast.RangeStmt:
+		add(s.Key, s.Value)
+		return newFor(vars, textOf(src, fset, s.X)), nil
+	case *goast.ForStmt:
+		if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
+			add(init.Lhs...)
+		}
+		return newFor(vars, ""), nil
+	}
+	return For{}, fmt.Errorf("for %s: not a loop", header)
+}
+
+// For is a parsed for header: the loop's variables and the ranged expression.
+type For struct {
+	Vars  []string
+	Range string // the ranged expression, or nothing for a three-clause loop
+}
+
+func newFor(vars []string, rangeOf string) For { return For{Vars: vars, Range: rangeOf} }
+
+// HasBranch reports whether the statements leave or continue the loop around them.
+func HasBranch(stmts string) (bool, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", stmts, err)
+	}
+	found := false
+	goast.Inspect(parsed.(*goast.FuncLit).Body, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.ForStmt, *goast.RangeStmt, *goast.SwitchStmt, *goast.TypeSwitchStmt, *goast.SelectStmt:
+			return false
+		case *goast.BranchStmt:
+			found = found || n.Tok == token.BREAK || n.Tok == token.CONTINUE
+		}
+		return !found
+	})
+	return found, nil
+}
+
 // ParseStringLiteral returns the value of a Go string literal written as text.
 func ParseStringLiteral(expr string) (string, error) {
 	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")

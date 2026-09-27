@@ -11,7 +11,6 @@ const counts = (page) => page.locator('#grid .n').allTextContents();
 
 // A loop in a loop renders a grid.
 test('grid: a nested loop renders rows by columns', async ({ page }) => {
-  waits(1);
   const resp = await page.goto('/grid');
   expect(resp.status()).toBe(200);
   await expect(page.locator('#grid tr')).toHaveCount(2);
@@ -33,7 +32,6 @@ test('grid: a change to one cell keeps the other cells\' nodes', async ({ page }
 
 // The outer loop and the inner loops grow on their own.
 test('grid: adding a row and a column', async ({ page }) => {
-  waits(1);
   await page.goto('/grid');
   await syncLV(page);
   await page.click('#add-row');

@@ -117,7 +117,6 @@ test('rows: a plain call renders beside a component', async ({ page }) => {
 
 // A break before the row's first markup ends the list early.
 test('rows: a break before the markup limits the rows', async ({ page }) => {
-  waits(1);
   await page.goto('/rows');
   await syncLV(page);
   await expect(page.locator('#first-n li')).toHaveCount(1);

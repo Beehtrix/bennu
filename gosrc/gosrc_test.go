@@ -283,6 +283,39 @@ func TestDeclaredNames(t *testing.T) {
 	}
 }
 
+func TestParseFor(t *testing.T) {
+	type testCase struct{ Description, Header, ExpectedVars, ExpectedRange string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			f, err := gosrc.ParseFor(c.Header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Range != c.ExpectedRange {
+				t.Errorf("ParseFor(%s) = %q over %q, want %q over %q", c.Header, got, f.Range, c.ExpectedVars, c.ExpectedRange)
+			}
+		})
+	}
+	if _, err := gosrc.ParseFor("x :="); err == nil {
+		t.Fatal("text that is not a loop was accepted")
+	}
+}
+
+func TestHasBranch(t *testing.T) {
+	type testCase struct{ Description, Stmts, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-branch.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.HasBranch(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("HasBranch(%s) = %v, want %s", c.Stmts, got, c.Expected)
+			}
+		})
+	}
+}
+
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {

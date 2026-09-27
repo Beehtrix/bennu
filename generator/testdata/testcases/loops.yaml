@@ -1,0 +1,90 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a row per element
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    row_qd3 := tree.New([]string{"<li>", "</li>"})
+    		row_qd3.Set(0, tree.Text(s))
+    		rows_qd2 = append(rows_qd2, row_qd3.MarshalHTML()...)
+- name: |-
+    the loop's slot holds the rows' markup
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    t_qd1.Set(0, tree.Raw(string(rows_qd2)))
+- name: |-
+    a code block runs once per row
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		{{ n := len(s) }}
+    		<b>{ strconv.Itoa(n) }</b>
+    	}
+    }
+  want: |-
+    n := len(s)
+    		row_qd3.Set(0, tree.Text(strconv.Itoa(n)))
+- name: |-
+    a nested loop fills a row's slot
+  state: |-
+    type B struct{ Grid [][]string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, r := range b.Grid {
+    		<tr>
+    			for _, c := range r {
+    				<td>{ c }</td>
+    			}
+    		</tr>
+    	}
+    }
+  want: |-
+    row_qd3.Set(0, tree.Raw(string(rows_qd4)))
+- name: |-
+    a break before the row's markup
+  state: |-
+    type B struct{ Items []string; N int }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for i, s := range b.Items {
+    		{{ if i >= b.N { break } }}
+    		<b>{ s }</b>
+    	}
+    }
+  want: |-
+    if i >= b.N {
+    			break
+    		}
+    		row_qd3.Set(0, tree.Text(s))
+- name: |-
+    a handler takes a loop variable's value
+  state: |-
+    type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for i := range b.Items {
+    		<button phx-click={ b.Pick(lv, i) }>x</button>
+    	}
+    }
+  want: |-
+    row_qd3.Set(1, tree.Text(live.Arg[int](i)))

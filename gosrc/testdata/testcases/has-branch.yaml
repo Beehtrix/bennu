@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a continue
+  stmts: |-
+    continue
+  expected: |-
+    true
+- description: |-
+    a break in an if
+  stmts: |-
+    if x { break }
+  expected: |-
+    true
+- description: |-
+    an assignment
+  stmts: |-
+    x := 1
+  expected: |-
+    false
+- description: |-
+    a break inside a nested loop
+  stmts: |-
+    for range 3 { break }
+  expected: |-
+    false
+- description: |-
+    a break inside a switch
+  stmts: |-
+    switch { default: break }
+  expected: |-
+    false

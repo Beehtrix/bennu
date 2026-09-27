@@ -18,6 +18,9 @@ type S struct {
 	On                              bool
 	Left, Right                     C
 	UI                              ui.Tally
+	Names                           []string
+	Grid                            [][]int
+	Cells                           []C
 }
 
 // Inc counts a click.
@@ -39,6 +42,7 @@ func States() map[string]*S {
 		"full": {
 			Name: "Ann", Markup: `<b>&"'</b>`, URL: "javascript:alert(1)", Style: "color: red", Media: "print",
 			Count: 3, On: true, Left: C{N: 1}, Right: C{N: 2}, UI: ui.Tally{N: 4},
+			Names: []string{"x", "y", "z"}, Grid: [][]int{{1, 2}, {3}}, Cells: []C{{N: 1}, {N: 2}},
 		},
 	}
 }

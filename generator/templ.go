@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -76,7 +77,9 @@ type markupParser struct {
 	// outside holds the names of lv and of the parameters after the state.
 	outside []string
 	// locals holds the names declared by the template's Go code blocks.
-	locals  []string
+	locals []string
+	// row is set while the parser reads a loop body.
+	row     bool
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -126,8 +129,11 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 	for i, n := range nodes {
 		after := next
-		if i+1 < len(nodes) {
-			after = nodes[i+1]
+		for _, later := range nodes[i+1:] {
+			if _, ok := later.(*parser.Whitespace); !ok {
+				after = later
+				break
+			}
 		}
 		switch n := n.(type) {
 		case *parser.Element:
@@ -174,6 +180,10 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 				return err
 			}
 			continue // templ writes nothing for a code block
+		case *parser.ForExpression:
+			if err := mp.consumeFor(n, after); err != nil {
+				return err
+			}
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -206,6 +216,15 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.TrimSpace(n.Expression.Value) == "" {
 		return nil
+	}
+	if mp.row {
+		branch, err := gosrc.HasBranch(n.Expression.Value)
+		if err != nil {
+			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+		}
+		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
+			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
+		}
 	}
 	names, err := gosrc.DeclaredNames(n.Expression.Value)
 	if err != nil {
@@ -261,7 +280,7 @@ func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
 		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression:
+	case *parser.Text, *parser.StringExpression, *parser.ForExpression:
 		return true
 	}
 	return false
@@ -414,4 +433,40 @@ func (t liveTempl) stateParam() (gosrc.Param, error) {
 		return gosrc.Param{}, errors.New("the state parameter must be a pointer to a type of this package")
 	}
 	return state, nil
+}
+
+// consumeFor opens a loop slot: the header as written, and the body parsed as a row.
+func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) error {
+	header := n.Expression.Value
+	f, err := gosrc.ParseFor(header)
+	if err != nil {
+		return err
+	}
+	for _, v := range f.Vars {
+		if v == mp.state || v == mp.lv {
+			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
+		}
+	}
+	row := newMarkupParser(mp.lv, mp.state, mp.outside)
+	row.locals = append(slices.Clone(mp.locals), f.Vars...)
+	row.row = true
+	if err := row.parse(withoutEdgeWhitespace(n.Children), next); err != nil {
+		return err
+	}
+	statics, slots, sources, codes := row.done()
+	mp.sources = append(mp.sources, sources...)
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, statics, slots, codes))
+	return nil
+}
+
+// withoutEdgeWhitespace drops the whitespace nodes at both ends of a loop body, as templ does.
+func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
+	isSpace := func(n parser.Node) bool { _, ok := n.(*parser.Whitespace); return ok }
+	for len(nodes) > 0 && isSpace(nodes[0]) {
+		nodes = nodes[1:]
+	}
+	for len(nodes) > 0 && isSpace(nodes[len(nodes)-1]) {
+		nodes = nodes[:len(nodes)-1]
+	}
+	return nodes
 }

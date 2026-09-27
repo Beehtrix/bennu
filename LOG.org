@@ -235,3 +235,4 @@
 - Rejected templ's deprecated call syntax.
 * 2026-09-27
 - Playwright specs for loops.
+- Added for loops to live templates, rendered naively.

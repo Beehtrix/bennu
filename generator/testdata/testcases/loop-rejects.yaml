@@ -1,0 +1,76 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a component call in a loop
+  state: |-
+    type B struct{ Items []*C }; type C struct{}
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div>@child(lv, it)</div>
+    	}
+    }
+  rejects: |-
+    not supported yet
+- name: |-
+    a continue after the row's markup
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<b>{ s }</b>
+    		{{ continue }}
+    	}
+    }
+  rejects: |-
+    after the row's first markup
+- name: |-
+    a loop variable that shadows the state
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, b := range b.Items {
+    		<b>{ b }</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a loop variable named lv
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, lv := range b.Items {
+    		<b>{ lv }</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a range over a map
+  state: |-
+    type B struct{ M map[string]int }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for k := range b.M {
+    		<b>{ k }</b>
+    	}
+    }
+  rejects: |-
+    range slices.Sorted(maps.Keys(b.M)) instead
+- name: |-
+    a range over a map behind a field
+  state: |-
+    type B struct{ Inner I }; type I struct{ M map[string]int }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for k := range b.Inner.M {
+    		<b>{ k }</b>
+    	}
+    }
+  rejects: |-
+    fresh order

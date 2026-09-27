@@ -1,0 +1,17 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ rowsPage(lv live.Ctx, r *rows) {
+	<div id="rows">
+		<ul id="first-n">
+			for i, it := range r.Items {
+				{{ if i >= r.Limit { break } }}
+				<li>{ it.Title }</li>
+			}
+		</ul>
+		<button id="limit" phx-click={ r.MoreLimit }>more</button>
+	</div>
+}

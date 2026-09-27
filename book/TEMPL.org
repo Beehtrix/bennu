@@ -60,6 +60,15 @@ parameter of the template. A function call, =@cell(lv, pick(b))=, might return
 another value when it runs again for an event. livegen rejects all three.
 Write the path from the state in the call instead.
 
+** break and continue after a row's markup
+
+templ writes a row of a =for= as it goes, so a =continue= after part of the
+row's markup leaves that part on the page, and a =break= leaves an unclosed
+row. The tree adds a row whole, so it would drop the row instead, and the two
+renders would disagree. livetempl allows =break= and =continue= only before
+the row's first markup, where both renders skip the row alike, and rejects
+them after it.
+
 ** The old call syntax
 
 templ still parses its old call syntax, ={! badge() }=, but has deprecated it

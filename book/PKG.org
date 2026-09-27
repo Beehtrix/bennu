@@ -1609,6 +1609,147 @@ func TestDeclaredNames(t *testing.T) {
 }
 #+end_src
 
+A loop in a template starts with the header of a =for= statement, as Go writes
+it. =ParseFor= reads the loop's variables and the ranged expression from that
+header, so livegen can check the variables and find the collection. A
+three-clause loop has no ranged expression.
+
+ParseFor reads the header of a for statement written as text.
+
+#+name: gosrc-parse-for
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseFor(header string) (For, error) {
+	src := "func() {\nfor " + header + " {\n}\n}"
+	fset := token.NewFileSet()
+	parsed, err := goparser.ParseExprFrom(fset, "", []byte(src), 0)
+	if err != nil {
+		return For{}, fmt.Errorf("for %s: %w", header, err)
+	}
+	var vars []string
+	add := func(exprs ...goast.Expr) {
+		for _, e := range exprs {
+			if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
+				vars = append(vars, id.Name)
+			}
+		}
+	}
+	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
+	case *goast.RangeStmt:
+		add(s.Key, s.Value)
+		return newFor(vars, textOf(src, fset, s.X)), nil
+	case *goast.ForStmt:
+		if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
+			add(init.Lhs...)
+		}
+		return newFor(vars, ""), nil
+	}
+	return For{}, fmt.Errorf("for %s: not a loop", header)
+}
+
+// For is a parsed for header: the loop's variables and the ranged expression.
+type For struct {
+	Vars  []string
+	Range string // the ranged expression, or nothing for a three-clause loop
+}
+
+func newFor(vars []string, rangeOf string) For { return For{Vars: vars, Range: rangeOf} }
+#+end_src
+
+Each test case of =TestParseFor= gives a header, its variables joined by a
+comma, and the ranged expression. Text that is not a loop fails.
+
+#+name: gosrc-parse-for-cases
+#+header: :tangle gosrc/testdata/testcases/parse-for.yaml
+#+caption: =TestParseFor=
+| description         | header                   | expectedVars | expectedRange |
+|---------------------+--------------------------+--------------+---------------|
+| a key and a value   | ~i, it := range b.Items~ | i, it        | ~b.Items~     |
+| a value alone       | ~_, it := range b.Items~ | it           | ~b.Items~     |
+| an index alone      | ~i := range b.Items~     | i            | ~b.Items~     |
+| a count             | ~i := range 3~           | i            | ~3~           |
+| no variable         | ~range b.Items~          |              | ~b.Items~     |
+| a three-clause loop | ~i := 0; i < 3; i++~     | i            |               |
+
+#+name: TestParseFor
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestParseFor(t *testing.T) {
+	type testCase struct{ Description, Header, ExpectedVars, ExpectedRange string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			f, err := gosrc.ParseFor(c.Header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars || f.Range != c.ExpectedRange {
+				t.Errorf("ParseFor(%s) = %q over %q, want %q over %q", c.Header, got, f.Range, c.ExpectedVars, c.ExpectedRange)
+			}
+		})
+	}
+	if _, err := gosrc.ParseFor("x :="); err == nil {
+		t.Fatal("text that is not a loop was accepted")
+	}
+}
+#+end_src
+
+A code block in a loop body may leave the loop with =break= or skip the
+element with =continue=. =HasBranch= finds such a statement, and ignores one
+inside a nested loop, switch or select, since that one stays inside.
+
+HasBranch reports whether the statements leave or continue the loop around them.
+
+#+name: gosrc-has-branch
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func HasBranch(stmts string) (bool, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", stmts, err)
+	}
+	found := false
+	goast.Inspect(parsed.(*goast.FuncLit).Body, func(n goast.Node) bool {
+		switch n := n.(type) {
+		case *goast.ForStmt, *goast.RangeStmt, *goast.SwitchStmt, *goast.TypeSwitchStmt, *goast.SelectStmt:
+			return false
+		case *goast.BranchStmt:
+			found = found || n.Tok == token.BREAK || n.Tok == token.CONTINUE
+		}
+		return !found
+	})
+	return found, nil
+}
+#+end_src
+
+Each test case of =TestHasBranch= gives the statements of a block and whether
+they branch out of the loop around the block.
+
+#+name: gosrc-has-branch-cases
+#+header: :tangle gosrc/testdata/testcases/has-branch.yaml
+#+caption: =TestHasBranch=
+| description                  | stmts                       | expected |
+|------------------------------+-----------------------------+----------|
+| a continue                   | ~continue~                  | ~true~   |
+| a break in an if             | ~if x { break }~            | ~true~   |
+| an assignment                | ~x := 1~                    | ~false~  |
+| a break inside a nested loop | ~for range 3 { break }~     | ~false~  |
+| a break inside a switch      | ~switch { default: break }~ | ~false~  |
+
+#+name: TestHasBranch
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestHasBranch(t *testing.T) {
+	type testCase struct{ Description, Stmts, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-branch.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.HasBranch(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("HasBranch(%s) = %v, want %s", c.Stmts, got, c.Expected)
+			}
+		})
+	}
+}
+#+end_src
+
 A written component id is a string literal or an expression, and both
 livegen and the sugar rewrite tell them apart with =ParseStringLiteral=. It
 returns the literal's value, and an error for any other text. It calls

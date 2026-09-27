@@ -39,6 +39,9 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	if err != nil {
 		return err
 	}
+	if err := checkLoops(t, g.pkg); err != nil {
+		return err
+	}
 	defer qudyScope()()
 	local := qudyGensym("t")
 	name := renderTreeFuncName(t.name)

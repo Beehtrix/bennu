@@ -1,0 +1,29 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ gridPage(lv live.Ctx, g *grid) {
+	<div id="grid-page">
+		<table id="grid">
+			<tbody>
+				for _, row := range g.Rows {
+					<tr>
+						for _, c := range row.Cells {
+							<td><span class="n">{ strconv.Itoa(c.N) }</span></td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
+		<button id="add-row" phx-click={ g.AddRow }>add row</button>
+		<button id="add-col" phx-click={ g.AddCol }>add column</button>
+		<button id="bump" phx-click={ g.Bump }>bump</button>
+		<button id="reverse-rows" phx-click={ g.ReverseRows }>reverse rows</button>
+	</div>
+}

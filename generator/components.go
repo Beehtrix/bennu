@@ -49,6 +49,9 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		mp.openSlot(newPlainSlot(mp.lv, newExcerpt(expr, n.Expression.Range.From)))
 		return nil
 	}
+	if mp.row {
+		return fmt.Errorf("@%s: a component call in a loop is not supported yet", expr)
+	}
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
