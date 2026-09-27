@@ -103,11 +103,9 @@ test('keyed: keys with special characters survive a reorder', async ({ page }) =
   expect(await page.locator('#tags li').allTextContents()).toEqual(['x y', 'a/b:c%', 'plain']);
 });
 
-// Two rows with one key fail the tree render, which the join runs, so the
-// dead render arrives and the client shows the join's error state.
-test('keyed: a duplicate key fails the join', async ({ page }) => {
+// Two rows with one key fail the render, the dead one included.
+test('keyed: a duplicate key fails the render', async ({ page }) => {
   const resp = await page.goto('/list-dup');
-  expect(resp.status()).toBe(200);
-  await expect(page.locator('.phx-error').first()).toBeVisible();
-  await expect(page.locator('.phx-connected')).toHaveCount(0);
+  expect(resp.status()).toBe(500);
+  expect(await resp.text()).toContain('two rows have the key');
 });

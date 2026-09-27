@@ -368,6 +368,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -387,14 +388,15 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner // lists what a page's table gets for its nested components
+	inliner   dispatchInliner                // lists what a page's table gets for its nested components
+	keys      map[*parser.ForExpression]bool // the keyed loops, whose sets of keys templ's render declares
 	buf       bytes.Buffer
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
 // over the package scan.
 func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, keys: map[*parser.ForExpression]bool{}}
 }
 
 // generate writes formatted text to the file.
@@ -487,6 +489,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
+	}
+	if err := insertKeyChecks(tf, g.keys); err != nil {
+		return nil, err
 	}
 	if g.buf.Len() == 0 {
 		return nil, nil
@@ -598,6 +603,7 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
+	maps.Copy(g.keys, templ.keys)
 	if err := g.checkChildren(templ); err != nil {
 		return err
 	}
@@ -712,6 +718,7 @@ package generator
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
 	"slices"
@@ -733,6 +740,7 @@ type liveTempl struct {
 	slots   []slot
 	sources []sourceElement
 	codes   []codeBlock
+	keys    map[*parser.ForExpression]bool
 }
 
 // parseLiveTemplate parses a single templ template AST into a live template.
@@ -1089,6 +1097,7 @@ if err := m.parse(t.Children, nil); err != nil {
 	return templ, fmt.Errorf("template %s: %w", templ.name, err)
 }
 templ.statics, templ.slots, templ.sources, templ.codes = m.done()
+templ.keys = m.keys
 #+end_src
 
 The generator uses a =markupParser= for that.
@@ -1107,7 +1116,10 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row     bool
+	row bool
+	// keys holds the keyed loops, and checks the key checks put into their bodies.
+	keys    map[*parser.ForExpression]bool
+	checks  map[parser.Node]bool
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -1117,7 +1129,7 @@ type markupParser struct {
 
 // newMarkupParser returns a parser for a template's lv, state and outside names.
 func newMarkupParser(lv, state string, outside []string) markupParser {
-	return markupParser{lv: lv, state: state, outside: outside}
+	return markupParser{lv: lv, state: state, outside: outside, keys: map[*parser.ForExpression]bool{}, checks: map[parser.Node]bool{}}
 }
 
 // stateName returns the name of the state parameter, the one after lv, or nothing.
@@ -1229,6 +1241,9 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 		case *parser.CallTemplateExpression:
 			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
+			if mp.checks[n] {
+				continue // a key check, for templ's render alone
+			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -6478,10 +6493,15 @@ Every loop names its rows: =key={ expr }= on one of the body's top-level
 elements, unique across the collection, as the item's id. =takeKey= reads
 the key and takes the attribute out of the element, so neither render
 writes it, and rejects a body without a key, with two, or with a constant
-one, which every row would share. Once the row is parsed, a discard of the
-key's value, =_ = i=, goes before the element in the body templ's generator
-sees, since a loop variable the key alone uses would otherwise be unused
-in the dead render's Go, which does not compile. When the body is one element, with at
+one, which every row would share. The dead render checks the keys too, so
+it answers with the error rather than the page: =consumeFor= puts a check
+of the row's key before the keyed element, a code block that fails templ's
+render on a repeated key, as the tree render fails, and the row parser
+skips that block, so both renders see one list of nodes and agree on the
+spaces around it. Once every template is parsed, =insertKeyChecks= declares
+each loop's set of keys at the top of the loop's node list, where the
+declaration follows no node and changes no space. The check also keeps a
+loop variable the key alone uses used in the dead render's Go. When the body is one element, with at
 most code blocks and comments beside it, =parseRoot= parses that element
 into a =rootSlot=, a tree marked as a root inside the row, and the row
 keeps the element's trailing space. The client tracks a root tree through
@@ -6540,9 +6560,89 @@ func newRootSlot(statics []string, slots []slot, codes []codeBlock) rootSlot {
 func (s rootSlot) source() excerpt { return excerpt{} }
 #+end_src
 
+#+begin_src go :tangle generator/keys.go :exports none
+package generator
+
+import (
+	"fmt"
+	"slices"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
+)
+#+end_src
+
+#+name: livegen-key-checks
+#+begin_src go :tangle generator/keys.go
+// keySet names the set of keys of a loop, after the loop's position.
+func keySet(f *parser.ForExpression) string {
+	return fmt.Sprintf("_keys%d_%d", f.Expression.Range.From.Line, f.Expression.Range.From.Col)
+}
+
+// insertKeyChecks declares each keyed loop's set of keys, for templ's render.
+func insertKeyChecks(tf *parser.TemplateFile, keys map[*parser.ForExpression]bool) error {
+	withSets := func(nodes []parser.Node) []parser.Node {
+		var sets []parser.Node
+		for _, node := range nodes {
+			if f, ok := node.(*parser.ForExpression); ok && keys[f] {
+				sets = append(sets, goCode(keySet(f)+" := live.NewKeys()", f.Expression.Range))
+			}
+		}
+		if len(sets) == 0 {
+			return nodes
+		}
+		lead := 0
+		for lead < len(nodes) {
+			if _, ok := nodes[lead].(*parser.Whitespace); !ok {
+				break
+			}
+			lead++
+		}
+		return slices.Concat(nodes[:lead], sets, nodes[lead:])
+	}
+	v := visitor.New()
+	walkTemplate := v.HTMLTemplate
+	v.HTMLTemplate = func(t *parser.HTMLTemplate) error {
+		t.Children = withSets(t.Children)
+		return walkTemplate(t)
+	}
+	walkElement := v.Element
+	v.Element = func(e *parser.Element) error {
+		e.Children = withSets(e.Children)
+		return walkElement(e)
+	}
+	walkFor := v.ForExpression
+	v.ForExpression = func(f *parser.ForExpression) error {
+		f.Children = withSets(f.Children)
+		return walkFor(f)
+	}
+	return tf.Visit(v)
+}
+
+// goCode returns a Go code node with the text, at the range.
+func goCode(text string, at parser.Range) *parser.GoCode {
+	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}}
+}
+#+end_src
+
+The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
+imports already.
+
+#+begin_src go :tangle live/keys.go :exports none
+package live
+
+import "github.com/bilus/live-templ/tree"
+#+end_src
+
+#+name: live-keys
+#+begin_src go :tangle live/keys.go
+// NewKeys creates the set of keys a dead render checks a loop against.
+func NewKeys() *tree.Keys { return tree.NewKeys() }
+#+end_src
+
 #+name: livegen-consume-for
 #+begin_src go :tangle generator/templ.go
-// consumeFor opens a loop slot: the header as written, and the body parsed as a row.
+// consumeFor opens a loop slot from the header and the body, a row.
 func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) error {
 	header := n.Expression.Value
 	f, err := gosrc.ParseFor(header)
@@ -6554,15 +6654,21 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
-	nodes := withoutEdgeWhitespace(n.Children)
-	keyed, keyExpr, err := takeKey(nodes, header)
+	keyed, keyExpr, err := takeKey(withoutEdgeWhitespace(n.Children), header)
 	if err != nil {
 		return err
 	}
 	key := excerptOf(keyExpr)
+	// the key check is for templ's render, and the row parser skips it
+	check := goCode("if err := "+keySet(n)+".Add("+keyExpr.Value+"); err != nil { return err }", keyExpr.Range)
+	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(check))
+	mp.checks[check] = true
+	mp.keys[n] = true
+	nodes := withoutEdgeWhitespace(n.Children)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
+	row.checks = mp.checks
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
@@ -6573,10 +6679,8 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
+	maps.Copy(mp.keys, row.keys)
 	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
-	// a discard of the key's value goes before the element, for templ's render
-	discard := &parser.GoCode{Expression: parser.Expression{Value: "_ = " + keyExpr.Value, Range: keyExpr.Range}}
-	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(discard))
 	return nil
 }
 
@@ -6639,6 +6743,9 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.GoCode:
+			if mp.checks[n] {
+				continue
+			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -6646,11 +6753,13 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
 			inner.row = true
+			inner.checks = mp.checks
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err
 			}
 			statics, slots, sources, codes := inner.done()
 			mp.sources = append(mp.sources, sources...)
+			maps.Copy(mp.keys, inner.keys)
 			mp.openSlot(newRootSlot(statics, slots, codes))
 			mp.consumeTrailingSpace(el, next)
 		}
@@ -7492,13 +7601,11 @@ test('keyed: keys with special characters survive a reorder', async ({ page }) =
   expect(await page.locator('#tags li').allTextContents()).toEqual(['x y', 'a/b:c%', 'plain']);
 });
 
-// Two rows with one key fail the tree render, which the join runs, so the
-// dead render arrives and the client shows the join's error state.
-test('keyed: a duplicate key fails the join', async ({ page }) => {
+// Two rows with one key fail the render, the dead one included.
+test('keyed: a duplicate key fails the render', async ({ page }) => {
   const resp = await page.goto('/list-dup');
-  expect(resp.status()).toBe(200);
-  await expect(page.locator('.phx-error').first()).toBeVisible();
-  await expect(page.locator('.phx-connected')).toHaveCount(0);
+  expect(resp.status()).toBe(500);
+  expect(await resp.text()).toContain('two rows have the key');
 });
 #+end_src
 

@@ -12,6 +12,7 @@ type List struct {
 	Statics []string
 	Rows    []*Tree
 	Keys    []string
+	set     *Keys
 }
 
 // NewList creates an empty list of rows over the statics.
@@ -25,12 +26,32 @@ func (l *List) Add(key any, row *Tree) error {
 	if !slices.Equal(row.Statics, l.Statics) {
 		panic("tree: Add: the row's statics are not the list's")
 	}
+	if l.set == nil {
+		l.set = NewKeys()
+	}
 	k := fmt.Sprint(key)
-	if slices.Contains(l.Keys, k) {
-		return fmt.Errorf("tree: two rows have the key %q", k)
+	if err := l.set.add(k); err != nil {
+		return err
 	}
 	l.Rows = append(l.Rows, row)
 	l.Keys = append(l.Keys, k)
+	return nil
+}
+
+// Keys is the set of a list's keys, which rejects a repeat.
+type Keys struct{ seen map[string]bool }
+
+// NewKeys creates an empty set of keys.
+func NewKeys() *Keys { return &Keys{seen: map[string]bool{}} }
+
+// Add records a key, as text, and fails on a key the set holds.
+func (k *Keys) Add(key any) error { return k.add(fmt.Sprint(key)) }
+
+func (k *Keys) add(text string) error {
+	if k.seen[text] {
+		return fmt.Errorf("tree: two rows have the key %q", text)
+	}
+	k.seen[text] = true
 	return nil
 }
 

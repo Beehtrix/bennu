@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -23,14 +24,15 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	inliner   dispatchInliner // lists what a page's table gets for its nested components
+	inliner   dispatchInliner                // lists what a page's table gets for its nested components
+	keys      map[*parser.ForExpression]bool // the keyed loops, whose sets of keys templ's render declares
 	buf       bytes.Buffer
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
 // over the package scan.
 func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, keys: map[*parser.ForExpression]bool{}}
 }
 
 // generate writes formatted text to the file.
@@ -50,6 +52,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
+	}
+	if err := insertKeyChecks(tf, g.keys); err != nil {
+		return nil, err
 	}
 	if g.buf.Len() == 0 {
 		return nil, nil
@@ -119,6 +124,7 @@ func (g *liveGenerator) generateTemplateCode(t *parser.HTMLTemplate) error {
 	if err != nil {
 		return err
 	}
+	maps.Copy(g.keys, templ.keys)
 	if err := g.checkChildren(templ); err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ package generator
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
 	"slices"
@@ -23,6 +24,7 @@ type liveTempl struct {
 	slots   []slot
 	sources []sourceElement
 	codes   []codeBlock
+	keys    map[*parser.ForExpression]bool
 }
 
 // parseLiveTemplate parses a single templ template AST into a live template.
@@ -43,6 +45,7 @@ func parseLiveTemplate(t *parser.HTMLTemplate) (templ liveTempl, err error) {
 		return templ, fmt.Errorf("template %s: %w", templ.name, err)
 	}
 	templ.statics, templ.slots, templ.sources, templ.codes = m.done()
+	templ.keys = m.keys
 
 	return templ, nil
 }
@@ -79,7 +82,10 @@ type markupParser struct {
 	// locals holds the names declared by the template's Go code blocks.
 	locals []string
 	// row is set while the parser reads a loop body.
-	row     bool
+	row bool
+	// keys holds the keyed loops, and checks the key checks put into their bodies.
+	keys    map[*parser.ForExpression]bool
+	checks  map[parser.Node]bool
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -89,7 +95,7 @@ type markupParser struct {
 
 // newMarkupParser returns a parser for a template's lv, state and outside names.
 func newMarkupParser(lv, state string, outside []string) markupParser {
-	return markupParser{lv: lv, state: state, outside: outside}
+	return markupParser{lv: lv, state: state, outside: outside, keys: map[*parser.ForExpression]bool{}, checks: map[parser.Node]bool{}}
 }
 
 // stateName returns the name of the state parameter, the one after lv, or nothing.
@@ -176,6 +182,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.CallTemplateExpression:
 			return fmt.Errorf("{! %s } is templ's deprecated call syntax: use @%s, or run templ fmt", n.Expression.Value, n.Expression.Value)
 		case *parser.GoCode:
+			if mp.checks[n] {
+				continue // a key check, for templ's render alone
+			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -435,7 +444,7 @@ func (t liveTempl) stateParam() (gosrc.Param, error) {
 	return state, nil
 }
 
-// consumeFor opens a loop slot: the header as written, and the body parsed as a row.
+// consumeFor opens a loop slot from the header and the body, a row.
 func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) error {
 	header := n.Expression.Value
 	f, err := gosrc.ParseFor(header)
@@ -447,15 +456,21 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 			return fmt.Errorf("for %s: the loop variable %s shadows the template's parameter", header, v)
 		}
 	}
-	nodes := withoutEdgeWhitespace(n.Children)
-	keyed, keyExpr, err := takeKey(nodes, header)
+	keyed, keyExpr, err := takeKey(withoutEdgeWhitespace(n.Children), header)
 	if err != nil {
 		return err
 	}
 	key := excerptOf(keyExpr)
+	// the key check is for templ's render, and the row parser skips it
+	check := goCode("if err := "+keySet(n)+".Add("+keyExpr.Value+"); err != nil { return err }", keyExpr.Range)
+	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(check))
+	mp.checks[check] = true
+	mp.keys[n] = true
+	nodes := withoutEdgeWhitespace(n.Children)
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = append(slices.Clone(mp.locals), f.Vars...)
 	row.row = true
+	row.checks = mp.checks
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
@@ -466,10 +481,8 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
+	maps.Copy(mp.keys, row.keys)
 	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
-	// a discard of the key's value goes before the element, for templ's render
-	discard := &parser.GoCode{Expression: parser.Expression{Value: "_ = " + keyExpr.Value, Range: keyExpr.Range}}
-	n.Children = slices.Insert(n.Children, slices.Index(n.Children, parser.Node(keyed)), parser.Node(discard))
 	return nil
 }
 
@@ -532,6 +545,9 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 	for _, n := range nodes {
 		switch n := n.(type) {
 		case *parser.GoCode:
+			if mp.checks[n] {
+				continue
+			}
 			if err := mp.consumeCode(n); err != nil {
 				return err
 			}
@@ -539,11 +555,13 @@ func (mp *markupParser) parseRoot(nodes []parser.Node, el *parser.Element, next 
 			inner := newMarkupParser(mp.lv, mp.state, mp.outside)
 			inner.locals = mp.locals
 			inner.row = true
+			inner.checks = mp.checks
 			if err := inner.parse([]parser.Node{n}, nil); err != nil {
 				return err
 			}
 			statics, slots, sources, codes := inner.done()
 			mp.sources = append(mp.sources, sources...)
+			maps.Copy(mp.keys, inner.keys)
 			mp.openSlot(newRootSlot(statics, slots, codes))
 			mp.consumeTrailingSpace(el, next)
 		}
