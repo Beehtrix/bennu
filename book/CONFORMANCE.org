@@ -205,7 +205,8 @@ module.exports = { test, expect };
 
 I kept syncLV verbatim from Phoenix's suite (apart from the module system): the
 promise is satisfied when the component reports connected and no loading class
-remains.
+remains. =markNode= and =isMarked= serve the specs on lists: a patch that
+keeps a DOM node keeps the property set on it.
 
 #+begin_src js :tangle e2e/utils.js
 const { expect } = require("@playwright/test");
@@ -220,7 +221,12 @@ const syncLV = async (page) => {
   return Promise.all(promises);
 };
 
-module.exports = { syncLV };
+
+// markNode tags a DOM node, so isMarked can tell whether a patch kept it.
+const markNode = (locator) => locator.evaluate((el) => { el.__kept = true; });
+const isMarked = (locator) => locator.evaluate((el) => el.__kept === true);
+
+module.exports = { syncLV, markNode, isMarked };
 #+end_src
 
 This is a test that simply checks if the server is up and running.

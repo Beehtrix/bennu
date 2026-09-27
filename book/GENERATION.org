@@ -6301,6 +6301,521 @@ func casesHeader(templates string) string {
 }
 #+end_src
 
+** Loops
+:PROPERTIES:
+:CUSTOM_ID: loops
+:END:
+
+A =for= in a template repeats its body for each element of a collection, so
+the number of rows is decided at render time. Loops arrive in stages, and the
+specs come first: every spec below is written before the stages, marked
+=fixme= with the stage it waits for, and loses the mark when that stage lands.
+The specs run against three fixture pages, which the stages add to the e2e
+server. Their contract follows, so a stage builds the page the specs expect.
+
+*** The fixture pages
+
+=/list= renders a todo list, three items titled =a=, =b= and =c= with the ids
+1, 2 and 3. =#add= appends the next letter, =#add-first= inserts it at the
+front, =#remove-last=, =#clear=, =#reverse= and =#rotate= do what they say,
+=#rename= appends =!= to every title, and =#rotate-rename= does both at once.
+The rows are in =ul#items=, one =li= per item, keyed by the id. A row holds
+=span.title=, =span.len= with the title's length from a code block in the
+body, =input.note=, whose =phx-keyup= churns the list (a reverse, an insert at
+the front and a rename), =button.shout=, which uppercases that item's title
+through a handler with the id as a =phx-value=, =button.remove=, which removes
+it the same way, and =button.tag=, which sends the doubled id from a code
+block to a handler, shown in =#tagged=. The same items render again in
+=dl#pairs=, a =dt= with the title and a =dd= with =input.pair-note=, whose id
+is =pair-= and the item's id and whose =phx-keyup= reverses the list. A third
+list, =ul#tags=, renders the strings =plain=, =a/b:c%= and =x y=, keyed by
+the string, and =#reverse= reverses it too. =/list-empty= is the same page
+with no items, and =/list-dup= gives two items one id.
+
+=/rows= renders a component per row, =counter=, whose =button.inc= counts
+clicks in =span.count=. Its items are =a=, =b= and =c=, and =b= is hidden and
+has no owner. =ul#first= holds every item, with =span.title=, the counter
+and =span.badge= from a plain templ call, and skips the hidden items while
+=#filter= is on. =ul#second= renders the same items with the counter alone.
+=ul#owned= skips the items without an owner, and keys the rest by the owner's
+name, so the skipped item's key would panic. =ul#visible= ranges over a
+method that returns the items that are not hidden. =ul#first-n= shows the
+first =Limit= items through a =break=, starting at one, and =#limit= raises
+the limit. =#panel= is a nested component with items and a loop of its own.
+=#reverse= and =#remove-last= act on the items, and =#stale= carries the
+literal event name of a row that never existed.
+
+=/grid= renders =table#grid= from a slice of rows, each a slice of cells, two
+by two, with =span.n= for a cell's count and, once components work in loops,
+=button.inc= on each cell. =#add-row= and =#add-col= grow the grid, =#bump=
+increments the second cell of the first row, and =#reverse-rows= reverses the
+rows.
+
+*** The specs
+
+=markNode= and =isMarked= in =utils.js= tell whether a patch kept a DOM node:
+a property set on the node before the patch is still there afterwards only
+when morphdom kept the node.
+
+#+name: list-spec
+#+begin_src js :tangle e2e/tests/list.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until the stage of the loops plan lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// titles reads the rows' titles in page order.
+const titles = (page) => page.locator('#items .title').allTextContents();
+
+// The dead render writes the rows in the collection's order.
+test('list: the dead render lists the rows in order', async ({ page }) => {
+  waits(1);
+  const resp = await page.goto('/list');
+  expect(resp.status()).toBe(200);
+  expect(await titles(page)).toEqual(['a', 'b', 'c']);
+});
+
+// The join renders the same rows from the tree, so the list's markup stays.
+test('list: the join changes nothing', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  const before = await page.locator('#items').innerHTML();
+  await syncLV(page);
+  expect(await page.locator('#items').innerHTML()).toBe(before);
+});
+
+// An append puts the new row last and keeps the others.
+test('list: an append puts the new row last', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#add');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['a', 'b', 'c', 'd']);
+});
+
+// An insert at the front shifts the rows, all present, in order.
+test('list: an insert at the front shifts the rows', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#add-first');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['d', 'a', 'b', 'c']);
+});
+
+// A remove drops one row and keeps the rest.
+test('list: a remove drops one row', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#remove-last');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['a', 'b']);
+});
+
+// Clearing empties the list, and a later append fills it again.
+test('list: clearing empties the list and an append refills it', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#clear');
+  await syncLV(page);
+  await expect(page.locator('#items li')).toHaveCount(0);
+  await page.click('#add');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['d']);
+});
+
+// A change to one row sends that row's slots, so the other rows' nodes stay.
+test('list: a change to one row keeps the other rows\' nodes', async ({ page }) => {
+  waits(2);
+  await page.goto('/list');
+  await syncLV(page);
+  const rows = page.locator('#items li');
+  await markNode(rows.nth(0));
+  await markNode(rows.nth(2));
+  await rows.nth(1).locator('.shout').click();
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['a', 'B', 'c']);
+  expect(await isMarked(rows.nth(0))).toBe(true);
+  expect(await isMarked(rows.nth(2))).toBe(true);
+});
+
+// An empty collection renders no rows, and rows appear when it fills.
+test('list: an empty list renders and then fills', async ({ page }) => {
+  waits(1);
+  const resp = await page.goto('/list-empty');
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('#items li')).toHaveCount(0);
+  await syncLV(page);
+  await page.click('#add');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['a']);
+});
+
+// A code block in the body runs once per row, and its value follows the state.
+test('list: a code block per row renders a computed value', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  expect(await page.locator('#items .len').allTextContents()).toEqual(['1', '1', '1']);
+  await page.click('#rename');
+  await syncLV(page);
+  expect(await page.locator('#items .len').allTextContents()).toEqual(['2', '2', '2']);
+});
+
+// A page handler takes the row's id through phx-value, so a click removes
+// the right item, even after a reorder.
+test('list: a remove button carries its item\'s id', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#reverse');
+  await syncLV(page);
+  await page.locator('#items li', { hasText: 'b' }).locator('.remove').click();
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['c', 'a']);
+});
+
+// A handler's value can come from a code block in the body.
+test('list: a handler value from a code block', async ({ page }) => {
+  waits(1);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.locator('#items li').nth(1).locator('.tag').click();
+  await syncLV(page);
+  await expect(page.locator('#tagged')).toHaveText('4');
+});
+#+end_src
+
+#+name: keyed-spec
+#+begin_src js :tangle e2e/tests/keyed.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until the stage of the loops plan lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// titles reads the rows' titles in page order.
+const titles = (page) => page.locator('#items .title').allTextContents();
+
+// A reverse moves the rows, and each row keeps its DOM node.
+test('keyed: a reverse keeps each row\'s node', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  const first = page.locator('#items li').first();
+  await markNode(first);
+  await page.click('#reverse');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['c', 'b', 'a']);
+  expect(await isMarked(page.locator('#items li').last())).toBe(true);
+});
+
+// A keyup in a row's note churns the list: a reverse, an insert at the
+// front and a rename. The typed text stays with its item.
+test('keyed: typed text stays with its item through a churn', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  const note = page.locator('#items li').nth(1).locator('.note');
+  await note.fill('hi');
+  await note.press('End');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['d!', 'c!', 'b!', 'a!']);
+  await expect(page.locator('#items li', { hasText: 'b!' }).locator('.note')).toHaveValue('hi');
+});
+
+// The same churn keeps the focus in the input that triggered it.
+test('keyed: focus stays in the input through a churn', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  const note = page.locator('#items li').nth(1).locator('.note');
+  await note.fill('hi');
+  await note.press('End');
+  await syncLV(page);
+  await expect(page.locator('#items li', { hasText: 'b!' }).locator('.note')).toBeFocused();
+});
+
+// A move with a change at once puts the right text in the right place and
+// keeps the nodes.
+test('keyed: a move with a change keeps the nodes', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  await markNode(page.locator('#items li').first());
+  await page.click('#rotate-rename');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['b!', 'c!', 'a!']);
+  expect(await isMarked(page.locator('#items li').last())).toBe(true);
+});
+
+// Removing the row that holds the focus leaves the page working.
+test('keyed: removing the focused row leaves the page working', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.locator('#items li').nth(1).locator('.remove').click();
+  await syncLV(page);
+  await page.click('#add');
+  await syncLV(page);
+  expect(await titles(page)).toEqual(['a', 'c', 'd']);
+});
+
+// A row of two top-level elements, a dt and a dd, moves as one.
+test('keyed: multi-root rows move together', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  await page.click('#reverse');
+  await syncLV(page);
+  expect(await page.locator('#pairs dt').allTextContents()).toEqual(['c', 'b', 'a']);
+  const tags = await page.locator('#pairs > *').evaluateAll((els) => els.map((el) => el.tagName));
+  expect(tags).toEqual(['DT', 'DD', 'DT', 'DD', 'DT', 'DD']);
+});
+
+// In a multi-root row, an input with an id keeps its text and focus through a
+// reverse triggered by its own keyup.
+test('keyed: an input with an id in a multi-root row keeps its text', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  const note = page.locator('#pair-2');
+  await note.fill('yo');
+  await note.press('End');
+  await syncLV(page);
+  expect(await page.locator('#pairs dt').allTextContents()).toEqual(['c', 'b', 'a']);
+  await expect(note).toHaveValue('yo');
+  await expect(note).toBeFocused();
+});
+
+// A key may hold the id separators, since the segment escapes them.
+test('keyed: keys with special characters survive a reorder', async ({ page }) => {
+  waits(3);
+  await page.goto('/list');
+  await syncLV(page);
+  expect(await page.locator('#tags li').allTextContents()).toEqual(['plain', 'a/b:c%', 'x y']);
+  await page.click('#reverse');
+  await syncLV(page);
+  expect(await page.locator('#tags li').allTextContents()).toEqual(['x y', 'a/b:c%', 'plain']);
+});
+
+// Two rows with one key fail the render.
+test('keyed: a duplicate key fails the render', async ({ page }) => {
+  waits(3);
+  const resp = await page.goto('/list-dup');
+  expect(resp.status()).toBe(500);
+});
+#+end_src
+
+#+name: rows-spec
+#+begin_src js :tangle e2e/tests/rows.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until the stage of the loops plan lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// row finds the li of the item with the title, in the list.
+const row = (page, list, title) => page.locator(`${list} li`, { hasText: title });
+
+// A component per row: a click counts on its own row only.
+test('rows: each row\'s counter counts its own clicks', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#first li').nth(0).locator('.inc').click();
+  await syncLV(page);
+  expect(await page.locator('#first .count').allTextContents()).toEqual(['1', '0', '0']);
+});
+
+// The row's id comes from its key, so a click after a reverse still reaches
+// the same item.
+test('rows: a click after a reverse reaches the same item', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#reverse');
+  await syncLV(page);
+  await row(page, '#first', 'c').locator('.inc').click();
+  await syncLV(page);
+  await expect(row(page, '#first', 'c').locator('.count')).toHaveText('1');
+  await expect(row(page, '#first', 'a').locator('.count')).toHaveText('0');
+});
+
+// An event naming a row that is gone is a no-op, and the session lives on.
+test('rows: a stale event is a no-op', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#stale');
+  await syncLV(page);
+  await page.locator('#first li').nth(0).locator('.inc').click();
+  await syncLV(page);
+  await expect(page.locator('#first li').nth(0).locator('.count')).toHaveText('1');
+});
+
+// A guard hides rows, and the visible rows keep routing.
+test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#filter');
+  await syncLV(page);
+  await expect(page.locator('#first li')).toHaveCount(2);
+  await row(page, '#first', 'c').locator('.inc').click();
+  await syncLV(page);
+  await expect(row(page, '#first', 'c').locator('.count')).toHaveText('1');
+});
+
+// A guard hides the item whose key would panic, and the other rows route.
+test('rows: a panicking key behind a guard does not break routing', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await expect(page.locator('#owned li')).toHaveCount(2);
+  await page.locator('#owned li').nth(1).locator('.inc').click();
+  await syncLV(page);
+  expect(await page.locator('#owned .count').allTextContents()).toEqual(['0', '1']);
+});
+
+// Two loops over one collection give their rows distinct ids, and a click in
+// one loop changes the shared item in both.
+test('rows: two loops over one collection route separately', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  const first = page.locator('#first li').nth(0).locator('.inc');
+  const second = page.locator('#second li').nth(0).locator('.inc');
+  expect(await first.getAttribute('phx-click')).not.toBe(await second.getAttribute('phx-click'));
+  await second.click();
+  await syncLV(page);
+  await expect(page.locator('#first li').nth(0).locator('.count')).toHaveText('1');
+  await expect(page.locator('#second li').nth(0).locator('.count')).toHaveText('1');
+});
+
+// A loop inside a nested component prefixes its rows with the component's id.
+test('rows: a loop inside a nested component routes', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  const inc = page.locator('#panel li').nth(0).locator('.inc');
+  expect(await inc.getAttribute('phx-click')).toMatch(/^Panel\//);
+  await inc.click();
+  await syncLV(page);
+  await expect(page.locator('#panel li').nth(0).locator('.count')).toHaveText('1');
+});
+
+// A loop over a method's result, a collection computed from the state, routes.
+test('rows: a loop over a computed collection routes', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await expect(page.locator('#visible li')).toHaveCount(2);
+  await page.locator('#visible li').nth(0).locator('.inc').click();
+  await syncLV(page);
+  await expect(page.locator('#visible li').nth(0).locator('.count')).toHaveText('1');
+});
+
+// A plain templ call renders beside a live component in the same row.
+test('rows: a plain call renders beside a component', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  expect(await page.locator('#first .badge').allTextContents()).toEqual(['1', '2', '3']);
+});
+
+// A break before the row's first markup ends the list early.
+test('rows: a break before the markup limits the rows', async ({ page }) => {
+  waits(1);
+  await page.goto('/rows');
+  await syncLV(page);
+  await expect(page.locator('#first-n li')).toHaveCount(1);
+  await page.click('#limit');
+  await syncLV(page);
+  await expect(page.locator('#first-n li')).toHaveCount(2);
+});
+#+end_src
+
+#+name: grid-spec
+#+begin_src js :tangle e2e/tests/grid.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until the stage of the loops plan lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// counts reads every cell's count in page order.
+const counts = (page) => page.locator('#grid .n').allTextContents();
+
+// A loop in a loop renders a grid.
+test('grid: a nested loop renders rows by columns', async ({ page }) => {
+  waits(1);
+  const resp = await page.goto('/grid');
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('#grid tr')).toHaveCount(2);
+  await expect(page.locator('#grid td')).toHaveCount(4);
+  expect(await counts(page)).toEqual(['0', '0', '0', '0']);
+});
+
+// A change to one cell sends that cell, and the other cells keep their nodes.
+test('grid: a change to one cell keeps the other cells\' nodes', async ({ page }) => {
+  waits(2);
+  await page.goto('/grid');
+  await syncLV(page);
+  await markNode(page.locator('#grid td').first());
+  await page.click('#bump');
+  await syncLV(page);
+  expect(await counts(page)).toEqual(['0', '1', '0', '0']);
+  expect(await isMarked(page.locator('#grid td').first())).toBe(true);
+});
+
+// The outer loop and the inner loops grow on their own.
+test('grid: adding a row and a column', async ({ page }) => {
+  waits(1);
+  await page.goto('/grid');
+  await syncLV(page);
+  await page.click('#add-row');
+  await syncLV(page);
+  await expect(page.locator('#grid tr')).toHaveCount(3);
+  await page.click('#add-col');
+  await syncLV(page);
+  await expect(page.locator('#grid td')).toHaveCount(9);
+});
+
+// Reversing the outer rows moves each inner list whole, with its node.
+test('grid: reversing the rows moves the inner lists intact', async ({ page }) => {
+  waits(3);
+  await page.goto('/grid');
+  await syncLV(page);
+  await page.click('#bump');
+  await syncLV(page);
+  await markNode(page.locator('#grid tr').first());
+  await page.click('#reverse-rows');
+  await syncLV(page);
+  expect(await counts(page)).toEqual(['0', '0', '0', '1']);
+  expect(await isMarked(page.locator('#grid tr').last())).toBe(true);
+});
+
+// A cell's component keeps its id through an outer reorder.
+test('grid: a click reaches a cell before and after a reorder', async ({ page }) => {
+  waits(4);
+  await page.goto('/grid');
+  await syncLV(page);
+  await page.locator('#grid td').nth(1).locator('.inc').click();
+  await syncLV(page);
+  expect(await counts(page)).toEqual(['0', '1', '0', '0']);
+  await page.click('#reverse-rows');
+  await syncLV(page);
+  await page.locator('#grid td').nth(3).locator('.inc').click();
+  await syncLV(page);
+  expect(await counts(page)).toEqual(['0', '0', '0', '2']);
+});
+#+end_src
+
 ** Forms
 :PROPERTIES:
 :CUSTOM_ID: forms-generation

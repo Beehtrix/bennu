@@ -233,3 +233,5 @@
 - Table-driven test for matching dead and live renders.
 - Flattened the component id tests into the generator package.
 - Rejected templ's deprecated call syntax.
+* 2026-09-27
+- Playwright specs for loops.

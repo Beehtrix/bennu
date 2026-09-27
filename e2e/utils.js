@@ -12,4 +12,9 @@ const syncLV = async (page) => {
   return Promise.all(promises);
 };
 
-module.exports = { syncLV };
+
+// markNode tags a DOM node, so isMarked can tell whether a patch kept it.
+const markNode = (locator) => locator.evaluate((el) => { el.__kept = true; });
+const isMarked = (locator) => locator.evaluate((el) => el.__kept === true);
+
+module.exports = { syncLV, markNode, isMarked };
