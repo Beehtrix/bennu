@@ -8,17 +8,22 @@ renders and diffs them. A stream is a collection the server does not hold:
 the page state keeps the operations pending since the last render, and the
 client's DOM is the copy of record, as in Phoenix, where streams replaced
 temporary assigns for large and append-only lists. The =stream= package is
-the type a page state holds for such a collection. The placement options,
-where a row goes and how many the client keeps, follow in the next stage of
-todo.org.
+the type a page state holds for such a collection.
 
 =New= names the stream and takes the function giving each item its DOM id,
-=users-1=, which the client places the row by. =Insert= appends an item's
-row, and replaces the pending insert of an id it holds already, as Phoenix
-keeps the latest insert per id. =Delete= and =DeleteID= drop a row by its id.
-=Reset= drops every row the client holds and inserts the items given, so
-mount calls it with the rows loaded, and a join or a reconnect, which reruns
-mount, replaces the dead render's rows. =Items= yields the pending inserts,
+=users-1=, and the client places the row by that id. =Insert= appends an
+item's row, and replaces the pending insert of the same id, as Phoenix keeps
+the latest insert per id. Its options place the row. =At= gives the
+position: =0= for the top, =-1= for the end, which is the default, or the
+row's index. =Limit= keeps the first rows on the client, or the last for a
+negative count, and the client trims the others once the row is in place.
+=UpdateOnly= patches an existing row and never adds one. The client applies
+the position and the limit to a new row and leaves an existing row in its
+place, so an insert of a known id is an update in place. =Delete= and
+=DeleteID= drop a row by its id. =Reset= drops every row on the client and
+inserts the given items, so mount calls it with the loaded rows, and a join
+or a reconnect, which reruns mount, replaces the dead render's rows. =Items=
+yields the pending inserts,
 the DOM id first, without consuming them, so the dead render lists the
 initial rows as stock templ code. =Consume= drains the pending operations
 into a =Batch= for one render: the tree render ranges over the batch's
@@ -52,7 +57,7 @@ import (
 #+name: stream-stream
 #+caption: stream/stream.go
 #+begin_src go :tangle no
-// Stream is a collection the client holds, and the operations pending for it.
+// Stream is a collection on the client, with the server's pending operations.
 type Stream[T any] struct {
 	name    string
 	domID   func(T) string
@@ -61,33 +66,70 @@ type Stream[T any] struct {
 	reset   bool
 }
 
-// entry is a pending insert: the row's DOM id and its item.
+// entry is a pending insert of an item under its DOM id.
 type entry[T any] struct {
 	id   string
 	item T
+	placement
 }
 
-func newEntry[T any](id string, item T) entry[T] { return entry[T]{id: id, item: item} }
+func newEntry[T any](id string, item T, p placement) entry[T] {
+	return entry[T]{id: id, item: item, placement: p}
+}
+
+// placement holds an insert's position, limit and update-only flag.
+type placement struct {
+	at         int
+	limit      int
+	updateOnly bool
+}
+
+// newPlacement returns an append without a limit, changed by the options.
+func newPlacement(opts []Option) placement {
+	p := placement{at: -1}
+	for _, opt := range opts {
+		opt(&p)
+	}
+	return p
+}
+
+// Option places an insert's row on the client.
+type Option func(*placement)
+
+// At puts the row first for 0, last for -1, or at the index.
+func At(i int) Option {
+	if i < -1 {
+		panic("stream: At wants -1, 0 or a position")
+	}
+	return func(p *placement) { p.at = i }
+}
+
+// Limit keeps the client's first n rows, or the last -n for a negative n.
+func Limit(n int) Option { return func(p *placement) { p.limit = n } }
+
+// UpdateOnly patches an existing row and never adds one.
+func UpdateOnly() Option { return func(p *placement) { p.updateOnly = true } }
 
 // New returns an empty stream under the name, its rows placed by domID.
 func New[T any](name string, domID func(T) string) *Stream[T] {
 	return &Stream[T]{name: name, domID: domID}
 }
 
-// Insert appends an item's row, or replaces the pending insert of its id.
-func (s *Stream[T]) Insert(item T) {
+// Insert places an item's row, or replaces the pending insert of its id.
+func (s *Stream[T]) Insert(item T, opts ...Option) {
 	id := s.domID(item)
 	if id == "" {
 		panic("stream: an item's DOM id is empty")
 	}
 	s.deletes = slices.DeleteFunc(s.deletes, func(d string) bool { return d == id })
+	e := newEntry(id, item, newPlacement(opts))
 	for i := range s.pending {
 		if s.pending[i].id == id {
-			s.pending[i] = newEntry(id, item)
+			s.pending[i] = e
 			return
 		}
 	}
-	s.pending = append(s.pending, newEntry(id, item))
+	s.pending = append(s.pending, e)
 }
 
 // Delete drops the item's row.
@@ -101,7 +143,7 @@ func (s *Stream[T]) DeleteID(id string) {
 	}
 }
 
-// Reset drops every row the client holds and inserts the items.
+// Reset drops every row on the client and inserts the items.
 func (s *Stream[T]) Reset(items ...T) {
 	s.pending, s.deletes, s.reset = nil, nil, true
 	for _, item := range items {
@@ -138,7 +180,7 @@ func (b *Batch[T]) Items() iter.Seq2[string, T] { return items(b.entries) }
 func (b *Batch[T]) Stream() *tree.Stream {
 	inserts := make([]tree.Insert, len(b.entries))
 	for i, e := range b.entries {
-		inserts[i] = tree.NewInsert(e.id)
+		inserts[i] = tree.NewInsert(e.id, e.at, e.limit, e.updateOnly)
 	}
 	return tree.NewStream(b.name, inserts, b.deletes, b.reset)
 }
@@ -164,6 +206,9 @@ reads the operations off the batch. =TestInsertRejectsAnEmptyID= checks the
 panic. =TestDeleteDropsThePendingInsert=, =TestInsertDropsThePendingDelete=
 and =TestResetDropsEverythingPending= check the order of operations on one
 id, and =TestConsumeClearsTheOperations= that a second batch is empty.
+=TestInsertOptionsReachTheOperations= reads an insert's placement off the
+batch, with and without options, and =TestAtRejectsAPositionBelowTheEnd=
+checks the panic on a position the client would drop the row for.
 
 #+name: source-stream-stream-test-go
 #+begin_src go :tangle no :exports none
@@ -316,6 +361,35 @@ func TestResetDropsEverythingPending(t *testing.T) {
 	if !ops.Reset || len(ops.Deletes) != 0 || len(ops.Inserts) != 2 {
 		t.Fatalf("the batch is %+v, want a reset with two inserts and no delete", ops)
 	}
+}
+#+end_src
+
+#+name: TestInsertOptionsReachTheOperations
+#+begin_src go :tangle no :exports none
+// TestInsertOptionsReachTheOperations reads the placement of two inserts off the batch.
+func TestInsertOptionsReachTheOperations(t *testing.T) {
+	s := names("ada")
+	s.Insert("grace", stream.At(0), stream.Limit(-5), stream.UpdateOnly())
+	ops := s.Consume().Stream()
+	if want := tree.NewInsert("ada", -1, 0, false); ops.Inserts[0] != want {
+		t.Errorf("the first insert is %+v, want %+v", ops.Inserts[0], want)
+	}
+	if want := tree.NewInsert("grace", 0, -5, true); ops.Inserts[1] != want {
+		t.Errorf("the second insert is %+v, want %+v", ops.Inserts[1], want)
+	}
+}
+#+end_src
+
+#+name: TestAtRejectsAPositionBelowTheEnd
+#+begin_src go :tangle no :exports none
+// TestAtRejectsAPositionBelowTheEnd checks the panic on a position under -1.
+func TestAtRejectsAPositionBelowTheEnd(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("At accepted the position -2")
+		}
+	}()
+	stream.At(-2)
 }
 #+end_src
 

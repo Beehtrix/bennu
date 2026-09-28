@@ -19,7 +19,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 		if err := l.Add(id, row); err != nil {
 			t.Fatal(err)
 		}
-		inserts[i] = tree.NewInsert(id)
+		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
 	l.Stream = tree.NewStream("users", inserts, nil, false)
 	page := tree.New([]string{"<ul>", "</ul>"})

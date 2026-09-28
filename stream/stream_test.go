@@ -137,3 +137,26 @@ func TestConsumeClearsTheOperations(t *testing.T) {
 		t.Fatalf("the second batch is %+v, want nothing", ops)
 	}
 }
+
+// TestInsertOptionsReachTheOperations reads the placement of two inserts off the batch.
+func TestInsertOptionsReachTheOperations(t *testing.T) {
+	s := names("ada")
+	s.Insert("grace", stream.At(0), stream.Limit(-5), stream.UpdateOnly())
+	ops := s.Consume().Stream()
+	if want := tree.NewInsert("ada", -1, 0, false); ops.Inserts[0] != want {
+		t.Errorf("the first insert is %+v, want %+v", ops.Inserts[0], want)
+	}
+	if want := tree.NewInsert("grace", 0, -5, true); ops.Inserts[1] != want {
+		t.Errorf("the second insert is %+v, want %+v", ops.Inserts[1], want)
+	}
+}
+
+// TestAtRejectsAPositionBelowTheEnd checks the panic on a position under -1.
+func TestAtRejectsAPositionBelowTheEnd(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("At accepted the position -2")
+		}
+	}()
+	stream.At(-2)
+}

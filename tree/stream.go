@@ -10,16 +10,23 @@ type Stream struct {
 	Reset   bool     // drop every row of the stream before the inserts
 }
 
-// Insert is one row's insert, placed by the DOM id the row carries.
-type Insert struct{ ID string }
+// Insert is one row's insert, placed by the row's DOM id.
+type Insert struct {
+	ID         string
+	At         int  // 0 first, -1 last, n the position
+	Limit      int  // keep the first n rows, the last -n, or all for 0
+	UpdateOnly bool // patch an existing row, never add one
+}
 
 // NewStream returns a stream's operations under its ref.
 func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stream {
 	return &Stream{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
 }
 
-// NewInsert returns the insert of the row with the id.
-func NewInsert(id string) Insert { return Insert{ID: id} }
+// NewInsert returns the insert of the row with the id and its placement.
+func NewInsert(id string, at, limit int, updateOnly bool) Insert {
+	return Insert{ID: id, At: at, Limit: limit, UpdateOnly: updateOnly}
+}
 
 // Empty reports whether the stream has nothing for the client.
 func (s *Stream) Empty() bool {

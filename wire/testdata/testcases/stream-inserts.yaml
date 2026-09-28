@@ -1,0 +1,62 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    an append
+  at: |-
+    -1
+  limit: |-
+    0
+  updateOnly: |-
+    false
+  wire: |-
+    ["a",-1,null,null]
+- name: |-
+    at the top
+  at: |-
+    0
+  limit: |-
+    0
+  updateOnly: |-
+    false
+  wire: |-
+    ["a",0,null,null]
+- name: |-
+    at a position
+  at: |-
+    2
+  limit: |-
+    0
+  updateOnly: |-
+    false
+  wire: |-
+    ["a",2,null,null]
+- name: |-
+    the last five rows stay
+  at: |-
+    -1
+  limit: |-
+    -5
+  updateOnly: |-
+    false
+  wire: |-
+    ["a",-1,-5,null]
+- name: |-
+    the first three rows stay
+  at: |-
+    -1
+  limit: |-
+    3
+  updateOnly: |-
+    false
+  wire: |-
+    ["a",-1,3,null]
+- name: |-
+    an update alone
+  at: |-
+    -1
+  limit: |-
+    0
+  updateOnly: |-
+    true
+  wire: |-
+    ["a",-1,null,true]

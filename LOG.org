@@ -247,3 +247,4 @@
 * 2026-09-28
 - Append-only streams.
 - Delete and reset for streams.
+- Stream inserts take a position, a limit and an update-only flag.

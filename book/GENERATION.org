@@ -8161,9 +8161,10 @@ last five rows, =#add-first= puts a user named =zed= at the top, =#reload=
 replaces every row from the directory, and =p#count= shows the directory's
 size, which the state caches, since the template cannot count rows the
 server does not hold. The page lives at =/users/{dir}=: the directory
-outlives the page's process, under the path's name, so a reconnect finds the
-users the page added, and each spec picks a name of its own. The add first
-button comes with the next stage.
+outlives the page's process, under the path's name, so the added users
+survive a reconnect, and each spec picks a name of its own. =#add-first=
+binds =AddAt= with the name =zed= and the position 0, and the model test
+sends the same event with names and positions of its own.
 
 #+caption: e2e/support/users.go
 #+begin_src go :tangle e2e/support/users.go
@@ -8285,14 +8286,20 @@ func newUsers(dir *directory) *users {
 // userID returns a user's DOM id.
 func userID(u User) string { return "users-" + strconv.Itoa(u.ID) }
 
-// Add stores the form's name as a user and inserts its row.
+// Add stores the form's name as a user, keeping the last five rows.
 func (u *users) Add(lv live.Ctx) {
 	if u.NewUser.Name == "" {
 		return
 	}
-	u.Users.Insert(u.dir.add(u.NewUser.Name))
+	u.Users.Insert(u.dir.add(u.NewUser.Name), stream.Limit(-5))
 	u.Count = len(u.dir.users)
 	u.NewUser = newUserForm{}
+}
+
+// AddAt stores a user under the name and inserts its row at the position.
+func (u *users) AddAt(lv live.Ctx, name string, at int) {
+	u.Users.Insert(u.dir.add(name), stream.At(at))
+	u.Count = len(u.dir.users)
 }
 
 // Toggle flips a user between active and inactive and patches its row.
@@ -8303,7 +8310,7 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 	}
 	user.Active = !user.Active
 	u.dir.put(user)
-	u.Users.Insert(user)
+	u.Users.Insert(user, stream.UpdateOnly())
 }
 
 // Remove drops a user and its row.
@@ -8368,6 +8375,7 @@ templ usersPage(lv live.Ctx, u *users) {
 				}
 			</tbody>
 		</table>
+		<button id="add-first" phx-click={ u.AddAt("zed", 0) }>add first</button>
 		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }
@@ -8464,8 +8472,8 @@ test('users: add appends a row', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('4 users');
 });
 
-// An insert of an id the client holds patches that row where it is, and
-// the other rows keep their nodes.
+// An insert of a known id patches that row in place, and the other rows
+// keep their nodes.
 test('users: toggle patches a row in place', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
@@ -8488,8 +8496,8 @@ test('users: remove deletes a row', async ({ page }) => {
 });
 
 // A reset drops the client's rows and inserts the directory's. The client
-// restores the node of a row the same payload inserts again, so a row that
-// stays keeps its node.
+// restores a row's node when the same payload inserts the row again, so a
+// row that stays keeps its node.
 test('users: reload shows the directory\'s rows', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
@@ -8520,7 +8528,6 @@ test('users: a reconnect shows the same rows', async ({ page }) => {
 
 // The limit trims the client's rows from the front, while the server's count climbs.
 test('users: the client keeps the last five rows', async ({ page }) => {
-  waits(3);
   await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
@@ -8530,9 +8537,8 @@ test('users: the client keeps the last five rows', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('6 users');
 });
 
-// A reset inserts every row of the directory, the ones the limit trimmed too.
-test('users: reload brings back the rows the limit trimmed', async ({ page }) => {
-  waits(3);
+// A reset inserts every row of the directory, the trimmed ones too.
+test('users: reload brings back the trimmed rows', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
@@ -8545,7 +8551,6 @@ test('users: reload brings back the rows the limit trimmed', async ({ page }) =>
 
 // An insert at position zero puts the row first.
 test('users: add first prepends a row', async ({ page }) => {
-  waits(3);
   await page.goto(url());
   await syncLV(page);
   await page.click('#add-first');

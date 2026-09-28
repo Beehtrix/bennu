@@ -10,7 +10,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// Stream is a collection the client holds, and the operations pending for it.
+// Stream is a collection on the client, with the server's pending operations.
 type Stream[T any] struct {
 	name    string
 	domID   func(T) string
@@ -19,33 +19,70 @@ type Stream[T any] struct {
 	reset   bool
 }
 
-// entry is a pending insert: the row's DOM id and its item.
+// entry is a pending insert of an item under its DOM id.
 type entry[T any] struct {
 	id   string
 	item T
+	placement
 }
 
-func newEntry[T any](id string, item T) entry[T] { return entry[T]{id: id, item: item} }
+func newEntry[T any](id string, item T, p placement) entry[T] {
+	return entry[T]{id: id, item: item, placement: p}
+}
+
+// placement holds an insert's position, limit and update-only flag.
+type placement struct {
+	at         int
+	limit      int
+	updateOnly bool
+}
+
+// newPlacement returns an append without a limit, changed by the options.
+func newPlacement(opts []Option) placement {
+	p := placement{at: -1}
+	for _, opt := range opts {
+		opt(&p)
+	}
+	return p
+}
+
+// Option places an insert's row on the client.
+type Option func(*placement)
+
+// At puts the row first for 0, last for -1, or at the index.
+func At(i int) Option {
+	if i < -1 {
+		panic("stream: At wants -1, 0 or a position")
+	}
+	return func(p *placement) { p.at = i }
+}
+
+// Limit keeps the client's first n rows, or the last -n for a negative n.
+func Limit(n int) Option { return func(p *placement) { p.limit = n } }
+
+// UpdateOnly patches an existing row and never adds one.
+func UpdateOnly() Option { return func(p *placement) { p.updateOnly = true } }
 
 // New returns an empty stream under the name, its rows placed by domID.
 func New[T any](name string, domID func(T) string) *Stream[T] {
 	return &Stream[T]{name: name, domID: domID}
 }
 
-// Insert appends an item's row, or replaces the pending insert of its id.
-func (s *Stream[T]) Insert(item T) {
+// Insert places an item's row, or replaces the pending insert of its id.
+func (s *Stream[T]) Insert(item T, opts ...Option) {
 	id := s.domID(item)
 	if id == "" {
 		panic("stream: an item's DOM id is empty")
 	}
 	s.deletes = slices.DeleteFunc(s.deletes, func(d string) bool { return d == id })
+	e := newEntry(id, item, newPlacement(opts))
 	for i := range s.pending {
 		if s.pending[i].id == id {
-			s.pending[i] = newEntry(id, item)
+			s.pending[i] = e
 			return
 		}
 	}
-	s.pending = append(s.pending, newEntry(id, item))
+	s.pending = append(s.pending, e)
 }
 
 // Delete drops the item's row.
@@ -59,7 +96,7 @@ func (s *Stream[T]) DeleteID(id string) {
 	}
 }
 
-// Reset drops every row the client holds and inserts the items.
+// Reset drops every row on the client and inserts the items.
 func (s *Stream[T]) Reset(items ...T) {
 	s.pending, s.deletes, s.reset = nil, nil, true
 	for _, item := range items {
@@ -96,7 +133,7 @@ func (b *Batch[T]) Items() iter.Seq2[string, T] { return items(b.entries) }
 func (b *Batch[T]) Stream() *tree.Stream {
 	inserts := make([]tree.Insert, len(b.entries))
 	for i, e := range b.entries {
-		inserts[i] = tree.NewInsert(e.id)
+		inserts[i] = tree.NewInsert(e.id, e.at, e.limit, e.updateOnly)
 	}
 	return tree.NewStream(b.name, inserts, b.deletes, b.reset)
 }

@@ -20,8 +20,8 @@ definition links to its own entry.
   the client's DOM holds the rows, and the wire carries the operations under
   "stream".
 - <<term-row-templates>> row templates :: the "p" table of a payload, with
-  each [[term-statics][statics]] array of the rows once, which a nested tree's
-  "s" indexes. Phoenix calls them templates.
+  each [[term-statics][statics]] array of the rows once. A nested tree's "s"
+  holds an index into the table. Phoenix calls them templates.
 - <<term-dynamics>> dynamics :: the changing values between the
   [[term-statics][statics]], re-sent after every change.
 - <<term-stitching>> stitching :: concatenating [[term-statics][statics]] and

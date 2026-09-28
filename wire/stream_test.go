@@ -3,8 +3,11 @@
 package wire_test
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -13,7 +16,7 @@ import (
 func streamed(l *tree.List) *tree.List {
 	inserts := make([]tree.Insert, len(l.Keys))
 	for i, id := range l.Keys {
-		inserts[i] = tree.NewInsert(id)
+		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
 	l.Stream = tree.NewStream("users", inserts, nil, false)
 	return l
@@ -52,7 +55,7 @@ func TestStreamDiffSendsTheRowsWhole(t *testing.T) {
 // TestStreamWritesDeletesAndReset checks the deleted ids and the reset flag, with and without rows.
 func TestStreamWritesDeletesAndReset(t *testing.T) {
 	l := rows(t, `["<li>","</li>"]`, `[["users-1","a"]]`)
-	l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1")}, []string{"users-2"}, true)
+	l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1", -1, 0, false)}, []string{"users-2"}, true)
 	got, err := wire.Rendered(inList(l))
 	if err != nil {
 		t.Fatal(err)
@@ -70,5 +73,31 @@ func TestStreamWritesDeletesAndReset(t *testing.T) {
 	}
 	if want := `{"0":{"k":{"kc":0},"stream":["users",[],["users-1"]]}}`; string(got) != want {
 		t.Errorf("diff encoded %s, want %s", got, want)
+	}
+}
+
+// TestStreamInserts checks the array the wire writes for each insert.
+func TestStreamInserts(t *testing.T) {
+	type testCase struct{ Name, At, Limit, UpdateOnly, Wire string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/stream-inserts.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			at, err := strconv.Atoi(c.At)
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit, err := strconv.Atoi(c.Limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := rows(t, `["<li>","</li>"]`, `[["a","a"]]`)
+			l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("a", at, limit, c.UpdateOnly == "true")}, nil, false)
+			got, err := wire.Rendered(inList(l))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `"stream":["users",[` + c.Wire + `],[]]`; !strings.Contains(string(got), want) {
+				t.Errorf("Rendered gave %s, want it to hold %s", got, want)
+			}
+		})
 	}
 }

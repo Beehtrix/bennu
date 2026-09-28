@@ -686,16 +686,18 @@ func TestDiffCarriesANewRowsTemplate(t *testing.T) {
 A streamed list, see [[file:implementation/TREE.org::#tree-rows][Rows of a loop]],
 carries its operations beside the rows under "stream": the stream's ref, one
 insert per row as the row's DOM id with its position, limit and update-only
-flag, the deleted ids, and =true= as a fourth element for a reset. In this
-stage every insert appends, so it writes =-1= for the position and =null= for
-the other two. The client reads any fourth element as a reset, =null=
-included, so the array stops at the deletes when there is none. The rows
+flag, the deleted ids, and =true= as a fourth element for a reset. The
+position is =0= for the top, =-1= for the end, or the row's index,
+the limit is =null= for none, a count of rows to keep from the top, or a
+negative count to keep from the end, and the flag is =true= or =null=. The
+client reads any fourth element as a reset, =null= included, so the array
+stops at the deletes when there is none. The rows
 themselves go out as in any list, whole, since the client holds no copy to
 merge them into, and the row templates cover their statics. A render with
 deletes and no rows writes a list diff with no rows, the count zero and the
-operations. On a reset the client removes the stream's rows and restores the
-node of each row the same payload inserts again, so a row that stays keeps
-its DOM node.
+operations. On a reset the client removes the stream's rows, and when the
+same payload inserts a row again, the client restores that row's node, so a
+row that stays keeps its DOM node.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix writes the same array from its LiveStream, and
@@ -718,7 +720,11 @@ func (e *encoder) stream(s *tree.Stream) {
 		}
 		e.b.WriteByte('[')
 		e.raw(in.ID)
-		e.b.WriteString(`,-1,null,null]`)
+		e.b.WriteByte(',')
+		e.b.WriteString(strconv.Itoa(in.At))
+		e.b.WriteString(orNull(in.Limit != 0, strconv.Itoa(in.Limit)))
+		e.b.WriteString(orNull(in.UpdateOnly, "true"))
+		e.b.WriteByte(']')
 	}
 	e.b.WriteString(`],[`)
 	for i, id := range s.Deletes {
@@ -733,18 +739,32 @@ func (e *encoder) stream(s *tree.Stream) {
 	}
 	e.b.WriteByte(']')
 }
+
+// orNull returns a comma and the text, or null for an unset value.
+func orNull(set bool, text string) string {
+	if set {
+		return "," + text
+	}
+	return ",null"
+}
 #+end_src
 
 =TestRenderedStreamListsTheInserts= checks the join's form of a streamed list,
 =TestStreamDiffSendsTheRowsWhole= a diff with every row and the operations,
 then no diff for a render with nothing pending, and
-=TestStreamWritesDeletesAndReset= the deleted ids and the reset flag.
+=TestStreamWritesDeletesAndReset= the deleted ids and the reset flag. Each
+test case of =TestStreamInserts= gives an insert's position, limit and
+update-only flag, and the array the wire writes for it.
 
 #+name: source-wire-stream-go
 #+begin_src go :tangle no :exports none
 package wire
 
-import "github.com/bilus/live-templ/tree"
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/tree"
+)
 #+end_src
 
 #+name: source-wire-stream-test-go
@@ -752,8 +772,11 @@ import "github.com/bilus/live-templ/tree"
 package wire_test
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -762,10 +785,51 @@ import (
 func streamed(l *tree.List) *tree.List {
 	inserts := make([]tree.Insert, len(l.Keys))
 	for i, id := range l.Keys {
-		inserts[i] = tree.NewInsert(id)
+		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
 	l.Stream = tree.NewStream("users", inserts, nil, false)
 	return l
+}
+#+end_src
+
+#+name: stream-inserts-cases
+#+header: :tangle wire/testdata/testcases/stream-inserts.yaml
+#+caption: =TestStreamInserts=
+| name                      | at   | limit | updateOnly | wire                 |
+|---------------------------+------+-------+------------+----------------------|
+| an append                 | ~-1~ | ~0~   | ~false~    | ~["a",-1,null,null]~ |
+| at the top                | ~0~  | ~0~   | ~false~    | ~["a",0,null,null]~  |
+| at a position             | ~2~  | ~0~   | ~false~    | ~["a",2,null,null]~  |
+| the last five rows stay   | ~-1~ | ~-5~  | ~false~    | ~["a",-1,-5,null]~   |
+| the first three rows stay | ~-1~ | ~3~   | ~false~    | ~["a",-1,3,null]~    |
+| an update alone           | ~-1~ | ~0~   | ~true~     | ~["a",-1,null,true]~ |
+
+#+name: TestStreamInserts
+#+begin_src go :tangle no :exports none
+// TestStreamInserts checks the array the wire writes for each insert.
+func TestStreamInserts(t *testing.T) {
+	type testCase struct{ Name, At, Limit, UpdateOnly, Wire string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/stream-inserts.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			at, err := strconv.Atoi(c.At)
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit, err := strconv.Atoi(c.Limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := rows(t, `["<li>","</li>"]`, `[["a","a"]]`)
+			l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("a", at, limit, c.UpdateOnly == "true")}, nil, false)
+			got, err := wire.Rendered(inList(l))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `"stream":["users",[` + c.Wire + `],[]]`; !strings.Contains(string(got), want) {
+				t.Errorf("Rendered gave %s, want it to hold %s", got, want)
+			}
+		})
+	}
 }
 #+end_src
 
@@ -810,7 +874,7 @@ func TestStreamDiffSendsTheRowsWhole(t *testing.T) {
 // TestStreamWritesDeletesAndReset checks the deleted ids and the reset flag, with and without rows.
 func TestStreamWritesDeletesAndReset(t *testing.T) {
 	l := rows(t, `["<li>","</li>"]`, `[["users-1","a"]]`)
-	l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1")}, []string{"users-2"}, true)
+	l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1", -1, 0, false)}, []string{"users-2"}, true)
 	got, err := wire.Rendered(inList(l))
 	if err != nil {
 		t.Fatal(err)

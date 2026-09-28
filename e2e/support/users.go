@@ -118,14 +118,20 @@ func newUsers(dir *directory) *users {
 // userID returns a user's DOM id.
 func userID(u User) string { return "users-" + strconv.Itoa(u.ID) }
 
-// Add stores the form's name as a user and inserts its row.
+// Add stores the form's name as a user, keeping the last five rows.
 func (u *users) Add(lv live.Ctx) {
 	if u.NewUser.Name == "" {
 		return
 	}
-	u.Users.Insert(u.dir.add(u.NewUser.Name))
+	u.Users.Insert(u.dir.add(u.NewUser.Name), stream.Limit(-5))
 	u.Count = len(u.dir.users)
 	u.NewUser = newUserForm{}
+}
+
+// AddAt stores a user under the name and inserts its row at the position.
+func (u *users) AddAt(lv live.Ctx, name string, at int) {
+	u.Users.Insert(u.dir.add(name), stream.At(at))
+	u.Count = len(u.dir.users)
 }
 
 // Toggle flips a user between active and inactive and patches its row.
@@ -136,7 +142,7 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 	}
 	user.Active = !user.Active
 	u.dir.put(user)
-	u.Users.Insert(user)
+	u.Users.Insert(user, stream.UpdateOnly())
 }
 
 // Remove drops a user and its row.

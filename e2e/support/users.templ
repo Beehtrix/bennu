@@ -29,6 +29,7 @@ templ usersPage(lv live.Ctx, u *users) {
 				}
 			</tbody>
 		</table>
+		<button id="add-first" phx-click={ u.AddAt("zed", 0) }>add first</button>
 		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }

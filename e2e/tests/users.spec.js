@@ -46,8 +46,8 @@ test('users: add appends a row', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('4 users');
 });
 
-// An insert of an id the client holds patches that row where it is, and
-// the other rows keep their nodes.
+// An insert of a known id patches that row in place, and the other rows
+// keep their nodes.
 test('users: toggle patches a row in place', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
@@ -70,8 +70,8 @@ test('users: remove deletes a row', async ({ page }) => {
 });
 
 // A reset drops the client's rows and inserts the directory's. The client
-// restores the node of a row the same payload inserts again, so a row that
-// stays keeps its node.
+// restores a row's node when the same payload inserts the row again, so a
+// row that stays keeps its node.
 test('users: reload shows the directory\'s rows', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
@@ -102,7 +102,6 @@ test('users: a reconnect shows the same rows', async ({ page }) => {
 
 // The limit trims the client's rows from the front, while the server's count climbs.
 test('users: the client keeps the last five rows', async ({ page }) => {
-  waits(3);
   await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
@@ -112,9 +111,8 @@ test('users: the client keeps the last five rows', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('6 users');
 });
 
-// A reset inserts every row of the directory, the ones the limit trimmed too.
-test('users: reload brings back the rows the limit trimmed', async ({ page }) => {
-  waits(3);
+// A reset inserts every row of the directory, the trimmed ones too.
+test('users: reload brings back the trimmed rows', async ({ page }) => {
   await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
@@ -127,7 +125,6 @@ test('users: reload brings back the rows the limit trimmed', async ({ page }) =>
 
 // An insert at position zero puts the row first.
 test('users: add first prepends a row', async ({ page }) => {
-  waits(3);
   await page.goto(url());
   await syncLV(page);
   await page.click('#add-first');

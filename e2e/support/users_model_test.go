@@ -19,16 +19,33 @@ import (
 	"pgregory.net/rapid"
 )
 
-// oracle is what the user should see: the directory as the handlers build it.
+// oracle holds the directory and the page's expected rows.
 type oracle struct {
 	next int
 	dir  []User
+	rows []User
 }
 
-// remove drops the user with the id.
+// remove drops the user with the id, and its row.
 func (o *oracle) remove(id int) {
-	o.dir = slices.DeleteFunc(o.dir, func(u User) bool { return u.ID == id })
+	gone := func(u User) bool { return u.ID == id }
+	o.dir, o.rows = slices.DeleteFunc(o.dir, gone), slices.DeleteFunc(o.rows, gone)
 }
+
+// addAt stores a user and puts its row at the position.
+func (o *oracle) addAt(name string, at int) {
+	o.next++
+	u := User{ID: o.next, Name: name, Active: true}
+	o.dir = append(o.dir, u)
+	if at < 0 || at >= len(o.rows) {
+		o.rows = append(o.rows, u)
+		return
+	}
+	o.rows = slices.Insert(o.rows, at, u)
+}
+
+// showAll shows the whole directory, as a reload and a reconnect do.
+func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
 
 // count returns the directory's size as the page shows it.
 func (o *oracle) count() string { return strconv.Itoa(len(o.dir)) }
@@ -36,22 +53,26 @@ func (o *oracle) count() string { return strconv.Itoa(len(o.dir)) }
 func newOracle(names ...string) *oracle {
 	o := &oracle{}
 	for _, name := range names {
-		o.add(name)
+		o.addAt(name, -1)
 	}
 	return o
 }
 
-// add stores an active user under the next id.
+// add stores an active user, appends its row and keeps the last five rows.
 func (o *oracle) add(name string) {
-	o.next++
-	o.dir = append(o.dir, User{ID: o.next, Name: name, Active: true})
+	o.addAt(name, -1)
+	if len(o.rows) > 5 {
+		o.rows = o.rows[len(o.rows)-5:]
+	}
 }
 
-// toggle flips the user with the id.
+// toggle flips the user with the id, and its row when shown.
 func (o *oracle) toggle(id int) {
-	for i := range o.dir {
-		if o.dir[i].ID == id {
-			o.dir[i].Active = !o.dir[i].Active
+	for _, users := range [][]User{o.dir, o.rows} {
+		for i := range users {
+			if users[i].ID == id {
+				users[i].Active = !users[i].Active
+			}
 		}
 	}
 }
@@ -67,8 +88,8 @@ func (o *oracle) ids() []int {
 
 // view lists the rows as the page shows them, name and status.
 func (o *oracle) view() []string {
-	rows := make([]string, len(o.dir))
-	for i, u := range o.dir {
+	rows := make([]string, len(o.rows))
+	for i, u := range o.rows {
 		rows[i] = u.Name + " " + status(u)
 	}
 	return rows
@@ -82,7 +103,7 @@ type client struct {
 	rows      []clientRow
 }
 
-// clientRow is a row the client holds, by its DOM id.
+// clientRow is a row on the client, by its DOM id.
 type clientRow struct{ id, html string }
 
 func newClient() *client { return &client{} }
@@ -118,13 +139,32 @@ func (c *client) apply(t *testing.T, payload []byte, join bool) {
 	}
 	keyed := list["k"].(map[string]any)
 	for i, insert := range ops[1].([]any) {
-		id := insert.([]any)[0].(string)
-		row := c.stitchRow(keyed[strconv.Itoa(i)].(map[string]any))
-		if j := slices.IndexFunc(c.rows, func(r clientRow) bool { return r.id == id }); j >= 0 {
-			c.rows[j].html = row
-			continue
-		}
-		c.rows = append(c.rows, clientRow{id: id, html: row})
+		fields := insert.([]any)
+		id := fields[0].(string)
+		c.insert(clientRow{id: id, html: c.stitchRow(keyed[strconv.Itoa(i)].(map[string]any))}, fields)
+	}
+}
+
+// insert updates a row in place, or adds one at its position.
+func (c *client) insert(row clientRow, fields []any) {
+	if j := slices.IndexFunc(c.rows, func(r clientRow) bool { return r.id == row.id }); j >= 0 {
+		c.rows[j] = row
+		return
+	}
+	if fields[3] != nil {
+		return
+	}
+	if at := int(fields[1].(float64)); at < 0 || at >= len(c.rows) {
+		c.rows = append(c.rows, row)
+	} else {
+		c.rows = slices.Insert(c.rows, at, row)
+	}
+	limit, limited := fields[2].(float64)
+	switch keep := int(limit); {
+	case limited && keep < 0 && len(c.rows) > -keep:
+		c.rows = c.rows[len(c.rows)+keep:]
+	case limited && keep >= 0 && len(c.rows) > keep:
+		c.rows = c.rows[:keep]
 	}
 }
 
@@ -366,6 +406,12 @@ func TestUsersMatchTheModel(t *testing.T) {
 				o.add(name)
 				c.apply(t, d.submit("users:Add", "name="+name), false)
 			},
+			"addAt": func(rt *rapid.T) {
+				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
+				at := rapid.IntRange(-1, 7).Draw(rt, "at")
+				o.addAt(name, at)
+				c.apply(t, d.click("users:AddAt", map[string]string{"name": name, "at": strconv.Itoa(at)}), false)
+			},
 			"toggle": func(rt *rapid.T) {
 				if len(o.dir) == 0 {
 					rt.Skip("no user to toggle")
@@ -383,9 +429,11 @@ func TestUsersMatchTheModel(t *testing.T) {
 				c.apply(t, d.click("users:Remove", map[string]string{"id": strconv.Itoa(id)}), false)
 			},
 			"reload": func(rt *rapid.T) {
+				o.showAll()
 				c.apply(t, d.click("users:Reload", map[string]string{}), false)
 			},
 			"reconnect": func(rt *rapid.T) {
+				o.showAll()
 				c.apply(t, d.reconnect(), true)
 			},
 			"": func(rt *rapid.T) {

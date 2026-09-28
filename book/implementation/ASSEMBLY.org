@@ -247,6 +247,10 @@ package tree
 <<TestResetDropsEverythingPending>>
 
 <<TestConsumeClearsTheOperations>>
+
+<<TestInsertOptionsReachTheOperations>>
+
+<<TestAtRejectsAPositionBelowTheEnd>>
 #+end_src
 
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
@@ -299,6 +303,8 @@ package tree
 <<TestStreamDiffSendsTheRowsWhole>>
 
 <<TestStreamWritesDeletesAndReset>>
+
+<<TestStreamInserts>>
 #+end_src
 
 #+begin_src go :tangle wire/row_templates.go :noweb yes :exports none
