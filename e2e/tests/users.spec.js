@@ -198,6 +198,19 @@ test('users: an insert before a reset places its row', async ({ page }) => {
   expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
 });
 
+// The client adds no row for a position below -1, and still updates an
+// existing row.
+test('users: a position below -1 adds no row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  await run(page, 'i1@-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 't2 i2@-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await expect(row(page, 'grace').locator('.status')).toHaveText('inactive');
+});
+
 // The first insert of an id decides update-only, also when a reset follows.
 test('users: an update-only insert before a reset hides a missing row', async ({ page }) => {
   await page.goto(url());

@@ -645,8 +645,7 @@ under the stream's ref. An insert gives a row's DOM id, which is also the
 row's key, the row's position, the limit on the client's rows, and whether
 the insert only updates an existing row. The list holds every insert of the
 render, the latest first, so an id may have several. The client adds no row
-for a position below =-1=, so =NewInsert= writes such a position as =-1=,
-the end. The deletes are the DOM ids
+for a position below =-1=. The deletes are the DOM ids
 of the rows to drop, and a reset drops every row of the stream before the
 inserts. Such a list is never diffed, since the client has no copy of the
 rows to merge into: =streamDiff= sends
@@ -679,7 +678,7 @@ func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stre
 
 // NewInsert returns the insert of the row with the id and its placement.
 func NewInsert(id string, at, limit int, updateOnly bool) Insert {
-	return Insert{ID: id, At: max(at, -1), Limit: limit, UpdateOnly: updateOnly}
+	return Insert{ID: id, At: at, Limit: limit, UpdateOnly: updateOnly}
 }
 
 // Empty reports whether the stream has nothing for the client.

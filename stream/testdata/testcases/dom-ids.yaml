@@ -23,7 +23,7 @@
   key: |-
     a b
   id: |-
-    users-a%20b
+    users-a b
 - name: |-
     a quote
   stream: |-
@@ -31,7 +31,7 @@
   key: |-
     a"b
   id: |-
-    users-a%22b
+    users-a"b
 - name: |-
     a slash
   stream: |-
@@ -39,7 +39,7 @@
   key: |-
     a/b
   id: |-
-    users-a%2Fb
+    users-a/b
 - name: |-
     a name with a space
   stream: |-
@@ -47,4 +47,4 @@
   key: |-
     1
   id: |-
-    my%20users-1
+    my users-1

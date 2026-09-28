@@ -46,7 +46,7 @@ type call struct {
 }
 
 func newCall(u User, at, limit int, updateOnly bool) call {
-	return call{user: u, at: max(at, -1), limit: limit, updateOnly: updateOnly}
+	return call{user: u, at: at, limit: limit, updateOnly: updateOnly}
 }
 
 // render applies a render's stream calls to the rows, by the client's rules.
@@ -75,7 +75,7 @@ func (o *oracle) place(u User, c call, removed bool) {
 		o.rows[j] = u
 		return
 	}
-	if c.updateOnly && !removed {
+	if c.updateOnly && !removed || c.at < -1 {
 		return
 	}
 	at := c.at

@@ -21,10 +21,10 @@ name and an active flag. It applies the calls of one render by the client's
 rules. A reset removes every row, and a delete removes its row. Then every
 inserted id gets one row with the item of its latest insert, and these rows
 follow the order of the latest inserts. A known id keeps its place. A new id
-goes to the position of its first insert in the render, at the end for a
-negative position or one past the rows. An update-only insert adds a row
-only for an id removed by the same render. The limit of that first insert
-then trims the rows.
+goes to the position of its first insert in the render, at the end for the
+position =-1= or one past the rows, and a position below =-1= adds no row.
+An update-only insert adds a row only for an id removed by the same render.
+The limit of that first insert then trims the rows.
 
 Every action of the test is a list of such calls. Add is an insert with a
 limit of the last five rows, toggle an update-only insert, remove a delete,
@@ -33,11 +33,9 @@ any list of them. A reconnect shows the directory again. The oracle is the
 specification of streams in a few lines, written before the code.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix's client applies these rules to the payload
-of a Phoenix server, and livetempl sends the same payload for the same
-calls. One rule differs: Phoenix sends a position below =-1= as written, and
-the client adds no row for it. livetempl writes =-1=, so the oracle puts the
-row at the end.
+*Phoenix vs livetempl:* These are the rules of Phoenix's client, read from
+its source. For the same calls livetempl's payload lists the same operations
+as a Phoenix server's payload, so the page ends in the same state.
 #+end_aside
 
 ** The socket as the boundary
@@ -53,9 +51,8 @@ position below =-1=. After each action the client model's rows must equal
 the oracle's.
 
 The client model is our reading of the client, so the browser specs of
-[[file:GENERATION.org::#streams][Streams]] check its rules. The server never
-sends a position below =-1=, so no spec covers that rule. The model test
-covers the other sequences. The alternative was a browser under rapid, with
+[[file:GENERATION.org::#streams][Streams]] check its rules, and the model
+test covers the other sequences. The alternative was a browser under rapid, with
 the real client and the real DOM. A step there takes a tenth of a second,
 and the search for a shorter failing sequence replays whole sequences, so
 such a test would be a small nightly run. Over the socket, a unit test runs
@@ -68,10 +65,7 @@ has the operations of its own render alone, so consuming the stream leaves
 it empty. A
 reconnect changes no visible row and duplicates none. The dead render of the
 mount lists the same rows as the join's inserts. The count on the page
-equals the directory's size, while the page may show fewer rows. A position
-below =-1= never reaches the wire: the client model drops such a row, the
-oracle keeps it, and the comparison of the two views would report the
-difference.
+equals the directory's size, while the page may show fewer rows.
 
 The test grew with the stages of the streams plan in todo.org. The socket
 driver, the oracle and the client model with inserts came first. The second
@@ -153,7 +147,7 @@ type call struct {
 }
 
 func newCall(u User, at, limit int, updateOnly bool) call {
-	return call{user: u, at: max(at, -1), limit: limit, updateOnly: updateOnly}
+	return call{user: u, at: at, limit: limit, updateOnly: updateOnly}
 }
 
 // render applies a render's stream calls to the rows, by the client's rules.
@@ -182,7 +176,7 @@ func (o *oracle) place(u User, c call, removed bool) {
 		o.rows[j] = u
 		return
 	}
-	if c.updateOnly && !removed {
+	if c.updateOnly && !removed || c.at < -1 {
 		return
 	}
 	at := c.at

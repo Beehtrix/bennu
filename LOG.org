@@ -252,3 +252,5 @@
 - Decided that behaviour mimics Phoenix, as far as the client is concerned.
 - Streams follow Phoenix for several operations on one row in one render.
 - Model test runs scripts of stream operations over in-memory connections.
+- A stream position below -1 reaches the client as written (with a warning).
+- Stream DOM ids are the name and the key as written.

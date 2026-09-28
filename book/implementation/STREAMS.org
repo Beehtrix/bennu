@@ -18,22 +18,21 @@ the rows. livetempl's stream does the same with its pending operations.
 =New= takes the stream's name and a function returning an item's key. The
 stream builds each row's DOM id from the two, =users-1= for the stream
 =users= and the key =1=, and the client places the row by that id. The
-stream escapes the name and the key like a segment of a URL's path, since
-the client writes ids and refs into CSS selectors, and a quote would break
-such a selector. Every key gives a valid id, the empty key included:
-=users-=.
+stream writes the key with =fmt.Sprint= and changes nothing in it, so every
+key gives an id, the empty key included: =users-=.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix builds a row's DOM id from the stream's name
 and the item's =id= by default, =songs-1=, and =stream_configure= replaces
 the default with a function returning the whole DOM id. livetempl always
-builds the id from the name and the key, and escapes both.
+builds the id from the name and the key.
 #+end_aside
 
 =Insert= records the insert of an item's row, and its options place the
-row. =At= gives the row's index, =0= for the top, and a negative index means
-the end, which is the default. The client reads an index past the end as the
-end too. =Limit= keeps the first rows on the client, or the last for a
+row. =At= gives the row's index, =0= for the top and =-1= for the end,
+which is the default. The client reads an index past the end as the end
+too. It adds no row for an index below =-1=, so =At= logs a warning for such
+an index. =Limit= keeps the first rows on the client, or the last for a
 negative count, and the client trims the others once the row is in place.
 =UpdateOnly= patches an existing row and never adds one. The client applies
 the position and the limit to a new row and leaves an existing row in its
@@ -41,14 +40,8 @@ place, so an insert of a known id is an update in place. =Delete= records
 the delete of an item's row, and =DeleteKey= of a key's row. =Reset= marks
 the stream for a reset and inserts the given items, so mount calls it with
 the loaded rows, and a join or a reconnect, which reruns mount, replaces the
-dead render's rows. Every index, count and key has a meaning, so these calls
-have no error result and no panic.
-
-#+begin_aside
-*Phoenix vs livetempl:* Phoenix sends a position below =-1= as written, and
-the client adds no row for such a position. livetempl writes every negative
-position as =-1=, the end.
-#+end_aside
+dead render's rows. These calls have no error result and no panic: the
+stream records every index, count and key as given.
 
 =Items= yields the rows of the pending inserts, the DOM id first, without
 consuming them, so the dead render lists the initial rows as stock templ
@@ -91,7 +84,7 @@ package stream
 import (
 	"fmt"
 	"iter"
-	"net/url"
+	"log/slog"
 	"slices"
 
 	"github.com/bilus/live-templ/tree"
@@ -140,8 +133,13 @@ func newPlacement(opts []Option) placement {
 // Option places an insert's row on the client.
 type Option func(*placement)
 
-// At puts the row at the index, or last for a negative index.
-func At(i int) Option { return func(p *placement) { p.at = max(i, -1) } }
+// At puts the row at the index, or last for -1.
+func At(i int) Option {
+	if i < -1 {
+		slog.Warn("stream: the client adds no row for a position below -1", "at", i)
+	}
+	return func(p *placement) { p.at = i }
+}
 
 // Limit keeps the client's first n rows, or the last -n when negative.
 func Limit(n int) Option { return func(p *placement) { p.limit = n } }
@@ -151,12 +149,12 @@ func UpdateOnly() Option { return func(p *placement) { p.updateOnly = true } }
 
 // New returns an empty stream under the name, with a DOM id per key.
 func New[T any](name string, key func(T) any) *Stream[T] {
-	return &Stream[T]{name: url.PathEscape(name), key: key}
+	return &Stream[T]{name: name, key: key}
 }
 
-// id returns a key's DOM id, the name and the escaped key.
+// id returns a key's DOM id, the name and the key.
 func (s *Stream[T]) id(key any) string {
-	return s.name + "-" + url.PathEscape(fmt.Sprint(key))
+	return s.name + "-" + fmt.Sprint(key)
 }
 
 // Insert records the insert of an item's row.
@@ -246,14 +244,16 @@ batch, and =TestResetKeepsThePendingOperations= finds the operations from
 before a reset. =TestConsumeClearsTheOperations= checks that a second batch
 is empty. =TestInsertOptionsReachTheOperations= reads an insert's placement
 off the batch, with and without options, and
-=TestAtReadsANegativeIndexAsTheEnd= finds the position =-1= for the index
-=-5=.
+=TestAtKeepsAPositionBelowTheEnd= finds the position =-5= in the batch and
+a warning in the log.
 
 #+name: source-stream-stream-test-go
 #+begin_src go :tangle no :exports none
 package stream_test
 
 import (
+	"bytes"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -356,14 +356,14 @@ func TestBatchStreamKeepsEveryInsertOfAnID(t *testing.T) {
 #+name: dom-ids-cases
 #+header: :tangle stream/testdata/testcases/dom-ids.yaml
 #+caption: =TestDOMIDs=
-| name                | stream     | key   | id             |
-|---------------------+------------+-------+----------------|
-| a number            | ~users~    | ~1~   | ~users-1~      |
-| a word              | ~users~    | ~ada~ | ~users-ada~    |
-| a space             | ~users~    | ~a b~ | ~users-a%20b~  |
-| a quote             | ~users~    | ~a"b~ | ~users-a%22b~  |
-| a slash             | ~users~    | ~a/b~ | ~users-a%2Fb~  |
-| a name with a space | ~my users~ | ~1~   | ~my%20users-1~ |
+| name                | stream     | key   | id           |
+|---------------------+------------+-------+--------------|
+| a number            | ~users~    | ~1~   | ~users-1~    |
+| a word              | ~users~    | ~ada~ | ~users-ada~  |
+| a space             | ~users~    | ~a b~ | ~users-a b~  |
+| a quote             | ~users~    | ~a"b~ | ~users-a"b~  |
+| a slash             | ~users~    | ~a/b~ | ~users-a/b~  |
+| a name with a space | ~my users~ | ~1~   | ~my users-1~ |
 
 #+name: TestDOMIDs
 #+begin_src go :tangle no :exports none
@@ -469,14 +469,21 @@ func TestInsertOptionsReachTheOperations(t *testing.T) {
 }
 #+end_src
 
-#+name: TestAtReadsANegativeIndexAsTheEnd
+#+name: TestAtKeepsAPositionBelowTheEnd
 #+begin_src go :tangle no :exports none
-// TestAtReadsANegativeIndexAsTheEnd finds the position -1 for the index -5.
-func TestAtReadsANegativeIndexAsTheEnd(t *testing.T) {
+// TestAtKeepsAPositionBelowTheEnd finds the position -5 in the batch, and a warning in the log.
+func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
 	s := names()
 	s.Insert("ada", stream.At(-5))
-	if at := s.Consume().Stream().Inserts[0].At; at != -1 {
-		t.Fatalf("the insert's position is %d, want -1", at)
+	if at := s.Consume().Stream().Inserts[0].At; at != -5 {
+		t.Errorf("the insert's position is %d, want -5", at)
+	}
+	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "at=-5") {
+		t.Errorf("the log has %q, want a warning with the position -5", log.String())
 	}
 }
 #+end_src

@@ -8185,8 +8185,9 @@ outlives the page's process, under the path's name, so the added users
 survive a reconnect, and each spec picks a name of its own. =#add-first=
 binds =AddAt= with the name =zed= and the position 0, and the model test
 sends the same event with names and positions of its own, negative ones
-included. =AddAt= passes the client's position to =stream.At= unchecked,
-since every position has a meaning.
+included. =AddAt= passes the client's position to =stream.At= unchecked:
+the stream records any position, and the client adds no row for one below
+=-1=.
 
 =form#run= with =input[name=ops]= applies a script of operations to the
 stream in one render, so a spec can make several calls on one id between two
@@ -8703,6 +8704,19 @@ test('users: an insert before a reset places its row', async ({ page }) => {
   await syncLV(page);
   await run(page, 'i2@0 r');
   expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+});
+
+// The client adds no row for a position below -1, and still updates an
+// existing row.
+test('users: a position below -1 adds no row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  await run(page, 'i1@-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 't2 i2@-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await expect(row(page, 'grace').locator('.status')).toHaveText('inactive');
 });
 
 // The first insert of an id decides update-only, also when a reset follows.

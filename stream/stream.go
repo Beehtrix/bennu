@@ -6,7 +6,7 @@ package stream
 import (
 	"fmt"
 	"iter"
-	"net/url"
+	"log/slog"
 	"slices"
 
 	"github.com/bilus/live-templ/tree"
@@ -51,8 +51,13 @@ func newPlacement(opts []Option) placement {
 // Option places an insert's row on the client.
 type Option func(*placement)
 
-// At puts the row at the index, or last for a negative index.
-func At(i int) Option { return func(p *placement) { p.at = max(i, -1) } }
+// At puts the row at the index, or last for -1.
+func At(i int) Option {
+	if i < -1 {
+		slog.Warn("stream: the client adds no row for a position below -1", "at", i)
+	}
+	return func(p *placement) { p.at = i }
+}
 
 // Limit keeps the client's first n rows, or the last -n when negative.
 func Limit(n int) Option { return func(p *placement) { p.limit = n } }
@@ -62,12 +67,12 @@ func UpdateOnly() Option { return func(p *placement) { p.updateOnly = true } }
 
 // New returns an empty stream under the name, with a DOM id per key.
 func New[T any](name string, key func(T) any) *Stream[T] {
-	return &Stream[T]{name: url.PathEscape(name), key: key}
+	return &Stream[T]{name: name, key: key}
 }
 
-// id returns a key's DOM id, the name and the escaped key.
+// id returns a key's DOM id, the name and the key.
 func (s *Stream[T]) id(key any) string {
-	return s.name + "-" + url.PathEscape(fmt.Sprint(key))
+	return s.name + "-" + fmt.Sprint(key)
 }
 
 // Insert records the insert of an item's row.

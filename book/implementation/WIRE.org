@@ -692,9 +692,9 @@ carries its operations beside the rows under "stream": the stream's ref, the
 inserts, each a row's DOM id with its position, limit and update-only flag,
 the deleted ids, and =true= as a fourth element for a reset. The client
 keeps the last insert of the array for an id. The
-position is =0= for the top, =-1= for the end, or the row's index,
-the limit is =null= for none, a count of rows to keep from the top, or a
-negative count to keep from the end, and the flag is =true= or =null=. The
+position is =0= for the top, =-1= for the end, or the row's index, and the
+client adds no row for a position below =-1=. The limit is =null= for none, a count of rows to keep from the top, or a
+negative count to keep from the end. The flag is =true= or =null=. The
 client reads any fourth element as a reset, =null= included, so the array
 stops at the deletes when there is none. The rows
 themselves go out as in any list, whole, since the client holds no copy to

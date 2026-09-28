@@ -3,6 +3,8 @@
 package stream_test
 
 import (
+	"bytes"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -183,11 +185,18 @@ func TestInsertOptionsReachTheOperations(t *testing.T) {
 	}
 }
 
-// TestAtReadsANegativeIndexAsTheEnd finds the position -1 for the index -5.
-func TestAtReadsANegativeIndexAsTheEnd(t *testing.T) {
+// TestAtKeepsAPositionBelowTheEnd finds the position -5 in the batch, and a warning in the log.
+func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
 	s := names()
 	s.Insert("ada", stream.At(-5))
-	if at := s.Consume().Stream().Inserts[0].At; at != -1 {
-		t.Fatalf("the insert's position is %d, want -1", at)
+	if at := s.Consume().Stream().Inserts[0].At; at != -5 {
+		t.Errorf("the insert's position is %d, want -5", at)
+	}
+	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "at=-5") {
+		t.Errorf("the log has %q, want a warning with the position -5", log.String())
 	}
 }

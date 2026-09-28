@@ -254,7 +254,7 @@ package tree
 
 <<TestInsertOptionsReachTheOperations>>
 
-<<TestAtReadsANegativeIndexAsTheEnd>>
+<<TestAtKeepsAPositionBelowTheEnd>>
 #+end_src
 
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
