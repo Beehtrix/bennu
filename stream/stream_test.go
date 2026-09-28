@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/live-templ/tree"
 )
 
 // names returns a stream of names, each its own DOM id, all inserted.
@@ -78,4 +79,61 @@ func TestInsertRejectsAnEmptyID(t *testing.T) {
 		}
 	}()
 	names("")
+}
+
+// TestDeleteDropsThePendingInsert deletes an inserted name and finds the delete alone.
+func TestDeleteDropsThePendingInsert(t *testing.T) {
+	s := names("ada", "grace")
+	s.Delete("ada")
+	ops := s.Consume().Stream()
+	if got := ids(items(ops)); got != "grace" || !slices.Equal(ops.Deletes, []string{"ada"}) || ops.Reset {
+		t.Fatalf("the batch inserts %s and deletes %v, want grace and ada", got, ops.Deletes)
+	}
+}
+
+// items yields the inserts of a stream's operations as a sequence.
+func items(ops *tree.Stream) func(func(string, string) bool) {
+	return func(yield func(string, string) bool) {
+		for _, in := range ops.Inserts {
+			if !yield(in.ID, in.ID) {
+				return
+			}
+		}
+	}
+}
+
+// TestInsertDropsThePendingDelete inserts a deleted name and finds the insert alone.
+func TestInsertDropsThePendingDelete(t *testing.T) {
+	s := names()
+	s.DeleteID("ada")
+	s.Insert("ada")
+	ops := s.Consume().Stream()
+	if got := ids(items(ops)); got != "ada" || len(ops.Deletes) != 0 {
+		t.Fatalf("the batch inserts %s and deletes %v, want ada and nothing", got, ops.Deletes)
+	}
+}
+
+// TestResetDropsEverythingPending resets over an insert and a delete and finds the reset's items alone.
+func TestResetDropsEverythingPending(t *testing.T) {
+	s := names("ada")
+	s.DeleteID("grace")
+	s.Reset("linus", "ada")
+	if got := ids(s.Items()); got != "linus, ada" {
+		t.Fatalf("Items yields %s, want linus, ada", got)
+	}
+	ops := s.Consume().Stream()
+	if !ops.Reset || len(ops.Deletes) != 0 || len(ops.Inserts) != 2 {
+		t.Fatalf("the batch is %+v, want a reset with two inserts and no delete", ops)
+	}
+}
+
+// TestConsumeClearsTheOperations finds a second batch empty after a reset and a delete.
+func TestConsumeClearsTheOperations(t *testing.T) {
+	s := names()
+	s.Reset("ada")
+	s.DeleteID("grace")
+	s.Consume()
+	if ops := s.Consume().Stream(); !ops.Empty() {
+		t.Fatalf("the second batch is %+v, want nothing", ops)
+	}
 }

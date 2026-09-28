@@ -8,23 +8,33 @@ renders and diffs them. A stream is a collection the server does not hold:
 the page state keeps the operations pending since the last render, and the
 client's DOM is the copy of record, as in Phoenix, where streams replaced
 temporary assigns for large and append-only lists. The =stream= package is
-the type a page state holds for such a collection. In this stage a stream
-inserts, and inserts alone. Deletes, a reset and the placement options follow
-in the stages of todo.org.
+the type a page state holds for such a collection. The placement options,
+where a row goes and how many the client keeps, follow in the next stage of
+todo.org.
 
 =New= names the stream and takes the function giving each item its DOM id,
 =users-1=, which the client places the row by. =Insert= appends an item's
 row, and replaces the pending insert of an id it holds already, as Phoenix
-keeps the latest insert per id. =Items= yields the pending inserts, the DOM
-id first, without consuming them, so the dead render lists the initial rows
-as stock templ code. =Consume= drains the pending inserts into a =Batch= for
-one render: the tree render ranges over the batch's =Items= and hands the
-batch's =Stream=, the operations, to the list. Consuming inside the one
-render that reads the stream is Phoenix's after-render prune with the hook
-removed. The dead render never consumes, so a page renders the dead face
-first and the tree second, as the interpreter does. An empty DOM id is a
-programming error, and =Insert= panics on it, since a row without an id
-cannot be placed.
+keeps the latest insert per id. =Delete= and =DeleteID= drop a row by its id.
+=Reset= drops every row the client holds and inserts the items given, so
+mount calls it with the rows loaded, and a join or a reconnect, which reruns
+mount, replaces the dead render's rows. =Items= yields the pending inserts,
+the DOM id first, without consuming them, so the dead render lists the
+initial rows as stock templ code. =Consume= drains the pending operations
+into a =Batch= for one render: the tree render ranges over the batch's
+=Items= and hands the batch's =Stream=, the operations, to the list.
+Consuming inside the one render that reads the stream is Phoenix's
+after-render prune with the hook removed. The dead render never consumes, so
+a page renders the dead face first and the tree second, as the interpreter
+does. An empty DOM id is a programming error, and =Insert= panics on it,
+since a row without an id cannot be placed.
+
+Within one render the operations on one id settle in order: a delete after
+an insert drops the insert, an insert after a delete drops the delete, and a
+reset drops every earlier insert and delete. The wire never carries two
+operations for one id, so the client's outcome is the last operation's, the
+same as the oracle's in
+[[file:MODEL.org::#model-tests][Model-based tests]].
 
 #+name: source-stream-stream-go
 #+begin_src go :tangle no :exports none
@@ -33,6 +43,7 @@ package stream
 
 import (
 	"iter"
+	"slices"
 
 	"github.com/bilus/live-templ/tree"
 )
@@ -41,11 +52,13 @@ import (
 #+name: stream-stream
 #+caption: stream/stream.go
 #+begin_src go :tangle no
-// Stream is a collection the client holds, and the inserts pending for it.
+// Stream is a collection the client holds, and the operations pending for it.
 type Stream[T any] struct {
 	name    string
 	domID   func(T) string
 	pending []entry[T]
+	deletes []string
+	reset   bool
 }
 
 // entry is a pending insert: the row's DOM id and its item.
@@ -67,6 +80,7 @@ func (s *Stream[T]) Insert(item T) {
 	if id == "" {
 		panic("stream: an item's DOM id is empty")
 	}
+	s.deletes = slices.DeleteFunc(s.deletes, func(d string) bool { return d == id })
 	for i := range s.pending {
 		if s.pending[i].id == id {
 			s.pending[i] = newEntry(id, item)
@@ -76,24 +90,45 @@ func (s *Stream[T]) Insert(item T) {
 	s.pending = append(s.pending, newEntry(id, item))
 }
 
+// Delete drops the item's row.
+func (s *Stream[T]) Delete(item T) { s.DeleteID(s.domID(item)) }
+
+// DeleteID drops the row with the DOM id, and a pending insert of it.
+func (s *Stream[T]) DeleteID(id string) {
+	s.pending = slices.DeleteFunc(s.pending, func(e entry[T]) bool { return e.id == id })
+	if !slices.Contains(s.deletes, id) {
+		s.deletes = append(s.deletes, id)
+	}
+}
+
+// Reset drops every row the client holds and inserts the items.
+func (s *Stream[T]) Reset(items ...T) {
+	s.pending, s.deletes, s.reset = nil, nil, true
+	for _, item := range items {
+		s.Insert(item)
+	}
+}
+
 // Items yields the pending inserts, the DOM id first, and consumes nothing.
 func (s *Stream[T]) Items() iter.Seq2[string, T] { return items(s.pending) }
 
-// Consume drains the pending inserts into a batch, for one render.
+// Consume drains the pending operations into a batch, for one render.
 func (s *Stream[T]) Consume() *Batch[T] {
-	b := newBatch(s.name, s.pending)
-	s.pending = nil
+	b := newBatch(s.name, s.pending, s.deletes, s.reset)
+	s.pending, s.deletes, s.reset = nil, nil, false
 	return b
 }
 
-// Batch is one render's inserts, as the tree render reads them.
+// Batch is one render's operations, as the tree render reads them.
 type Batch[T any] struct {
 	name    string
 	entries []entry[T]
+	deletes []string
+	reset   bool
 }
 
-func newBatch[T any](name string, entries []entry[T]) *Batch[T] {
-	return &Batch[T]{name: name, entries: entries}
+func newBatch[T any](name string, entries []entry[T], deletes []string, reset bool) *Batch[T] {
+	return &Batch[T]{name: name, entries: entries, deletes: deletes, reset: reset}
 }
 
 // Items yields the batch's inserts, the DOM id first.
@@ -105,7 +140,7 @@ func (b *Batch[T]) Stream() *tree.Stream {
 	for i, e := range b.entries {
 		inserts[i] = tree.NewInsert(e.id)
 	}
-	return tree.NewStream(b.name, inserts)
+	return tree.NewStream(b.name, inserts, b.deletes, b.reset)
 }
 
 // items yields entries as DOM id and item pairs.
@@ -126,7 +161,9 @@ The tests use a stream of names whose DOM id is the name itself.
 and finds one row at the first position. =TestConsumeDrains= consumes and
 finds the batch full and the stream empty. =TestBatchStreamNamesTheInserts=
 reads the operations off the batch. =TestInsertRejectsAnEmptyID= checks the
-panic.
+panic. =TestDeleteDropsThePendingInsert=, =TestInsertDropsThePendingDelete=
+and =TestResetDropsEverythingPending= check the order of operations on one
+id, and =TestConsumeClearsTheOperations= that a second batch is empty.
 
 #+name: source-stream-stream-test-go
 #+begin_src go :tangle no :exports none
@@ -138,6 +175,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/live-templ/tree"
 )
 
 // names returns a stream of names, each its own DOM id, all inserted.
@@ -223,5 +261,74 @@ func TestInsertRejectsAnEmptyID(t *testing.T) {
 		}
 	}()
 	names("")
+}
+#+end_src
+
+#+name: TestDeleteDropsThePendingInsert
+#+begin_src go :tangle no :exports none
+// TestDeleteDropsThePendingInsert deletes an inserted name and finds the delete alone.
+func TestDeleteDropsThePendingInsert(t *testing.T) {
+	s := names("ada", "grace")
+	s.Delete("ada")
+	ops := s.Consume().Stream()
+	if got := ids(items(ops)); got != "grace" || !slices.Equal(ops.Deletes, []string{"ada"}) || ops.Reset {
+		t.Fatalf("the batch inserts %s and deletes %v, want grace and ada", got, ops.Deletes)
+	}
+}
+
+// items yields the inserts of a stream's operations as a sequence.
+func items(ops *tree.Stream) func(func(string, string) bool) {
+	return func(yield func(string, string) bool) {
+		for _, in := range ops.Inserts {
+			if !yield(in.ID, in.ID) {
+				return
+			}
+		}
+	}
+}
+#+end_src
+
+#+name: TestInsertDropsThePendingDelete
+#+begin_src go :tangle no :exports none
+// TestInsertDropsThePendingDelete inserts a deleted name and finds the insert alone.
+func TestInsertDropsThePendingDelete(t *testing.T) {
+	s := names()
+	s.DeleteID("ada")
+	s.Insert("ada")
+	ops := s.Consume().Stream()
+	if got := ids(items(ops)); got != "ada" || len(ops.Deletes) != 0 {
+		t.Fatalf("the batch inserts %s and deletes %v, want ada and nothing", got, ops.Deletes)
+	}
+}
+#+end_src
+
+#+name: TestResetDropsEverythingPending
+#+begin_src go :tangle no :exports none
+// TestResetDropsEverythingPending resets over an insert and a delete and finds the reset's items alone.
+func TestResetDropsEverythingPending(t *testing.T) {
+	s := names("ada")
+	s.DeleteID("grace")
+	s.Reset("linus", "ada")
+	if got := ids(s.Items()); got != "linus, ada" {
+		t.Fatalf("Items yields %s, want linus, ada", got)
+	}
+	ops := s.Consume().Stream()
+	if !ops.Reset || len(ops.Deletes) != 0 || len(ops.Inserts) != 2 {
+		t.Fatalf("the batch is %+v, want a reset with two inserts and no delete", ops)
+	}
+}
+#+end_src
+
+#+name: TestConsumeClearsTheOperations
+#+begin_src go :tangle no :exports none
+// TestConsumeClearsTheOperations finds a second batch empty after a reset and a delete.
+func TestConsumeClearsTheOperations(t *testing.T) {
+	s := names()
+	s.Reset("ada")
+	s.DeleteID("grace")
+	s.Consume()
+	if ops := s.Consume().Stream(); !ops.Empty() {
+		t.Fatalf("the second batch is %+v, want nothing", ops)
+	}
 }
 #+end_src

@@ -14,7 +14,7 @@ import (
 var _ = livegen_users
 
 func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<main id=\"users-page\"><form id=\"add\" for=\"", "\" phx-submit=\"", "\"><input name=\"name\" placeholder=\"New user\" autocomplete=\"off\"> <button type=\"submit\">Add</button></form><p id=\"count\">", " users</p><table><tbody id=\"users\" phx-update=\"stream\">", "</tbody></table></main>"})
+	t_qd1 := tree.New([]string{"<main id=\"users-page\"><form id=\"add\" for=\"", "\" phx-submit=\"", "\"><input name=\"name\" placeholder=\"New user\" autocomplete=\"off\"> <button type=\"submit\">Add</button></form><p id=\"count\">", " users</p><table><tbody id=\"users\" phx-update=\"stream\">", "</tbody></table><button id=\"reload\" phx-click=\"", "\">reload</button></main>"})
 	t_qd1.Set(0, tree.Text(/*line e2e/support/users.templ:13:24*/live.For(lv, u.NewUser)/*line e2e/support/users_live.go:18:127*/))
 	t_qd1.Set(1, tree.Text(/*line e2e/support/users.templ:13:63*/live.On(lv, u.Add)/*line e2e/support/users_live.go:19:122*/))
 	t_qd1.Set(2, tree.Text(/*line e2e/support/users.templ:17:19*/strconv.Itoa(u.Count)/*line e2e/support/users_live.go:20:125*/))
@@ -24,18 +24,21 @@ func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
 	for/*line e2e/support/users.templ:20:9*/id, user := range batch_qd4.Items()/*line e2e/support/users_live.go:24:118*/{
 		row_qd2 := rows_qd3.Row()
 		/*line e2e/support/users.templ:21:15*/_key19_8 := id/*line e2e/support/users_live.go:26:95*/
-		root_qd5 := tree.NewRoot([]string{"<tr id=\"", "\"><td class=\"name\">", "</td><td class=\"status\">", "</td><td><button class=\"toggle\" phx-click=\"", "\" phx-value-id=\"", "\">toggle</button></td></tr>"})
+		root_qd5 := tree.NewRoot([]string{"<tr id=\"", "\"><td class=\"name\">", "</td><td class=\"status\">", "</td><td><button class=\"toggle\" phx-click=\"", "\" phx-value-id=\"", "\">toggle</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">remove</button></td></tr>"})
 		root_qd5.Set(0, tree.Text(/*line e2e/support/users.templ:21:15*/id/*line e2e/support/users_live.go:28:110*/))
 		root_qd5.Set(1, tree.Text(/*line e2e/support/users.templ:22:26*/user.Name/*line e2e/support/users_live.go:29:117*/))
 		root_qd5.Set(2, tree.Text(/*line e2e/support/users.templ:23:28*/status(user)/*line e2e/support/users_live.go:30:120*/))
-		root_qd5.Set(3, tree.Text(/*line e2e/support/users.templ:24:46*/live.On(lv, u.Toggle)/*line e2e/support/users_live.go:31:129*/))
-		root_qd5.Set(4, tree.Text(live.Arg[int](/*line e2e/support/users.templ:24:55*/user.ID/*line e2e/support/users_live.go:32:129*/)))
+		root_qd5.Set(3, tree.Text(/*line e2e/support/users.templ:25:43*/live.On(lv, u.Toggle)/*line e2e/support/users_live.go:31:129*/))
+		root_qd5.Set(4, tree.Text(live.Arg[int](/*line e2e/support/users.templ:25:52*/user.ID/*line e2e/support/users_live.go:32:129*/)))
+		root_qd5.Set(5, tree.Text(/*line e2e/support/users.templ:26:43*/live.On(lv, u.Remove)/*line e2e/support/users_live.go:33:129*/))
+		root_qd5.Set(6, tree.Text(live.Arg[int](/*line e2e/support/users.templ:26:52*/user.ID/*line e2e/support/users_live.go:34:129*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := rows_qd3.Add(_key19_8, row_qd2); err_qd6 != nil {
 			return nil, err_qd6
 		}
 	}
 	t_qd1.Set(3, rows_qd3)
+	t_qd1.Set(4, tree.Text(/*line e2e/support/users.templ:32:35*/live.On(lv, u.Reload)/*line e2e/support/users_live.go:41:125*/))
 	return t_qd1, nil
 }
 
@@ -53,6 +56,18 @@ func (u *users) DispatchTable() live.DispatchTable {
 			return form.Update(&u.NewUser, func() {
 				u.Add(lv)
 			})
+		},
+		"users:Reload": func(lv live.Ctx, _ live.Event) error {
+			u.Reload(lv)
+			return nil
+		},
+		"users:Remove": func(lv live.Ctx, e_qd1 live.Event) error {
+			id_qd2, err_qd3 := live.Param[int](e_qd1, "id")
+			if err_qd3 != nil {
+				return err_qd3
+			}
+			u.Remove(lv, id_qd2)
+			return nil
 		},
 		"users:Toggle": func(lv live.Ctx, e_qd1 live.Event) error {
 			id_qd2, err_qd3 := live.Param[int](e_qd1, "id")

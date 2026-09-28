@@ -9,6 +9,9 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 // names reads the rows' names in page order.
 const names = (page) => page.locator('#users .name').allTextContents();
 
+// url gives the spec a users page over a directory of its own.
+const url = () => '/users/' + Math.random().toString(36).slice(2);
+
 // row finds the tr of the user with the name.
 const row = (page, name) => page.locator('#users tr', { hasText: name });
 
@@ -21,14 +24,14 @@ const add = async (page, name) => {
 
 // The dead render lists the rows the mount inserted.
 test('users: the dead render lists the rows', async ({ page }) => {
-  const resp = await page.goto('/users');
+  const resp = await page.goto(url());
   expect(resp.status()).toBe(200);
   expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
 });
 
 // The join inserts the same rows by id, and the client marks them as the stream's.
 test('users: the join keeps the rows and marks them', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
   await expect(page.locator('#users tr[data-phx-stream]')).toHaveCount(3);
@@ -36,7 +39,7 @@ test('users: the join keeps the rows and marks them', async ({ page }) => {
 
 // An insert of a new id appends a row, and the cached count follows.
 test('users: add appends a row', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan']);
@@ -46,7 +49,7 @@ test('users: add appends a row', async ({ page }) => {
 // An insert of an id the client holds patches that row where it is, and
 // the other rows keep their nodes.
 test('users: toggle patches a row in place', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await markNode(row(page, 'ada'));
   await row(page, 'grace').locator('.toggle').click();
@@ -58,8 +61,7 @@ test('users: toggle patches a row in place', async ({ page }) => {
 
 // A delete removes the row by id.
 test('users: remove deletes a row', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await row(page, 'linus').locator('.remove').click();
   await syncLV(page);
@@ -67,11 +69,11 @@ test('users: remove deletes a row', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('2 users');
 });
 
-// A reset drops every row the client holds and inserts the directory's rows
-// afresh, so the nodes are new.
-test('users: reload replaces every row', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+// A reset drops the client's rows and inserts the directory's. The client
+// restores the node of a row the same payload inserts again, so a row that
+// stays keeps its node.
+test('users: reload shows the directory\'s rows', async ({ page }) => {
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   await row(page, 'ada').locator('.remove').click();
@@ -80,14 +82,14 @@ test('users: reload replaces every row', async ({ page }) => {
   await page.click('#reload');
   await syncLV(page);
   expect(await names(page)).toEqual(['grace', 'linus', 'dan']);
-  expect(await isMarked(row(page, 'grace'))).toBe(false);
+  await expect(page.locator('#users tr[data-phx-stream]')).toHaveCount(3);
+  expect(await isMarked(row(page, 'grace'))).toBe(true);
 });
 
 // A reconnect reruns the mount, whose reset replaces the rows with the
 // directory's, without a duplicate.
 test('users: a reconnect shows the same rows', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   await page.evaluate(() => {
@@ -101,7 +103,7 @@ test('users: a reconnect shows the same rows', async ({ page }) => {
 // The limit trims the client's rows from the front, while the server's count climbs.
 test('users: the client keeps the last five rows', async ({ page }) => {
   waits(3);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
     await add(page, name);
@@ -110,10 +112,23 @@ test('users: the client keeps the last five rows', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('6 users');
 });
 
+// A reset inserts every row of the directory, the ones the limit trimmed too.
+test('users: reload brings back the rows the limit trimmed', async ({ page }) => {
+  waits(3);
+  await page.goto(url());
+  await syncLV(page);
+  for (const name of ['dan', 'eve', 'fay']) {
+    await add(page, name);
+  }
+  await page.click('#reload');
+  await syncLV(page);
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan', 'eve', 'fay']);
+});
+
 // An insert at position zero puts the row first.
 test('users: add first prepends a row', async ({ page }) => {
   waits(3);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await page.click('#add-first');
   await syncLV(page);

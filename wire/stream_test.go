@@ -15,7 +15,7 @@ func streamed(l *tree.List) *tree.List {
 	for i, id := range l.Keys {
 		inserts[i] = tree.NewInsert(id)
 	}
-	l.Stream = tree.NewStream("users", inserts)
+	l.Stream = tree.NewStream("users", inserts, nil, false)
 	return l
 }
 
@@ -46,5 +46,29 @@ func TestStreamDiffSendsTheRowsWhole(t *testing.T) {
 	change, _ = tree.Compare(next, idle)
 	if got, err := wire.Diff(change); err != nil || string(got) != "{}" {
 		t.Errorf("an idle stream encoded %s, %v, want {}", got, err)
+	}
+}
+
+// TestStreamWritesDeletesAndReset checks the deleted ids and the reset flag, with and without rows.
+func TestStreamWritesDeletesAndReset(t *testing.T) {
+	l := rows(t, `["<li>","</li>"]`, `[["users-1","a"]]`)
+	l.Stream = tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1")}, []string{"users-2"}, true)
+	got, err := wire.Rendered(inList(l))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":"a"},"kc":1},"stream":["users",[["users-1",-1,null,null]],["users-2"],true]}}`
+	if string(got) != want {
+		t.Errorf("Rendered gave %s, want %s", got, want)
+	}
+	deleting := rows(t, `["<li>","</li>"]`, `[]`)
+	deleting.Stream = tree.NewStream("users", nil, []string{"users-1"}, false)
+	change, _ := tree.Compare(inList(l), inList(deleting))
+	got, err = wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":{"k":{"kc":0},"stream":["users",[],["users-1"]]}}`; string(got) != want {
+		t.Errorf("diff encoded %s, want %s", got, want)
 	}
 }

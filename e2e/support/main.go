@@ -23,7 +23,7 @@ func main() {
 	mux.Handle(app.Handler("/list-dup", listComponent, mountDupList))
 	mux.Handle(app.Handler("/rows", rowsComponent, mountRows))
 	mux.Handle(app.Handler("/grid", gridComponent, mountGrid))
-	mux.Handle(app.Handler("/users", usersComponent, mountUsers))
+	mux.Handle(app.Handler("/users/{dir}", usersComponent, mountUsers))
 	mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))
 	mux.Handle(app.Handler("/signup", signupComponent, mountSignup))
 	mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))

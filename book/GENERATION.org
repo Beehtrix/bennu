@@ -8160,8 +8160,10 @@ between =active= and =inactive=, and =button.remove=. =form#add= with
 last five rows, =#add-first= puts a user named =zed= at the top, =#reload=
 replaces every row from the directory, and =p#count= shows the directory's
 size, which the state caches, since the template cannot count rows the
-server does not hold. This stage builds the directory, the stream, the add
-form and the toggle. The other buttons come with their stages.
+server does not hold. The page lives at =/users/{dir}=: the directory
+outlives the page's process, under the path's name, so a reconnect finds the
+users the page added, and each spec picks a name of its own. The add first
+button comes with the next stage.
 
 #+caption: e2e/support/users.go
 #+begin_src go :tangle e2e/support/users.go
@@ -8169,7 +8171,9 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
@@ -8226,6 +8230,32 @@ func (d *directory) put(u User) {
 	}
 }
 
+// remove drops the user with the id.
+func (d *directory) remove(id int) {
+	d.users = slices.DeleteFunc(d.users, func(u User) bool { return u.ID == id })
+}
+
+// directories holds a directory per name of the page's path.
+type directories struct {
+	mu   sync.Mutex
+	byID map[string]*directory
+}
+
+func newDirectories() *directories { return &directories{byID: map[string]*directory{}} }
+
+// get returns the directory under the name, with the three users on first use.
+func (d *directories) get(name string) *directory {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.byID[name] == nil {
+		d.byID[name] = newDirectory("ada", "grace", "linus")
+	}
+	return d.byID[name]
+}
+
+// dirs is the users pages' directories.
+var dirs = newDirectories()
+
 // newUserForm is the add form, one input for the name.
 type newUserForm struct {
 	form.Form
@@ -8240,16 +8270,14 @@ type users struct {
 	Count   int
 }
 
-func mountUsers(live.Ctx) (*users, error) {
-	return newUsers(newDirectory("ada", "grace", "linus")), nil
+func mountUsers(lv live.Ctx) (*users, error) {
+	return newUsers(dirs.get(lv.PathValue("dir"))), nil
 }
 
-// newUsers returns the page state over a directory, with every user inserted.
+// newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
 	u := &users{dir: dir, Users: stream.New("users", userID)}
-	for _, user := range dir.users {
-		u.Users.Insert(user)
-	}
+	u.Users.Reset(dir.users...)
 	u.Count = len(dir.users)
 	return u
 }
@@ -8276,6 +8304,19 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 	user.Active = !user.Active
 	u.dir.put(user)
 	u.Users.Insert(user)
+}
+
+// Remove drops a user and its row.
+func (u *users) Remove(lv live.Ctx, id int) {
+	u.dir.remove(id)
+	u.Users.DeleteID("users-" + strconv.Itoa(id))
+	u.Count = len(u.dir.users)
+}
+
+// Reload replaces every row from the directory.
+func (u *users) Reload(lv live.Ctx) {
+	u.Users.Reset(u.dir.users...)
+	u.Count = len(u.dir.users)
 }
 
 // status names a user's state for the row.
@@ -8319,11 +8360,15 @@ templ usersPage(lv live.Ctx, u *users) {
 					<tr id={ id }>
 						<td class="name">{ user.Name }</td>
 						<td class="status">{ status(user) }</td>
-						<td><button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button></td>
+						<td>
+							<button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button>
+							<button class="remove" phx-click={ u.Remove(user.ID) }>remove</button>
+						</td>
 					</tr>
 				}
 			</tbody>
 		</table>
+		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }
 #+end_src
@@ -8382,6 +8427,9 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 // names reads the rows' names in page order.
 const names = (page) => page.locator('#users .name').allTextContents();
 
+// url gives the spec a users page over a directory of its own.
+const url = () => '/users/' + Math.random().toString(36).slice(2);
+
 // row finds the tr of the user with the name.
 const row = (page, name) => page.locator('#users tr', { hasText: name });
 
@@ -8394,14 +8442,14 @@ const add = async (page, name) => {
 
 // The dead render lists the rows the mount inserted.
 test('users: the dead render lists the rows', async ({ page }) => {
-  const resp = await page.goto('/users');
+  const resp = await page.goto(url());
   expect(resp.status()).toBe(200);
   expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
 });
 
 // The join inserts the same rows by id, and the client marks them as the stream's.
 test('users: the join keeps the rows and marks them', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
   await expect(page.locator('#users tr[data-phx-stream]')).toHaveCount(3);
@@ -8409,7 +8457,7 @@ test('users: the join keeps the rows and marks them', async ({ page }) => {
 
 // An insert of a new id appends a row, and the cached count follows.
 test('users: add appends a row', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan']);
@@ -8419,7 +8467,7 @@ test('users: add appends a row', async ({ page }) => {
 // An insert of an id the client holds patches that row where it is, and
 // the other rows keep their nodes.
 test('users: toggle patches a row in place', async ({ page }) => {
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await markNode(row(page, 'ada'));
   await row(page, 'grace').locator('.toggle').click();
@@ -8431,8 +8479,7 @@ test('users: toggle patches a row in place', async ({ page }) => {
 
 // A delete removes the row by id.
 test('users: remove deletes a row', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await row(page, 'linus').locator('.remove').click();
   await syncLV(page);
@@ -8440,11 +8487,11 @@ test('users: remove deletes a row', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('2 users');
 });
 
-// A reset drops every row the client holds and inserts the directory's rows
-// afresh, so the nodes are new.
-test('users: reload replaces every row', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+// A reset drops the client's rows and inserts the directory's. The client
+// restores the node of a row the same payload inserts again, so a row that
+// stays keeps its node.
+test('users: reload shows the directory\'s rows', async ({ page }) => {
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   await row(page, 'ada').locator('.remove').click();
@@ -8453,14 +8500,14 @@ test('users: reload replaces every row', async ({ page }) => {
   await page.click('#reload');
   await syncLV(page);
   expect(await names(page)).toEqual(['grace', 'linus', 'dan']);
-  expect(await isMarked(row(page, 'grace'))).toBe(false);
+  await expect(page.locator('#users tr[data-phx-stream]')).toHaveCount(3);
+  expect(await isMarked(row(page, 'grace'))).toBe(true);
 });
 
 // A reconnect reruns the mount, whose reset replaces the rows with the
 // directory's, without a duplicate.
 test('users: a reconnect shows the same rows', async ({ page }) => {
-  waits(2);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await add(page, 'dan');
   await page.evaluate(() => {
@@ -8474,7 +8521,7 @@ test('users: a reconnect shows the same rows', async ({ page }) => {
 // The limit trims the client's rows from the front, while the server's count climbs.
 test('users: the client keeps the last five rows', async ({ page }) => {
   waits(3);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   for (const name of ['dan', 'eve', 'fay']) {
     await add(page, name);
@@ -8483,10 +8530,23 @@ test('users: the client keeps the last five rows', async ({ page }) => {
   await expect(page.locator('#count')).toHaveText('6 users');
 });
 
+// A reset inserts every row of the directory, the ones the limit trimmed too.
+test('users: reload brings back the rows the limit trimmed', async ({ page }) => {
+  waits(3);
+  await page.goto(url());
+  await syncLV(page);
+  for (const name of ['dan', 'eve', 'fay']) {
+    await add(page, name);
+  }
+  await page.click('#reload');
+  await syncLV(page);
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan', 'eve', 'fay']);
+});
+
 // An insert at position zero puts the row first.
 test('users: add first prepends a row', async ({ page }) => {
   waits(3);
-  await page.goto('/users');
+  await page.goto(url());
   await syncLV(page);
   await page.click('#add-first');
   await syncLV(page);

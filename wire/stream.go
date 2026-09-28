@@ -17,5 +17,16 @@ func (e *encoder) stream(s *tree.Stream) {
 		e.raw(in.ID)
 		e.b.WriteString(`,-1,null,null]`)
 	}
-	e.b.WriteString(`],[]]`)
+	e.b.WriteString(`],[`)
+	for i, id := range s.Deletes {
+		if i > 0 {
+			e.b.WriteByte(',')
+		}
+		e.raw(id)
+	}
+	e.b.WriteByte(']')
+	if s.Reset {
+		e.b.WriteString(`,true`)
+	}
+	e.b.WriteByte(']')
 }

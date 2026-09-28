@@ -21,10 +21,14 @@ templ usersPage(lv live.Ctx, u *users) {
 					<tr id={ id }>
 						<td class="name">{ user.Name }</td>
 						<td class="status">{ status(user) }</td>
-						<td><button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button></td>
+						<td>
+							<button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button>
+							<button class="remove" phx-click={ u.Remove(user.ID) }>remove</button>
+						</td>
 					</tr>
 				}
 			</tbody>
 		</table>
+		<button id="reload" phx-click={ u.Reload }>reload</button>
 	</main>
 }

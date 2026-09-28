@@ -246,3 +246,4 @@
 - Playwright specs for streams.
 * 2026-09-28
 - Append-only streams.
+- Delete and reset for streams.

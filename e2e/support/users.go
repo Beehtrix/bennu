@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
@@ -61,6 +63,32 @@ func (d *directory) put(u User) {
 	}
 }
 
+// remove drops the user with the id.
+func (d *directory) remove(id int) {
+	d.users = slices.DeleteFunc(d.users, func(u User) bool { return u.ID == id })
+}
+
+// directories holds a directory per name of the page's path.
+type directories struct {
+	mu   sync.Mutex
+	byID map[string]*directory
+}
+
+func newDirectories() *directories { return &directories{byID: map[string]*directory{}} }
+
+// get returns the directory under the name, with the three users on first use.
+func (d *directories) get(name string) *directory {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.byID[name] == nil {
+		d.byID[name] = newDirectory("ada", "grace", "linus")
+	}
+	return d.byID[name]
+}
+
+// dirs is the users pages' directories.
+var dirs = newDirectories()
+
 // newUserForm is the add form, one input for the name.
 type newUserForm struct {
 	form.Form
@@ -75,16 +103,14 @@ type users struct {
 	Count   int
 }
 
-func mountUsers(live.Ctx) (*users, error) {
-	return newUsers(newDirectory("ada", "grace", "linus")), nil
+func mountUsers(lv live.Ctx) (*users, error) {
+	return newUsers(dirs.get(lv.PathValue("dir"))), nil
 }
 
-// newUsers returns the page state over a directory, with every user inserted.
+// newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
 	u := &users{dir: dir, Users: stream.New("users", userID)}
-	for _, user := range dir.users {
-		u.Users.Insert(user)
-	}
+	u.Users.Reset(dir.users...)
 	u.Count = len(dir.users)
 	return u
 }
@@ -111,6 +137,19 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 	user.Active = !user.Active
 	u.dir.put(user)
 	u.Users.Insert(user)
+}
+
+// Remove drops a user and its row.
+func (u *users) Remove(lv live.Ctx, id int) {
+	u.dir.remove(id)
+	u.Users.DeleteID("users-" + strconv.Itoa(id))
+	u.Count = len(u.dir.users)
+}
+
+// Reload replaces every row from the directory.
+func (u *users) Reload(lv live.Ctx) {
+	u.Users.Reset(u.dir.users...)
+	u.Count = len(u.dir.users)
 }
 
 // status names a user's state for the row.

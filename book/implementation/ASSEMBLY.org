@@ -217,6 +217,8 @@ package tree
 <<TestCompareSendsAStreamsRowsWhole>>
 
 <<TestCompareSkipsAnIdleStream>>
+
+<<TestCompareSendsADeleteWithoutRows>>
 #+end_src
 
 #+begin_src go :tangle stream/stream.go :noweb yes :exports none
@@ -237,6 +239,14 @@ package tree
 <<TestBatchStreamNamesTheInserts>>
 
 <<TestInsertRejectsAnEmptyID>>
+
+<<TestDeleteDropsThePendingInsert>>
+
+<<TestInsertDropsThePendingDelete>>
+
+<<TestResetDropsEverythingPending>>
+
+<<TestConsumeClearsTheOperations>>
 #+end_src
 
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
@@ -287,6 +297,8 @@ package tree
 <<TestRenderedStreamListsTheInserts>>
 
 <<TestStreamDiffSendsTheRowsWhole>>
+
+<<TestStreamWritesDeletesAndReset>>
 #+end_src
 
 #+begin_src go :tangle wire/row_templates.go :noweb yes :exports none

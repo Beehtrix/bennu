@@ -617,35 +617,40 @@ func compareLists(old, new *List) (Change, bool) {
 A stream is a collection the server does not hold between renders, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: the rows of a
 render are the inserts pending since the last one, and the client keeps the
-rows. A streamed list carries a =Stream=, the operations the client applies,
-which in this stage are the inserts alone, one per row, under the stream's
-ref and by the row's DOM id, which is also the row's key. Such a list is never
-diffed, since the client has no copy of the rows to merge into: =streamDiff=
-sends every row whole with the operations, and a stream with nothing pending
-is no change at all.
+rows. A streamed list carries a =Stream=, the operations the client applies
+under the stream's ref: an insert per row, by the row's DOM id, which is also
+the row's key, the DOM ids of the rows to delete, and a reset, which drops
+every row of the stream before the inserts. Such a list is never diffed,
+since the client has no copy of the rows to merge into: =streamDiff= sends
+every row whole with the operations, and a stream with nothing pending is no
+change at all.
 
 #+name: tree-stream
 #+caption: tree/stream.go
 #+begin_src go :tangle no
-// Stream holds a streamed list's operations for the client, this render's inserts.
+// Stream holds a streamed list's operations for the client.
 type Stream struct {
 	Ref     string
 	Inserts []Insert
+	Deletes []string // the DOM ids of the rows to drop
+	Reset   bool     // drop every row of the stream before the inserts
 }
 
 // Insert is one row's insert, placed by the DOM id the row carries.
 type Insert struct{ ID string }
 
 // NewStream returns a stream's operations under its ref.
-func NewStream(ref string, inserts []Insert) *Stream {
-	return &Stream{Ref: ref, Inserts: inserts}
+func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stream {
+	return &Stream{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
 }
 
 // NewInsert returns the insert of the row with the id.
 func NewInsert(id string) Insert { return Insert{ID: id} }
 
 // Empty reports whether the stream has nothing for the client.
-func (s *Stream) Empty() bool { return len(s.Inserts) == 0 }
+func (s *Stream) Empty() bool {
+	return len(s.Inserts) == 0 && len(s.Deletes) == 0 && !s.Reset
+}
 
 // streamDiff sends a stream's rows whole with its operations, or nothing when idle.
 func streamDiff(l *List) (Change, bool) {
@@ -661,9 +666,10 @@ func streamDiff(l *List) (Change, bool) {
 #+end_src
 
 =TestCompareSendsAStreamsRowsWhole= compares two renders of a stream and
-finds every row of the second in the diff, with the operations, and
+finds every row of the second in the diff, with the operations.
 =TestCompareSkipsAnIdleStream= finds no change for a render with nothing
-pending.
+pending, and =TestCompareSendsADeleteWithoutRows= a change for a render with
+a delete alone.
 
 #+name: source-tree-stream-test-go
 #+begin_src go :tangle no :exports none
@@ -688,7 +694,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 		}
 		inserts[i] = tree.NewInsert(id)
 	}
-	l.Stream = tree.NewStream("users", inserts)
+	l.Stream = tree.NewStream("users", inserts, nil, false)
 	page := tree.New([]string{"<ul>", "</ul>"})
 	page.Set(0, l)
 	return page
@@ -719,6 +725,22 @@ func TestCompareSendsAStreamsRowsWhole(t *testing.T) {
 func TestCompareSkipsAnIdleStream(t *testing.T) {
 	if _, changed := tree.Compare(streamed(t, "a"), streamed(t)); changed {
 		t.Fatal("an idle stream was a change")
+	}
+}
+#+end_src
+
+#+name: TestCompareSendsADeleteWithoutRows
+#+begin_src go :tangle no :exports none
+// TestCompareSendsADeleteWithoutRows checks a render with a delete alone is a change without rows.
+func TestCompareSendsADeleteWithoutRows(t *testing.T) {
+	deleting := streamed(t)
+	deleting.Dyns[0].(*tree.List).Stream = tree.NewStream("users", nil, []string{"a"}, false)
+	change, changed := tree.Compare(streamed(t, "a"), deleting)
+	if !changed {
+		t.Fatal("a delete was no change")
+	}
+	if d := change.(tree.Diff)[0].(tree.ListDiff); len(d.Rows) != 0 || d.Count != 0 || len(d.Stream.Deletes) != 1 {
+		t.Fatalf("the diff is %+v, want no rows and one delete", d)
 	}
 }
 #+end_src
