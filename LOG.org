@@ -249,3 +249,6 @@
 - Delete and reset for streams.
 - Stream inserts take a position, a limit and an update-only flag.
 - Removed panics from streams, list rows, line markers and livegen's loop checks.
+- Decided that behaviour mimics Phoenix, as far as the client is concerned.
+- Streams follow Phoenix for several operations on one row in one render.
+- Model test runs scripts of stream operations over in-memory connections.

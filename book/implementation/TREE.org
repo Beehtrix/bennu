@@ -641,9 +641,10 @@ A stream is a collection the server does not hold between renders, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: the rows of a
 render are the inserts pending since the last one, and the client keeps the
 rows. A streamed list carries a =Stream=, the operations for the client
-under the stream's ref. An insert per row gives the row's DOM id, which is
-also the row's key, the row's position, the limit on the client's rows, and
-whether the insert only updates an existing row. The client adds no row
+under the stream's ref. An insert gives a row's DOM id, which is also the
+row's key, the row's position, the limit on the client's rows, and whether
+the insert only updates an existing row. The list holds every insert of the
+render, the latest first, so an id may have several. The client adds no row
 for a position below =-1=, so =NewInsert= writes such a position as =-1=,
 the end. The deletes are the DOM ids
 of the rows to drop, and a reset drops every row of the stream before the

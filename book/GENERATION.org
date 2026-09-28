@@ -8188,6 +8188,13 @@ sends the same event with names and positions of its own, negative ones
 included. =AddAt= passes the client's position to =stream.At= unchecked,
 since every position has a meaning.
 
+=form#run= with =input[name=ops]= applies a script of operations to the
+stream in one render, so a spec can make several calls on one id between two
+renders. =i2@0= inserts the user 2 at the position 0, and =i2= at the end.
+=u2= inserts it update-only, =d2= deletes its row, =t2= flips the user in the
+directory alone, and =r= resets the stream from the directory. The handler
+skips an operation with an unknown letter or user.
+
 #+caption: e2e/support/users.go
 #+begin_src go :tangle e2e/support/users.go
 package main
@@ -8195,6 +8202,8 @@ package main
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/bilus/live-templ/component"
@@ -8284,11 +8293,18 @@ type newUserForm struct {
 	Name string `form:"name"`
 }
 
+// scriptForm is the run form, one input for the script.
+type scriptForm struct {
+	form.Form
+	Ops string `form:"ops"`
+}
+
 // users is the page state of /users.
 type users struct {
 	dir     *directory
 	Users   *stream.Stream[User]
 	NewUser newUserForm
+	Script  scriptForm
 	Count   int
 }
 
@@ -8347,6 +8363,46 @@ func (u *users) Reload(lv live.Ctx) {
 	u.Count = len(u.dir.users)
 }
 
+// Run applies the script's operations to the stream in one render.
+func (u *users) Run(lv live.Ctx) {
+	for _, op := range strings.Fields(u.Script.Ops) {
+		u.run(op)
+	}
+	u.Script = scriptForm{}
+}
+
+// run applies an operation of a script and skips an unknown one.
+func (u *users) run(op string) {
+	if op == "r" {
+		u.Users.Reset(u.dir.users...)
+		return
+	}
+	number, position, placed := strings.Cut(op[1:], "@")
+	id, err := strconv.Atoi(number)
+	if err != nil {
+		return
+	}
+	at := -1
+	if placed {
+		if at, err = strconv.Atoi(position); err != nil {
+			return
+		}
+	}
+	user, known := u.dir.get(id)
+	switch kind := op[:1]; {
+	case kind == "d":
+		u.Users.DeleteKey(id)
+	case !known:
+	case kind == "i":
+		u.Users.Insert(user, stream.At(at))
+	case kind == "u":
+		u.Users.Insert(user, stream.At(at), stream.UpdateOnly())
+	case kind == "t":
+		user.Active = !user.Active
+		u.dir.put(user)
+	}
+}
+
 // status names a user's state for the row.
 func status(u User) string {
 	if u.Active {
@@ -8380,6 +8436,10 @@ templ usersPage(lv live.Ctx, u *users) {
 		<form id="add" for={ live.For(lv, u.NewUser) } phx-submit={ u.Add }>
 			<input name="name" placeholder="New user" autocomplete="off"/>
 			<button type="submit">Add</button>
+		</form>
+		<form id="run" for={ live.For(lv, u.Script) } phx-submit={ u.Run }>
+			<input name="ops" placeholder="Operations" autocomplete="off"/>
+			<button type="submit">Run</button>
 		</form>
 		<p id="count">{ strconv.Itoa(u.Count) } users</p>
 		<table>
@@ -8466,6 +8526,13 @@ const row = (page, name) => page.locator('#users tr', { hasText: name });
 const add = async (page, name) => {
   await page.fill('#add input[name=name]', name);
   await page.click('#add button');
+  await syncLV(page);
+};
+
+// run submits the run form with a script of operations for one render.
+const run = async (page, ops) => {
+  await page.fill('#run input[name=ops]', ops);
+  await page.click('#run button');
   await syncLV(page);
 };
 
@@ -8577,6 +8644,74 @@ test('users: add first prepends a row', async ({ page }) => {
   await page.click('#add-first');
   await syncLV(page);
   expect(await names(page)).toEqual(['zed', 'ada', 'grace', 'linus']);
+});
+
+// The client applies a render's deletes before its inserts, so the row
+// moves to the insert's position and keeps its node.
+test('users: a delete and an insert in one render move the row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await markNode(row(page, 'grace'));
+  await run(page, 'd2 i2@0');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+  expect(await isMarked(row(page, 'grace'))).toBe(true);
+});
+
+// The order of the two calls makes no difference to the client.
+test('users: an insert and then a delete in one render move the row too', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'i2@0 d2');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+});
+
+// Of two inserts of an id the latest gives the item and the first the position.
+test('users: two inserts of an id show the latest item at the first position', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 'i1@0 t1 i1');
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
+  await expect(row(page, 'ada').locator('.status')).toHaveText('inactive');
+});
+
+// Among the new rows of a render, an id stands at the place of its latest insert.
+test('users: a new row stands at the place of its latest insert', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1 d2');
+  expect(await names(page)).toEqual(['linus']);
+  await run(page, 'i1 i2 i1');
+  expect(await names(page)).toEqual(['linus', 'grace', 'ada']);
+});
+
+// An update-only insert adds no row, except a row deleted by the same render.
+test('users: an update-only insert brings back a row deleted in the same render', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd2 u2@0');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+  await run(page, 'd2');
+  await run(page, 'u2@0');
+  expect(await names(page)).toEqual(['ada', 'linus']);
+});
+
+// The first insert of an id places the row, also when a reset follows.
+test('users: an insert before a reset places its row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'i2@0 r');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+});
+
+// The first insert of an id decides update-only, also when a reset follows.
+test('users: an update-only insert before a reset hides a missing row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  await run(page, 'u1 r');
+  expect(await names(page)).toEqual(['grace', 'linus']);
 });
 #+end_src
 

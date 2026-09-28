@@ -14,6 +14,10 @@ templ usersPage(lv live.Ctx, u *users) {
 			<input name="name" placeholder="New user" autocomplete="off"/>
 			<button type="submit">Add</button>
 		</form>
+		<form id="run" for={ live.For(lv, u.Script) } phx-submit={ u.Run }>
+			<input name="ops" placeholder="Operations" autocomplete="off"/>
+			<button type="submit">Run</button>
+		</form>
 		<p id="count">{ strconv.Itoa(u.Count) } users</p>
 		<table>
 			<tbody id="users" phx-update="stream">

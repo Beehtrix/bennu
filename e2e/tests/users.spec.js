@@ -22,6 +22,13 @@ const add = async (page, name) => {
   await syncLV(page);
 };
 
+// run submits the run form with a script of operations for one render.
+const run = async (page, ops) => {
+  await page.fill('#run input[name=ops]', ops);
+  await page.click('#run button');
+  await syncLV(page);
+};
+
 // The dead render lists the rows the mount inserted.
 test('users: the dead render lists the rows', async ({ page }) => {
   const resp = await page.goto(url());
@@ -130,4 +137,72 @@ test('users: add first prepends a row', async ({ page }) => {
   await page.click('#add-first');
   await syncLV(page);
   expect(await names(page)).toEqual(['zed', 'ada', 'grace', 'linus']);
+});
+
+// The client applies a render's deletes before its inserts, so the row
+// moves to the insert's position and keeps its node.
+test('users: a delete and an insert in one render move the row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await markNode(row(page, 'grace'));
+  await run(page, 'd2 i2@0');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+  expect(await isMarked(row(page, 'grace'))).toBe(true);
+});
+
+// The order of the two calls makes no difference to the client.
+test('users: an insert and then a delete in one render move the row too', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'i2@0 d2');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+});
+
+// Of two inserts of an id the latest gives the item and the first the position.
+test('users: two inserts of an id show the latest item at the first position', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 'i1@0 t1 i1');
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
+  await expect(row(page, 'ada').locator('.status')).toHaveText('inactive');
+});
+
+// Among the new rows of a render, an id stands at the place of its latest insert.
+test('users: a new row stands at the place of its latest insert', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1 d2');
+  expect(await names(page)).toEqual(['linus']);
+  await run(page, 'i1 i2 i1');
+  expect(await names(page)).toEqual(['linus', 'grace', 'ada']);
+});
+
+// An update-only insert adds no row, except a row deleted by the same render.
+test('users: an update-only insert brings back a row deleted in the same render', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd2 u2@0');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+  await run(page, 'd2');
+  await run(page, 'u2@0');
+  expect(await names(page)).toEqual(['ada', 'linus']);
+});
+
+// The first insert of an id places the row, also when a reset follows.
+test('users: an insert before a reset places its row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'i2@0 r');
+  expect(await names(page)).toEqual(['grace', 'ada', 'linus']);
+});
+
+// The first insert of an id decides update-only, also when a reset follows.
+test('users: an update-only insert before a reset hides a missing row', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'd1');
+  await run(page, 'u1 r');
+  expect(await names(page)).toEqual(['grace', 'linus']);
 });

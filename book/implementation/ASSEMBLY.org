@@ -232,21 +232,23 @@ package tree
 
 <<TestItemsListsThePendingInserts>>
 
-<<TestInsertReplacesAPendingID>>
+<<TestItemsShowTheLatestInsertOfAnID>>
 
 <<TestConsumeDrains>>
 
-<<TestBatchStreamListsTheInserts>>
+<<TestBatchStreamListsTheLatestFirst>>
+
+<<TestBatchStreamKeepsEveryInsertOfAnID>>
 
 <<TestDOMIDs>>
 
 <<TestInsertTakesAnEmptyKey>>
 
-<<TestDeleteDropsThePendingInsert>>
+<<TestDeleteKeepsThePendingInsert>>
 
-<<TestInsertDropsThePendingDelete>>
+<<TestInsertKeepsThePendingDelete>>
 
-<<TestResetDropsEverythingPending>>
+<<TestResetKeepsThePendingOperations>>
 
 <<TestConsumeClearsTheOperations>>
 

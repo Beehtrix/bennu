@@ -3,15 +3,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bilus/live-templ/live"
@@ -26,30 +30,6 @@ type oracle struct {
 	rows []User
 }
 
-// remove drops the user with the id, and its row.
-func (o *oracle) remove(id int) {
-	gone := func(u User) bool { return u.ID == id }
-	o.dir, o.rows = slices.DeleteFunc(o.dir, gone), slices.DeleteFunc(o.rows, gone)
-}
-
-// addAt stores a user and puts its row at the position.
-func (o *oracle) addAt(name string, at int) {
-	o.next++
-	u := User{ID: o.next, Name: name, Active: true}
-	o.dir = append(o.dir, u)
-	if at < 0 || at >= len(o.rows) {
-		o.rows = append(o.rows, u)
-		return
-	}
-	o.rows = slices.Insert(o.rows, at, u)
-}
-
-// showAll shows the whole directory, for a reload or a reconnect.
-func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
-
-// count returns the directory's size as the page shows it.
-func (o *oracle) count() string { return strconv.Itoa(len(o.dir)) }
-
 func newOracle(names ...string) *oracle {
 	o := &oracle{}
 	for _, name := range names {
@@ -58,24 +38,153 @@ func newOracle(names ...string) *oracle {
 	return o
 }
 
-// add stores an active user, appends its row and keeps the last five rows.
-func (o *oracle) add(name string) {
-	o.addAt(name, -1)
-	if len(o.rows) > 5 {
-		o.rows = o.rows[len(o.rows)-5:]
+// call is an insert as a handler makes it, an item with its placement.
+type call struct {
+	user       User
+	at, limit  int
+	updateOnly bool
+}
+
+func newCall(u User, at, limit int, updateOnly bool) call {
+	return call{user: u, at: max(at, -1), limit: limit, updateOnly: updateOnly}
+}
+
+// render applies a render's stream calls to the rows, by the client's rules.
+func (o *oracle) render(inserts []call, deletes []int, reset bool) {
+	placed := map[int]call{}
+	var latest []User
+	for _, c := range inserts {
+		if _, ok := placed[c.user.ID]; !ok {
+			placed[c.user.ID] = c
+		}
+		latest = append(slices.DeleteFunc(latest, func(u User) bool { return u.ID == c.user.ID }), c.user)
 	}
+	removed := map[int]bool{}
+	for _, u := range o.rows {
+		removed[u.ID] = reset || slices.Contains(deletes, u.ID)
+	}
+	o.rows = slices.DeleteFunc(o.rows, func(u User) bool { return removed[u.ID] })
+	for _, u := range latest {
+		o.place(u, placed[u.ID], removed[u.ID])
+	}
+}
+
+// place updates a user's row in place, or adds one at the call's position.
+func (o *oracle) place(u User, c call, removed bool) {
+	if j := slices.IndexFunc(o.rows, func(r User) bool { return r.ID == u.ID }); j >= 0 {
+		o.rows[j] = u
+		return
+	}
+	if c.updateOnly && !removed {
+		return
+	}
+	at := c.at
+	if at < 0 || at > len(o.rows) {
+		at = len(o.rows)
+	}
+	o.rows = slices.Insert(o.rows, at, u)
+	switch keep := c.limit; {
+	case keep < 0 && len(o.rows) > -keep:
+		o.rows = o.rows[len(o.rows)+keep:]
+	case keep > 0 && len(o.rows) > keep:
+		o.rows = o.rows[:keep]
+	}
+}
+
+// store adds an active user to the directory under the next id.
+func (o *oracle) store(name string) User {
+	o.next++
+	u := User{ID: o.next, Name: name, Active: true}
+	o.dir = append(o.dir, u)
+	return u
+}
+
+// flip flips the user with the id in the directory.
+func (o *oracle) flip(id int) (User, bool) {
+	for i := range o.dir {
+		if o.dir[i].ID == id {
+			o.dir[i].Active = !o.dir[i].Active
+			return o.dir[i], true
+		}
+	}
+	return User{}, false
+}
+
+// add stores a user, appends its row and keeps the last five rows.
+func (o *oracle) add(name string) {
+	o.render([]call{newCall(o.store(name), -1, -5, false)}, nil, false)
+}
+
+// addAt stores a user and puts its row at the position.
+func (o *oracle) addAt(name string, at int) {
+	o.render([]call{newCall(o.store(name), at, 0, false)}, nil, false)
 }
 
 // toggle flips the user with the id, and its row when shown.
 func (o *oracle) toggle(id int) {
-	for _, users := range [][]User{o.dir, o.rows} {
-		for i := range users {
-			if users[i].ID == id {
-				users[i].Active = !users[i].Active
-			}
-		}
+	if u, ok := o.flip(id); ok {
+		o.render([]call{newCall(u, -1, 0, true)}, nil, false)
 	}
 }
+
+// remove drops the user with the id, and its row.
+func (o *oracle) remove(id int) {
+	o.dir = slices.DeleteFunc(o.dir, func(u User) bool { return u.ID == id })
+	o.render(nil, []int{id}, false)
+}
+
+// op is an operation of a script for the run form.
+type op struct {
+	kind   string
+	id, at int
+}
+
+func newOp(kind string, id, at int) op { return op{kind: kind, id: id, at: at} }
+
+// String writes the operation in the run form's syntax.
+func (p op) String() string {
+	switch p.kind {
+	case "r":
+		return "r"
+	case "i", "u":
+		return fmt.Sprintf("%s%d@%d", p.kind, p.id, p.at)
+	}
+	return fmt.Sprintf("%s%d", p.kind, p.id)
+}
+
+// run applies a script's operations as the calls of one render.
+func (o *oracle) run(script []op) {
+	var inserts []call
+	var deletes []int
+	reset := false
+	for _, p := range script {
+		i := slices.IndexFunc(o.dir, func(u User) bool { return u.ID == p.id })
+		switch {
+		case p.kind == "r":
+			reset = true
+			for _, u := range o.dir {
+				inserts = append(inserts, newCall(u, -1, 0, false))
+			}
+		case p.kind == "d":
+			deletes = append(deletes, p.id)
+		case i < 0:
+		case p.kind == "t":
+			o.flip(p.id)
+		default:
+			inserts = append(inserts, newCall(o.dir[i], p.at, 0, p.kind == "u"))
+		}
+	}
+	o.render(inserts, deletes, reset)
+}
+
+// reload resets the rows from the directory.
+func (o *oracle) reload() { o.run([]op{newOp("r", 0, -1)}) }
+
+// showAll shows the whole directory, for a reconnect.
+func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
+
+// count returns the directory's size as the page shows it.
+func (o *oracle) count() string { return strconv.Itoa(len(o.dir)) }
 
 // ids lists the users' ids.
 func (o *oracle) ids() []int {
@@ -131,27 +240,31 @@ func (c *client) apply(t *testing.T, payload []byte, join bool) {
 		c.statics = texts(s)
 	}
 	ops := list["stream"].([]any)
-	if len(ops) > 3 {
-		c.rows = nil
-	}
-	for _, id := range ops[2].([]any) {
-		c.rows = slices.DeleteFunc(c.rows, func(r clientRow) bool { return r.id == id.(string) })
-	}
-	keyed := list["k"].(map[string]any)
-	for i, insert := range ops[1].([]any) {
+	placed := map[string][]any{}
+	for _, insert := range ops[1].([]any) {
 		fields := insert.([]any)
-		id := fields[0].(string)
-		c.insert(clientRow{id: id, html: c.stitchRow(keyed[strconv.Itoa(i)].(map[string]any))}, fields)
+		placed[fields[0].(string)] = fields
+	}
+	removed := map[string]bool{}
+	for _, r := range c.rows {
+		removed[r.id] = len(ops) > 3 || slices.Contains(ops[2].([]any), any(r.id))
+	}
+	c.rows = slices.DeleteFunc(c.rows, func(r clientRow) bool { return removed[r.id] })
+	keyed := list["k"].(map[string]any)
+	for i := range int(keyed["kc"].(float64)) {
+		html := c.stitchRow(keyed[strconv.Itoa(i)].(map[string]any))
+		id := rowID.FindStringSubmatch(html)[1]
+		c.insert(clientRow{id: id, html: html}, placed[id], removed[id])
 	}
 }
 
-// insert updates a row in place, or adds one at its position.
-func (c *client) insert(row clientRow, fields []any) {
+// insert updates a row in place, or adds one at its insert's position.
+func (c *client) insert(row clientRow, fields []any, removed bool) {
 	if j := slices.IndexFunc(c.rows, func(r clientRow) bool { return r.id == row.id }); j >= 0 {
 		c.rows[j] = row
 		return
 	}
-	if fields[3] != nil {
+	if fields[3] != nil && !removed {
 		return
 	}
 	switch at := int(fields[1].(float64)); {
@@ -235,6 +348,7 @@ func (c *client) view() []string {
 }
 
 var (
+	rowID      = regexp.MustCompile(`^<tr id="([^"]*)"`)
 	nameCell   = regexp.MustCompile(`class="name">([^<]*)<`)
 	statusCell = regexp.MustCompile(`class="status">([^<]*)<`)
 )
@@ -265,10 +379,60 @@ func texts(items []any) []string {
 	return list
 }
 
+// pipes is a listener over in-memory connections, without a TCP port.
+type pipes struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newPipes() *pipes {
+	return &pipes{conns: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+// Accept returns the server's end of the next connection.
+func (p *pipes) Accept() (net.Conn, error) {
+	select {
+	case conn := <-p.conns:
+		return conn, nil
+	case <-p.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+// Close stops the listener.
+func (p *pipes) Close() error {
+	p.once.Do(func() { close(p.closed) })
+	return nil
+}
+
+// Addr returns the listener's name as an address.
+func (p *pipes) Addr() net.Addr { return pipeAddr("users.test") }
+
+// Dial connects a client to the listener, under any address.
+func (p *pipes) Dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	client, server := net.Pipe()
+	select {
+	case p.conns <- server:
+		return client, nil
+	case <-p.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// pipeAddr is the host name of an in-memory listener.
+type pipeAddr string
+
+func (a pipeAddr) Network() string { return "pipe" }
+func (a pipeAddr) String() string  { return string(a) }
+
 // driver sends the client's frames to a users page.
 type driver struct {
 	t       *testing.T
 	srv     *httptest.Server
+	pipes   *pipes
 	conn    *websocket.Conn
 	url     string
 	id      string
@@ -288,9 +452,15 @@ func newDriver(t *testing.T) (*driver, []byte) {
 	mux.Handle(app.Handler("/users/{dir}", usersComponent, mountUsers))
 	mux.Handle(app.Socket())
 	runs++
-	d := &driver{t: t, srv: httptest.NewServer(mux)}
+	d := &driver{t: t, srv: httptest.NewUnstartedServer(mux), pipes: newPipes()}
+	if err := d.srv.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d.srv.Listener = d.pipes
+	d.srv.Start()
 	d.url = d.srv.URL + "/users/model-" + strconv.Itoa(runs)
-	resp, err := http.Get(d.url)
+	browser := &http.Client{Transport: &http.Transport{DialContext: d.pipes.Dial, DisableKeepAlives: true}}
+	resp, err := browser.Get(d.url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +479,8 @@ func newDriver(t *testing.T) (*driver, []byte) {
 // join opens the socket and joins the page, and returns the join's rendered.
 func (d *driver) join() []byte {
 	d.t.Helper()
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(d.srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	dialer := &websocket.Dialer{NetDialContext: d.pipes.Dial}
+	conn, _, err := dialer.Dial("ws"+strings.TrimPrefix(d.srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -432,8 +603,22 @@ func TestUsersMatchTheModel(t *testing.T) {
 				c.apply(t, d.click("users:Remove", map[string]string{"id": strconv.Itoa(id)}), false)
 			},
 			"reload": func(rt *rapid.T) {
-				o.showAll()
+				o.reload()
 				c.apply(t, d.click("users:Reload", map[string]string{}), false)
+			},
+			"run": func(rt *rapid.T) {
+				script := rapid.SliceOfN(rapid.Custom(func(rt *rapid.T) op {
+					kind := rapid.SampledFrom([]string{"i", "u", "d", "t", "r"}).Draw(rt, "kind")
+					id := rapid.IntRange(1, o.next+1).Draw(rt, "id")
+					return newOp(kind, id, rapid.IntRange(-3, 7).Draw(rt, "at"))
+				}), 1, 5).Draw(rt, "script")
+				texts := make([]string, len(script))
+				for i, p := range script {
+					texts[i] = p.String()
+				}
+				o.run(script)
+				ops := url.Values{"ops": {strings.Join(texts, " ")}}
+				c.apply(t, d.submit("users:Run", ops.Encode()), false)
 			},
 			"reconnect": func(rt *rapid.T) {
 				o.showAll()

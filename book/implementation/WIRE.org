@@ -688,9 +688,10 @@ func TestDiffCarriesANewRowsTemplate(t *testing.T) {
 :END:
 
 A streamed list, see [[file:implementation/TREE.org::#tree-rows][Rows of a loop]],
-carries its operations beside the rows under "stream": the stream's ref, one
-insert per row as the row's DOM id with its position, limit and update-only
-flag, the deleted ids, and =true= as a fourth element for a reset. The
+carries its operations beside the rows under "stream": the stream's ref, the
+inserts, each a row's DOM id with its position, limit and update-only flag,
+the deleted ids, and =true= as a fourth element for a reset. The client
+keeps the last insert of the array for an id. The
 position is =0= for the top, =-1= for the end, or the row's index,
 the limit is =null= for none, a count of rows to keep from the top, or a
 negative count to keep from the end, and the flag is =true= or =null=. The
@@ -704,10 +705,13 @@ same payload inserts a row again, the client restores that row's node, so a
 row that stays keeps its DOM node.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix writes the same array from its LiveStream, and
-mints the ref as a counter per socket. livetempl's ref is the stream's name,
-unique on the page and stable across renders, which is all the client asks of
-it: rows carry it as =data-phx-stream=, and a reset removes rows by it.
+*Phoenix vs livetempl:* Phoenix writes this array from its LiveStream, with
+=false= for an insert without the update-only flag. livetempl writes =null=
+there, and the client reads both as no flag. Phoenix numbers the refs with a
+counter per socket. livetempl's ref is the stream's name, unique on the page
+and the same in every render. The client needs no more of a ref: it marks
+the rows with =data-phx-stream=, and a reset removes the rows with that
+mark.
 #+end_aside
 
 #+name: wire-stream

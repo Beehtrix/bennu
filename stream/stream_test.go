@@ -37,8 +37,8 @@ func TestItemsListsThePendingInserts(t *testing.T) {
 	}
 }
 
-// TestInsertReplacesAPendingID inserts one key twice and finds one row, in its first place.
-func TestInsertReplacesAPendingID(t *testing.T) {
+// TestItemsShowTheLatestInsertOfAnID inserts one key twice and finds its latest item, last.
+func TestItemsShowTheLatestInsertOfAnID(t *testing.T) {
 	s := stream.New("users", func(u []string) any { return u[0] })
 	s.Insert([]string{"1", "ada"})
 	s.Insert([]string{"2", "grace"})
@@ -47,7 +47,7 @@ func TestInsertReplacesAPendingID(t *testing.T) {
 	for id, u := range s.Items() {
 		seen = append(seen, id+"="+u[1])
 	}
-	if want := []string{"users-1=ada!", "users-2=grace"}; !slices.Equal(seen, want) {
+	if want := []string{"users-2=grace", "users-1=ada!"}; !slices.Equal(seen, want) {
 		t.Fatalf("Items yields %v, want %v", seen, want)
 	}
 }
@@ -64,11 +64,25 @@ func TestConsumeDrains(t *testing.T) {
 	}
 }
 
-// TestBatchStreamListsTheInserts reads the operations off a batch.
-func TestBatchStreamListsTheInserts(t *testing.T) {
-	ops := names("ada", "grace").Consume().Stream()
-	if ops.Ref != "names" || len(ops.Inserts) != 2 || ops.Inserts[1].ID != "names-grace" {
-		t.Fatalf("Stream gave %+v, want the ref names and the inserts of ada and grace", ops)
+// TestBatchStreamListsTheLatestFirst reads the inserts and the deletes off a batch.
+func TestBatchStreamListsTheLatestFirst(t *testing.T) {
+	s := names("ada", "grace")
+	s.DeleteKey("linus")
+	s.DeleteKey("alan")
+	ops := s.Consume().Stream()
+	if got := ids(items(ops)); ops.Ref != "names" || got != "names-grace, names-ada" {
+		t.Errorf("Stream gave the ref %s and the inserts %s, want names and grace before ada", ops.Ref, got)
+	}
+	if want := []string{"names-alan", "names-linus"}; !slices.Equal(ops.Deletes, want) {
+		t.Errorf("Stream gave the deletes %v, want %v", ops.Deletes, want)
+	}
+}
+
+// TestBatchStreamKeepsEveryInsertOfAnID finds both inserts of one id in the batch.
+func TestBatchStreamKeepsEveryInsertOfAnID(t *testing.T) {
+	ops := names("ada", "grace", "ada").Consume().Stream()
+	if got := ids(items(ops)); got != "names-ada, names-grace, names-ada" {
+		t.Fatalf("Stream gave the inserts %s, want ada, grace and ada", got)
 	}
 }
 
@@ -93,13 +107,16 @@ func TestInsertTakesAnEmptyKey(t *testing.T) {
 	}
 }
 
-// TestDeleteDropsThePendingInsert deletes an inserted name and finds the delete alone.
-func TestDeleteDropsThePendingInsert(t *testing.T) {
+// TestDeleteKeepsThePendingInsert deletes an inserted name and finds both operations.
+func TestDeleteKeepsThePendingInsert(t *testing.T) {
 	s := names("ada", "grace")
 	s.Delete("ada")
+	if got := ids(s.Items()); got != "names-ada, names-grace" {
+		t.Errorf("Items yields %s, want names-ada, names-grace", got)
+	}
 	ops := s.Consume().Stream()
-	if got := ids(items(ops)); got != "names-grace" || !slices.Equal(ops.Deletes, []string{"names-ada"}) || ops.Reset {
-		t.Fatalf("the batch inserts %s and deletes %v, want names-grace and names-ada", got, ops.Deletes)
+	if got := ids(items(ops)); got != "names-grace, names-ada" || !slices.Equal(ops.Deletes, []string{"names-ada"}) || ops.Reset {
+		t.Errorf("the batch inserts %s and deletes %v, want grace and ada, and ada", got, ops.Deletes)
 	}
 }
 
@@ -114,28 +131,31 @@ func items(ops *tree.Stream) func(func(string, string) bool) {
 	}
 }
 
-// TestInsertDropsThePendingDelete inserts a deleted name and finds the insert alone.
-func TestInsertDropsThePendingDelete(t *testing.T) {
+// TestInsertKeepsThePendingDelete inserts a deleted name and finds both operations.
+func TestInsertKeepsThePendingDelete(t *testing.T) {
 	s := names()
 	s.DeleteKey("ada")
 	s.Insert("ada")
 	ops := s.Consume().Stream()
-	if got := ids(items(ops)); got != "names-ada" || len(ops.Deletes) != 0 {
-		t.Fatalf("the batch inserts %s and deletes %v, want names-ada and nothing", got, ops.Deletes)
+	if got := ids(items(ops)); got != "names-ada" || !slices.Equal(ops.Deletes, []string{"names-ada"}) {
+		t.Fatalf("the batch inserts %s and deletes %v, want ada in both", got, ops.Deletes)
 	}
 }
 
-// TestResetDropsEverythingPending resets over an insert and a delete and finds the reset's items alone.
-func TestResetDropsEverythingPending(t *testing.T) {
+// TestResetKeepsThePendingOperations resets after an insert and a delete and finds both.
+func TestResetKeepsThePendingOperations(t *testing.T) {
 	s := names("ada")
 	s.DeleteKey("grace")
 	s.Reset("linus", "ada")
 	if got := ids(s.Items()); got != "names-linus, names-ada" {
-		t.Fatalf("Items yields %s, want names-linus, names-ada", got)
+		t.Errorf("Items yields %s, want names-linus, names-ada", got)
 	}
 	ops := s.Consume().Stream()
-	if !ops.Reset || len(ops.Deletes) != 0 || len(ops.Inserts) != 2 {
-		t.Fatalf("the batch is %+v, want a reset with two inserts and no delete", ops)
+	if got := ids(items(ops)); !ops.Reset || got != "names-ada, names-linus, names-ada" {
+		t.Errorf("the batch resets %v and inserts %s, want a reset with ada, linus and ada", ops.Reset, got)
+	}
+	if want := []string{"names-grace"}; !slices.Equal(ops.Deletes, want) {
+		t.Errorf("the batch deletes %v, want %v", ops.Deletes, want)
 	}
 }
 
@@ -155,11 +175,11 @@ func TestInsertOptionsReachTheOperations(t *testing.T) {
 	s := names("ada")
 	s.Insert("grace", stream.At(0), stream.Limit(-5), stream.UpdateOnly())
 	ops := s.Consume().Stream()
-	if want := tree.NewInsert("names-ada", -1, 0, false); ops.Inserts[0] != want {
-		t.Errorf("the first insert is %+v, want %+v", ops.Inserts[0], want)
+	if want := tree.NewInsert("names-grace", 0, -5, true); ops.Inserts[0] != want {
+		t.Errorf("the latest insert is %+v, want %+v", ops.Inserts[0], want)
 	}
-	if want := tree.NewInsert("names-grace", 0, -5, true); ops.Inserts[1] != want {
-		t.Errorf("the second insert is %+v, want %+v", ops.Inserts[1], want)
+	if want := tree.NewInsert("names-ada", -1, 0, false); ops.Inserts[1] != want {
+		t.Errorf("the first insert is %+v, want %+v", ops.Inserts[1], want)
 	}
 }
 

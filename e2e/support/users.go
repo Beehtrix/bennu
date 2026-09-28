@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/bilus/live-templ/component"
@@ -94,11 +96,18 @@ type newUserForm struct {
 	Name string `form:"name"`
 }
 
+// scriptForm is the run form, one input for the script.
+type scriptForm struct {
+	form.Form
+	Ops string `form:"ops"`
+}
+
 // users is the page state of /users.
 type users struct {
 	dir     *directory
 	Users   *stream.Stream[User]
 	NewUser newUserForm
+	Script  scriptForm
 	Count   int
 }
 
@@ -155,6 +164,46 @@ func (u *users) Remove(lv live.Ctx, id int) {
 func (u *users) Reload(lv live.Ctx) {
 	u.Users.Reset(u.dir.users...)
 	u.Count = len(u.dir.users)
+}
+
+// Run applies the script's operations to the stream in one render.
+func (u *users) Run(lv live.Ctx) {
+	for _, op := range strings.Fields(u.Script.Ops) {
+		u.run(op)
+	}
+	u.Script = scriptForm{}
+}
+
+// run applies an operation of a script and skips an unknown one.
+func (u *users) run(op string) {
+	if op == "r" {
+		u.Users.Reset(u.dir.users...)
+		return
+	}
+	number, position, placed := strings.Cut(op[1:], "@")
+	id, err := strconv.Atoi(number)
+	if err != nil {
+		return
+	}
+	at := -1
+	if placed {
+		if at, err = strconv.Atoi(position); err != nil {
+			return
+		}
+	}
+	user, known := u.dir.get(id)
+	switch kind := op[:1]; {
+	case kind == "d":
+		u.Users.DeleteKey(id)
+	case !known:
+	case kind == "i":
+		u.Users.Insert(user, stream.At(at))
+	case kind == "u":
+		u.Users.Insert(user, stream.At(at), stream.UpdateOnly())
+	case kind == "t":
+		user.Active = !user.Active
+		u.dir.put(user)
+	}
 }
 
 // status names a user's state for the row.
