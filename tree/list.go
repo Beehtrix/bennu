@@ -12,6 +12,7 @@ type List struct {
 	Statics []string
 	Rows    []*Tree
 	Keys    []string
+	Stream  *Stream // the operations of a streamed list, nil for a keyed loop
 	set     *Keys
 }
 
@@ -65,9 +66,10 @@ func (*List) change() {}
 
 // ListDiff is a list's change by position, with moves and the count.
 type ListDiff struct {
-	Rows  map[int]Change
-	Moves map[int]int // a moved row's old position, by its new one
-	Count int
+	Rows   map[int]Change
+	Moves  map[int]int // a moved row's old position, by its new one
+	Count  int
+	Stream *Stream // the operations of a streamed list, nil for a keyed loop
 }
 
 func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }
@@ -76,6 +78,9 @@ func (ListDiff) change() {}
 
 // compareLists finds the rows that changed, moved or arrived, by key.
 func compareLists(old, new *List) (Change, bool) {
+	if new.Stream != nil {
+		return streamDiff(new)
+	}
 	at := map[string]int{}
 	for j, k := range old.Keys {
 		at[k] = j

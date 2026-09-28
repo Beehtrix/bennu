@@ -1,0 +1,30 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ usersPage(lv live.Ctx, u *users) {
+	<main id="users-page">
+		<form id="add" for={ live.For(lv, u.NewUser) } phx-submit={ u.Add }>
+			<input name="name" placeholder="New user" autocomplete="off"/>
+			<button type="submit">Add</button>
+		</form>
+		<p id="count">{ strconv.Itoa(u.Count) } users</p>
+		<table>
+			<tbody id="users" phx-update="stream">
+				for id, user := range u.Users.Items() {
+					<tr id={ id }>
+						<td class="name">{ user.Name }</td>
+						<td class="status">{ status(user) }</td>
+						<td><button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</main>
+}

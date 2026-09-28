@@ -311,6 +311,7 @@ type List struct {
 	Statics []string
 	Rows    []*Tree
 	Keys    []string
+	Stream  *Stream // the operations of a streamed list, nil for a keyed loop
 	set     *Keys
 }
 
@@ -571,9 +572,10 @@ func (*List) change() {}
 
 // ListDiff is a list's change by position, with moves and the count.
 type ListDiff struct {
-	Rows  map[int]Change
-	Moves map[int]int // a moved row's old position, by its new one
-	Count int
+	Rows   map[int]Change
+	Moves  map[int]int // a moved row's old position, by its new one
+	Count  int
+	Stream *Stream // the operations of a streamed list, nil for a keyed loop
 }
 
 func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }
@@ -582,6 +584,9 @@ func (ListDiff) change() {}
 
 // compareLists finds the rows that changed, moved or arrived, by key.
 func compareLists(old, new *List) (Change, bool) {
+	if new.Stream != nil {
+		return streamDiff(new)
+	}
 	at := map[string]int{}
 	for j, k := range old.Keys {
 		at[k] = j
@@ -604,6 +609,117 @@ func compareLists(old, new *List) (Change, bool) {
 		return nil, false
 	}
 	return d, true
+}
+#+end_src
+
+*** A stream's rows
+
+A stream is a collection the server does not hold between renders, see
+[[file:implementation/STREAMS.org::#streams-package][Streams]]: the rows of a
+render are the inserts pending since the last one, and the client keeps the
+rows. A streamed list carries a =Stream=, the operations the client applies,
+which in this stage are the inserts alone, one per row, under the stream's
+ref and by the row's DOM id, which is also the row's key. Such a list is never
+diffed, since the client has no copy of the rows to merge into: =streamDiff=
+sends every row whole with the operations, and a stream with nothing pending
+is no change at all.
+
+#+name: tree-stream
+#+caption: tree/stream.go
+#+begin_src go :tangle no
+// Stream holds a streamed list's operations for the client, this render's inserts.
+type Stream struct {
+	Ref     string
+	Inserts []Insert
+}
+
+// Insert is one row's insert, placed by the DOM id the row carries.
+type Insert struct{ ID string }
+
+// NewStream returns a stream's operations under its ref.
+func NewStream(ref string, inserts []Insert) *Stream {
+	return &Stream{Ref: ref, Inserts: inserts}
+}
+
+// NewInsert returns the insert of the row with the id.
+func NewInsert(id string) Insert { return Insert{ID: id} }
+
+// Empty reports whether the stream has nothing for the client.
+func (s *Stream) Empty() bool { return len(s.Inserts) == 0 }
+
+// streamDiff sends a stream's rows whole with its operations, or nothing when idle.
+func streamDiff(l *List) (Change, bool) {
+	if l.Stream.Empty() {
+		return nil, false
+	}
+	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(l.Rows), Stream: l.Stream}
+	for i, row := range l.Rows {
+		d.Rows[i] = row
+	}
+	return d, true
+}
+#+end_src
+
+=TestCompareSendsAStreamsRowsWhole= compares two renders of a stream and
+finds every row of the second in the diff, with the operations, and
+=TestCompareSkipsAnIdleStream= finds no change for a render with nothing
+pending.
+
+#+name: source-tree-stream-test-go
+#+begin_src go :tangle no :exports none
+package tree_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+)
+
+// streamed returns a page with a streamed list, one raw row per id.
+func streamed(t *testing.T, ids ...string) *tree.Tree {
+	t.Helper()
+	l := tree.NewList([]string{"<li>", "</li>"})
+	inserts := make([]tree.Insert, len(ids))
+	for i, id := range ids {
+		row := l.Row()
+		row.Set(0, tree.Raw(id))
+		if err := l.Add(id, row); err != nil {
+			t.Fatal(err)
+		}
+		inserts[i] = tree.NewInsert(id)
+	}
+	l.Stream = tree.NewStream("users", inserts)
+	page := tree.New([]string{"<ul>", "</ul>"})
+	page.Set(0, l)
+	return page
+}
+#+end_src
+
+#+name: TestCompareSendsAStreamsRowsWhole
+#+begin_src go :tangle no :exports none
+// TestCompareSendsAStreamsRowsWhole checks a stream's diff holds every row and the operations.
+func TestCompareSendsAStreamsRowsWhole(t *testing.T) {
+	change, changed := tree.Compare(streamed(t, "a"), streamed(t, "b", "c"))
+	if !changed {
+		t.Fatal("a stream with inserts pending was no change")
+	}
+	d, ok := change.(tree.Diff)[0].(tree.ListDiff)
+	if !ok {
+		t.Fatalf("the list's change is %T, want a ListDiff", change.(tree.Diff)[0])
+	}
+	if len(d.Rows) != 2 || d.Count != 2 || d.Stream == nil || len(d.Stream.Inserts) != 2 {
+		t.Fatalf("the diff has %d rows, count %d and %v, want both rows and two inserts", len(d.Rows), d.Count, d.Stream)
+	}
+}
+#+end_src
+
+#+name: TestCompareSkipsAnIdleStream
+#+begin_src go :tangle no :exports none
+// TestCompareSkipsAnIdleStream checks a render with nothing pending is no change.
+func TestCompareSkipsAnIdleStream(t *testing.T) {
+	if _, changed := tree.Compare(streamed(t, "a"), streamed(t)); changed {
+		t.Fatal("an idle stream was a change")
+	}
 }
 #+end_src
 

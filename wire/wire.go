@@ -84,6 +84,9 @@ func (e *encoder) VisitList(l *tree.List) {
 		indexes[i] = i
 	}
 	e.keyed(indexes, false, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
+	if l.Stream != nil {
+		e.stream(l.Stream)
+	}
 	e.b.WriteByte('}')
 }
 
@@ -179,5 +182,8 @@ func (e *encoder) VisitListDiff(d tree.ListDiff) {
 			e.b.WriteByte(']')
 		}
 	})
+	if d.Stream != nil {
+		e.stream(d.Stream)
+	}
 	e.b.WriteByte('}')
 }

@@ -7,6 +7,7 @@
 #+INCLUDE: "book/IMPLEMENTATION.org"
 #+INCLUDE: "book/GENERATION_PART.org"
 #+INCLUDE: "book/CONFORMANCE.org"
+#+INCLUDE: "book/MODEL.org"
 #+INCLUDE: "book/VOCABULARY.org"
 #+INCLUDE: "book/PHOENIX.org"
 #+INCLUDE: "book/TEMPL.org"

@@ -14,3 +14,4 @@ those rules to evaluate joins and events.
 #+INCLUDE: "TOKENS.org"
 #+INCLUDE: "READ.org"
 #+INCLUDE: "FORMS.org"
+#+INCLUDE: "STREAMS.org"

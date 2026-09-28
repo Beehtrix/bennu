@@ -1104,7 +1104,9 @@ type markupParser struct {
 	// row is set while the parser reads a loop body.
 	row bool
 	// loops holds the loops around the parsed nodes, the outermost first.
-	loops   []loopScope
+	loops []loopScope
+	// stream holds the stream the next loop consumes, from the marker before it.
+	stream  string
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -1312,6 +1314,10 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.HasPrefix(strings.TrimSpace(n.Expression.Value), transform.DeadRenderOnly) {
 		return nil // the dead render's own code, see the keys transform
 	}
+	if stream, ok := transform.StreamExpr(n.Expression.Value); ok {
+		mp.stream = stream
+		return nil
+	}
 	if mp.row {
 		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
 			mp.loops[len(mp.loops)-1].keyExpr = expr
@@ -1319,6 +1325,9 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+		}
+		if branch && mp.loops[len(mp.loops)-1].stream != "" {
+			return fmt.Errorf("{{ %s }}: a stream row renders every pending insert, so break and continue are rejected", n.Expression.Value)
 		}
 		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
 			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
@@ -3726,6 +3735,9 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
+	}
+	if mp.loops[len(mp.loops)-1].stream != "" {
+		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
 	}
 	if lvArg == mp.lv {
 		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
@@ -6619,13 +6631,19 @@ type loopSlot struct {
 	vars    []string // the loop's variables
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
 	key     string   // the variable holding the row's key
+	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, key string, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key, stream string, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, statics: statics, slots: slots, codes: codes}
+}
+
+// header returns the marked header of a stream loop over the batch's items.
+func (s loopSlot) header(marked, batch string) string {
+	return strings.Replace(marked, s.stream+".Items()", batch+".Items()", 1)
 }
 
 // loopScope is a loop around a row, seen from a component call inside.
@@ -6636,10 +6654,11 @@ type loopScope struct {
 	rangeOf string   // the ranged expression
 	key     string   // the variable holding the row's key
 	keyExpr string   // the key as written, once its value block is read
+	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 }
 
-func newLoopScope(header excerpt, f gosrc.For, key string) loopScope {
-	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key}
+func newLoopScope(header excerpt, f gosrc.For, key, stream string) loopScope {
+	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key, stream: stream}
 }
 #+end_src
 
@@ -6680,9 +6699,11 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	nodes := withoutEdgeWhitespace(n.Children)
 	key := transform.KeyVar(n)
+	stream := mp.stream
+	mp.stream = ""
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = slices.Clone(mp.locals)
-	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key))
+	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key, stream))
 	row.row = true
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
@@ -6697,7 +6718,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, statics, slots, codes))
 	return nil
 }
 
@@ -6851,20 +6872,29 @@ sends only the rows that changed, and a moved row as its old position.
 #+name: livegen-loop-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
-	row := qudyGensym("row")
-	//`rows# := tree.NewList([]string{~@"s.statics})
-	//`for ~{g.marked(s.excerpt)} {
-	//`	~row := rows#.Row()
+	row, rows := qudyGensym("row"), qudyGensym("rows")
+	header := g.marked(s.excerpt)
+	if s.stream != "" {
+		batch := qudyGensym("batch")
+		header = s.header(header, batch)
+		//`~batch := ~{s.stream}.Consume()
+		//`~rows := tree.NewList([]string{~@"s.statics})
+		//`~{rows}.Stream = ~{batch}.Stream()
+	} else {
+		//`~rows := tree.NewList([]string{~@"s.statics})
+	}
+	//`for ~header {
+	//`	~row := ~{rows}.Row()
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	if err# := rows#.Add(~{s.key}, ~row); err# != nil {
+	//`	if err# := ~{rows}.Add(~{s.key}, ~row); err# != nil {
 	//`		return nil, err#
 	//`	}
 	//`}
-	//`~{tree}.Set(~i, rows#)
+	//`~{tree}.Set(~i, ~rows)
 }
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
@@ -7102,6 +7132,8 @@ nested loop, a guard and a stale row.
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
 | a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~for _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !component.MatchKey(keys[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
+| a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume()~ |
+| a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
 #+name: loop-rejects
@@ -7114,6 +7146,8 @@ nested loop, a guard and a stale row.
 | a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
 | a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | the key uses k |
 | a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | does not start at the state parameter |
+| a break in a stream row                 | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t{{ if u.Name == "" { break } }}\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | renders every pending insert |
+| a component call in a stream row        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ child(lv live.Ctx, c *User) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@child(lv, &u)</tr>\n\t\t}\n\t</tbody>\n}~ | in a stream row is not supported yet |
 | a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c from a Go code block |
 | a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
@@ -8070,6 +8104,393 @@ test('grid: a click reaches a cell before and after a reorder', async ({ page })
   await page.locator('#grid td').nth(3).locator('.inc').click();
   await syncLV(page);
   expect(await counts(page)).toEqual(['0', '0', '0', '2']);
+});
+#+end_src
+
+** Streams
+:PROPERTIES:
+:CUSTOM_ID: streams
+:END:
+
+A loop ranges over a state field, so the server holds every row between
+renders and diffs them. A stream is a collection the server does not hold:
+the page state keeps the operations pending since the last render, inserts
+by DOM id, deletes and a reset, and the client's DOM is the copy of record.
+The client places a stream's rows by their ids inside an element marked
+=phx-update="stream"=, so a stream needs an =id= on the element and on every
+row. Streams arrive in stages, listed in todo.org under Streams. This stage
+writes the specs, each marked =test.fixme= with the stage that lifts it.
+
+*** Consuming a stream
+
+The keys transform has marked a stream's loop with a code block in front of
+it, =/* stream */ _ = u.Users=, and keyed its rows by the loop's id variable
+(see [[file:TRANSFORMS.org::#transform-keys][The key of a row]]). =consumeCode=
+reads the marker through =transform.StreamExpr= and keeps the stream for the
+loop that follows, which =consumeFor= records in the loop's slot and scope.
+The loop slot then writes the tree render's side of the contract in
+[[file:implementation/STREAMS.org::#streams-package][Streams]]: it consumes
+the stream into a batch, ranges over the batch's items instead of the
+stream's, and gives the list the batch's operations. The dead render keeps
+ranging over =Items()=, which consumes nothing, so the two renders list the
+same rows when the dead render goes first, as the interpreter renders them.
+
+#+caption: The loop of the users page, as livegen writes it into e2e/support/users_live.go
+#+begin_src go :tangle no
+	batch_qd3 := u.Users.Consume()
+	rows_qd2 := tree.NewList([]string{"<tr id=\"", "\"><td class=\"name\">", "</td><td class=\"status\">", "</td><td><button class=\"toggle\" phx-click=\"", "\" phx-value-id=\"", "\">toggle</button></td></tr>"})
+	rows_qd2.Stream = batch_qd3.Stream()
+	for id, user := range batch_qd3.Items() {
+#+end_src
+
+A stream row renders every pending insert, since the client gets an insert
+for each, so a =break= or =continue= in the row is rejected, and so is a live
+component call in it for now: the dispatch walk finds a row by replaying its
+loop over the state, and a stream has no rows in the state to replay. Stage 4
+of the streams plan decides what such a call becomes.
+
+*** The fixture page
+
+=/users= renders a directory of users the page never copies: =ada=, =grace=
+and =linus=, with the ids 1, 2 and 3. The rows are in =tbody#users=, marked
+=phx-update="stream"=, one =tr= per user with the id =users-= and the user's
+id, holding =td.name=, =td.status=, =button.toggle=, which flips the user
+between =active= and =inactive=, and =button.remove=. =form#add= with
+=input[name=name]= appends a user under the next id and keeps the client's
+last five rows, =#add-first= puts a user named =zed= at the top, =#reload=
+replaces every row from the directory, and =p#count= shows the directory's
+size, which the state caches, since the template cannot count rows the
+server does not hold. This stage builds the directory, the stream, the add
+form and the toggle. The other buttons come with their stages.
+
+#+caption: e2e/support/users.go
+#+begin_src go :tangle e2e/support/users.go
+package main
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/live-templ/tree"
+)
+
+// User is a row of the users page.
+type User struct {
+	ID     int
+	Name   string
+	Active bool
+}
+
+// directory stands in for a database: the source the page queries and never copies.
+type directory struct {
+	next  int
+	users []User
+}
+
+func newDirectory(names ...string) *directory {
+	d := &directory{}
+	for _, name := range names {
+		d.add(name)
+	}
+	return d
+}
+
+// add stores a new active user under the next id.
+func (d *directory) add(name string) User {
+	d.next++
+	u := User{ID: d.next, Name: name, Active: true}
+	d.users = append(d.users, u)
+	return u
+}
+
+// get returns the user with the id.
+func (d *directory) get(id int) (User, bool) {
+	for _, u := range d.users {
+		if u.ID == id {
+			return u, true
+		}
+	}
+	return User{}, false
+}
+
+// put stores a user's changes.
+func (d *directory) put(u User) {
+	for i := range d.users {
+		if d.users[i].ID == u.ID {
+			d.users[i] = u
+		}
+	}
+}
+
+// newUserForm is the add form, one input for the name.
+type newUserForm struct {
+	form.Form
+	Name string `form:"name"`
+}
+
+// users is the page state of /users.
+type users struct {
+	dir     *directory
+	Users   *stream.Stream[User]
+	NewUser newUserForm
+	Count   int
+}
+
+func mountUsers(live.Ctx) (*users, error) {
+	return newUsers(newDirectory("ada", "grace", "linus")), nil
+}
+
+// newUsers returns the page state over a directory, with every user inserted.
+func newUsers(dir *directory) *users {
+	u := &users{dir: dir, Users: stream.New("users", userID)}
+	for _, user := range dir.users {
+		u.Users.Insert(user)
+	}
+	u.Count = len(dir.users)
+	return u
+}
+
+// userID returns a user's DOM id.
+func userID(u User) string { return "users-" + strconv.Itoa(u.ID) }
+
+// Add stores the form's name as a user and inserts its row.
+func (u *users) Add(lv live.Ctx) {
+	if u.NewUser.Name == "" {
+		return
+	}
+	u.Users.Insert(u.dir.add(u.NewUser.Name))
+	u.Count = len(u.dir.users)
+	u.NewUser = newUserForm{}
+}
+
+// Toggle flips a user between active and inactive and patches its row.
+func (u *users) Toggle(lv live.Ctx, id int) {
+	user, ok := u.dir.get(id)
+	if !ok {
+		return
+	}
+	user.Active = !user.Active
+	u.dir.put(user)
+	u.Users.Insert(user)
+}
+
+// status names a user's state for the row.
+func status(u User) string {
+	if u.Active {
+		return "active"
+	}
+	return "inactive"
+}
+
+func usersComponent(lv live.Ctx, u *users) live.Component {
+	return component.Must(component.New(
+		usersPage(lv, u).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return usersPageTree(lv, u)
+		},
+	))
+}
+#+end_src
+
+#+caption: e2e/support/users.templ
+#+begin_src go :tangle e2e/support/users.templ
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ usersPage(lv live.Ctx, u *users) {
+	<main id="users-page">
+		<form id="add" for={ live.For(lv, u.NewUser) } phx-submit={ u.Add }>
+			<input name="name" placeholder="New user" autocomplete="off"/>
+			<button type="submit">Add</button>
+		</form>
+		<p id="count">{ strconv.Itoa(u.Count) } users</p>
+		<table>
+			<tbody id="users" phx-update="stream">
+				for id, user := range u.Users.Items() {
+					<tr id={ id }>
+						<td class="name">{ user.Name }</td>
+						<td class="status">{ status(user) }</td>
+						<td><button class="toggle" phx-click={ u.Toggle(user.ID) }>toggle</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</main>
+}
+#+end_src
+
+=TestUsersTreeMatchesRender= renders the page dead, then as a tree, and
+compares the markup. A second tree render finds the stream consumed and
+renders no row.
+
+#+caption: e2e/support/users_test.go
+#+begin_src go :tangle e2e/support/users_test.go
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// TestUsersTreeMatchesRender checks the two renders agree and the tree consumes the stream.
+func TestUsersTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/users", &url.URL{Path: "/users"}, nil, false)
+	u := newUsers(newDirectory("ada", "grace"))
+	var b strings.Builder
+	if err := usersPage(lv, u).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := usersPageTree(lv, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+	again, err := usersPageTree(lv, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := strings.Count(string(again.MarshalHTML()), "<tr"); rows != 0 {
+		t.Fatalf("a second tree render has %d rows, want none: the stream was consumed", rows)
+	}
+}
+#+end_src
+
+*** The specs
+
+#+name: users-spec
+#+begin_src js :tangle e2e/tests/users.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until the stage of the streams plan lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// names reads the rows' names in page order.
+const names = (page) => page.locator('#users .name').allTextContents();
+
+// row finds the tr of the user with the name.
+const row = (page, name) => page.locator('#users tr', { hasText: name });
+
+// add submits the add form with the name.
+const add = async (page, name) => {
+  await page.fill('#add input[name=name]', name);
+  await page.click('#add button');
+  await syncLV(page);
+};
+
+// The dead render lists the rows the mount inserted.
+test('users: the dead render lists the rows', async ({ page }) => {
+  const resp = await page.goto('/users');
+  expect(resp.status()).toBe(200);
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
+});
+
+// The join inserts the same rows by id, and the client marks them as the stream's.
+test('users: the join keeps the rows and marks them', async ({ page }) => {
+  await page.goto('/users');
+  await syncLV(page);
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
+  await expect(page.locator('#users tr[data-phx-stream]')).toHaveCount(3);
+});
+
+// An insert of a new id appends a row, and the cached count follows.
+test('users: add appends a row', async ({ page }) => {
+  await page.goto('/users');
+  await syncLV(page);
+  await add(page, 'dan');
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan']);
+  await expect(page.locator('#count')).toHaveText('4 users');
+});
+
+// An insert of an id the client holds patches that row where it is, and
+// the other rows keep their nodes.
+test('users: toggle patches a row in place', async ({ page }) => {
+  await page.goto('/users');
+  await syncLV(page);
+  await markNode(row(page, 'ada'));
+  await row(page, 'grace').locator('.toggle').click();
+  await syncLV(page);
+  await expect(row(page, 'grace').locator('.status')).toHaveText('inactive');
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus']);
+  expect(await isMarked(row(page, 'ada'))).toBe(true);
+});
+
+// A delete removes the row by id.
+test('users: remove deletes a row', async ({ page }) => {
+  waits(2);
+  await page.goto('/users');
+  await syncLV(page);
+  await row(page, 'linus').locator('.remove').click();
+  await syncLV(page);
+  expect(await names(page)).toEqual(['ada', 'grace']);
+  await expect(page.locator('#count')).toHaveText('2 users');
+});
+
+// A reset drops every row the client holds and inserts the directory's rows
+// afresh, so the nodes are new.
+test('users: reload replaces every row', async ({ page }) => {
+  waits(2);
+  await page.goto('/users');
+  await syncLV(page);
+  await add(page, 'dan');
+  await row(page, 'ada').locator('.remove').click();
+  await syncLV(page);
+  await markNode(row(page, 'grace'));
+  await page.click('#reload');
+  await syncLV(page);
+  expect(await names(page)).toEqual(['grace', 'linus', 'dan']);
+  expect(await isMarked(row(page, 'grace'))).toBe(false);
+});
+
+// A reconnect reruns the mount, whose reset replaces the rows with the
+// directory's, without a duplicate.
+test('users: a reconnect shows the same rows', async ({ page }) => {
+  waits(2);
+  await page.goto('/users');
+  await syncLV(page);
+  await add(page, 'dan');
+  await page.evaluate(() => {
+    window.liveSocket.disconnect();
+    window.liveSocket.connect();
+  });
+  await syncLV(page);
+  expect(await names(page)).toEqual(['ada', 'grace', 'linus', 'dan']);
+});
+
+// The limit trims the client's rows from the front, while the server's count climbs.
+test('users: the client keeps the last five rows', async ({ page }) => {
+  waits(3);
+  await page.goto('/users');
+  await syncLV(page);
+  for (const name of ['dan', 'eve', 'fay']) {
+    await add(page, name);
+  }
+  expect(await names(page)).toEqual(['grace', 'linus', 'dan', 'eve', 'fay']);
+  await expect(page.locator('#count')).toHaveText('6 users');
+});
+
+// An insert at position zero puts the row first.
+test('users: add first prepends a row', async ({ page }) => {
+  waits(3);
+  await page.goto('/users');
+  await syncLV(page);
+  await page.click('#add-first');
+  await syncLV(page);
+  expect(await names(page)).toEqual(['zed', 'ada', 'grace', 'linus']);
 });
 #+end_src
 

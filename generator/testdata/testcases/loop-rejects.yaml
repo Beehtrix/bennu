@@ -68,6 +68,36 @@
   rejects: |-
     does not start at the state parameter
 - name: |-
+    a break in a stream row
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			{{ if u.Name == "" { break } }}
+    			<tr id={ id }><td>{ u.Name }</td></tr>
+    		}
+    	</tbody>
+    }
+  rejects: |-
+    renders every pending insert
+- name: |-
+    a component call in a stream row
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ child(lv live.Ctx, c *User) { <b>x</b> }
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>@child(lv, &u)</tr>
+    		}
+    	</tbody>
+    }
+  rejects: |-
+    in a stream row is not supported yet
+- name: |-
     a state argument from a code block
   state: |-
     type B struct{ Items []*C }; type C struct{ ID int }

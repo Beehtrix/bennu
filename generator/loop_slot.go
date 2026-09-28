@@ -16,13 +16,19 @@ type loopSlot struct {
 	vars    []string // the loop's variables
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
 	key     string   // the variable holding the row's key
+	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, key string, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key, stream string, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, statics: statics, slots: slots, codes: codes}
+}
+
+// header returns the marked header of a stream loop over the batch's items.
+func (s loopSlot) header(marked, batch string) string {
+	return strings.Replace(marked, s.stream+".Items()", batch+".Items()", 1)
 }
 
 // loopScope is a loop around a row, seen from a component call inside.
@@ -33,10 +39,11 @@ type loopScope struct {
 	rangeOf string   // the ranged expression
 	key     string   // the variable holding the row's key
 	keyExpr string   // the key as written, once its value block is read
+	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 }
 
-func newLoopScope(header excerpt, f gosrc.For, key string) loopScope {
-	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key}
+func newLoopScope(header excerpt, f gosrc.For, key, stream string) loopScope {
+	return loopScope{header: header, vars: f.Vars, value: f.Value, rangeOf: f.Range, key: key, stream: stream}
 }
 
 // checkLoops rejects a loop over a map field, whose order changes on every render.

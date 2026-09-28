@@ -205,6 +205,40 @@ import (
 <<tree-list-diff>>
 #+end_src
 
+#+begin_src go :tangle tree/stream.go :noweb yes :exports none
+package tree
+
+<<tree-stream>>
+#+end_src
+
+#+begin_src go :tangle tree/stream_test.go :noweb yes :exports none
+<<source-tree-stream-test-go>>
+
+<<TestCompareSendsAStreamsRowsWhole>>
+
+<<TestCompareSkipsAnIdleStream>>
+#+end_src
+
+#+begin_src go :tangle stream/stream.go :noweb yes :exports none
+<<source-stream-stream-go>>
+
+<<stream-stream>>
+#+end_src
+
+#+begin_src go :tangle stream/stream_test.go :noweb yes :exports none
+<<source-stream-stream-test-go>>
+
+<<TestItemsListsThePendingInserts>>
+
+<<TestInsertReplacesAPendingID>>
+
+<<TestConsumeDrains>>
+
+<<TestBatchStreamNamesTheInserts>>
+
+<<TestInsertRejectsAnEmptyID>>
+#+end_src
+
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
 <<source-tree-list-test-go>>
 
@@ -239,6 +273,20 @@ import (
 <<wire-list>>
 
 <<wire-diff>>
+#+end_src
+
+#+begin_src go :tangle wire/stream.go :noweb yes :exports none
+<<source-wire-stream-go>>
+
+<<wire-stream>>
+#+end_src
+
+#+begin_src go :tangle wire/stream_test.go :noweb yes :exports none
+<<source-wire-stream-test-go>>
+
+<<TestRenderedStreamListsTheInserts>>
+
+<<TestStreamDiffSendsTheRowsWhole>>
 #+end_src
 
 #+begin_src go :tangle wire/row_templates.go :noweb yes :exports none

@@ -243,3 +243,6 @@
 - Transform to check keys for duplication (instead of doing that at render time).
 - Support components in loops (row's key is added to the component's id).
 - Row templates ("p" in wire format).
+- Playwright specs for streams.
+* 2026-09-28
+- Append-only streams.

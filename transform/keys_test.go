@@ -38,3 +38,13 @@ func TestKeysRejects(t *testing.T) {
 		})
 	}
 }
+
+// TestKeysRejectsAStreamLoopOutsideAContainer checks the scan-based rejection of a stream ranged like a list.
+func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {
+	pkg := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
+	tf := parse(t, "templ p(lv live.Ctx, t *T) {\n\tfor id, u := range t.Users.Items() {\n\t\t<tr key={ id }>{ u.Name }</tr>\n\t}\n}")
+	err := transform.Keys().Apply(tf, pkg)
+	if err == nil || !strings.Contains(err.Error(), "the one child of an element") {
+		t.Fatalf("Keys answered %v, want a rejection of a stream loop outside a container", err)
+	}
+}

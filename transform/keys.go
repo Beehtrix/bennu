@@ -14,27 +14,27 @@ import (
 
 // Keys gives every loop of a live template the check of its rows' keys.
 func Keys() Transform {
-	return newTransform("keys", func(tf *parser.TemplateFile, _ gosrc.Package) error {
-		live := false
+	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			live = walkedTemplate(n).lv != ""
-			if err := rewriteLoops(&n.Children, live); err != nil {
+			current = walkedTemplate(n)
+			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 				return err
 			}
 			return walkTemplate(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
-			if err := rewriteLoops(&n.Children, live); err != nil {
+			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err
 			}
 			return walkElement(n)
 		}
 		walkFor := v.ForExpression
 		v.ForExpression = func(n *parser.ForExpression) error {
-			if err := rewriteLoops(&n.Children, live); err != nil {
+			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 				return err
 			}
 			return walkFor(n)
@@ -57,9 +57,15 @@ func keySet(f *parser.ForExpression) string {
 }
 
 // rewriteLoops rewrites the loops among the nodes of a live template.
-func rewriteLoops(nodes *[]parser.Node, live bool) error {
-	if !live {
+func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Element, pkg gosrc.Package) error {
+	if t.lv == "" {
 		return nil
+	}
+	streamed := isStreamContainer(container)
+	if streamed {
+		if err := checkStreamContainer(container, *nodes); err != nil {
+			return err
+		}
 	}
 	var sets []parser.Node
 	for _, n := range *nodes {
@@ -67,9 +73,23 @@ func rewriteLoops(nodes *[]parser.Node, live bool) error {
 		if !ok {
 			continue
 		}
-		keyed, key, err := takeKey(f)
-		if err != nil {
-			return err
+		var keyed *parser.Element
+		var key parser.Expression
+		if streamed {
+			stream, row, id, err := streamRow(f)
+			if err != nil {
+				return err
+			}
+			keyed, key = row, id
+			sets = append(sets, goCode(StreamMarker+" _ = "+stream, f.Expression.Range))
+		} else {
+			if streamsOver(t, f, pkg) {
+				return fmt.Errorf("for %s: a loop over a stream is the one child of an element with phx-update=\"stream\"", f.Expression.Value)
+			}
+			var err error
+			if keyed, key, err = takeKey(f); err != nil {
+				return err
+			}
 		}
 		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
@@ -131,6 +151,136 @@ func takeKey(f *parser.ForExpression) (*parser.Element, parser.Expression, error
 // goCode returns a code node with the text, on a line of its own.
 func goCode(text string, at parser.Range) *parser.GoCode {
 	return &parser.GoCode{Expression: parser.Expression{Value: text, Range: at}, TrailingSpace: parser.SpaceVertical}
+}
+
+// StreamMarker opens the block naming the stream the loop after it consumes.
+const StreamMarker = "/* stream */"
+
+// StreamExpr reads the stream expression out of a marker block.
+func StreamExpr(code string) (string, bool) {
+	return strings.CutPrefix(strings.TrimSpace(code), StreamMarker+" _ = ")
+}
+
+// isStreamContainer reports whether an element is marked phx-update="stream".
+func isStreamContainer(el *parser.Element) bool {
+	if el == nil {
+		return false
+	}
+	for _, a := range el.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == "phx-update" && c.Value == "stream" {
+			return true
+		}
+	}
+	return false
+}
+
+// checkStreamContainer requires an id on the container and a loop as its one child.
+func checkStreamContainer(el *parser.Element, nodes []parser.Node) error {
+	if !hasAttribute(el, "id") {
+		return fmt.Errorf("<%s phx-update=\"stream\">: the element needs an id", el.Name)
+	}
+	loops := 0
+	for _, n := range nodes {
+		switch n.(type) {
+		case *parser.ForExpression:
+			loops++
+		case *parser.Whitespace, *parser.GoComment, *parser.HTMLComment:
+		default:
+			loops = 2
+		}
+	}
+	if loops != 1 {
+		return fmt.Errorf("<%s phx-update=\"stream\">: the element holds one loop over a stream and nothing else", el.Name)
+	}
+	return nil
+}
+
+// streamRow reads a stream loop's stream, row element and the id they share.
+func streamRow(f *parser.ForExpression) (string, *parser.Element, parser.Expression, error) {
+	header := f.Expression.Value
+	loop, err := gosrc.ParseFor(header)
+	if err != nil {
+		return "", nil, parser.Expression{}, err
+	}
+	stream, ok := streamOf(loop.Range)
+	if !ok {
+		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a loop in a stream container ranges over a stream's Items()", header)
+	}
+	if len(loop.Vars) == 0 || loop.Vars[0] == loop.Value {
+		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream loop names the row's id first", header)
+	}
+	idVar := loop.Vars[0]
+	row, ok := oneElement(f.Children)
+	if !ok {
+		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is one element", header)
+	}
+	if hasAttribute(row, "key") {
+		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is keyed by its id, so drop key", header)
+	}
+	id, ok := idAttribute(row)
+	if !ok || strings.TrimSpace(id.Value) != idVar {
+		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row's id is the loop's variable, id={ %s }", header, idVar)
+	}
+	return stream, row, parser.Expression{Value: idVar, Range: id.Range}, nil
+}
+
+// streamOf reads the stream out of a range expression X.Items().
+func streamOf(rangeOf string) (string, bool) {
+	call, err := gosrc.ParseCall(rangeOf)
+	if err != nil || len(call.Args) != 0 || !strings.HasSuffix(call.Fun, ".Items") {
+		return "", false
+	}
+	return strings.TrimSuffix(call.Fun, ".Items"), true
+}
+
+// oneElement returns a body's one element, beside code blocks, comments and space.
+func oneElement(nodes []parser.Node) (*parser.Element, bool) {
+	var el *parser.Element
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if el != nil {
+				return nil, false
+			}
+			el = n
+		case *parser.GoCode, *parser.GoComment, *parser.HTMLComment, *parser.Whitespace:
+		default:
+			return nil, false
+		}
+	}
+	return el, el != nil
+}
+
+// idAttribute returns the element's id attribute, when it is an expression.
+func idAttribute(el *parser.Element) (parser.Expression, bool) {
+	for _, a := range el.Attributes {
+		if x, ok := a.(*parser.ExpressionAttribute); ok && x.Key.String() == "id" {
+			return x.Expression, true
+		}
+	}
+	return parser.Expression{}, false
+}
+
+// streamsOver reports whether the scan shows a loop ranging over a stream field.
+func streamsOver(t liveTemplate, f *parser.ForExpression, pkg gosrc.Package) bool {
+	loop, err := gosrc.ParseFor(f.Expression.Value)
+	if err != nil {
+		return false
+	}
+	stream, ok := streamOf(loop.Range)
+	if !ok || len(t.params) < 2 {
+		return false
+	}
+	p, err := gosrc.ParsePrimary(stream)
+	if err != nil || p.Name != t.params[1].Name {
+		return false
+	}
+	sel, err := gosrc.ParseSelector(stream)
+	if err != nil {
+		return false
+	}
+	ref, ok := pkg.FieldType(t.params[1].Type, append(sel.Path[1:], sel.Sel)...)
+	return ok && strings.HasPrefix(ref.Text, "*stream.Stream[")
 }
 
 // KeyExpr reads the key expression out of keyVar's value block.

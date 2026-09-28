@@ -15,6 +15,10 @@ definition links to its own entry.
   never change and the values between them.
 - <<term-statics>> statics :: the constant strings of that render tree, sent once
   at [[term-join][join]] and cached by the client.
+- <<term-stream>> stream :: a collection the server does not hold between
+  renders: the page state keeps the operations pending since the last render,
+  the client's DOM holds the rows, and the wire carries the operations under
+  "stream".
 - <<term-row-templates>> row templates :: the "p" table of a payload, with
   each [[term-statics][statics]] array of the rows once, which a nested tree's
   "s" indexes. Phoenix calls them templates.

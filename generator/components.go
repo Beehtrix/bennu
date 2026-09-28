@@ -90,6 +90,9 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if !ok {
 		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
 	}
+	if mp.loops[len(mp.loops)-1].stream != "" {
+		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
+	}
 	if lvArg == mp.lv {
 		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
 	}

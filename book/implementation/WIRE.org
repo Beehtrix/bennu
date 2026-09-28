@@ -274,6 +274,9 @@ func (e *encoder) VisitList(l *tree.List) {
 		indexes[i] = i
 	}
 	e.keyed(indexes, false, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
+	if l.Stream != nil {
+		e.stream(l.Stream)
+	}
 	e.b.WriteByte('}')
 }
 
@@ -675,6 +678,117 @@ func TestDiffCarriesANewRowsTemplate(t *testing.T) {
 }
 #+end_src
 
+** Streams on the wire
+:PROPERTIES:
+:CUSTOM_ID: wire-streams
+:END:
+
+A streamed list, see [[file:implementation/TREE.org::#tree-rows][Rows of a loop]],
+carries its operations beside the rows under "stream": the stream's ref, one
+insert per row as the row's DOM id with its position, limit and update-only
+flag, and the deleted ids. In this stage every insert appends, so it writes
+=-1= for the position and =null= for the other two, and the deletes are
+empty. The client reads a fourth element as a reset, and reads =null= as one
+too, so the array stops at the deletes. The rows themselves go out as in any
+list, whole, since the client holds no copy to merge them into, and the row
+templates cover their statics.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix writes the same array from its LiveStream, and
+mints the ref as a counter per socket. livetempl's ref is the stream's name,
+unique on the page and stable across renders, which is all the client asks of
+it: rows carry it as =data-phx-stream=, and a reset removes rows by it.
+#+end_aside
+
+#+name: wire-stream
+#+caption: wire/stream.go
+#+begin_src go :tangle no
+// stream writes a stream's operations after the rows: the ref and this render's inserts.
+func (e *encoder) stream(s *tree.Stream) {
+	e.b.WriteString(`,"stream":[`)
+	e.raw(s.Ref)
+	e.b.WriteString(`,[`)
+	for i, in := range s.Inserts {
+		if i > 0 {
+			e.b.WriteByte(',')
+		}
+		e.b.WriteByte('[')
+		e.raw(in.ID)
+		e.b.WriteString(`,-1,null,null]`)
+	}
+	e.b.WriteString(`],[]]`)
+}
+#+end_src
+
+=TestRenderedStreamListsTheInserts= checks the join's form of a streamed list,
+and =TestStreamDiffSendsTheRowsWhole= a diff with every row and the
+operations, then no diff for a render with nothing pending.
+
+#+name: source-wire-stream-go
+#+begin_src go :tangle no :exports none
+package wire
+
+import "github.com/bilus/live-templ/tree"
+#+end_src
+
+#+name: source-wire-stream-test-go
+#+begin_src go :tangle no :exports none
+package wire_test
+
+import (
+	"testing"
+
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+
+// streamed gives a list its stream operations, one insert per row.
+func streamed(l *tree.List) *tree.List {
+	inserts := make([]tree.Insert, len(l.Keys))
+	for i, id := range l.Keys {
+		inserts[i] = tree.NewInsert(id)
+	}
+	l.Stream = tree.NewStream("users", inserts)
+	return l
+}
+#+end_src
+
+#+name: TestRenderedStreamListsTheInserts
+#+begin_src go :tangle no :exports none
+// TestRenderedStreamListsTheInserts checks a streamed list writes its ref and one insert per row.
+func TestRenderedStreamListsTheInserts(t *testing.T) {
+	got, err := wire.Rendered(inList(streamed(rows(t, `["<li>","</li>"]`, `[["users-1","a"],["users-2","b"]]`))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":["<ul>","</ul>"],"0":{"s":["<li>","</li>"],"k":{"0":{"0":"a"},"1":{"0":"b"},"kc":2},"stream":["users",[["users-1",-1,null,null],["users-2",-1,null,null]],[]]}}`
+	if string(got) != want {
+		t.Errorf("Rendered gave %s, want %s", got, want)
+	}
+}
+#+end_src
+
+#+name: TestStreamDiffSendsTheRowsWhole
+#+begin_src go :tangle no :exports none
+// TestStreamDiffSendsTheRowsWhole checks a stream's diff carries every row, and an idle stream nothing.
+func TestStreamDiffSendsTheRowsWhole(t *testing.T) {
+	idle := inList(streamed(rows(t, `["<li>","</li>"]`, `[]`)))
+	next := inList(streamed(rows(t, `["<li>","</li>"]`, `[["users-1","a"]]`)))
+	change, _ := tree.Compare(idle, next)
+	got, err := wire.Diff(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"0":{"k":{"0":{"0":"a"},"kc":1},"stream":["users",[["users-1",-1,null,null]],[]]}}`; string(got) != want {
+		t.Errorf("diff encoded %s, want %s", got, want)
+	}
+	change, _ = tree.Compare(next, idle)
+	if got, err := wire.Diff(change); err != nil || string(got) != "{}" {
+		t.Errorf("an idle stream encoded %s, %v, want {}", got, err)
+	}
+}
+#+end_src
+
 ** Encoding a change
 
 The wire writes a diff the way it writes the join payload's dynamics: keys are
@@ -752,6 +866,9 @@ func (e *encoder) VisitListDiff(d tree.ListDiff) {
 			e.b.WriteByte(']')
 		}
 	})
+	if d.Stream != nil {
+		e.stream(d.Stream)
+	}
 	e.b.WriteByte('}')
 }
 #+end_src

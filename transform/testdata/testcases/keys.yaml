@@ -88,6 +88,28 @@
     	}
     }
 - name: |-
+    a stream loop
+  template: |-
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		{{ /* stream */ _ = t.Users }}
+    		{{ /* dead render only */ _keys4_6 := live.NewKeys() }}
+    		for id, u := range t.Users.Items() {
+    			{{ _key4_6 := id }}
+    			{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}
+    			<tr id={ id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+- name: |-
     a plain template stays as it is
   template: |-
     templ p(b *B) {

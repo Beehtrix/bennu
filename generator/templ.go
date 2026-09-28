@@ -58,7 +58,9 @@ type markupParser struct {
 	// row is set while the parser reads a loop body.
 	row bool
 	// loops holds the loops around the parsed nodes, the outermost first.
-	loops   []loopScope
+	loops []loopScope
+	// stream holds the stream the next loop consumes, from the marker before it.
+	stream  string
 	statics []string
 	slots   []slot
 	sources []sourceElement
@@ -199,6 +201,10 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.HasPrefix(strings.TrimSpace(n.Expression.Value), transform.DeadRenderOnly) {
 		return nil // the dead render's own code, see the keys transform
 	}
+	if stream, ok := transform.StreamExpr(n.Expression.Value); ok {
+		mp.stream = stream
+		return nil
+	}
 	if mp.row {
 		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
 			mp.loops[len(mp.loops)-1].keyExpr = expr
@@ -206,6 +212,9 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+		}
+		if branch && mp.loops[len(mp.loops)-1].stream != "" {
+			return fmt.Errorf("{{ %s }}: a stream row renders every pending insert, so break and continue are rejected", n.Expression.Value)
 		}
 		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
 			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
@@ -422,9 +431,11 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	nodes := withoutEdgeWhitespace(n.Children)
 	key := transform.KeyVar(n)
+	stream := mp.stream
+	mp.stream = ""
 	row := newMarkupParser(mp.lv, mp.state, mp.outside)
 	row.locals = slices.Clone(mp.locals)
-	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key))
+	row.loops = append(slices.Clone(mp.loops), newLoopScope(newExcerpt(header, n.Expression.Range.From), f, key, stream))
 	row.row = true
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
@@ -439,7 +450,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, statics, slots, codes))
 	return nil
 }
 

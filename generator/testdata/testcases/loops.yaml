@@ -131,6 +131,34 @@
     			}
     			return it, true
 - name: |-
+    a stream loop consumes the batch
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }><td>{ u.Name }</td></tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    batch_qd4 := t.Users.Consume()
+- name: |-
+    a stream's list carries the batch's operations
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }><td>{ u.Name }</td></tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    rows_qd3.Stream = batch_qd4.Stream()
+- name: |-
     a handler takes a loop variable's value
   state: |-
     type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}

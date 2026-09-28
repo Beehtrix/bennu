@@ -1,0 +1,227 @@
+* Streams
+:PROPERTIES:
+:CUSTOM_ID: streams-package
+:END:
+
+A loop ranges over a state field, so the server holds every row between
+renders and diffs them. A stream is a collection the server does not hold:
+the page state keeps the operations pending since the last render, and the
+client's DOM is the copy of record, as in Phoenix, where streams replaced
+temporary assigns for large and append-only lists. The =stream= package is
+the type a page state holds for such a collection. In this stage a stream
+inserts, and inserts alone. Deletes, a reset and the placement options follow
+in the stages of todo.org.
+
+=New= names the stream and takes the function giving each item its DOM id,
+=users-1=, which the client places the row by. =Insert= appends an item's
+row, and replaces the pending insert of an id it holds already, as Phoenix
+keeps the latest insert per id. =Items= yields the pending inserts, the DOM
+id first, without consuming them, so the dead render lists the initial rows
+as stock templ code. =Consume= drains the pending inserts into a =Batch= for
+one render: the tree render ranges over the batch's =Items= and hands the
+batch's =Stream=, the operations, to the list. Consuming inside the one
+render that reads the stream is Phoenix's after-render prune with the hook
+removed. The dead render never consumes, so a page renders the dead face
+first and the tree second, as the interpreter does. An empty DOM id is a
+programming error, and =Insert= panics on it, since a row without an id
+cannot be placed.
+
+#+name: source-stream-stream-go
+#+begin_src go :tangle no :exports none
+// Package stream holds collections the server does not keep between renders.
+package stream
+
+import (
+	"iter"
+
+	"github.com/bilus/live-templ/tree"
+)
+#+end_src
+
+#+name: stream-stream
+#+caption: stream/stream.go
+#+begin_src go :tangle no
+// Stream is a collection the client holds, and the inserts pending for it.
+type Stream[T any] struct {
+	name    string
+	domID   func(T) string
+	pending []entry[T]
+}
+
+// entry is a pending insert: the row's DOM id and its item.
+type entry[T any] struct {
+	id   string
+	item T
+}
+
+func newEntry[T any](id string, item T) entry[T] { return entry[T]{id: id, item: item} }
+
+// New returns an empty stream under the name, its rows placed by domID.
+func New[T any](name string, domID func(T) string) *Stream[T] {
+	return &Stream[T]{name: name, domID: domID}
+}
+
+// Insert appends an item's row, or replaces the pending insert of its id.
+func (s *Stream[T]) Insert(item T) {
+	id := s.domID(item)
+	if id == "" {
+		panic("stream: an item's DOM id is empty")
+	}
+	for i := range s.pending {
+		if s.pending[i].id == id {
+			s.pending[i] = newEntry(id, item)
+			return
+		}
+	}
+	s.pending = append(s.pending, newEntry(id, item))
+}
+
+// Items yields the pending inserts, the DOM id first, and consumes nothing.
+func (s *Stream[T]) Items() iter.Seq2[string, T] { return items(s.pending) }
+
+// Consume drains the pending inserts into a batch, for one render.
+func (s *Stream[T]) Consume() *Batch[T] {
+	b := newBatch(s.name, s.pending)
+	s.pending = nil
+	return b
+}
+
+// Batch is one render's inserts, as the tree render reads them.
+type Batch[T any] struct {
+	name    string
+	entries []entry[T]
+}
+
+func newBatch[T any](name string, entries []entry[T]) *Batch[T] {
+	return &Batch[T]{name: name, entries: entries}
+}
+
+// Items yields the batch's inserts, the DOM id first.
+func (b *Batch[T]) Items() iter.Seq2[string, T] { return items(b.entries) }
+
+// Stream returns the operations the list carries for the client.
+func (b *Batch[T]) Stream() *tree.Stream {
+	inserts := make([]tree.Insert, len(b.entries))
+	for i, e := range b.entries {
+		inserts[i] = tree.NewInsert(e.id)
+	}
+	return tree.NewStream(b.name, inserts)
+}
+
+// items yields entries as DOM id and item pairs.
+func items[T any](entries []entry[T]) iter.Seq2[string, T] {
+	return func(yield func(string, T) bool) {
+		for _, e := range entries {
+			if !yield(e.id, e.item) {
+				return
+			}
+		}
+	}
+}
+#+end_src
+
+The tests use a stream of names whose DOM id is the name itself.
+=TestItemsListsThePendingInserts= inserts three and reads them back in order.
+=TestInsertReplacesAPendingID= inserts one name twice, with another between,
+and finds one row at the first position. =TestConsumeDrains= consumes and
+finds the batch full and the stream empty. =TestBatchStreamNamesTheInserts=
+reads the operations off the batch. =TestInsertRejectsAnEmptyID= checks the
+panic.
+
+#+name: source-stream-stream-test-go
+#+begin_src go :tangle no :exports none
+package stream_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/stream"
+)
+
+// names returns a stream of names, each its own DOM id, all inserted.
+func names(inserted ...string) *stream.Stream[string] {
+	s := stream.New("names", func(name string) string { return name })
+	for _, name := range inserted {
+		s.Insert(name)
+	}
+	return s
+}
+
+// ids joins the DOM ids a sequence yields.
+func ids(seq func(func(string, string) bool)) string {
+	var list []string
+	for id := range seq {
+		list = append(list, id)
+	}
+	return strings.Join(list, ", ")
+}
+#+end_src
+
+#+name: TestItemsListsThePendingInserts
+#+begin_src go :tangle no :exports none
+// TestItemsListsThePendingInserts reads the inserts back in order.
+func TestItemsListsThePendingInserts(t *testing.T) {
+	if got := ids(names("ada", "grace", "linus").Items()); got != "ada, grace, linus" {
+		t.Fatalf("Items yields %s, want ada, grace, linus", got)
+	}
+}
+#+end_src
+
+#+name: TestInsertReplacesAPendingID
+#+begin_src go :tangle no :exports none
+// TestInsertReplacesAPendingID inserts one id twice and finds it once, where it was.
+func TestInsertReplacesAPendingID(t *testing.T) {
+	s := stream.New("users", func(u []string) string { return u[0] })
+	s.Insert([]string{"1", "ada"})
+	s.Insert([]string{"2", "grace"})
+	s.Insert([]string{"1", "ada!"})
+	var seen []string
+	for id, u := range s.Items() {
+		seen = append(seen, id+"="+u[1])
+	}
+	if want := []string{"1=ada!", "2=grace"}; !slices.Equal(seen, want) {
+		t.Fatalf("Items yields %v, want %v", seen, want)
+	}
+}
+#+end_src
+
+#+name: TestConsumeDrains
+#+begin_src go :tangle no :exports none
+// TestConsumeDrains finds the batch full and the stream empty.
+func TestConsumeDrains(t *testing.T) {
+	s := names("ada", "grace")
+	batch := s.Consume()
+	if got := ids(batch.Items()); got != "ada, grace" {
+		t.Fatalf("the batch yields %s, want ada, grace", got)
+	}
+	if got := ids(s.Items()); got != "" {
+		t.Fatalf("the stream still yields %s after Consume", got)
+	}
+}
+#+end_src
+
+#+name: TestBatchStreamNamesTheInserts
+#+begin_src go :tangle no :exports none
+// TestBatchStreamNamesTheInserts reads the operations off a batch.
+func TestBatchStreamNamesTheInserts(t *testing.T) {
+	ops := names("ada", "grace").Consume().Stream()
+	if ops.Ref != "names" || len(ops.Inserts) != 2 || ops.Inserts[1].ID != "grace" {
+		t.Fatalf("Stream gave %+v, want the ref names and the inserts ada and grace", ops)
+	}
+}
+#+end_src
+
+#+name: TestInsertRejectsAnEmptyID
+#+begin_src go :tangle no :exports none
+// TestInsertRejectsAnEmptyID checks the panic on an item without a DOM id.
+func TestInsertRejectsAnEmptyID(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an item with an empty DOM id was inserted")
+		}
+	}()
+	names("")
+}
+#+end_src

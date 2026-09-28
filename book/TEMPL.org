@@ -96,6 +96,18 @@ A row that is gone by the time its click arrives is a no-op. Load the rows
 into a state field in =mount= or in a handler rather than ranging over a
 query: the range runs on every render and again for every event.
 
+** A stream's rows carry ids
+
+A templ =for= over a stream's =Items()= is a plain loop to templ. livetempl
+reads it as a stream's loop when it is the one child of an element marked
+=phx-update="stream"=, and then asks for what the client needs to place the
+rows: an =id= on that element, the DOM id as the loop's first variable,
+=for id, u := range t.Users.Items()=, and that variable as the row's =id=,
+=<tr id={ id }>=, on the row's one element. A stream's row has no =key=: its
+DOM id is its identity, for the client and for the server alike. The row
+renders every pending insert, so a =break= or =continue= in it is rejected,
+and so is a live component call in it, for now.
+
 ** The address of a loop variable
 
 Since Go 1.22 each iteration of a =for= has a variable of its own, so for a
