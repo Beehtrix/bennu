@@ -34,7 +34,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 		root_qd4.Set(2, markup_qd7)
 		row_qd2.Set(0, root_qd4)
-		if err_qd9 := rows_qd3.Add(_key13_7, row_qd2); err_qd9 != nil {
+		if err_qd9 := row_qd2.Add(_key13_7); err_qd9 != nil {
 			return nil, err_qd9
 		}
 	}
@@ -50,7 +50,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 		root_qd12.Set(0, child_qd13)
 		row_qd10.Set(0, root_qd12)
-		if err_qd15 := rows_qd11.Add(_key19_7, row_qd10); err_qd15 != nil {
+		if err_qd15 := row_qd10.Add(_key19_7); err_qd15 != nil {
 			return nil, err_qd15
 		}
 	}
@@ -69,7 +69,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 		root_qd18.Set(0, child_qd19)
 		row_qd16.Set(0, root_qd18)
-		if err_qd21 := rows_qd17.Add(_key24_7, row_qd16); err_qd21 != nil {
+		if err_qd21 := row_qd16.Add(_key24_7); err_qd21 != nil {
 			return nil, err_qd21
 		}
 	}
@@ -85,7 +85,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 		root_qd24.Set(0, child_qd25)
 		row_qd22.Set(0, root_qd24)
-		if err_qd27 := rows_qd23.Add(_key30_7, row_qd22); err_qd27 != nil {
+		if err_qd27 := row_qd22.Add(_key30_7); err_qd27 != nil {
 			return nil, err_qd27
 		}
 	}
@@ -100,7 +100,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		root_qd30 := tree.NewRoot([]string{"<li>", "</li>"})
 		root_qd30.Set(0, tree.Text(/*line e2e/support/rows.templ:38:25*/it.Title/*line e2e/support/rows_live.go:101:116*/))
 		row_qd28.Set(0, root_qd30)
-		if err_qd31 := rows_qd29.Add(_key35_7, row_qd28); err_qd31 != nil {
+		if err_qd31 := row_qd28.Add(_key35_7); err_qd31 != nil {
 			return nil, err_qd31
 		}
 	}
@@ -207,7 +207,7 @@ func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
 		}
 		root_qd4.Set(0, child_qd5)
 		row_qd2.Set(0, root_qd4)
-		if err_qd7 := rows_qd3.Add(_key51_6, row_qd2); err_qd7 != nil {
+		if err_qd7 := row_qd2.Add(_key51_6); err_qd7 != nil {
 			return nil, err_qd7
 		}
 	}

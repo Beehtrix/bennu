@@ -25,7 +25,7 @@ func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stre
 
 // NewInsert returns the insert of the row with the id and its placement.
 func NewInsert(id string, at, limit int, updateOnly bool) Insert {
-	return Insert{ID: id, At: at, Limit: limit, UpdateOnly: updateOnly}
+	return Insert{ID: id, At: max(at, -1), Limit: limit, UpdateOnly: updateOnly}
 }
 
 // Empty reports whether the stream has nothing for the client.

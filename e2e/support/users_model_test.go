@@ -44,7 +44,7 @@ func (o *oracle) addAt(name string, at int) {
 	o.rows = slices.Insert(o.rows, at, u)
 }
 
-// showAll shows the whole directory, as a reload and a reconnect do.
+// showAll shows the whole directory, for a reload or a reconnect.
 func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
 
 // count returns the directory's size as the page shows it.
@@ -95,7 +95,7 @@ func (o *oracle) view() []string {
 	return rows
 }
 
-// client holds the page as the browser would, tree and rows.
+// client holds the page's tree and rows, like the browser.
 type client struct {
 	root      map[string]any
 	statics   []string
@@ -154,9 +154,12 @@ func (c *client) insert(row clientRow, fields []any) {
 	if fields[3] != nil {
 		return
 	}
-	if at := int(fields[1].(float64)); at < 0 || at >= len(c.rows) {
+	switch at := int(fields[1].(float64)); {
+	case at < -1:
+		return
+	case at == -1 || at >= len(c.rows):
 		c.rows = append(c.rows, row)
-	} else {
+	default:
 		c.rows = slices.Insert(c.rows, at, row)
 	}
 	limit, limited := fields[2].(float64)
@@ -168,7 +171,7 @@ func (c *client) insert(row clientRow, fields []any) {
 	}
 }
 
-// merge folds a diff into the rendered tree, replacing what has statics.
+// merge merges a diff into the rendered tree, replacing a value with statics.
 func merge(target, diff map[string]any) {
 	for key, value := range diff {
 		nested, ok := value.(map[string]any)
@@ -262,7 +265,7 @@ func texts(items []any) []string {
 	return list
 }
 
-// driver speaks the client's protocol to a users page.
+// driver sends the client's frames to a users page.
 type driver struct {
 	t       *testing.T
 	srv     *httptest.Server
@@ -317,7 +320,7 @@ func (d *driver) join() []byte {
 	return d.send(join, "rendered")
 }
 
-// reconnect drops the socket and joins again, as the client does.
+// reconnect drops the socket and joins again, like the client.
 func (d *driver) reconnect() []byte {
 	d.t.Helper()
 	if err := d.conn.Close(); err != nil {
@@ -408,7 +411,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 			},
 			"addAt": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
-				at := rapid.IntRange(-1, 7).Draw(rt, "at")
+				at := rapid.IntRange(-3, 7).Draw(rt, "at")
 				o.addAt(name, at)
 				c.apply(t, d.click("users:AddAt", map[string]string{"name": name, "at": strconv.Itoa(at)}), false)
 			},

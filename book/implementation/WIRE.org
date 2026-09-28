@@ -350,7 +350,7 @@ func rows(t *testing.T, statics, rows string) *tree.List {
 		for i, d := range keyed[1:] {
 			row.Set(i, tree.Raw(d))
 		}
-		if err := l.Add(keyed[0], row); err != nil {
+		if err := row.Add(keyed[0]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -427,7 +427,7 @@ func TestListNestsOnTheWire(t *testing.T) {
 	row := l.Row()
 	row.Set(0, inner)
 	row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","y"]]`))
-	if err := l.Add("k", row); err != nil {
+	if err := row.Add("k"); err != nil {
 		t.Fatal(err)
 	}
 	page := inList(l)
@@ -484,7 +484,10 @@ template in this book.
 #+begin_src go :tangle no :exports none
 package wire
 
-import "strconv"
+import (
+	"errors"
+	"strconv"
+)
 #+end_src
 
 #+name: wire-row-templates-code
@@ -529,7 +532,8 @@ func (e *encoder) writeTemplates() {
 		return
 	}
 	if e.b.Len() == 0 || e.b.Bytes()[e.b.Len()-1] != '}' {
-		panic("wire: row templates under a payload that is not an object")
+		e.err = errors.New("wire: internal error: row templates under a payload that is not an object")
+		return
 	}
 	e.b.Truncate(e.b.Len() - 1)
 	e.b.WriteString(`,"p":{`)
@@ -596,7 +600,7 @@ func dyn(t *testing.T, v any) tree.Dyn {
 			for i, c := range cells[1:] {
 				row.Set(i, dyn(t, c))
 			}
-			if err := l.Add(cells[0], row); err != nil {
+			if err := row.Add(cells[0]); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1037,7 +1041,7 @@ func TestListDiffNests(t *testing.T) {
 		row := l.Row()
 		row.Set(0, inner)
 		row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","`+item+`"]]`))
-		if err := l.Add("k", row); err != nil {
+		if err := row.Add("k"); err != nil {
 			t.Fatal(err)
 		}
 		return inList(l)

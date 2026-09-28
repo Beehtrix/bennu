@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"slices"
-	"strconv"
 	"sync"
 
 	"github.com/bilus/live-templ/component"
@@ -22,7 +21,7 @@ type User struct {
 	Active bool
 }
 
-// directory stands in for a database: the source the page queries and never copies.
+// directory stands in for a database, and the page queries it without a copy.
 type directory struct {
 	next  int
 	users []User
@@ -109,14 +108,14 @@ func mountUsers(lv live.Ctx) (*users, error) {
 
 // newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
-	u := &users{dir: dir, Users: stream.New("users", userID)}
+	u := &users{dir: dir, Users: stream.New("users", userKey)}
 	u.Users.Reset(dir.users...)
 	u.Count = len(dir.users)
 	return u
 }
 
-// userID returns a user's DOM id.
-func userID(u User) string { return "users-" + strconv.Itoa(u.ID) }
+// userKey returns a user's key in the stream, its id.
+func userKey(u User) any { return u.ID }
 
 // Add stores the form's name as a user, keeping the last five rows.
 func (u *users) Add(lv live.Ctx) {
@@ -148,7 +147,7 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 // Remove drops a user and its row.
 func (u *users) Remove(lv live.Ctx, id int) {
 	u.dir.remove(id)
-	u.Users.DeleteID("users-" + strconv.Itoa(id))
+	u.Users.DeleteKey(id)
 	u.Count = len(u.dir.users)
 }
 

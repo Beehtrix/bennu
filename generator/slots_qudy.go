@@ -102,7 +102,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	if err# := ~{rows}.Add(~{s.key}, ~row); err# != nil {
+	//`	if err# := ~{row}.Add(~{s.key}); err# != nil {
 	//`		return nil, err#
 	//`	}
 	//`}

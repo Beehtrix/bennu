@@ -31,13 +31,13 @@ func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 			}
 			root_qd7.Set(0, child_qd8)
 			row_qd5.Set(0, root_qd7)
-			if err_qd10 := rows_qd6.Add(_key16_10, row_qd5); err_qd10 != nil {
+			if err_qd10 := row_qd5.Add(_key16_10); err_qd10 != nil {
 				return nil, err_qd10
 			}
 		}
 		root_qd4.Set(0, rows_qd6)
 		row_qd2.Set(0, root_qd4)
-		if err_qd11 := rows_qd3.Add(_key14_8, row_qd2); err_qd11 != nil {
+		if err_qd11 := row_qd2.Add(_key14_8); err_qd11 != nil {
 			return nil, err_qd11
 		}
 	}

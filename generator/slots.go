@@ -40,6 +40,11 @@ type value interface{ write(g *liveGenerator) }
 // position is a place in the template, as templ's parser counts it, from zero.
 type position = parser.Position
 
+// lineCol writes a position as line:col, counted from one, for an error.
+func lineCol(at position) string {
+	return fmt.Sprintf("%d:%d", at.Line+1, at.Col+1)
+}
+
 // typedArgSlots is the template's slots, in tree order, with an argument slot
 // in the place of each that a handler takes as an argument. A slot fed to
 // parameters of two types is rejected. A slot at a bound position that is

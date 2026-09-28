@@ -15,7 +15,7 @@ func items(t *testing.T, items ...string) *tree.List {
 	for _, item := range items {
 		row := l.Row()
 		row.Set(0, tree.Raw(item))
-		if err := l.Add(item, row); err != nil {
+		if err := row.Add(item); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -35,21 +35,24 @@ func TestListStitchesRows(t *testing.T) {
 	}
 }
 
-// TestAddRejectsARowOverOtherStatics checks Add panics on a row over other statics.
-func TestAddRejectsARowOverOtherStatics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Add accepted a row over other statics")
-		}
-	}()
-	if err := items(t).Add("x", tree.New([]string{"<p>", "</p>"})); err != nil {
+// TestAddRejectsASecondAdd adds one row twice and wants an error.
+func TestAddRejectsASecondAdd(t *testing.T) {
+	l := items(t)
+	row := l.Row()
+	if err := row.Add("a"); err != nil {
 		t.Fatal(err)
+	}
+	if err := row.Add("b"); err == nil {
+		t.Fatal("Add accepted one row twice")
+	}
+	if len(l.Rows) != 1 {
+		t.Fatalf("the list has %d rows, want 1", len(l.Rows))
 	}
 }
 
-// TestAddRejectsADuplicateKey checks Add fails on a key the list holds.
+// TestAddRejectsADuplicateKey adds a second row under the key a and wants an error.
 func TestAddRejectsADuplicateKey(t *testing.T) {
-	if err := items(t, "a").Add("a", tree.New([]string{"<li>", "</li>"})); err == nil {
+	if err := items(t, "a").Row().Add("a"); err == nil {
 		t.Fatal("Add accepted a second row with the key a")
 	}
 }

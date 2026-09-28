@@ -28,7 +28,7 @@ func rows(t *testing.T, statics, rows string) *tree.List {
 		for i, d := range keyed[1:] {
 			row.Set(i, tree.Raw(d))
 		}
-		if err := l.Add(keyed[0], row); err != nil {
+		if err := row.Add(keyed[0]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func TestListNestsOnTheWire(t *testing.T) {
 	row := l.Row()
 	row.Set(0, inner)
 	row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","y"]]`))
-	if err := l.Add("k", row); err != nil {
+	if err := row.Add("k"); err != nil {
 		t.Fatal(err)
 	}
 	page := inList(l)
@@ -122,7 +122,7 @@ func TestListDiffNests(t *testing.T) {
 		row := l.Row()
 		row.Set(0, inner)
 		row.Set(1, rows(t, `["<i>","</i>"]`, `[["x","x"],["y","`+item+`"]]`))
-		if err := l.Add("k", row); err != nil {
+		if err := row.Add("k"); err != nil {
 			t.Fatal(err)
 		}
 		return inList(l)

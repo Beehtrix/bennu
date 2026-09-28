@@ -33,7 +33,7 @@ func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
 		root_qd5.Set(5, tree.Text(/*line e2e/support/users.templ:26:43*/live.On(lv, u.Remove)/*line e2e/support/users_live.go:33:129*/))
 		root_qd5.Set(6, tree.Text(live.Arg[int](/*line e2e/support/users.templ:26:52*/user.ID/*line e2e/support/users_live.go:34:129*/)))
 		row_qd2.Set(0, root_qd5)
-		if err_qd6 := rows_qd3.Add(_key19_8, row_qd2); err_qd6 != nil {
+		if err_qd6 := row_qd2.Add(_key19_8); err_qd6 != nil {
 			return nil, err_qd6
 		}
 	}

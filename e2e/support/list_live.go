@@ -31,7 +31,7 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		root_qd4.Set(7, tree.Text(/*line e2e/support/list.templ:23:38*/live.On(lv, l.Tag)/*line e2e/support/list_live.go:31:124*/))
 		root_qd4.Set(8, tree.Text(live.Arg[int](/*line e2e/support/list.templ:23:48*/twice/*line e2e/support/list_live.go:32:125*/)))
 		row_qd2.Set(0, root_qd4)
-		if err_qd5 := rows_qd3.Add(_key13_7, row_qd2); err_qd5 != nil {
+		if err_qd5 := row_qd2.Add(_key13_7); err_qd5 != nil {
 			return nil, err_qd5
 		}
 	}
@@ -43,7 +43,7 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		row_qd6.Set(0, tree.Text(/*line e2e/support/list.templ:29:25*/it.Title/*line e2e/support/list_live.go:43:113*/))
 		row_qd6.Set(1, tree.Text(/*line e2e/support/list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line e2e/support/list_live.go:44:132*/))
 		row_qd6.Set(2, tree.Text(/*line e2e/support/list.templ:30:83*/live.On(lv, l.Reverse)/*line e2e/support/list_live.go:45:127*/))
-		if err_qd8 := rows_qd7.Add(_key27_7, row_qd6); err_qd8 != nil {
+		if err_qd8 := row_qd6.Add(_key27_7); err_qd8 != nil {
 			return nil, err_qd8
 		}
 	}
@@ -55,7 +55,7 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		root_qd11 := tree.NewRoot([]string{"<li>", "</li>"})
 		root_qd11.Set(0, tree.Text(/*line e2e/support/list.templ:35:23*/tag/*line e2e/support/list_live.go:56:110*/))
 		row_qd9.Set(0, root_qd11)
-		if err_qd12 := rows_qd10.Add(_key33_7, row_qd9); err_qd12 != nil {
+		if err_qd12 := row_qd9.Add(_key33_7); err_qd12 != nil {
 			return nil, err_qd12
 		}
 	}

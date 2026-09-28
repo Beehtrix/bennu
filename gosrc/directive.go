@@ -8,11 +8,11 @@ import (
 )
 
 // Marked returns the text between a marker to path:line:col and one back.
-func Marked(text, path string, line, col int) string {
+func Marked(text, path string, line, col int) (string, error) {
 	if strings.Contains(text, atMarkerPrefix) || strings.Contains(text, backMarker) {
-		panic("gosrc: a marked excerpt inside another: " + text)
+		return "", fmt.Errorf("gosrc: the excerpt %q contains a line marker", text)
 	}
-	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker)
+	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker), nil
 }
 
 // atMarkerPrefix and backMarker stand in for the two directives until

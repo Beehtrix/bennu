@@ -248,3 +248,4 @@
 - Append-only streams.
 - Delete and reset for streams.
 - Stream inserts take a position, a limit and an update-only flag.
+- Removed panics from streams, list rows, line markers and livegen's loop checks.

@@ -2,7 +2,10 @@
 
 package wire
 
-import "strconv"
+import (
+	"errors"
+	"strconv"
+)
 
 // rowTemplates holds the statics written inside rows, each array once.
 type rowTemplates struct {
@@ -43,7 +46,8 @@ func (e *encoder) writeTemplates() {
 		return
 	}
 	if e.b.Len() == 0 || e.b.Bytes()[e.b.Len()-1] != '}' {
-		panic("wire: row templates under a payload that is not an object")
+		e.err = errors.New("wire: internal error: row templates under a payload that is not an object")
+		return
 	}
 	e.b.Truncate(e.b.Len() - 1)
 	e.b.WriteString(`,"p":{`)

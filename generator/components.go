@@ -94,21 +94,18 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
 	}
 	if lvArg == mp.lv {
-		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
+		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
 	}
 	_, written, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
 	name, keys, ok := rowIDOf(written)
-	if !ok {
-		return fmt.Errorf("@%s: a component call in a row gets its id from the row's key, so write %s alone", expr, mp.lv)
+	if !ok || !slices.Equal(keys, mp.keyVars()) {
+		return fmt.Errorf("%s: @%s: a component call in a row gets its id from the row's key, so write %s alone", lineCol(n.Expression.Range.From), expr, mp.lv)
 	}
 	if err := mp.checkRowCall(state); err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if !slices.Equal(keys, mp.keyVars()) {
-		panic(fmt.Sprintf("livegen: @%s: the row id holds the keys %v, and the loops around the call %v", expr, keys, mp.keyVars()))
 	}
 	open := strings.IndexByte(expr, '(')
 	at := n.Expression.Range.From

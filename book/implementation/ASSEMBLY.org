@@ -196,8 +196,8 @@
 package tree
 
 import (
+	"errors"
 	"fmt"
-	"slices"
 )
 
 <<tree-list>>
@@ -236,9 +236,11 @@ package tree
 
 <<TestConsumeDrains>>
 
-<<TestBatchStreamNamesTheInserts>>
+<<TestBatchStreamListsTheInserts>>
 
-<<TestInsertRejectsAnEmptyID>>
+<<TestDOMIDs>>
+
+<<TestInsertTakesAnEmptyKey>>
 
 <<TestDeleteDropsThePendingInsert>>
 
@@ -250,7 +252,7 @@ package tree
 
 <<TestInsertOptionsReachTheOperations>>
 
-<<TestAtRejectsAPositionBelowTheEnd>>
+<<TestAtReadsANegativeIndexAsTheEnd>>
 #+end_src
 
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
@@ -258,7 +260,7 @@ package tree
 
 <<TestListStitchesRows>>
 
-<<TestAddRejectsARowOverOtherStatics>>
+<<TestAddRejectsASecondAdd>>
 
 <<TestAddRejectsADuplicateKey>>
 

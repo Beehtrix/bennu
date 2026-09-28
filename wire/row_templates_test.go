@@ -42,7 +42,7 @@ func dyn(t *testing.T, v any) tree.Dyn {
 			for i, c := range cells[1:] {
 				row.Set(i, dyn(t, c))
 			}
-			if err := l.Add(cells[0], row); err != nil {
+			if err := row.Add(cells[0]); err != nil {
 				t.Fatal(err)
 			}
 		}

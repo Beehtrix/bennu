@@ -3,78 +3,89 @@
 :CUSTOM_ID: model-tests
 :END:
 
-The specs of [[#conformance][Conformance tests]] each fix one sequence of
-actions and its outcome. A stream lives on sequences: an insert of an id the
-client holds, a delete after an insert in one render, a reset with inserts
-pending, a reconnect after a limit trimmed the rows. Enumerating them by hand
-stops early, so streams get a model-based test as well: a property-based
-testing library, =pgregory.net/rapid=, draws random sequences of actions,
-runs each action against the system and against a model, checks an invariant
-after every step, and shrinks a failing sequence to the shortest one that
-still fails.
+Each spec of [[#conformance][Conformance tests]] fixes one sequence of
+actions and its outcome. A stream's behaviour depends on the sequence: an
+insert of a known id, a delete after an insert in one render, a reset with
+pending inserts, a reconnect after a limit trimmed the rows. Hand-written
+specs cover a few such sequences, so streams get a model-based test as
+well. A property-based testing library, =pgregory.net/rapid=, draws random
+sequences of actions, runs each action against the system and against a
+model, and checks an invariant after every step. For a failing sequence it
+searches for the shortest sequence with the same failure.
 
 ** The model
 
-The model, or oracle, is a plain Go value of what the user should see: a
-directory of users and the rows on the page, in order, each an id, a name and
-an active flag. Add appends a user and keeps the last five rows, toggle flips
-one row where it is, remove drops a row by id, reload and a reconnect
-replace the rows with the directory's in its order, and add first puts a row
-at the top. That is the specification of streams in a few lines, written
-before the code, and it settles the questions the code would otherwise settle
-by accident: a delete after an insert of one id within one render drops the
-insert, and an insert after a delete drops the delete, as Phoenix does.
+The model, or oracle, is a plain Go value holding the expected page: a
+directory of users and the rows on the page, in order, each with an id, a
+name and an active flag. Add appends a user and keeps the last five rows,
+toggle flips one row in place, remove drops a row by id, and reload and a
+reconnect replace the rows with the directory's in its order. Add at a
+position puts a row there, and at the end for a negative position or one
+past the rows. The oracle is the specification of streams in a few lines,
+written before the code. It also decides two cases in advance: a delete
+after an insert of one id within one render drops the insert, and an insert
+after a delete drops the delete. Phoenix behaves the same way.
 
-** Where the system is cut
+** The socket as the boundary
 
-The test speaks to the server over the socket, as the join tests of the live
-package do: it reads the dead render, joins, sends each action as the client's
-frame, and reads the reply. A Go client model applies the payload's stream
-operations to an ordered list of rows by the client's rules, taken from
-phoenix_live_view 1.2.8: an insert of a known id patches the row in place,
-a new id goes to its position, the limit trims from the far end,
-deletes drop rows by id, and a reset clears the stream's rows first. After
-each action the client model's rows must equal the oracle's.
+The test talks to the server over the socket, like the join tests of the
+live package: it reads the dead render, joins, sends each action as the
+client's frame, and reads the reply. A Go client model applies the payload's
+stream operations to an ordered list of rows by the client's rules, taken
+from phoenix_live_view 1.2.8. An insert of a known id patches the row in
+place. A new id goes to its position, and the client adds no row for a
+position below =-1=. The limit trims from the far end, deletes drop rows by
+id, and a reset clears the stream's rows first. After each action the client
+model's rows must equal the oracle's.
 
-The client model is our reading of the client, so each of its rules is pinned
-by one browser spec of [[file:GENERATION.org::#streams][Streams]], and the
-model test covers the sequences the specs do not. A browser under rapid was
-the other cut: real client, real DOM, but a step costs a tenth of a second and
-shrinking replays whole sequences, so it would be a small nightly run. The
-socket cut runs thousands of steps in a unit test.
+The client model is our reading of the client, so the browser specs of
+[[file:GENERATION.org::#streams][Streams]] check its rules. The server never
+sends a position below =-1=, so no spec covers that rule. The model test
+covers the other sequences. The alternative was a browser under rapid, with
+the real client and the real DOM. A step there takes a tenth of a second,
+and the search for a shorter failing sequence replays whole sequences, so
+such a test would be a small nightly run. Over the socket, a unit test runs
+thousands of steps.
 
 ** The properties
 
 After every action the rows of the client model equal the oracle's. A payload
-never carries an operation twice, so consuming the stream drains it. A
-reconnect changes nothing the user sees and duplicates no row. The dead render
-of the mount lists the rows the join inserts. The count on the page equals the
-directory's size while the rows may be fewer.
+never carries an operation twice, so consuming the stream leaves it empty. A
+reconnect changes no visible row and duplicates none. The dead render of the
+mount lists the same rows as the join's inserts. The count on the page
+equals the directory's size, while the page may show fewer rows. A position
+below =-1= never reaches the wire: the client model drops such a row, the
+oracle keeps it, and the comparison of the two views would report the
+difference.
 
-The test grew with the stages of the streams plan in todo.org: the socket
-driver, the oracle and the client model with inserts came first, deletes, a
-reset, a reconnect and the count with the second stage, and the positions
-and the limit with the third.
+The test grew with the stages of the streams plan in todo.org. The socket
+driver, the oracle and the client model with inserts came first. The second
+stage added deletes, a reset, a reconnect and the count, and the third the
+positions and the limit.
 
 ** The oracle and the client model
 
-The oracle keeps the directory as the page's handlers build it, and beside
-it the rows on the page, which differ once a limit trims them: =add= stores
-a name under the next id, appends its row and keeps the last five rows,
-=addAt= puts the row at a position, =toggle= flips one user, and its row if
-the page shows it, =remove= drops one from both, and a reload or a reconnect
-shows the whole directory again. Its =view= is the rows' names and statuses
-in order, and its count the directory's size. The client model keeps the page's rendered tree as the
-browser does, merging each diff into it, and reads the count out of the slot
-after the static that opens =#count=. For the rows it reads the row
-templates off each payload's root, finds the streamed list by its "stream"
-key, stitches each row of "k" into markup, and applies the operations in the
-client's order: a reset drops every row, the deletes drop rows by id, and
-the inserts follow. A known id replaces its row in place. A new id goes to
-its position, the end for =-1= or for a position past the rows,
-unless the insert only updates, and then the limit trims the rows from the
-far end. A join prunes the rows first, as the client does on a join patch.
-The two views and the counts must agree after every action.
+The oracle keeps the directory in the same state as the page's handlers, and
+beside it the rows on the page. The two differ once a limit trims the rows.
+=add= stores a name under the next id, appends its row and keeps the last
+five rows. =addAt= puts the row at a position, and at the end for a negative
+position. =toggle= flips one user, and its row if the page shows it.
+=remove= drops one from both, and a reload or a reconnect shows the whole
+directory again. Its =view= is the rows' names and statuses in order, and
+its count the directory's size.
+
+The client model keeps the page's rendered tree like the browser, merging
+each diff into it, and reads the count out of the slot after the static
+that opens =#count=. For the rows it reads the row templates off each
+payload's root, finds the streamed list by its "stream" key, stitches each
+row of "k" into markup, and applies the operations in the client's order: a
+reset drops every row, the deletes drop rows by id, and the inserts come
+last. A known id replaces its row in place. A new id goes to its position,
+at the end for =-1= or for a position past the rows, unless the insert is
+update-only or the position is below =-1=. Then the limit trims the rows
+from the far
+end. A join prunes the rows first, like the client on a join patch. The two
+views and the counts must agree after every action.
 
 #+begin_src go :tangle e2e/support/users_model_test.go
 package main
@@ -121,7 +132,7 @@ func (o *oracle) addAt(name string, at int) {
 	o.rows = slices.Insert(o.rows, at, u)
 }
 
-// showAll shows the whole directory, as a reload and a reconnect do.
+// showAll shows the whole directory, for a reload or a reconnect.
 func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
 
 // count returns the directory's size as the page shows it.
@@ -172,7 +183,7 @@ func (o *oracle) view() []string {
 	return rows
 }
 
-// client holds the page as the browser would, tree and rows.
+// client holds the page's tree and rows, like the browser.
 type client struct {
 	root      map[string]any
 	statics   []string
@@ -231,9 +242,12 @@ func (c *client) insert(row clientRow, fields []any) {
 	if fields[3] != nil {
 		return
 	}
-	if at := int(fields[1].(float64)); at < 0 || at >= len(c.rows) {
+	switch at := int(fields[1].(float64)); {
+	case at < -1:
+		return
+	case at == -1 || at >= len(c.rows):
 		c.rows = append(c.rows, row)
-	} else {
+	default:
 		c.rows = slices.Insert(c.rows, at, row)
 	}
 	limit, limited := fields[2].(float64)
@@ -245,7 +259,7 @@ func (c *client) insert(row clientRow, fields []any) {
 	}
 }
 
-// merge folds a diff into the rendered tree, replacing what has statics.
+// merge merges a diff into the rendered tree, replacing a value with statics.
 func merge(target, diff map[string]any) {
 	for key, value := range diff {
 		nested, ok := value.(map[string]any)
@@ -343,20 +357,20 @@ func texts(items []any) []string {
 ** The driver and the property
 
 The driver serves the users page from an =httptest= server, reads the dead
-render's ids, joins over the socket as the join tests of the live package do,
+render's ids, joins over the socket like the join tests of the live package,
 and sends each action as the client's frame: a click with its values, or a
 form submit with the inputs as a query string. It returns the reply's
 payload. A reconnect closes the socket, dials again and joins with the same
-session, as the client does after a lost connection, which reruns mount over
-the directory the page's path names. Each run of the property gets a
+session, like the client after a lost connection, and the join reruns mount
+over the directory under the path's name. Each run of the property gets a
 directory of its own. The property draws actions with =rapid=: a name for
-=add=, a name and a position for =addAt=, an id among the directory's for
-=toggle= and =remove=, whether the page shows its row or not, and =reload=
-and =reconnect= without a choice, and after every action compares the two
-views and the counts.
+=add=, a name and a position from =-3= up for =addAt=, an id among the
+directory's for =toggle= and =remove=, whether the page shows its row or
+not, and =reload= and =reconnect= without a choice. After every action it
+compares the two views and the counts.
 
 #+begin_src go :tangle e2e/support/users_model_test.go
-// driver speaks the client's protocol to a users page.
+// driver sends the client's frames to a users page.
 type driver struct {
 	t       *testing.T
 	srv     *httptest.Server
@@ -411,7 +425,7 @@ func (d *driver) join() []byte {
 	return d.send(join, "rendered")
 }
 
-// reconnect drops the socket and joins again, as the client does.
+// reconnect drops the socket and joins again, like the client.
 func (d *driver) reconnect() []byte {
 	d.t.Helper()
 	if err := d.conn.Close(); err != nil {
@@ -502,7 +516,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 			},
 			"addAt": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
-				at := rapid.IntRange(-1, 7).Draw(rt, "at")
+				at := rapid.IntRange(-3, 7).Draw(rt, "at")
 				o.addAt(name, at)
 				c.apply(t, d.click("users:AddAt", map[string]string{"name": name, "at": strconv.Itoa(at)}), false)
 			},

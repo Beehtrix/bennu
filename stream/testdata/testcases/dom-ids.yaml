@@ -1,0 +1,50 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a number
+  stream: |-
+    users
+  key: |-
+    1
+  id: |-
+    users-1
+- name: |-
+    a word
+  stream: |-
+    users
+  key: |-
+    ada
+  id: |-
+    users-ada
+- name: |-
+    a space
+  stream: |-
+    users
+  key: |-
+    a b
+  id: |-
+    users-a%20b
+- name: |-
+    a quote
+  stream: |-
+    users
+  key: |-
+    a"b
+  id: |-
+    users-a%22b
+- name: |-
+    a slash
+  stream: |-
+    users
+  key: |-
+    a/b
+  id: |-
+    users-a%2Fb
+- name: |-
+    a name with a space
+  stream: |-
+    my users
+  key: |-
+    1
+  id: |-
+    my%20users-1

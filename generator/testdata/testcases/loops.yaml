@@ -45,7 +45,7 @@
     	</ul>
     }
   want: |-
-    if err_qd5 := rows_qd3.Add(_key6_6, row_qd2); err_qd5 != nil {
+    if err_qd5 := row_qd2.Add(_key6_6); err_qd5 != nil {
     			return nil, err_qd5
     		}
 - name: |-

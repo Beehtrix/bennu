@@ -288,12 +288,14 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 A =for= in a template renders its body once per element. Every row has the
 body's statics, and only its dynamics differ, so a slot holds the rows as a
 =List=: one set of statics, a tree per row, and a key per row. A row is a
-tree over the list's statics, which =Row= creates and =Add= appends under
-the row's key, the template's =key= expression, as text. =Add= returns an
-error for a key the list already holds, since the differ finds a row by its
-key, and panics on a row over other statics, since the rows share the
-list's. The set of keys behind that check is =Keys=, which the dead render
-uses too, so a repeated key fails both renders the same way. A list stitches as its rows in order, and the wire sends it as one
+tree over the list's statics. The list's =Row= creates it, and the row's
+=Add= appends it to that list under the row's key, the template's =key=
+expression, as text. A row reaches only its own list, so every row of a
+list has the list's statics. =Add= returns an error for a repeated key,
+since the differ finds a row by its key, and for a second =Add= of one row.
+The set of keys behind the first check is =Keys=, and the dead render uses
+it too, so a repeated key fails both renders the same way. A list stitches
+as its rows in order, and the wire sends it as one
 set of statics with each row's dynamics, see
 [[file:implementation/WIRE.org::#wire-rows][Rows on the wire]]; the keys
 stay on the server. A list with no rows stitches as nothing.
@@ -318,14 +320,11 @@ type List struct {
 // NewList creates an empty list of rows over the statics.
 func NewList(statics []string) *List { return &List{Statics: statics} }
 
-// Row creates a row over the list's statics, for Add.
-func (l *List) Row() *Tree { return New(l.Statics) }
+// Row creates a row over the list's statics, for the row's Add.
+func (l *List) Row() *Row { return newRow(l) }
 
-// Add appends a row under its key, and rejects a repeated key.
-func (l *List) Add(key any, row *Tree) error {
-	if !slices.Equal(row.Statics, l.Statics) {
-		panic("tree: Add: the row's statics are not the list's")
-	}
+// add appends a row's tree under its key, and rejects a repeated key.
+func (l *List) add(key any, row *Tree) error {
 	if l.set == nil {
 		l.set = NewKeys()
 	}
@@ -338,13 +337,34 @@ func (l *List) Add(key any, row *Tree) error {
 	return nil
 }
 
+// Row is a row of one list, a tree over the list's statics.
+type Row struct {
+	*Tree
+	list  *List
+	added bool
+}
+
+func newRow(l *List) *Row { return &Row{Tree: New(l.Statics), list: l} }
+
+// Add appends the row to its list under the key, once.
+func (r *Row) Add(key any) error {
+	if r.added {
+		return errors.New("tree: the row is in its list already")
+	}
+	if err := r.list.add(key, r.Tree); err != nil {
+		return err
+	}
+	r.added = true
+	return nil
+}
+
 // Keys is the set of a list's keys, which rejects a repeat.
 type Keys struct{ seen map[string]bool }
 
 // NewKeys creates an empty set of keys.
 func NewKeys() *Keys { return &Keys{seen: map[string]bool{}} }
 
-// Add records a key, as text, and fails on a key the set holds.
+// Add records a key, as text, and fails on a repeated key.
 func (k *Keys) Add(key any) error { return k.add(fmt.Sprint(key)) }
 
 func (k *Keys) add(text string) error {
@@ -377,7 +397,7 @@ func items(t *testing.T, items ...string) *tree.List {
 	for _, item := range items {
 		row := l.Row()
 		row.Set(0, tree.Raw(item))
-		if err := l.Add(item, row); err != nil {
+		if err := row.Add(item); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -402,18 +422,21 @@ func TestListStitchesRows(t *testing.T) {
 }
 #+end_src
 
-#+name: TestAddRejectsARowOverOtherStatics
+#+name: TestAddRejectsASecondAdd
 #+caption: tree/list_test.go
 #+begin_src go :tangle no
-// TestAddRejectsARowOverOtherStatics checks Add panics on a row over other statics.
-func TestAddRejectsARowOverOtherStatics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Add accepted a row over other statics")
-		}
-	}()
-	if err := items(t).Add("x", tree.New([]string{"<p>", "</p>"})); err != nil {
+// TestAddRejectsASecondAdd adds one row twice and wants an error.
+func TestAddRejectsASecondAdd(t *testing.T) {
+	l := items(t)
+	row := l.Row()
+	if err := row.Add("a"); err != nil {
 		t.Fatal(err)
+	}
+	if err := row.Add("b"); err == nil {
+		t.Fatal("Add accepted one row twice")
+	}
+	if len(l.Rows) != 1 {
+		t.Fatalf("the list has %d rows, want 1", len(l.Rows))
 	}
 }
 #+end_src
@@ -421,9 +444,9 @@ func TestAddRejectsARowOverOtherStatics(t *testing.T) {
 #+name: TestAddRejectsADuplicateKey
 #+caption: tree/list_test.go
 #+begin_src go :tangle no
-// TestAddRejectsADuplicateKey checks Add fails on a key the list holds.
+// TestAddRejectsADuplicateKey adds a second row under the key a and wants an error.
 func TestAddRejectsADuplicateKey(t *testing.T) {
-	if err := items(t, "a").Add("a", tree.New([]string{"<li>", "</li>"})); err == nil {
+	if err := items(t, "a").Row().Add("a"); err == nil {
 		t.Fatal("Add accepted a second row with the key a")
 	}
 }
@@ -620,7 +643,9 @@ render are the inserts pending since the last one, and the client keeps the
 rows. A streamed list carries a =Stream=, the operations for the client
 under the stream's ref. An insert per row gives the row's DOM id, which is
 also the row's key, the row's position, the limit on the client's rows, and
-whether the insert only updates an existing row. The deletes are the DOM ids
+whether the insert only updates an existing row. The client adds no row
+for a position below =-1=, so =NewInsert= writes such a position as =-1=,
+the end. The deletes are the DOM ids
 of the rows to drop, and a reset drops every row of the stream before the
 inserts. Such a list is never diffed, since the client has no copy of the
 rows to merge into: =streamDiff= sends
@@ -653,7 +678,7 @@ func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stre
 
 // NewInsert returns the insert of the row with the id and its placement.
 func NewInsert(id string, at, limit int, updateOnly bool) Insert {
-	return Insert{ID: id, At: at, Limit: limit, UpdateOnly: updateOnly}
+	return Insert{ID: id, At: max(at, -1), Limit: limit, UpdateOnly: updateOnly}
 }
 
 // Empty reports whether the stream has nothing for the client.
@@ -698,7 +723,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 	for i, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
-		if err := l.Add(id, row); err != nil {
+		if err := row.Add(id); err != nil {
 			t.Fatal(err)
 		}
 		inserts[i] = tree.NewInsert(id, -1, 0, false)

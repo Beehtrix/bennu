@@ -446,7 +446,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 		return err
 	}
 	if !slices.Contains(row.locals, key) {
-		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
+		return fmt.Errorf("%s: for %s: internal error: the row declares no %s, so the keys transform did not run", lineCol(n.Expression.Range.From), header, key)
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)

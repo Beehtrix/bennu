@@ -16,7 +16,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 	for i, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
-		if err := l.Add(id, row); err != nil {
+		if err := row.Add(id); err != nil {
 			t.Fatal(err)
 		}
 		inserts[i] = tree.NewInsert(id, -1, 0, false)

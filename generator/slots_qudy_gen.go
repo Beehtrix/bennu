@@ -207,12 +207,12 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	g.writeCodeBlocks(s.codes, len(s.slots))
 	err_qd := qudyGensym("err")
 //line slots_qudy.go:105
-	qudyOut(`	if %v := %v.Add(%v, %v); %v != nil {
+	qudyOut(`	if %v := %v.Add(%v); %v != nil {
 		return nil, %v
 	}
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:105*/ err_qd, rows, s.key, row, err_qd /*line slots_qudy.go:106*/, err_qd /*line slots_qudy.go:109*/, tree, i, rows)
+`, /*line slots_qudy.go:105*/ err_qd, row, s.key, err_qd /*line slots_qudy.go:106*/, err_qd /*line slots_qudy.go:109*/, tree, i, rows)
 //line slots_qudy.go:110
 }
 

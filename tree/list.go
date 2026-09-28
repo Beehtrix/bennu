@@ -3,8 +3,8 @@
 package tree
 
 import (
+	"errors"
 	"fmt"
-	"slices"
 )
 
 // List is a loop's slot value: keyed rows over one set of statics.
@@ -19,14 +19,11 @@ type List struct {
 // NewList creates an empty list of rows over the statics.
 func NewList(statics []string) *List { return &List{Statics: statics} }
 
-// Row creates a row over the list's statics, for Add.
-func (l *List) Row() *Tree { return New(l.Statics) }
+// Row creates a row over the list's statics, for the row's Add.
+func (l *List) Row() *Row { return newRow(l) }
 
-// Add appends a row under its key, and rejects a repeated key.
-func (l *List) Add(key any, row *Tree) error {
-	if !slices.Equal(row.Statics, l.Statics) {
-		panic("tree: Add: the row's statics are not the list's")
-	}
+// add appends a row's tree under its key, and rejects a repeated key.
+func (l *List) add(key any, row *Tree) error {
 	if l.set == nil {
 		l.set = NewKeys()
 	}
@@ -39,13 +36,34 @@ func (l *List) Add(key any, row *Tree) error {
 	return nil
 }
 
+// Row is a row of one list, a tree over the list's statics.
+type Row struct {
+	*Tree
+	list  *List
+	added bool
+}
+
+func newRow(l *List) *Row { return &Row{Tree: New(l.Statics), list: l} }
+
+// Add appends the row to its list under the key, once.
+func (r *Row) Add(key any) error {
+	if r.added {
+		return errors.New("tree: the row is in its list already")
+	}
+	if err := r.list.add(key, r.Tree); err != nil {
+		return err
+	}
+	r.added = true
+	return nil
+}
+
 // Keys is the set of a list's keys, which rejects a repeat.
 type Keys struct{ seen map[string]bool }
 
 // NewKeys creates an empty set of keys.
 func NewKeys() *Keys { return &Keys{seen: map[string]bool{}} }
 
-// Add records a key, as text, and fails on a key the set holds.
+// Add records a key, as text, and fails on a repeated key.
 func (k *Keys) Add(key any) error { return k.add(fmt.Sprint(key)) }
 
 func (k *Keys) add(text string) error {

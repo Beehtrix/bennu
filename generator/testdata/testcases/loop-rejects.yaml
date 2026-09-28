@@ -14,6 +14,19 @@
   rejects: |-
     gets its id from the row's key
 - name: |-
+    a call with a row id of other keys
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv.WithID(live.RowID("Items", it.ID)), it)</div>
+    	}
+    }
+  rejects: |-
+    gets its id from the row's key
+- name: |-
     the address of a copy of the element
   state: |-
     type B struct{ Items []C }; type C struct{ ID int }

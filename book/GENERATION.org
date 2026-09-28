@@ -390,6 +390,7 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
+	err       error // the first error of an emitter
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
@@ -498,6 +499,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
+	}
+	if g.err != nil {
+		return nil, g.err
 	}
 	if g.buf.Len() == 0 {
 		return nil, nil
@@ -963,6 +967,11 @@ count from one, as the compiler does, and =marked= adds the one.
 #+begin_src go :tangle generator/slots.go
 // position is a place in the template, as templ's parser counts it, from zero.
 type position = parser.Position
+
+// lineCol writes a position as line:col, counted from one, for an error.
+func lineCol(at position) string {
+	return fmt.Sprintf("%d:%d", at.Line+1, at.Col+1)
+}
 #+end_src
 
 =setValue= and the =write= methods are qudy templates. =setValue= writes the
@@ -3422,6 +3431,9 @@ compiler reports an error in the excerpt at its place in the template.
 =marked= wraps an excerpt in the markers of =gosrc.Marked=, with the line
 and the column counted from one where templ's parser counts from zero, and
 =run= calls =gosrc.PlaceDirectives= once =gofmt= has formatted the file.
+=gosrc.Marked= rejects an excerpt with a marker inside. An emitter has no
+error result, so =marked= keeps the first such error with the excerpt's
+position, and =run= returns it.
 [[file:PKG.org::#gosrc-directives][Line directives]] explains the markers
 and the two directives around each excerpt.
 
@@ -3429,7 +3441,15 @@ and the two directives around each excerpt.
 #+begin_src go :tangle generator/live.go
 // marked wraps the excerpt in a directive to the template and one back.
 func (g *liveGenerator) marked(e excerpt) string {
-	return gosrc.Marked(e.text, g.templPath, int(e.at.Line)+1, int(e.at.Col)+1)
+	line, col := int(e.at.Line)+1, int(e.at.Col)+1
+	text, err := gosrc.Marked(e.text, g.templPath, line, col)
+	if err != nil {
+		if g.err == nil {
+			g.err = fmt.Errorf("%d:%d: %w", line, col, err)
+		}
+		return e.text
+	}
+	return text
 }
 #+end_src
 
@@ -3740,21 +3760,18 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
 	}
 	if lvArg == mp.lv {
-		panic(fmt.Sprintf("livegen: @%s: the call in a row has no row id, so the sugar transform did not run", expr))
+		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
 	}
 	_, written, err := componentID(lvArg, mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
 	name, keys, ok := rowIDOf(written)
-	if !ok {
-		return fmt.Errorf("@%s: a component call in a row gets its id from the row's key, so write %s alone", expr, mp.lv)
+	if !ok || !slices.Equal(keys, mp.keyVars()) {
+		return fmt.Errorf("%s: @%s: a component call in a row gets its id from the row's key, so write %s alone", lineCol(n.Expression.Range.From), expr, mp.lv)
 	}
 	if err := mp.checkRowCall(state); err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if !slices.Equal(keys, mp.keyVars()) {
-		panic(fmt.Sprintf("livegen: @%s: the row id holds the keys %v, and the loops around the call %v", expr, keys, mp.keyVars()))
 	}
 	open := strings.IndexByte(expr, '(')
 	at := n.Expression.Range.From
@@ -6601,7 +6618,8 @@ named after the loop's position, and the dead render's own blocks check it
 against the loop's set of keys. =consumeFor= names the variable the same
 way, through =transform.KeyVar=. A row without that variable means the
 transform did not run on the file, which no template can cause, so
-=consumeFor= panics rather than writing code that does not compile. The
+=consumeFor= returns an internal error with the loop's position rather than
+writing code with an undeclared variable. The
 transform alone reports a loop without a key to the developer. When the body
 is one element, with at
 most code blocks and comments beside it, =parseRoot= parses that element
@@ -6714,7 +6732,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 		return err
 	}
 	if !slices.Contains(row.locals, key) {
-		panic(fmt.Sprintf("livegen: for %s: the row declares no %s, so the keys transform did not run", header, key))
+		return fmt.Errorf("%s: for %s: internal error: the row declares no %s, so the keys transform did not run", lineCol(n.Expression.Range.From), header, key)
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
@@ -6862,10 +6880,10 @@ written, through =marked=, so a compile error in it points at the template.
 The slot holds a =tree.List= over the body's statics, see
 [[file:implementation/TREE.org::#tree-rows][Rows of a loop]]. Each iteration
 takes a row from the list, runs the body's code blocks and sets the row's
-slots, like the tree rendering function does for the template, and adds the
-row under its key. A second row with the same key fails the render. A
-=continue= before the row's markup skips the add, so the row is not in the
-list. The root slot writes the row's one element as a root tree. The wire
+slots, like the tree rendering function does for the template, and the row
+adds itself to the list under its key. A second row with the same key fails
+the render. A =continue= before the row's markup skips the add, so the row
+is not in the list. The root slot writes the row's one element as a root tree. The wire
 sends the list as one set of statics with each row's dynamics, and a diff
 sends only the rows that changed, and a moved row as its old position.
 
@@ -6890,7 +6908,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-	//`	if err# := ~{rows}.Add(~{s.key}, ~row); err# != nil {
+	//`	if err# := ~{row}.Add(~{s.key}); err# != nil {
 	//`		return nil, err#
 	//`	}
 	//`}
@@ -6925,9 +6943,9 @@ built from the loop's collection and the row's key, =Items[3]=, through
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]),
 so both renders give the button the event name =Items[3]/counter:Inc=, and
 =consumeRowCall= reads that name back out of the call: the row id's name and
-the key variable of each loop around the call, which must be the variables
-of the loops the parser is in. A call written with =WithID= in a row is
-rejected, since the row's id is the key's, and the state argument may start
+the key variable of each loop around the call. A call written with =WithID=
+in a row is rejected, since the row's id is the key's, and so is a
+hand-written row id with other keys. The state argument may start
 at a loop variable as well as at the state parameter: =&it.Counter= is a
 field of the element =it=.
 
@@ -7126,7 +7144,7 @@ nested loop, a guard and a stale row.
 |-----------------------------------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------|
 | a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd2 := rows_qd3.Row()\n\t\t_key6_6 := s\n\t\troot_qd4 := tree.NewRoot([]string{"<li>", "</li>"})\n\t\troot_qd4.Set(0, tree.Text(s))\n\t\trow_qd2.Set(0, root_qd4)~ |
 | the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd3)~                                                                                                    |
-| a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := rows_qd3.Add(_key6_6, row_qd2); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
+| a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := row_qd2.Add(_key6_6); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
 | a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot([]string{"<b>", "</b>"})\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
@@ -7142,6 +7160,7 @@ nested loop, a guard and a stale row.
 | name                                   | state                                                         | template                                                                                                                                           | rejects                                     |
 |----------------------------------------+---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------|
 | a call with an id in a row              | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID("x"), it)</div>\n\t}\n}~ | gets its id from the row's key |
+| a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID(live.RowID("Items", it.ID)), it)</div>\n\t}\n}~ | gets its id from the row's key |
 | the address of a copy of the element    | ~type B struct{ Items []C }; type C struct{ ID int }~         | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, &it)</div>\n\t}\n}~ | address of a copy of the element |
 | a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
 | a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | the key uses k |
@@ -8127,13 +8146,13 @@ The keys transform has marked a stream's loop with a code block in front of
 it, =/* stream */ _ = u.Users=, and keyed its rows by the loop's id variable
 (see [[file:TRANSFORMS.org::#transform-keys][The key of a row]]). =consumeCode=
 reads the marker through =transform.StreamExpr= and keeps the stream for the
-loop that follows, which =consumeFor= records in the loop's slot and scope.
+next loop, and =consumeFor= records it in the loop's slot and scope.
 The loop slot then writes the tree render's side of the contract in
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: it consumes
 the stream into a batch, ranges over the batch's items instead of the
 stream's, and gives the list the batch's operations. The dead render keeps
-ranging over =Items()=, which consumes nothing, so the two renders list the
-same rows when the dead render goes first, as the interpreter renders them.
+ranging over =Items()=, which consumes nothing, so the two renders of one
+state list the same rows when the dead render goes first.
 
 #+caption: The loop of the users page, as livegen writes it into e2e/support/users_live.go
 #+begin_src go :tangle no
@@ -8151,20 +8170,23 @@ of the streams plan decides what such a call becomes.
 
 *** The fixture page
 
-=/users= renders a directory of users the page never copies: =ada=, =grace=
+=/users= renders a directory of users without copying it: =ada=, =grace=
 and =linus=, with the ids 1, 2 and 3. The rows are in =tbody#users=, marked
-=phx-update="stream"=, one =tr= per user with the id =users-= and the user's
-id, holding =td.name=, =td.status=, =button.toggle=, which flips the user
+=phx-update="stream"=, one =tr= per user. The stream =users= builds the
+row's id from its name and the user's id, its key: =users-1=. A row holds
+=td.name=, =td.status=, =button.toggle=, which flips the user
 between =active= and =inactive=, and =button.remove=. =form#add= with
 =input[name=name]= appends a user under the next id and keeps the client's
 last five rows, =#add-first= puts a user named =zed= at the top, =#reload=
 replaces every row from the directory, and =p#count= shows the directory's
-size, which the state caches, since the template cannot count rows the
-server does not hold. The page lives at =/users/{dir}=: the directory
+size. The state caches the size, since the server holds no rows for the
+template to count. The page lives at =/users/{dir}=: the directory
 outlives the page's process, under the path's name, so the added users
 survive a reconnect, and each spec picks a name of its own. =#add-first=
 binds =AddAt= with the name =zed= and the position 0, and the model test
-sends the same event with names and positions of its own.
+sends the same event with names and positions of its own, negative ones
+included. =AddAt= passes the client's position to =stream.At= unchecked,
+since every position has a meaning.
 
 #+caption: e2e/support/users.go
 #+begin_src go :tangle e2e/support/users.go
@@ -8173,7 +8195,6 @@ package main
 import (
 	"context"
 	"slices"
-	"strconv"
 	"sync"
 
 	"github.com/bilus/live-templ/component"
@@ -8190,7 +8211,7 @@ type User struct {
 	Active bool
 }
 
-// directory stands in for a database: the source the page queries and never copies.
+// directory stands in for a database, and the page queries it without a copy.
 type directory struct {
 	next  int
 	users []User
@@ -8277,14 +8298,14 @@ func mountUsers(lv live.Ctx) (*users, error) {
 
 // newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
-	u := &users{dir: dir, Users: stream.New("users", userID)}
+	u := &users{dir: dir, Users: stream.New("users", userKey)}
 	u.Users.Reset(dir.users...)
 	u.Count = len(dir.users)
 	return u
 }
 
-// userID returns a user's DOM id.
-func userID(u User) string { return "users-" + strconv.Itoa(u.ID) }
+// userKey returns a user's key in the stream, its id.
+func userKey(u User) any { return u.ID }
 
 // Add stores the form's name as a user, keeping the last five rows.
 func (u *users) Add(lv live.Ctx) {
@@ -8316,7 +8337,7 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 // Remove drops a user and its row.
 func (u *users) Remove(lv live.Ctx, id int) {
 	u.dir.remove(id)
-	u.Users.DeleteID("users-" + strconv.Itoa(id))
+	u.Users.DeleteKey(id)
 	u.Count = len(u.dir.users)
 }
 

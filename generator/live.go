@@ -27,6 +27,7 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
+	err       error // the first error of an emitter
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
@@ -60,6 +61,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
+	}
+	if g.err != nil {
+		return nil, g.err
 	}
 	if g.buf.Len() == 0 {
 		return nil, nil
@@ -170,7 +174,15 @@ func renderTreeFuncName(templateName string) string {
 
 // marked wraps the excerpt in a directive to the template and one back.
 func (g *liveGenerator) marked(e excerpt) string {
-	return gosrc.Marked(e.text, g.templPath, int(e.at.Line)+1, int(e.at.Col)+1)
+	line, col := int(e.at.Line)+1, int(e.at.Col)+1
+	text, err := gosrc.Marked(e.text, g.templPath, line, col)
+	if err != nil {
+		if g.err == nil {
+			g.err = fmt.Errorf("%d:%d: %w", line, col, err)
+		}
+		return e.text
+	}
+	return text
 }
 
 // targetName returns the id or the key naming a call's component.
