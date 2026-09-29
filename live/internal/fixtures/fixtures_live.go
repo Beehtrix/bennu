@@ -67,3 +67,25 @@ func (c *Clicker) DispatchTable() live.DispatchTable {
 		},
 	}
 }
+
+func devProbePageTree(lv live.Ctx, p *DevProbe) (*tree.Tree, error) {
+	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">warn</button> <button phx-click=\"", "\">boom</button>"})
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:20:22*/live.On(lv, p.Warn)/*line live/internal/fixtures/fixtures_live.go:73:151*/))
+	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:21:22*/live.On(lv, p.Boom)/*line live/internal/fixtures/fixtures_live.go:74:151*/))
+	return t_qd1, nil
+}
+
+// DispatchTable maps the template's event names to the functions that
+// bind their values and call their methods.
+func (p *DevProbe) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"DevProbe:Boom": func(lv live.Ctx, _ live.Event) error {
+			p.Boom(lv)
+			return nil
+		},
+		"DevProbe:Warn": func(lv live.Ctx, _ live.Event) error {
+			p.Warn(lv)
+			return nil
+		},
+	}
+}

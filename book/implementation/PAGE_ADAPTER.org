@@ -118,8 +118,10 @@ type App struct {
 }
 #+end_src
 
-The two fields correspond to these two jobs. The session chapter explains the
-signed tokens; [[#page-processes][Running page processes]] defines the engine.
+The first two fields correspond to these two jobs. The session chapter
+explains the signed tokens; [[#page-processes][Running page processes]] defines
+the engine. The third field, =development=, switches on
+[[#development-mode][Development mode]].
 
 #+name: app-fields
 #+caption: live/app.go
@@ -130,18 +132,28 @@ signed tokens; [[#page-processes][Running page processes]] defines the engine.
 // two machines behind a load balancer reject each other's tokens.
 signer token.Signer // signs and verifies the session and static tokens
 engine *engine.Engine
+development bool // shows warnings and crash reports on the page
 #+end_src
 
-Each =NewApp= call creates a signing secret and an engine. Pages registered on
-that =App= share both values.
+Each =NewApp= call creates a signing secret and an engine. Pages registered
+on that =App= share both values. =NewApp= takes options; =WithDevelopment=
+is the only option.
 
 #+name: app-new
 #+caption: live/app.go
 #+begin_src go :noweb yes
-// NewApp creates an [App].
-func NewApp() App {
+// NewApp creates an [App] with the options.
+func NewApp(opts ...AppOption) App {
 	<<new-app-generate-secret>>
-	return App{signer: token.Signer{Secret: secret, MaxAge: sessionMaxAge}, engine: engine.New()}
+	var o appOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return App{
+		signer:      token.Signer{Secret: secret, MaxAge: sessionMaxAge},
+		engine:      engine.New(),
+		development: o.development,
+	}
 }
 #+end_src
 
@@ -174,6 +186,8 @@ import (
 <<app-type>>
 
 <<app-new>>
+
+<<app-options>>
 
 <<app-assets>>
 #+end_src

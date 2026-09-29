@@ -262,3 +262,5 @@
 - Fixed an unused loop variable in the generated dispatch code.
 - Documented lists and streams in a guide.
 - Fixed loop variables named keys or component in the generated dispatch code.
+- Native runs every process through one loop, and processes cast server events to each other.
+- Every join goes through joinClaims and spawnJoin.

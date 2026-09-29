@@ -1,0 +1,1049 @@
+* Development mode
+:PROPERTIES:
+:CUSTOM_ID: development-mode
+:END:
+
+Development mode is off by default. Enable it with
+=live.NewApp(live.WithDevelopment())=. {{{missing(It shows a page's warnings
+and crash reports on the page.)}}}
+
+{{{missing(The layout loads a script called the overlay. It joins the
+development channel\, a Phoenix channel on the topic =live-templ:dev=\, over
+the page's own socket.)}}}
+
+The development channel is an ordinary channel. Its join spawns the
+development process, which the native engine runs like a page process. A
+page process runs the page interpreter; the development process runs the
+development channel's interpreter. The native engine knows nothing else about
+development mode. See [[#page-processes][Running page processes]].
+
+In development mode, the socket gives each page process the development
+channel's topic as the destination of its warnings. After a message, the
+page process sends the message's warnings as a =Cast= effect. The native engine
+delivers it to the development process as a server event, and that process
+returns a =warnings= push.
+
+{{{missing(The socket also gives each page process the development channel's
+topic as its monitor. When a page process ends\, the native engine sends the
+development process a down message. After a crash\, the message holds the
+crash report\, and the development process returns a =crash= push.)}}}
+
+The overlay's join must come first so the development process runs before a
+page's first warning. The Phoenix client, phoenix.js 1.8.9, buffers pushes
+until the socket opens and sends them in order. After a reconnect, it
+rejoins channels in the order they were created. {{{missing(The overlay
+creates its channel before =liveSocket.connect()=.)}}} The development
+process therefore keeps no backlog. {{{missing(A warning from before the
+overlay's join\, such as one from a page whose layout lacks the overlay\,
+goes to the log alone.)}}}
+
+One development process runs per connection, since the socket carries one
+channel per topic. A browser tab sees the warnings of its own pages.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix shows no LiveView crash on the page. The
+stock client marks the page with error classes and rejoins with a fresh
+mount. For development, =phoenix_live_reload= opens its own socket in a
+hidden iframe and streams server log lines to the browser's console.
+=Plug.Debugger= shows an exception of the dead render as a page with the
+stack. {{{missing(livetempl shows warnings and crash reports on the page
+itself through a channel on the page's own socket.)}}}
+#+end_aside
+
+Without development mode, the pages and the frames of a page topic stay as
+they are. Today, a join on =live-templ:dev= spawns the development process
+in every mode. {{{missing(Without development mode\, the join gets
+={"status":"error"\,"response":{"reason":"unmatched topic"}}=\, and no
+process starts.)}}}
+
+** Switching it on
+
+=NewApp= takes =...AppOption=. Each option sets a field of =appOptions=, and
+=NewApp= copies those fields into the =App=. =WithDevelopment= is the only
+option; it sets =development=.
+
+The =App= keeps this flag for the dead render, which passes it to the
+layout, and for the socket, which reads it at each join.
+
+#+name: app-options
+#+caption: live/app.go
+#+begin_src go :tangle no
+// appOptions holds the settings of NewApp's options.
+type appOptions struct{ development bool }
+
+// AppOption configures an App.
+type AppOption func(*appOptions)
+
+// WithDevelopment turns on development mode: the page shows warnings and
+// crash reports.
+func WithDevelopment() AppOption {
+	return func(o *appOptions) { o.development = true }
+}
+#+end_src
+
+** Warnings
+
+A warning is text with attributes. =Warning= has fields for the text, the
+attributes as pairs of text keys and values, the component's id and the
+caller's file and line. Its JSON names are for the overlay.
+
+=lv.Warn(msg, args...)= takes its arguments as slog key and value pairs.
+Today, it records only the text in a list held by =lv=. {{{missing(It logs
+the warning through slog at level Warn and records the attributes as text\,
+the component's id and the caller's file and line.)}}}
+
+Only a page process's =lv= has this list; =NewCtx= gives none to the dead
+render. {{{missing(During the dead render\, a warning goes to the log
+alone.)}}} =lv= holds a pointer to the list, so copies made by =WithID=
+for nested components record into the same list. A mutex guards the list
+because a handler may start goroutines that warn.
+
+=WithWarningsTo(topic)= is an interpreter option that names the topic of the
+process that gets the page's warnings. =interpreter.New= takes options, and
+the engine's =BootPage= passes them on.
+
+After each message, =withWarnings= takes the recorded warnings from =lv=
+through =resetWarnings= and sends them to the destination topic.
+=resetWarnings= returns the list and clears it while holding the list's
+mutex, so the interpreter never touches the list itself. =withWarnings=
+adds one =Cast= effect after the message's own effects, with a =Warnings=
+payload holding the list. It does the same after a crash. Without a
+destination, it drops the list.
+{{{missing(By then\, =Warn= has logged each warning.)}}}
+
+#+begin_src go :tangle interpreter/warning.go :noweb yes :exports none
+package interpreter
+
+import "sync"
+
+<<interp-warning>>
+#+end_src
+
+#+name: interp-warning
+#+caption: interpreter/warning.go
+#+begin_src go :tangle no
+// Warning is a message that page code or the library records through Warn.
+type Warning struct {
+	Message   string      `json:"message"`
+	Attrs     [][2]string `json:"attrs"`     // key and value, as text
+	Component string      `json:"component"` // the id of lv
+	Source    string      `json:"source"`    // the caller's file and line
+}
+
+// Warnings is the payload of a Cast: a page process's warnings from one message.
+type Warnings struct{ List []Warning }
+
+// NewWarnings wraps the warnings of one message.
+func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
+
+// warnings holds a page process's warnings until the end of its message.
+type warnings struct {
+	mu   sync.Mutex
+	list []Warning
+}
+
+// newWarnings returns a page process's holder, and nil for the dead render.
+func newWarnings(connected bool) *warnings {
+	if !connected {
+		return nil
+	}
+	return &warnings{}
+}
+
+// Warn logs msg through slog and, in a page process, records it for the
+// message's effects.
+func (c Ctx) Warn(msg string, args ...any) {
+	// HOLE(1): log through slog, and record the attributes, the component and the caller
+	if c.warnings == nil {
+		return
+	}
+	c.warnings.mu.Lock()
+	defer c.warnings.mu.Unlock()
+	c.warnings.list = append(c.warnings.list, Warning{Message: msg})
+}
+
+// Option configures an Interpreter.
+type Option func(*Interpreter)
+
+// WithWarningsTo sends the page's warnings to the process at the topic.
+func WithWarningsTo(topic string) Option {
+	return func(s *Interpreter) { s.warnTo = topic }
+}
+
+// resetWarnings returns the warnings recorded since the last reset and
+// clears them, or none for the dead render.
+func (c Ctx) resetWarnings() []Warning {
+	if c.warnings == nil {
+		return nil
+	}
+	c.warnings.mu.Lock()
+	defer c.warnings.mu.Unlock()
+	list := c.warnings.list
+	c.warnings.list = nil
+	return list
+}
+
+// withWarnings sends the warnings recorded during the message to their
+// destination, as one Cast after the message's own effects. Without a
+// destination, it drops them, since Warn has logged them.
+func (s *Interpreter) withWarnings(effects []Effect) []Effect {
+	list := s.lv.resetWarnings()
+	if len(list) == 0 || s.warnTo == "" {
+		return effects
+	}
+	return append(effects, NewCast(s.warnTo, NewWarnings(list)))
+}
+#+end_src
+
+** Crash reports
+
+A =Crash= effect carries a =CrashReport=. The report has fields for the phase
+(join or event), the event's name and values, the error's text, the stack
+frames of a panic and the state. Today, =crash= returns an empty report.
+
+{{{missing(The =crash= function records the phase as join for a crash during
+a join and event otherwise. It records the event's name and values\, the
+error's text and the state printed with =%+v= and cut at 8 KB. A panic adds
+stack frames; a returned error has none.)}}}
+
+A =StackFrame= holds the function, the file and the line, and a flag that
+marks a library frame. {{{missing(A frame of the main module\, which
+=debug.ReadBuildInfo= names\, is an app frame. Any other frame is a library
+frame\, including live-templ's own and templ's. In live-templ's own tests\,
+the main module is live-templ\, so a test fixture's frames are app
+frames.)}}}
+
+#+begin_src go :tangle interpreter/report.go :noweb yes :exports none
+package interpreter
+
+<<interp-report>>
+#+end_src
+
+#+name: interp-report
+#+caption: interpreter/report.go
+#+begin_src go :tangle no
+// CrashReport describes a page process's crash for the overlay.
+type CrashReport struct {
+	Phase   string            `json:"phase"` // join or event
+	Event   string            `json:"event"`
+	Values  map[string]string `json:"values"`
+	Message string            `json:"message"`
+	Frames  []StackFrame      `json:"frames"`
+	State   string            `json:"state"` // the state printed with %+v, cut at 8 KB
+}
+
+// StackFrame is a call of a crash report's stack.
+type StackFrame struct {
+	Function string `json:"function"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Library  bool   `json:"library"` // a frame outside the main module
+}
+#+end_src
+
+** The development process
+
+Package =devtool= holds the development channel's topic,
+=live-templ:dev=, and its interpreter, =devtool.Interpreter=. The
+engine's =BootDevTools= returns a fresh interpreter through =devtool.New=;
+the socket spawns the development process with it.
+
+Like the page interpreter, it is a state machine that knows nothing of
+goroutines or sockets; the native engine runs it. Its only state is a closed
+flag. =Close= sets the flag from any goroutine, and =Handle= then ignores
+every message and reports the end.
+
+A =Join= returns an =Ack= effect: the ok reply with an empty response.
+Today, a client event returns nothing. {{{missing(A client event returns an
+=Ack= too and changes nothing.)}}} The overlay sends no events yet;
+answering one shows that the development channel carries client events, as
+any channel does.
+
+A server event with a =Warnings= payload returns a =warnings= push. Its
+payload holds the sender's topic, the page's, and the warnings. Today, a
+server event with a =Down= payload returns nothing. {{{missing(A =Down= that
+holds a crash report returns a =crash= push\, whose payload holds the page's
+topic and the report. A =Down= after an end without a crash returns
+nothing.)}}}
+
+The interpreter needs no join ref for its pushes. The stock client drops a
+push whose join ref differs from its channel's. The native engine addresses a
+server event with the development channel's topic and join ref, so the reply
+to it, pushes included, carries those ids.
+
+#+begin_src go :tangle devtool/devtool.go :noweb yes :exports none
+// Package devtool runs the development channel, which pushes a
+// connection's warnings and crash reports to the overlay.
+package devtool
+
+import (
+	"sync/atomic"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+
+<<devtool-interpreter>>
+#+end_src
+
+#+name: devtool-interpreter
+#+caption: devtool/devtool.go
+#+begin_src go :tangle no
+// Topic is the development channel's topic.
+const Topic = "live-templ:dev"
+
+// Interpreter is the development channel's behaviour: it answers the overlay
+// and turns the page processes' server events into pushes.
+type Interpreter struct{ closed atomic.Bool }
+
+// New returns the development channel's interpreter.
+func New() *Interpreter { return &Interpreter{} }
+
+// Handle answers the overlay's join and client events, and pushes the
+// warnings and crash reports that server events carry.
+func (d *Interpreter) Handle(m interpreter.Msg) ([]interpreter.Effect, bool) {
+	if d.closed.Load() {
+		return nil, true
+	}
+	switch m := m.(type) {
+	case interpreter.Join:
+		return []interpreter.Effect{interpreter.NewAck()}, false
+	case interpreter.ClientEvent:
+		// HOLE(1): answer with an ok reply
+		return nil, false
+	case interpreter.ServerEvent:
+		switch p := m.Payload.(type) {
+		case interpreter.Warnings:
+			return []interpreter.Effect{interpreter.NewPush("warnings", newWarningsPayload(m.From, p.List))}, false
+		case interpreter.Down:
+			// HOLE(2): push the crash report of a crashed page process
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// Close ends the interpreter from any goroutine: Handle ignores every later
+// message.
+func (d *Interpreter) Close() { d.closed.Store(true) }
+
+// warningsPayload is the payload of a warnings push.
+type warningsPayload struct {
+	Topic    string                `json:"topic"`
+	Warnings []interpreter.Warning `json:"warnings"`
+}
+
+func newWarningsPayload(topic string, list []interpreter.Warning) warningsPayload {
+	return warningsPayload{Topic: topic, Warnings: list}
+}
+
+// crashPayload is the payload of a crash push.
+type crashPayload struct {
+	Topic  string             `json:"topic"`
+	Report interpreter.CrashReport `json:"report"`
+}
+
+func newCrashPayload(topic string, r interpreter.CrashReport) crashPayload {
+	return crashPayload{Topic: topic, Report: r}
+}
+#+end_src
+
+** The development channel on the socket
+
+The socket's read loop has one case for every =phx_join=. Today, it checks
+the join's tokens for the development channel as for a page. =spawnJoin=,
+described in [[#join][the join chapter]], spawns the development process through
+=BootDevTools= when the topic is =live-templ:dev=. The overlay's join must
+therefore carry the page's tokens, as a page's join does. A join without
+them gets the empty reply and starts no process. The development process
+answers the join through the outbox, as a page process does.
+
+{{{missing(Without development mode\, the read loop replies
+={"status":"error"\,"response":{"reason":"unmatched topic"}}= to a join on
+=live-templ:dev= before any token check and spawns nothing.)}}}
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix answers a join on a topic without a channel
+with "unmatched topic". {{{missing(livetempl gives that answer for
+=live-templ:dev= when development mode is off.)}}}
+#+end_aside
+
+#+name: check-development-join
+#+begin_src go :noweb yes inline
+// HOLE(1): reply "unmatched topic" to a join on live-templ:dev without development mode, and spawn nothing
+#+end_src
+
+For a page's join, the socket boots the page's interpreter through the
+engine with =app.pageOptions()=. It spawns the page process with
+=app.pageMonitors()= as its monitors.
+
+In development mode, =pageOptions= returns =WithWarningsTo= with the
+development channel's topic; without it, there are no options. Today,
+=pageMonitors= returns no monitors. {{{missing(In development mode\,
+=pageMonitors= returns the development channel's topic.)}}}
+
+#+begin_src go :tangle live/development.go :noweb yes :exports none
+package live
+
+import (
+	"github.com/bilus/live-templ/devtool"
+	"github.com/bilus/live-templ/interpreter"
+)
+
+<<app-development>>
+#+end_src
+
+#+name: app-development
+#+caption: live/development.go
+#+begin_src go :tangle no
+// pageOptions returns the options of a page's interpreter: in development
+// mode, the page sends its warnings to the development channel's topic.
+func (app App) pageOptions() []interpreter.Option {
+	if !app.development {
+		return nil
+	}
+	return []interpreter.Option{interpreter.WithWarningsTo(devtool.Topic)}
+}
+
+// pageMonitors returns a page process's monitors: the development channel's
+// topic in development mode.
+func (app App) pageMonitors() []string {
+	// HOLE(2): the development channel's topic, in development mode
+	return nil
+}
+#+end_src
+
+An =Ack= becomes a =phx_reply= with status ok and an empty response, under
+the ids of the message it answers.
+
+A =Push= becomes a frame of the push's event on the reply's topic, under the
+reply's join ref and with a null ref. The function =wire.Push= builds that
+frame. Today, the frame's payload is empty. {{{missing(The frame carries the
+push's payload as JSON.)}}}
+
+A =Cast= adds no frame. The native engine takes the Casts out of a message's
+effects before the reply, so none reaches the translation.
+
+#+name: live-frames-of-development
+#+caption: live/translate.go
+#+begin_src go :tangle no
+func (t *translator) VisitAck(interpreter.Ack) {
+	t.add(wire.Reply(t.request, json.RawMessage(`{}`)))
+}
+
+func (t *translator) VisitPush(p interpreter.Push) {
+	// HOLE(1): write the payload as JSON
+	t.add(wire.Push(t.request.Topic, t.request.JoinRef, p.Event, nil))
+}
+
+// VisitCast adds no frame: the native engine delivers a Cast to its process.
+func (t *translator) VisitCast(interpreter.Cast) {}
+#+end_src
+
+#+name: wire-push
+#+caption: wire/frame.go
+#+begin_src go :tangle no
+// Push returns a server push of an event on a topic, with a null ref.
+func Push(topic, joinRef, event string, payload json.RawMessage) Frame {
+	return Frame{JoinRef: joinRef, Topic: topic, Event: event, Payload: payload}
+}
+#+end_src
+
+** The overlay
+
+=live-templ-dev.js= defines =window.LiveTemplDev.attach(liveSocket)=; its
+body is empty today. {{{missing(In development mode\, the layout loads the
+script and calls =attach= before =liveSocket.connect()= so the overlay joins
+first. The call joins =live-templ:dev= through
+=liveSocket.getSocket().channel(...)=.)}}}
+
+{{{missing(On a white background\, the overlay shows a yellow badge with the
+warning count. Clicking it opens the warnings panel. A crash opens a panel
+with a red header\, the error's text\, the stack\, the event's values\, the
+state and a Refresh link that reloads the page.)}}}
+
+#+name: overlay-script
+#+caption: live/assets/live-templ-dev.js
+#+begin_src js :tangle live/assets/live-templ-dev.js
+// live-templ-dev.js shows the warnings and the crash reports of development
+// mode on the page.
+window.LiveTemplDev = {
+  attach(liveSocket) {
+    // HOLE(3): join live-templ:dev, and show the badge, the warnings panel and the crash panel
+  },
+};
+#+end_src
+
+** Tests
+
+The =DevProbe= fixture gives the tests two explicit triggers. Its =Warn=
+handler warns "low stock" with the items left; its =Boom= handler panics.
+
+#+name: dev-probe-fixture
+#+begin_src go :tangle no
+templ devProbePage(lv live.Ctx, p *DevProbe) {
+	<button phx-click={ live.On(lv, p.Warn) }>warn</button>
+	<button phx-click={ live.On(lv, p.Boom) }>boom</button>
+}
+#+end_src
+
+#+name: dev-probe-fixture-go
+#+begin_src go :tangle no
+// DevProbe is a page state that warns and panics on request.
+type DevProbe struct{ Left int }
+
+// NewDevProbe returns a probe with two items left.
+func NewDevProbe() *DevProbe { return &DevProbe{Left: 2} }
+
+// Warn warns about the items left.
+func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
+
+// Boom panics.
+func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
+
+// DevProbePage returns the probe's component.
+func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
+	return component.Must(component.New(devProbePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+		return devProbePageTree(lv, p)
+	}))
+}
+#+end_src
+
+The socket-level tests share =devServer=, =dial=, =send=, =next=,
+=joinProbe=, =joinDev=, =quiet= and =click=. The helper =next= reads frames
+until one arrives on the given topic. =joinDev= joins the development
+channel with the probe's session token, as the overlay does. =quiet=
+reports whether no frame arrives on a topic for a while.
+
+=TestDevelopmentModeSmoke= checks the path from a mount's =lv.Warn= to the
+development channel. The dead render answers, the overlay's join gets its
+reply, the page's join gets its render, and a =warnings= push arrives on
+=live-templ:dev=. A broken connection between those steps fails the test.
+The native engine delivers a =Cast= after the sender's reply, so the page's reply
+comes before the push. The test passes on the stubs' fixed data and remains
+the smoke test as the holes are filled.
+
+=TestDevelopmentChannelJoins= tells development mode from an app without it;
+an unconditional ok reply fails it. It is skipped until stage 1.
+{{{missing(The overlay's join gets the ok reply in development mode and
+"unmatched topic" without it.)}}}
+
+=TestDevelopmentChannelAnswersAnEvent= checks that a client event reaches
+the development process. It is skipped until stage 1. {{{missing(A click
+event on =live-templ:dev= gets the ok reply under the event's ref.)}}}
+
+=TestDevelopmentJoinChecksTheTokens= runs without a skip. A join on
+=live-templ:dev= without tokens gets the empty reply. The test then joins
+a page whose mount warns and checks that no warning reaches a development
+process, so a token check that lets the development join through fails the
+test.
+
+=TestDevelopmentChannelPushesWarnings= checks a mount's warning and a
+handler's warning, so losing the page's topic or the attributes fails it. It
+is skipped until stage 1. {{{missing(After the overlay's join\, the mount's
+warning arrives as a =warnings= push with the page's topic\, and the
+handler's warning arrives with its attributes as text.)}}}
+
+=TestJoinCrashRepliesJoinCrashed= guards against endless rejoins after a
+failed connected mount. It is skipped until stage 2. {{{missing(A failed
+connected mount gets the "join crashed" reply\, which makes the stock client
+reload the page.)}}}
+
+=TestDevelopmentChannelPushesCrash= checks both topics after a handler's
+panic; a page error alone cannot satisfy it. It is skipped until stage 2.
+{{{missing(The page topic gets =phx_error=\, and the development channel
+gets a =crash= push with the phase\, the event's name\, the error's text\,
+the state and an app frame in the fixture's file.)}}}
+
+#+begin_src go :tangle live/development_test.go
+package live_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/live-templ/wire"
+)
+
+// devServer serves the probe at /probe, whose mount warns when warn is set.
+func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server {
+	t.Helper()
+	app := live.NewApp(opts...)
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if warn {
+			lv.Warn("mounted")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	mux.Handle(app.Assets())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// dial opens the server's socket.
+func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
+	t.Helper()
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws"+strings.TrimPrefix(srv.URL, "http")+"/live/websocket?vsn=2.0.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// send writes a frame as JSON text.
+func send(t *testing.T, conn *websocket.Conn, frame string) {
+	t.Helper()
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// next reads frames until one on the topic, within two seconds.
+func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("no frame on %s: %v", topic, err)
+		}
+		var f wire.Frame
+		if err := json.Unmarshal(data, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f.Topic == topic {
+			return f
+		}
+	}
+}
+
+// joinDev joins the development channel with the probe's tokens, as the
+// overlay does.
+func joinDev(t *testing.T, srv *httptest.Server, conn *websocket.Conn) {
+	t.Helper()
+	_, session := deadRender(t, srv.URL+"/probe")
+	send(t, conn, fmt.Sprintf(`["1","1","live-templ:dev","phx_join",{"session":%q,"url":%q}]`, session, srv.URL+"/probe"))
+}
+
+// quiet reports whether no frame arrives on the topic for the duration.
+func quiet(t *testing.T, conn *websocket.Conn, topic string, d time.Duration) bool {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(d)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return true
+		}
+		var f wire.Frame
+		if err := json.Unmarshal(data, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f.Topic == topic {
+			return false
+		}
+	}
+}
+
+// joinProbe dead-renders the probe, joins it and returns its topic.
+func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
+	t.Helper()
+	id, session := deadRender(t, srv.URL+"/probe")
+	send(t, conn, fmt.Sprintf(`["2","2","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
+	return "lv:" + id
+}
+
+// click sends the probe's event.
+func click(t *testing.T, conn *websocket.Conn, topic, event string) {
+	t.Helper()
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
+}
+
+// TestDevelopmentModeSmoke runs a warning from mount to the development
+// channel.
+func TestDevelopmentModeSmoke(t *testing.T) {
+	srv := devServer(t, true, live.WithDevelopment())
+	res, err := http.Get(srv.URL + "/probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the dead render answered %d", res.StatusCode)
+	}
+	conn := dial(t, srv)
+	joinDev(t, srv, conn)
+	if f := next(t, conn, "live-templ:dev"); f.Event != "phx_reply" {
+		t.Fatalf("the development join answered %s", f.Event)
+	}
+	topic := joinProbe(t, srv, conn)
+	if f := next(t, conn, topic); f.Event != "phx_reply" {
+		t.Fatalf("the page join answered %s", f.Event)
+	}
+	if f := next(t, conn, "live-templ:dev"); f.Event != "warnings" {
+		t.Fatalf("the development channel got %s, want warnings", f.Event)
+	}
+}
+
+// TestDevelopmentChannelJoins checks the overlay's join with and without development mode.
+func TestDevelopmentChannelJoins(t *testing.T) {
+	t.Skip(`HOLE(1): reply "unmatched topic" without development mode, and spawn nothing`)
+	for _, c := range []struct {
+		name string
+		opts []live.AppOption
+		want string
+	}{
+		{"development", []live.AppOption{live.WithDevelopment()}, `{"status":"ok","response":{}}`},
+		{"production", nil, `{"status":"error","response":{"reason":"unmatched topic"}}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := devServer(t, false, c.opts...)
+			conn := dial(t, srv)
+			joinDev(t, srv, conn)
+			if f := next(t, conn, "live-templ:dev"); string(f.Payload) != c.want {
+				t.Fatalf("the join answered %s, want %s", f.Payload, c.want)
+			}
+		})
+	}
+}
+
+// TestDevelopmentChannelAnswersAnEvent checks that the overlay's client events
+// reach the development process.
+func TestDevelopmentChannelAnswersAnEvent(t *testing.T) {
+	t.Skip("HOLE(1): answer with an ok reply")
+	srv := devServer(t, false, live.WithDevelopment())
+	conn := dial(t, srv)
+	joinDev(t, srv, conn)
+	next(t, conn, "live-templ:dev")
+	send(t, conn, `["1","2","live-templ:dev","event",{"type":"click","event":"Overlay:Clear","value":{}}]`)
+	f := next(t, conn, "live-templ:dev")
+	if want := `{"status":"ok","response":{}}`; f.Event != "phx_reply" || f.Ref != "2" || string(f.Payload) != want {
+		t.Fatalf("the event answered %s to ref %q with %s, want phx_reply to ref 2 with %s", f.Event, f.Ref, f.Payload, want)
+	}
+}
+
+// TestDevelopmentJoinChecksTheTokens checks that a join without the page's
+// tokens gets the empty reply and starts no development process.
+func TestDevelopmentJoinChecksTheTokens(t *testing.T) {
+	srv := devServer(t, true, live.WithDevelopment())
+	conn := dial(t, srv)
+	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	if f := next(t, conn, "live-templ:dev"); string(f.Payload) != `{"status":"ok","response":{}}` {
+		t.Fatalf("a join without tokens answered %s, want the empty reply", f.Payload)
+	}
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	if !quiet(t, conn, "live-templ:dev", 300*time.Millisecond) {
+		t.Fatal("a join without tokens started the development process")
+	}
+}
+
+// TestDevelopmentChannelPushesWarnings checks that the warnings of a mount and of a handler reach the overlay.
+func TestDevelopmentChannelPushesWarnings(t *testing.T) {
+	t.Skip("HOLE(1): write the payload as JSON")
+	srv := devServer(t, true, live.WithDevelopment())
+	conn := dial(t, srv)
+	joinDev(t, srv, conn)
+	next(t, conn, "live-templ:dev")
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	var mounted struct {
+		Topic    string `json:"topic"`
+		Warnings []struct {
+			Message string `json:"message"`
+		} `json:"warnings"`
+	}
+	f := next(t, conn, "live-templ:dev")
+	if err := json.Unmarshal(f.Payload, &mounted); err != nil {
+		t.Fatal(err)
+	}
+	if f.Event != "warnings" || mounted.Topic != topic || len(mounted.Warnings) != 1 || mounted.Warnings[0].Message != "mounted" {
+		t.Fatalf("the mount's warning pushed %s %s", f.Event, f.Payload)
+	}
+	click(t, conn, topic, "DevProbe:Warn")
+	f = next(t, conn, "live-templ:dev")
+	if !strings.Contains(string(f.Payload), `"message":"low stock","attrs":[["left","2"]]`) {
+		t.Fatalf("the handler's warning pushed %s", f.Payload)
+	}
+}
+
+// TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
+func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
+	t.Skip(`HOLE(2): reply "join crashed" to a crash during the join`)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if lv.Connected() {
+			return nil, errors.New("no database")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	conn := dial(t, srv)
+	topic := joinProbe(t, srv, conn)
+	f := next(t, conn, topic)
+	if want := `{"status":"error","response":{"reason":"join crashed"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
+		t.Fatalf("a crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
+	}
+}
+
+// TestDevelopmentChannelPushesCrash checks that a monitor delivers the crash report to the overlay.
+func TestDevelopmentChannelPushesCrash(t *testing.T) {
+	t.Skip("HOLE(2): push the crash report of a crashed page process")
+	srv := devServer(t, false, live.WithDevelopment())
+	conn := dial(t, srv)
+	joinDev(t, srv, conn)
+	next(t, conn, "live-templ:dev")
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	click(t, conn, topic, "DevProbe:Boom")
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the crash answered %s, want phx_error", f.Event)
+	}
+	var crash struct {
+		Topic  string `json:"topic"`
+		Report struct {
+			Phase   string `json:"phase"`
+			Event   string `json:"event"`
+			Message string `json:"message"`
+			State   string `json:"state"`
+			Frames  []struct {
+				File    string `json:"file"`
+				Library bool   `json:"library"`
+			} `json:"frames"`
+		} `json:"report"`
+	}
+	f := next(t, conn, "live-templ:dev")
+	if err := json.Unmarshal(f.Payload, &crash); err != nil {
+		t.Fatal(err)
+	}
+	r := crash.Report
+	if f.Event != "crash" || crash.Topic != topic || r.Phase != "event" || r.Event != "DevProbe:Boom" ||
+		!strings.Contains(r.Message, "boom") || !strings.Contains(r.State, "Left:2") {
+		t.Fatalf("the crash pushed %s %s", f.Event, f.Payload)
+	}
+	var app bool
+	for _, fr := range r.Frames {
+		app = app || (!fr.Library && strings.HasSuffix(fr.File, "fixtures.go"))
+	}
+	if !app {
+		t.Fatalf("no app frame in the probe's file: %+v", r.Frames)
+	}
+}
+#+end_src
+
+=TestWarnReachesTheEffects= checks the interpreter's warning output before
+any transport. Losing the warning or sending it before the render fails the
+test. It is skipped until stage 1. {{{missing(A join with a destination
+returns the render and then a =Cast= to that destination. Its =Warnings=
+payload holds the mount's warning with its attributes as text and its
+source.)}}}
+
+#+begin_src go :tangle interpreter/warning_test.go
+package interpreter_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/tree"
+)
+
+// warningPage warns in its mount.
+type warningPage struct{}
+
+func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
+	lv.Warn("low stock", "left", 2)
+	return struct{}{}, nil
+}
+
+func (warningPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+	return tree.New([]string{"<p>x</p>"}), nil
+}
+
+func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	return state, nil
+}
+
+// TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
+func TestWarnReachesTheEffects(t *testing.T) {
+	t.Skip("HOLE(1): log through slog, and record the attributes, the component and the caller")
+	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	if len(effects) != 2 {
+		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
+	}
+	c, ok := effects[1].(interpreter.Cast)
+	w, isWarnings := c.Payload.(interpreter.Warnings)
+	if !ok || c.To != "dev" || !isWarnings || len(w.List) != 1 {
+		t.Fatalf("the second effect is %#v, want one warning sent to dev", effects[1])
+	}
+	if got := w.List[0]; got.Message != "low stock" || !reflect.DeepEqual(got.Attrs, [][2]string{{"left", "2"}}) || got.Source == "" {
+		t.Fatalf("the warning is %+v", got)
+	}
+}
+#+end_src
+
+=TestConsumeWarnsBelowMinusOne= counts the warnings of consuming a stream,
+so a missing or a repeated warning fails it. It is skipped until stage 1.
+{{{missing(Consuming a stream warns once per insert at a position below
+=-1=.)}}}
+
+#+name: TestConsumeWarnsBelowMinusOne
+#+begin_src go :tangle no
+// TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
+func TestConsumeWarnsBelowMinusOne(t *testing.T) {
+	t.Skip("HOLE(1): warn through refs for each insert at a position below -1")
+	s := stream.New("rows", func(n int) any { return n })
+	s.Insert(1, stream.At(-2))
+	s.Insert(2)
+	refs := newCounter()
+	s.Consume(refs)
+	if want := []string{"stream: the client adds no row for a position below -1"}; !slices.Equal(refs.warned, want) {
+		t.Fatalf("Consume warned %q, want %q", refs.warned, want)
+	}
+}
+#+end_src
+
+The probe page is an e2e fixture at =/dev/probe= on both fixture servers.
+Its mount warns "mounted", its "warn" button warns "low stock" with the
+items left, and its "boom" button panics. The buttons have ids, so the
+specs click them by id.
+
+#+begin_src go :tangle e2e/support/devprobe.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ devProbePage(lv live.Ctx, p *devProbe) {
+	<button id="probe-warn" phx-click={ live.On(lv, p.Warn) }>warn</button>
+	<button id="probe-boom" phx-click={ live.On(lv, p.Boom) }>boom</button>
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/devprobe.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// devProbe is a page state that warns and panics on request.
+type devProbe struct{ Left int }
+
+// Warn warns about the items left.
+func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
+
+// Boom panics.
+func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
+
+func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
+	return component.Must(component.New(
+		devProbePage(lv, p).Render,
+		func(context.Context) (*tree.Tree, error) { return devProbePageTree(lv, p) },
+	))
+}
+
+// mountDevProbe warns on every mount, so a page starts with one warning.
+func mountDevProbe(lv live.Ctx) (*devProbe, error) {
+	lv.Warn("mounted")
+	return &devProbe{Left: 2}, nil
+}
+#+end_src
+
+=devtools.spec.js= checks what a developer sees against the fixture server
+in development mode on port 4005. {{{missing(Development mode presents
+devtools as a live page of its own\, which the layout renders in a second
+live container.)}}} The four specs for that interface are each skipped
+until their stage. {{{missing(In stage 3\, a mount's warning shows the
+badge with its count. Clicking the badge lists the warnings with their
+text and their attributes written as =key=value=.)}}} {{{missing(In stage
+4\, a panic opens the crash panel with the error's text\, the event's name
+and a frame in the probe's file. The Refresh link reloads the page\, and
+the new page has no crash panel.)}}} One spec runs today: on the fixture
+server without development mode, port 4004, the probe page has no devtools
+container.
+
+#+begin_src js :tangle e2e/tests/devtools.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The fixture server on port 4005 runs in development mode, and the one on
+// port 4004 without it.
+test.use({ baseURL: 'http://127.0.0.1:4005' });
+
+// Skipped until stage 3: warnings reach devtools.
+test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
+});
+
+// Skipped until stage 3: warnings reach devtools.
+test.skip('devtools: a click on the badge lists the warnings', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-warn');
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('2');
+  await page.click('#live-templ-devtools-badge');
+  const warnings = page.locator('#live-templ-devtools-warnings');
+  await expect(warnings).toContainText('mounted');
+  await expect(warnings).toContainText('low stock');
+  await expect(warnings).toContainText('left=2');
+});
+
+// Skipped until stage 4: crashes reach devtools.
+test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-boom');
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('boom');
+  await expect(crash).toContainText('devProbe:Boom');
+  await expect(crash).toContainText('devprobe.go');
+});
+
+// Skipped until stage 4: crashes reach devtools.
+test.skip('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-boom');
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toBeVisible();
+  await Promise.all([page.waitForEvent('load'), crash.locator('a', { hasText: 'Refresh' }).click()]);
+  await syncLV(page);
+  await expect(crash).toHaveCount(0);
+});
+
+test('devtools: without development mode the page has no devtools', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4004/dev/probe');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools')).toHaveCount(0);
+});
+#+end_src

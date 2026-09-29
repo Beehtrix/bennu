@@ -117,5 +117,18 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 }
 
 func (t *translator) VisitCrash(interpreter.Crash) {
+	// HOLE(2): reply "join crashed" to a crash during the join
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
+
+func (t *translator) VisitAck(interpreter.Ack) {
+	t.add(wire.Reply(t.request, json.RawMessage(`{}`)))
+}
+
+func (t *translator) VisitPush(p interpreter.Push) {
+	// HOLE(1): write the payload as JSON
+	t.add(wire.Push(t.request.Topic, t.request.JoinRef, p.Event, nil))
+}
+
+// VisitCast adds no frame: the native engine delivers a Cast to its process.
+func (t *translator) VisitCast(interpreter.Cast) {}

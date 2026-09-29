@@ -63,12 +63,14 @@ definition links to its own entry.
   the [[term-join][join]].
 - <<term-static-token>> static token :: the signed payload in =data-phx-static=,
   echoed back at the [[term-join][join]].
-- <<term-join>> join :: the exchange that opens a
-  [[term-component][component]]'s [[term-channel][channel]]. Its reply contains
-  the [[term-render-tree][render tree]].
+- <<term-join>> join :: the exchange that opens a [[term-channel][channel]].
+  A [[term-component][component]]'s page join replies with the
+  [[term-render-tree][render tree]]; the [[term-overlay][overlay]]'s join
+  gets an empty ok reply.
 - <<term-channel>> channel :: one conversation on the socket, in Phoenix
   Channels v2. A page has one, and the socket carries as many as the tab has
-  pages.
+  pages. In [[term-development-mode][development mode]], it carries one more:
+  the [[term-development-channel][development channel]].
 - <<term-frame>> frame :: one message on the socket: the five-slot JSON
   array. Frames stay on the connection's side, and the process exchanges
   [[term-message][messages]] instead.
@@ -86,20 +88,38 @@ definition links to its own entry.
   the wire.
 - <<term-patch>> patch :: the client's DOM update after a
   [[term-diff][diff]]: merge, restitch, apply.
-- <<term-process>> process :: the goroutine, or the actor, that holds one open
-  [[term-page][page]]'s state. It handles one [[term-message][message]] at a
-  time, so the state needs no lock, and it ends when the tab leaves or a
-  crash kills it.
-- <<term-message>> message :: what a [[term-page][page]]'s
-  [[term-process][process]] receives: a
-  join or a client event, plain data, with the [[term-frame][frame]]'s ids
-  around it. A process reads messages and writes
-  [[term-effect][effects]], never frames, so it can run in another goroutine or
-  on another machine.
+- <<term-process>> process :: a goroutine or an actor with a mailbox that
+  runs an [[term-interpreter][interpreter]] and handles one
+  [[term-message][message]] at a time, so its state needs no lock. A page
+  process holds one open [[term-page][page]]'s state; the
+  [[term-development-process][development process]] is the
+  [[term-development-channel][development channel]]'s process. A process
+  ends when its channel leaves or its connection closes. {{{missing(It also
+  ends when it crashes.)}}}
+- <<term-interpreter>> interpreter :: a [[term-process][process]]'s
+  behaviour, which handles one [[term-message][message]] and returns its
+  [[term-effect][effects]]. The page interpreter runs a [[term-page][live
+  page]], and the development channel's interpreter runs the
+  [[term-development-channel][development channel]].
+- <<term-message>> message :: what a [[term-process][process]] receives: a
+  [[term-join][join]], a client event or a [[term-server-event][server
+  event]], as plain data. A join and a client event carry the ids of the
+  [[term-frame][frame]] that brought them. A server event carries the ids of
+  the receiving process's channel, its topic and join ref, since no frame
+  brought it. A process reads messages and writes [[term-effect][effects]], never frames,
+  so it can run in another goroutine or on another machine.
+- <<term-server-event>> server event :: a [[term-message][message]] from
+  another [[term-process][process]] of the same connection, with the
+  sender's [[term-topic][topic]]: a page process's
+  [[term-warning][warnings]], or a down message. The native engine addresses it
+  with the receiving channel's topic and [[term-join-ref][join ref]].
 - <<term-effect>> effect :: what a [[term-message][message]] produced in the
-  process. There are three: a [[term-render][render]], a
-  [[term-morph][morph]], and a crash, which ends the process and tells the
-  client to rejoin.
+  [[term-process][process]]. There are six kinds: [[term-render][render]],
+  [[term-morph][morph]], crash, ack, [[term-push][push]] and cast. A crash
+  ends the process; a crashed event makes the client rejoin. {{{missing(A
+  crashed join makes the client reload.)}}} An ack is the ok reply with an
+  empty response. A cast goes to another process of the connection and never
+  reaches the client.
 - <<term-render>> render :: the effect carrying the whole
   [[term-render-tree][render tree]], which the [[term-join][join]] replies
   with.
@@ -108,9 +128,60 @@ definition links to its own entry.
   [[term-dynamics][dynamics]] alone, or a whole
   [[term-render-tree][render tree]] when its [[term-statics][statics]]
   changed.
-- <<term-reply>> reply :: a process's [[term-effect][effects]] under the ids of
-  the message they answer. The connection's side turns one into
+- <<term-reply>> reply :: a [[term-process][process]]'s
+  [[term-effect][effects]] under the ids of the [[term-message][message]]
+  they answer. The connection's side turns a reply into
   [[term-frame][frames]].
 - <<term-translation>> translation :: turning [[term-frame][frames]] into
   [[term-message][messages]] and [[term-reply][replies]] back into frames. It
   happens where the socket is, and nowhere else.
+- <<term-development-mode>> development mode :: the option enabled by
+  =live.NewApp(live.WithDevelopment())=, off by default. {{{missing(It shows
+  a page's warnings and crash reports on the page through the
+  [[term-overlay][overlay]].)}}}
+- <<term-development-channel>> development channel :: the extra
+  [[term-channel][channel]] on the page's own socket, with the topic
+  =live-templ:dev=; its [[term-join][join]] spawns the
+  [[term-development-process][development process]]. {{{missing(The
+  [[term-overlay][overlay]] joins it to receive warnings and crash
+  reports.)}}}
+- <<term-development-process>> development process :: the
+  [[term-development-channel][development channel]]'s
+  [[term-process][process]], which runs the development channel's
+  [[term-interpreter][interpreter]]. It pushes the
+  [[term-warning][warnings]] that page processes send it as
+  [[term-server-event][server events]]. {{{missing(It is every page
+  process's [[term-monitor][monitor]] and pushes a
+  [[term-crash-report][crash report]] after a crash.)}}}
+- <<term-warning>> warning :: text with attributes, recorded through
+  =lv.Warn=. After a message, a page process sends the message's warnings to
+  the destination of its warnings, in [[term-development-mode][development
+  mode]] the [[term-development-process][development process]].
+  {{{missing(It also records the attributes as text\, the
+  [[term-component-id][component id]] and the caller's file and line. The
+  call to =lv.Warn= logs through slog at level Warn\, including during the
+  [[term-dead-render][dead render]]\, which has no warning list.)}}}
+- <<term-crash-report>> crash report :: the =CrashReport= in a crash
+  [[term-effect][effect]], empty today. {{{missing(It records the phase as
+  join or event\, the event's name and values\, the error's text\, the stack
+  frames of a panic and the state printed with =%+v= and cut at 8 KB. A
+  returned error has no stack frames. An app frame belongs to the main
+  module\, and any other frame is a library frame.)}}}
+- <<term-monitor>> monitor :: a [[term-topic][topic]] that a
+  [[term-process][process]] tells when it ends. {{{missing(The native engine sends
+  each monitor a [[term-server-event][server event]] with a down message\,
+  which holds the [[term-crash-report][crash report]] after a crash. In
+  [[term-development-mode][development mode]]\, each page process has the
+  [[term-development-channel][development channel]] as its monitor.)}}}
+- <<term-push>> push :: a [[term-frame][frame]] from the server on a
+  [[term-topic][topic]] that answers no request, sent under the channel's
+  [[term-join-ref][join ref]] with a null ref. The
+  [[term-development-process][development process]] returns =Push= effects.
+  {{{missing(The frame carries the push's payload as JSON.)}}}
+- <<term-overlay>> overlay :: the =live-templ-dev.js= script, which defines
+  =window.LiveTemplDev.attach(liveSocket)=.
+  {{{missing(The layout loads and attaches it in
+  [[term-development-mode][development mode]] before the LiveSocket connects.
+  It joins the [[term-development-channel][development channel]] and shows a
+  yellow warning-count badge\, a warnings panel on a click and a crash panel
+  with a red header and a Refresh link that reloads the page.)}}}

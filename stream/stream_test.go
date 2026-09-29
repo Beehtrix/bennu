@@ -24,8 +24,11 @@ func names(inserted ...string) *stream.Stream[string] {
 	return s
 }
 
-// counter counts a page's refs for a test.
-type counter struct{ next int }
+// counter counts a page's refs for a test, and keeps its warnings.
+type counter struct {
+	next   int
+	warned []string
+}
 
 func newCounter() *counter { return &counter{} }
 
@@ -34,6 +37,9 @@ func (c *counter) NextStreamRef() string {
 	c.next++
 	return strconv.Itoa(c.next - 1)
 }
+
+// Warn keeps the warning's message.
+func (c *counter) Warn(msg string, _ ...any) { c.warned = append(c.warned, msg) }
 
 // ids joins the DOM ids of a sequence.
 func ids(seq func(func(string, string) bool)) string {
@@ -241,5 +247,18 @@ func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "at=-5") {
 		t.Errorf("the log has %q, want a warning with the position -5", log.String())
+	}
+}
+
+// TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
+func TestConsumeWarnsBelowMinusOne(t *testing.T) {
+	t.Skip("HOLE(1): warn through refs for each insert at a position below -1")
+	s := stream.New("rows", func(n int) any { return n })
+	s.Insert(1, stream.At(-2))
+	s.Insert(2)
+	refs := newCounter()
+	s.Consume(refs)
+	if want := []string{"stream: the client adds no row for a position below -1"}; !slices.Equal(refs.warned, want) {
+		t.Fatalf("Consume warned %q, want %q", refs.warned, want)
 	}
 }

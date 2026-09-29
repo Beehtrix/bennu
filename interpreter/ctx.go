@@ -33,6 +33,9 @@ type Ctx struct {
 
 	// refs counts the refs of the page's streams.
 	refs *int
+
+	// warnings holds what Warn recorded since the last reply.
+	warnings *warnings
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -64,6 +67,7 @@ func NewCtx(
 		connected:  connected,
 		id:         component.NoID(),
 		refs:       new(int),
+		warnings:   newWarnings(connected),
 	}
 }
 

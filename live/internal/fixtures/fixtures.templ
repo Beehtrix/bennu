@@ -15,3 +15,8 @@ templ setterPage(lv live.Ctx, s *Setter) {
 templ clickerPage(lv live.Ctx, c *Clicker) {
 	<button phx-click={ live.On(lv, c.Ping) }>{ c.Pings }</button>
 }
+
+templ devProbePage(lv live.Ctx, p *DevProbe) {
+	<button phx-click={ live.On(lv, p.Warn) }>warn</button>
+	<button phx-click={ live.On(lv, p.Boom) }>boom</button>
+}

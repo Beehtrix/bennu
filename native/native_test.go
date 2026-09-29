@@ -3,7 +3,6 @@
 package native_test
 
 import (
-	"errors"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -96,25 +95,6 @@ func eventOf(topic string) message.Message {
 	return message.NewMessage(topic, "", "", interpreter.ClientEvent{})
 }
 
-// registry builds a boot function over a map, handing out one interpreter
-// per boot call so a rejoin gets a fresh one.
-func registry(id string, ps ...*page) native.BootFn {
-	var mu sync.Mutex
-	q := ps
-	return func(got string) (*interpreter.Interpreter, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if got != id || len(q) == 0 {
-			return nil, errors.New("unknown page")
-		}
-		p := q[0]
-		if len(q) > 1 {
-			q = q[1:]
-		}
-		return interpreter.New(p), nil
-	}
-}
-
 // inbox collects a connection's replies as they arrive.
 type inbox struct {
 	mu      sync.Mutex
@@ -141,12 +121,9 @@ func (in *inbox) got() []message.Reply {
 	return append([]message.Reply(nil), in.replies...)
 }
 
-func newConn(t *testing.T, boot native.BootFn) (*native.Conn, *inbox) {
+func newConn(t *testing.T) (*native.Conn, *inbox) {
 	t.Helper()
-	c, err := native.NewConn(boot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := native.NewConn()
 	return c, collect(c)
 }
 
@@ -165,10 +142,10 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
 // has no locks.
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
-	c, in := newConn(t, registry("p", &page{}))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
 	const n = 50
 	for i := range n {
 		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{}))
@@ -190,10 +167,10 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 // connection.
 func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
-	c, _ := newConn(t, registry("p", p))
+	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
@@ -211,10 +188,10 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 
 // TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
-	c, in := newConn(t, registry("p", &page{}))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
@@ -227,7 +204,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 
 // TestCloseIsIdempotent checks calling Close multiple time is acceptable.
 func TestCloseIsIdempotent(t *testing.T) {
-	c, _ := newConn(t, registry("p"))
+	c, _ := newConn(t)
 
 	c.Close()
 	c.Close()
@@ -236,11 +213,8 @@ func TestCloseIsIdempotent(t *testing.T) {
 // TestCloseEndsTheReplies checks Close closes the outbox once the processes
 // have stopped, so the socket's side sees the end of the replies.
 func TestCloseEndsTheReplies(t *testing.T) {
-	c, err := native.NewConn(registry("p", &page{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c := native.NewConn()
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	c.Close()
 
 	ended := make(chan struct{})
@@ -259,10 +233,10 @@ func TestCloseEndsTheReplies(t *testing.T) {
 // TestCrashedMountRepliesWithACrashAndGoesDead checks a crash tells the client
 // to rejoin, and nothing replies after it.
 func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
-	c, in := newConn(t, registry("p", &page{panics: true}))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "7", "7", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	if _, ok := r.Effects[0].(interpreter.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
@@ -280,10 +254,10 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 // page's tree with the join's ids.
 func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
-	c, in := newConn(t, registry("p", p))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	rendered, ok := r.Effects[0].(interpreter.Render)
@@ -303,10 +277,10 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 // reply comes out.
 func TestLeaveUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
-	c, in := newConn(t, registry("p", p))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -320,9 +294,9 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 // TestCloseUnblocksAHandler checks connection teardown does the same.
 func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
-	c, in := newConn(t, registry("p", p))
+	c, in := newConn(t)
 
-	c.Spawn(joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -333,12 +307,12 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 // TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	p1, p2 := &page{}, &page{}
-	c, in := newConn(t, registry("p", p1, p2))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p1), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p2), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
@@ -349,33 +323,20 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 
 // TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
-	c, _ := newConn(t, registry("p"))
+	c, _ := newConn(t)
 	defer c.Close()
 
 	c.Deliver(eventOf("nowhere"))
-}
-
-// TestSpawnUnknownPageCreatesNothing checks an unknown page id doesn't spawn anything.
-func TestSpawnUnknownPageCreatesNothing(t *testing.T) {
-	c, in := newConn(t, registry("p", &page{}))
-	defer c.Close()
-
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "missing"}))
-	c.Deliver(eventOf("t"))
-	time.Sleep(50 * time.Millisecond)
-	if got := len(in.got()); got != 0 {
-		t.Fatalf("%d replies for an unknown page", got)
-	}
 }
 
 // TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
 // connection.
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
-	c, in := newConn(t, registry("p", p))
+	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})
@@ -395,12 +356,5 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 65 {
 		t.Fatalf("%d replies, want the join's plus a full mailbox of 64", got)
-	}
-}
-
-// TestNewConnRejectsANilBoot checks a wiring mistake fails at construction.
-func TestNewConnRejectsANilBoot(t *testing.T) {
-	if _, err := native.NewConn(nil); err == nil {
-		t.Fatal("NewConn accepted a nil boot function")
 	}
 }

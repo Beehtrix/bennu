@@ -261,6 +261,8 @@ package tree
 <<TestInsertOptionsReachTheOperations>>
 
 <<TestAtKeepsAPositionBelowTheEnd>>
+
+<<TestConsumeWarnsBelowMinusOne>>
 #+end_src
 
 #+begin_src go :tangle tree/list_test.go :noweb yes :exports none
@@ -401,6 +403,8 @@ package tree
 <<source-wire-frame-go-8>>
 
 <<wire-crashed>>
+
+<<wire-push>>
 #+end_src
 
 #+begin_src go :tangle wire/frame_test.go :noweb yes :exports none
@@ -425,6 +429,8 @@ package tree
 <<live-page-view>>
 
 <<join-claims>>
+
+<<spawn-join>>
 
 <<live-page-handle-event>>
 #+end_src
@@ -616,11 +622,7 @@ package tree
 
 <<TestDeliverToUnknownTopicDrops>>
 
-<<TestSpawnUnknownPageCreatesNothing>>
-
 <<TestFullMailboxDropsRatherThanBlocks>>
-
-<<TestNewConnRejectsANilBoot>>
 #+end_src
 
 #+begin_src go :tangle tree/diff.go :noweb yes :exports none
@@ -655,6 +657,8 @@ package tree
 <<source-live-internal-fixtures-fixtures-go-22>>
 
 <<source-live-internal-fixtures-fixtures-go-35>>
+
+<<dev-probe-fixture-go>>
 #+end_src
 
 #+begin_src go :tangle live/internal/fixtures/fixtures.templ :noweb yes :exports none
@@ -665,6 +669,8 @@ package tree
 <<setter-fixture>>
 
 <<clicker-fixture>>
+
+<<dev-probe-fixture>>
 #+end_src
 
 #+begin_src go :tangle live/event_test.go :noweb yes :exports none

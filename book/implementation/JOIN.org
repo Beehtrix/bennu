@@ -141,12 +141,16 @@ becomes the join's =phx_reply=, whose response carries the tree under
 own. A =Morph= becomes an event's =phx_reply=,
 with the changed slots under "diff". A =Crash= becomes =phx_error= on the
 topic with the join ref and a null ref, and the client rejoins when it reads
-one. The version constant is declared here, next to the reply format that
-uses it.
+one. An =Ack= becomes an empty ok reply, a =Push= becomes a push frame, and a
+=Cast= adds no frame; [[#development-mode][Development mode]] describes all
+three. {{{missing(A crash
+during the join becomes the join error reply "join crashed" instead of
+=phx_error=.)}}}
+The version constant is declared here, next to the reply format that uses it.
 
 #+name: live-frames-of
 #+caption: live/translate.go
-#+begin_src go :tangle no
+#+begin_src go :tangle no :noweb yes
 // liveviewVersion is the client version the join reply names.
 const liveviewVersion = "1.2.8"
 
@@ -195,8 +199,11 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 }
 
 func (t *translator) VisitCrash(interpreter.Crash) {
+	// HOLE(2): reply "join crashed" to a crash during the join
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
+
+<<live-frames-of-development>>
 #+end_src
 
 The socket's own tests cover both directions, since nothing but the handler
@@ -208,10 +215,11 @@ TestAJSONNumberReachesTheHandlerAsText pins what a hook can push.
 ** Checking the join before mount
 
 The client sends both tokens back in the join payload. =joinClaims= verifies
-the session token and checks that the topic identifies the same page. If the
-payload includes a static token, the function verifies its signature and checks
-its page too. The socket handler puts the verified claims and the client's
-URL in the internal join message.
+the session token. If the payload includes a static token, the function
+verifies its signature and checks its page too. It does not inspect the
+topic. Afterward, =spawnJoin= checks that a page's topic is =lv:= followed
+by the id of the token's page. The socket handler puts the verified claims
+and the client's URL in the internal join message.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
@@ -229,7 +237,6 @@ that token; the token contains only the path.
 // claims beside the client's own URL, which nothing has verified.
 func joinClaims(
 	signer token.Signer,
-	topic string,
 	payload []byte,
 ) (
 	sessionToken,
@@ -248,11 +255,6 @@ func joinClaims(
 	if err := signer.Verify(body.Session, &claims); err != nil {
 		return sessionToken{}, "", fmt.Errorf("session token: %w", err)
 	}
-	// The client takes the id from the container <div> and prefixes it with
-	// "lv:".
-	if topic != "lv:"+pageID(claims.Path) {
-		return sessionToken{}, "", fmt.Errorf("topic %s is not the token's page", topic)
-	}
 	if body.Static != "" {
 		var static staticToken
 		if err := signer.Verify(body.Static, &static); err != nil {
@@ -263,6 +265,42 @@ func joinClaims(
 		}
 	}
 	return claims, body.URL, nil
+}
+#+end_src
+
+=spawnJoin= starts the process of a verified join by its topic. On
+=live-templ:dev= it spawns the development channel's interpreter from the
+engine's =BootDevTools=. On any other topic it checks that the topic names
+the token's page, boots the page's interpreter through the engine's
+=BootPage= with the page's options, and spawns it with the page's monitors.
+Whichever process gets it, the join message carries the token's page, URL
+and session and the client's URL.
+
+#+name: spawn-join
+#+caption: live/socket.go
+#+begin_src go :tangle no
+// spawnJoin starts the process of a verified join by the join's topic: the
+// development channel's on its topic, and otherwise the page's, whose topic
+// must name the token's page.
+func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
+	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
+		PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
+	})
+	if f.Topic == devtool.Topic {
+		procs.Spawn(app.engine.BootDevTools(), join)
+		return nil
+	}
+	// The client takes the id from the container <div> and prefixes it with
+	// "lv:".
+	if f.Topic != "lv:"+pageID(claims.Path) {
+		return fmt.Errorf("topic %s is not the token's page", f.Topic)
+	}
+	page, err := app.engine.BootPage(claims.Path, app.pageOptions()...)
+	if err != nil {
+		return err
+	}
+	procs.Spawn(page, join, app.pageMonitors()...)
+	return nil
 }
 #+end_src
 
@@ -294,15 +332,20 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/native"
 	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
-The handler for the path is provided by the =Socket= method of an =App=.
+The =Socket= method of an =App= returns the pattern and =serveSocket= as
+the handler. =serveSocket= checks the serializer version, upgrades the
+request to a WebSocket and runs the read loop, which routes each frame by
+its topic.
 
 #+name: socket-method
 #+caption: live/socket.go
@@ -313,9 +356,13 @@ var upgrader websocket.Upgrader
 // Socket returns the WebSocket handler and the pattern to mount it under:
 // mux.Handle(app.Socket()).
 func (app App) Socket() (string, http.Handler) {
-	return "GET /live/websocket", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<<app-socket>>
-	})
+	return "GET /live/websocket", http.HandlerFunc(app.serveSocket)
+}
+
+// serveSocket upgrades the request to a WebSocket and routes each frame by
+// its topic.
+func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
+	<<app-socket>>
 }
 #+end_src
 
@@ -334,13 +381,14 @@ To initiate the exchange, the client connects to the socket mount path plus
 anything else. The client sends a =phx_join= message and the server replies with a
 render tree.
 
-The read loop routes frames and doesn't interpret them. A heartbeat on
-topic =phoenix= gets the empty ok reply inline. A =phx_join= frame has its
-token verified first: on failure the loop logs and answers with the empty
-reply, and otherwise it passes the join to =Spawn=, which starts the topic's
-process, and the process answers the join. A =phx_leave= closes that process
-and gets the empty reply. The read loop decodes every other frame into a
-client event and delivers it to its topic's process.
+The read loop sends every join through =joinClaims= and then =spawnJoin=.
+A join whose tokens, topic or page fail gets the empty reply, including a
+page the engine does not know. A successful join starts the topic's
+process, which answers the join; [[#development-mode][Development mode]] describes the
+process for =live-templ:dev=. A heartbeat on the topic =phoenix= gets the
+empty ok reply inline. A =phx_leave= closes the topic's process and gets
+the empty reply. The read loop decodes every other frame into a client
+event and delivers it to its topic's process.
 
 The processes communicate using messages, without knowing anything about the
 wire format. Their replies come back through the connection's outbox, and
@@ -351,10 +399,7 @@ results with the frame encoders defined in the wire chapter.
 
 #+name: begin-read-event-loop
 #+begin_src go :lit-hide yes
-procs, err := app.engine.NewConn()
-if err != nil {
-	log.Fatalf("internal error: cannot create conn: %v", err)
-}
+procs := app.engine.NewConn()
 defer procs.Close()
 go writeReplies(sock, procs.Replies())
 empty := json.RawMessage(`{}`)
@@ -409,7 +454,11 @@ defer conn.Close()
 sock := &wsWriter{conn: conn}
 <<begin-read-event-loop>>
 	case f.Event == "phx_join":
-		claims, clientURL, err := joinClaims(app.signer, f.Topic, f.Payload)
+		<<check-development-join>>
+		claims, clientURL, err := joinClaims(app.signer, f.Payload)
+		if err == nil {
+			err = app.spawnJoin(procs, f, claims, clientURL)
+		}
 		if err != nil {
 			// an unanswerable join is the client's problem; the socket stays up
 			// and the reply says nothing
@@ -417,11 +466,7 @@ sock := &wsWriter{conn: conn}
 			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 				return
 			}
-			continue
 		}
-		procs.Spawn(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
-			PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
-		}))
 	<<handle-heartbeat>>
 
 	case f.Event == "phx_leave":

@@ -52,7 +52,7 @@ func newPageHandler(
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
-		_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner)))
+		_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner), app.development))
 	})
 }
 

@@ -22,14 +22,35 @@ type App struct {
 	// two machines behind a load balancer reject each other's tokens.
 	signer token.Signer // signs and verifies the session and static tokens
 	engine *engine.Engine
+	development bool // shows warnings and crash reports on the page
 }
 
-// NewApp creates an [App].
-func NewApp() App {
+// NewApp creates an [App] with the options.
+func NewApp(opts ...AppOption) App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
 	_, _ = rand.Read(secret)
-	return App{signer: token.Signer{Secret: secret, MaxAge: sessionMaxAge}, engine: engine.New()}
+	var o appOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return App{
+		signer:      token.Signer{Secret: secret, MaxAge: sessionMaxAge},
+		engine:      engine.New(),
+		development: o.development,
+	}
+}
+
+// appOptions holds the settings of NewApp's options.
+type appOptions struct{ development bool }
+
+// AppOption configures an App.
+type AppOption func(*appOptions)
+
+// WithDevelopment turns on development mode: the page shows warnings and
+// crash reports.
+func WithDevelopment() AppOption {
+	return func(o *appOptions) { o.development = true }
 }
 
 // Assets serves the embedded client bundles and the pattern to mount

@@ -29,6 +29,8 @@ type Page interface {
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
 	page Page
+	// warnTo is the topic of the process that gets the page's warnings, or "".
+	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
 	// handler can stop its I/O when the process ends.
 	ctx    context.Context
@@ -39,28 +41,32 @@ type Interpreter struct {
 	tree  *tree.Tree
 }
 
-// New creates a new [Interpreter].
-func New(p Page) *Interpreter {
+// New creates a new [Interpreter] with the options.
+func New(p Page, opts ...Option) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Interpreter{page: p, ctx: ctx, cancel: cancel}
+	s := &Interpreter{page: p, ctx: ctx, cancel: cancel}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Handle runs one message and returns its effects and whether the process
-// is dead.
+// has ended.
 func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			effects, ended = s.crash("message", fmt.Errorf("panic: %v\n%s", r, debug.Stack())), true
+			effects, ended = s.withWarnings(s.crash("message", m, fmt.Errorf("panic: %v\n%s", r, debug.Stack()))), true
 		}
 	}()
 	switch m := m.(type) {
 	case Join:
-		return s.join(m), s.dead()
+		return s.withWarnings(s.join(m)), s.dead()
 	case ClientEvent:
-		return s.event(m), s.dead()
+		return s.withWarnings(s.event(m)), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
@@ -93,7 +99,7 @@ func (s *Interpreter) join(j Join) []Effect {
 		return nil
 	})
 	if err != nil {
-		return s.crash("join", err)
+		return s.crash("join", j, err)
 	}
 	return effects
 }
@@ -114,10 +120,11 @@ func checkClientURL(token *url.URL, client string) error {
 
 // crash logs the reason, cancels the process's context, and replies with
 // a Crash.
-func (s *Interpreter) crash(during string, err error) []Effect {
+func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	return []Effect{Crash{}}
+	// HOLE(2): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
+	return []Effect{NewCrash(CrashReport{})}
 }
 
 // guard runs f and converts a panic into an error with its stack.
@@ -157,7 +164,7 @@ func (s *Interpreter) event(m ClientEvent) []Effect {
 		return nil
 	})
 	if err != nil {
-		return s.crash("event", err)
+		return s.crash("event", m, err)
 	}
 	return effects
 }

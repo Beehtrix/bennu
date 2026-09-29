@@ -1,13 +1,14 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package engine owns a node's live page registry and starts the process
-// behind every joined page.
+// Package engine owns a node's live page registry and boots the
+// interpreter behind every joined page.
 package engine
 
 import (
 	"fmt"
 	"sync"
 
+	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/native"
 )
@@ -39,18 +40,23 @@ func (e *Engine) Register(id string, p interpreter.Page) {
 }
 
 // NewConn binds one client connection to this engine's processes.
-func (e *Engine) NewConn() (*native.Conn, error) {
-	return native.NewConn(e.boot)
+func (e *Engine) NewConn() *native.Conn {
+	return native.NewConn()
 }
 
-// boot resolves a verified page id into a fresh interpreter over the
-// registered page.
-func (e *Engine) boot(id string) (*interpreter.Interpreter, error) {
+// BootPage resolves a verified page id into a fresh interpreter over the
+// registered page, with the options.
+func (e *Engine) BootPage(id string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
 	p, ok := e.pages[id]
 	e.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("unknown page %q", id)
 	}
-	return interpreter.New(p), nil
+	return interpreter.New(p, opts...), nil
+}
+
+// BootDevTools returns a fresh interpreter for the development channel.
+func (e *Engine) BootDevTools() *devtool.Interpreter {
+	return devtool.New()
 }

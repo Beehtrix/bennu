@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package message addresses what a connection and a live page's process
+// Package message addresses what a connection and its processes
 // exchange. They are plain data, with no closures and no interfaces to live
 // types.
 package message
