@@ -54,7 +54,7 @@ type Option func(*placement)
 
 // At puts the row at the index, or last for -1.
 func At(i int) Option {
-	// HOLE(1): stop warning here, since Consume warns
+	// HOLE(3): stop warning here, since Consume warns
 	if i < -1 {
 		slog.Warn("stream: the client adds no row for a position below -1", "at", i)
 	}
@@ -110,7 +110,7 @@ func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
 	if s.ref == "" && refs != nil {
 		s.ref = refs.NextStreamRef()
 	}
-	// HOLE(1): warn through refs for each insert at a position below -1
+	// HOLE(3): warn through refs for each insert at a position below -1
 	b := newBatch(s.ref, s.inserts, s.deletes, s.reset)
 	s.inserts, s.deletes, s.reset = nil, nil, false
 	return b

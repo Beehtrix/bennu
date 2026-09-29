@@ -91,11 +91,12 @@ import (
 )
 #+end_src
 
-The unexported interface =behaviour= describes what a process does with its
-messages. Its =Handle= method runs one message and returns its effects and
-whether the process has ended; =Close= ends the process from any goroutine.
-The page interpreter and the development channel's interpreter both satisfy
-it. Callers pass either one to =Spawn= without naming the interface.
+=Spawn= takes the page interpreter itself, =*interpreter.Interpreter=,
+one type for every live page, devtools included. The worker calls its
+=Handle= method, which runs one message and returns its effects and whether
+the process has ended, and its =Close= method, which ends the process from
+any goroutine. The interpreter does not depend on the package that runs
+the processes, so another engine could run the same interpreter.
 
 =NewConn= takes nothing. The caller passes each process's interpreter to
 =Spawn=, so native needs no construction service. A =Conn= keeps a worker
@@ -111,16 +112,6 @@ const mailboxSize = 64
 
 // outboxSize bounds the replies waiting for the connection to write them.
 const outboxSize = 64
-
-// behaviour is what a process does with its messages: a page's interpreter
-// or the development channel's.
-type behaviour interface {
-	// Handle runs one message and returns its effects and whether the
-	// process has ended.
-	Handle(m interpreter.Msg) (effects []interpreter.Effect, ended bool)
-	// Close ends the process from any goroutine.
-	Close()
-}
 
 // NewConn returns a client connection without processes.
 func NewConn() *Conn {
@@ -148,7 +139,7 @@ func (c *Conn) Replies() <-chan message.Reply { return c.replies }
 
 // topicWorker is a topic's process, a goroutine draining a mailbox.
 type topicWorker struct {
-	interp  behaviour
+	interp  *interpreter.Interpreter
 	topic   string
 	joinRef string // the join's, which addresses the process's server events
 	mbox    chan message.Message
@@ -170,7 +161,7 @@ ids. It then routes each =Cast= to the process at its topic as a server
 event from the sender, addressed with the receiving process's topic and join
 ref, without waiting. A full mailbox drops the =Cast= with a log line; a
 topic without a process drops it. Because the reply goes first, a page's
-reply reaches the outbox before the development process receives the page's
+reply reaches the outbox before devtools receives the page's
 warnings.
 
 The loop ends when =deleteTopic= closes the worker's stop channel or when
@@ -189,7 +180,7 @@ matter.)}}}
 #+caption: native/native.go
 #+begin_src go :tangle no
 // startTopic starts the process of the join's topic, a goroutine draining its mailbox.
-func (c *Conn) startTopic(interp behaviour, join message.Message, monitors []string) *topicWorker {
+func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
 		topic:    join.Topic,
@@ -217,7 +208,7 @@ func (c *Conn) run(w *topicWorker) {
 			return
 		case m := <-w.mbox:
 			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(2): end after a crash, keeping its report for the monitors
+			// HOLE(4): end after a crash, keeping its report for the monitors
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
@@ -253,7 +244,7 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 // crash. It waits for room in the monitor's mailbox, the monitor's end or
 // the connection's close.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(2): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	// HOLE(4): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
 }
 
 // serverEvent addresses a payload from the process at a topic to w's process.
@@ -289,7 +280,7 @@ func (c *Conn) reply(r message.Reply) bool {
 // join to it. The monitors are the topics that get a down message when the
 // process ends. A message that is not a join is a wiring bug: Spawn logs it
 // and closes the interpreter.
-func (c *Conn) Spawn(interp behaviour, m message.Message, monitors ...string) {
+func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
 	if _, ok := m.Msg.(interpreter.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
 		interp.Close()
@@ -400,7 +391,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/native"
 )
@@ -454,11 +444,6 @@ func (e *Engine) BootPage(id string, opts ...interpreter.Option) (*interpreter.I
 		return nil, fmt.Errorf("unknown page %q", id)
 	}
 	return interpreter.New(p, opts...), nil
-}
-
-// BootDevTools returns a fresh interpreter for the development channel.
-func (e *Engine) BootDevTools() *devtool.Interpreter {
-	return devtool.New()
 }
 #+end_src
 

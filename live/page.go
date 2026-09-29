@@ -15,6 +15,11 @@ type livePage struct {
 	session func(*http.Request) (map[string]string, error)
 }
 
+// newLivePage returns the live page at the path with its view and mount.
+func newLivePage(path string, view func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *livePage {
+	return &livePage{path: path, mount: mount, view: view}
+}
+
 // readSession runs the WithSession read over the dead render's request.
 // A page without one has an empty session.
 func (p *livePage) readSession(r *http.Request) (map[string]string, error) {

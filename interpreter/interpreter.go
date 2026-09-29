@@ -123,7 +123,7 @@ func checkClientURL(token *url.URL, client string) error {
 func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	// HOLE(2): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
+	// HOLE(4): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
 	return []Effect{NewCrash(CrashReport{})}
 }
 

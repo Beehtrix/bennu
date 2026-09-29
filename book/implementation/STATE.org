@@ -796,11 +796,9 @@ func (ServerEvent) isMsg() {}
 The interpreter returns a =Render= with the initial tree, a =Morph= with a
 change, or a =Crash= with its crash report. After a message with warnings,
 it also returns a =Cast=, which sends them to another process of the
-connection. The =Ack= and =Push= effects come from the development channel's
-interpreter, described in [[#development-mode][Development mode]]; the page
-interpreter returns neither. These six values satisfy the =Effect=
-interface, and its visitor lets the caller interpret each result without
-adding transport details to page evaluation.
+connection. These four values, =Render=, =Morph=, =Crash= and =Cast=, satisfy
+the =Effect= interface. Its visitor lets the caller interpret each result
+without adding transport details to page evaluation.
 
 #+name: interp-effect
 #+caption: interpreter/effect.go
@@ -821,8 +819,6 @@ type effectVisitor interface {
 	VisitRender(r Render)
 	VisitMorph(m Morph)
 	VisitCrash(c Crash)
-	VisitAck(a Ack)
-	VisitPush(p Push)
 	VisitCast(c Cast)
 }
 
@@ -834,15 +830,6 @@ type Morph struct{ Change tree.Change }
 
 // Crash is the process's end, with its crash report.
 type Crash struct{ Report CrashReport }
-
-// Ack is an ok reply with an empty response.
-type Ack struct{}
-
-// Push is an event sent to the client without a request.
-type Push struct {
-	Event   string
-	Payload any
-}
 
 // Cast is a message to the process at a topic of the same connection.
 type Cast struct {
@@ -856,10 +843,6 @@ func NewMorph(c tree.Change) Morph { return Morph{Change: c} }
 
 func NewCrash(r CrashReport) Crash { return Crash{Report: r} }
 
-func NewAck() Ack { return Ack{} }
-
-func NewPush(event string, payload any) Push { return Push{Event: event, Payload: payload} }
-
 func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload} }
 
 func (r Render) Accept(v effectVisitor) { v.VisitRender(r) }
@@ -868,17 +851,11 @@ func (m Morph) Accept(v effectVisitor) { v.VisitMorph(m) }
 
 func (c Crash) Accept(v effectVisitor) { v.VisitCrash(c) }
 
-func (a Ack) Accept(v effectVisitor) { v.VisitAck(a) }
-
-func (p Push) Accept(v effectVisitor) { v.VisitPush(p) }
-
 func (c Cast) Accept(v effectVisitor) { v.VisitCast(c) }
 
 func (Render) isEffect() {}
 func (Morph) isEffect()  {}
 func (Crash) isEffect()  {}
-func (Ack) isEffect()    {}
-func (Push) isEffect()   {}
 func (Cast) isEffect()   {}
 #+end_src
 
@@ -1152,7 +1129,7 @@ text\, the stack frames of a panic and the state printed with =%+v= and cut at
 func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	// HOLE(2): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
+	// HOLE(4): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
 	return []Effect{NewCrash(CrashReport{})}
 }
 

@@ -18,16 +18,6 @@ const mailboxSize = 64
 // outboxSize bounds the replies waiting for the connection to write them.
 const outboxSize = 64
 
-// behaviour is what a process does with its messages: a page's interpreter
-// or the development channel's.
-type behaviour interface {
-	// Handle runs one message and returns its effects and whether the
-	// process has ended.
-	Handle(m interpreter.Msg) (effects []interpreter.Effect, ended bool)
-	// Close ends the process from any goroutine.
-	Close()
-}
-
 // NewConn returns a client connection without processes.
 func NewConn() *Conn {
 	return &Conn{
@@ -54,7 +44,7 @@ func (c *Conn) Replies() <-chan message.Reply { return c.replies }
 
 // topicWorker is a topic's process, a goroutine draining a mailbox.
 type topicWorker struct {
-	interp  behaviour
+	interp  *interpreter.Interpreter
 	topic   string
 	joinRef string // the join's, which addresses the process's server events
 	mbox    chan message.Message
@@ -65,7 +55,7 @@ type topicWorker struct {
 }
 
 // startTopic starts the process of the join's topic, a goroutine draining its mailbox.
-func (c *Conn) startTopic(interp behaviour, join message.Message, monitors []string) *topicWorker {
+func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
 		topic:    join.Topic,
@@ -93,7 +83,7 @@ func (c *Conn) run(w *topicWorker) {
 			return
 		case m := <-w.mbox:
 			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(2): end after a crash, keeping its report for the monitors
+			// HOLE(4): end after a crash, keeping its report for the monitors
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
@@ -129,7 +119,7 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 // crash. It waits for room in the monitor's mailbox, the monitor's end or
 // the connection's close.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(2): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	// HOLE(4): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
 }
 
 // serverEvent addresses a payload from the process at a topic to w's process.
@@ -165,7 +155,7 @@ func (c *Conn) reply(r message.Reply) bool {
 // join to it. The monitors are the topics that get a down message when the
 // process ends. A message that is not a join is a wiring bug: Spawn logs it
 // and closes the interpreter.
-func (c *Conn) Spawn(interp behaviour, m message.Message, monitors ...string) {
+func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
 	if _, ok := m.Msg.(interpreter.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
 		interp.Close()

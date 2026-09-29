@@ -81,17 +81,11 @@ package live
 import "fmt"
 #+end_src
 
-The layout takes the =App='s development flag.
-{{{missing(In development mode\, it loads the overlay and attaches it before
-the LiveSocket connects.)}}}
-
 #+name: live-layout
 #+caption: live/layout.go
 #+begin_src go :tangle no :noweb yes
-// layout returns the document the client boots from, with the overlay in
-// development mode.
-func layout(container string, development bool) string {
-	// HOLE(3): in development mode, load /assets/live-templ-dev.js and attach it before the LiveSocket connects
+// layout is the document the client boots from.
+func layout(container string) string {
 	return fmt.Sprintf(`<!doctype html>
 <<layout-core>>`, container)
 }
@@ -266,7 +260,7 @@ handler for the first request.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
-page := &livePage{path: path, mount: mount, view: view}
+page := newLivePage(path, view, mount)
 for _, opt := range options {
 	opt(page)
 }
@@ -344,6 +338,8 @@ return b.String(), nil
 
 Finally, the handler assembles the response: the inner page HTML, wrapped in the
 container, and the container wrapped in the layout, and writes it in a response.
+In development mode, the handler puts devtools' container before the page's;
+[[#development-mode][Development mode]] describes devtools.
 
 #+name: dead-render-response
 #+begin_src go :tangle no :noweb yes inline
@@ -359,9 +355,18 @@ if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
 }
+body := container(pageID(path), tok, static, inner)
+if app.devtools != nil {
+	devtools, err := app.renderDevtools(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	body = devtools + body
+}
 w.Header().Set("Content-Type", "text/html; charset=utf-8")
 // write errors mean the client left
-_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner), app.development))
+_, _ = io.WriteString(w, layout(body))
 #+end_src
 
 The next connection goes to a different URL, =/live/websocket=. The server

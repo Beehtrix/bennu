@@ -105,7 +105,7 @@ func deadRender(t *testing.T, url string) (id, session string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return match(t, `id="(phx-[^"]+)"`, body), match(t, `data-phx-session="([^"]+)"`, body)
+	return match(t, `id="(phx-[^"]+)" data-phx-main`, body), match(t, `data-phx-main data-phx-session="([^"]+)"`, body)
 }
 
 func match(t *testing.T, pattern string, body []byte) string {

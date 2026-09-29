@@ -252,7 +252,7 @@ func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 
 // TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
-	t.Skip("HOLE(1): warn through refs for each insert at a position below -1")
+	t.Skip("HOLE(3): warn through refs for each insert at a position below -1")
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))
 	s.Insert(2)

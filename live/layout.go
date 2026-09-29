@@ -4,10 +4,8 @@ package live
 
 import "fmt"
 
-// layout returns the document the client boots from, with the overlay in
-// development mode.
-func layout(container string, development bool) string {
-	// HOLE(3): in development mode, load /assets/live-templ-dev.js and attach it before the LiveSocket connects
+// layout is the document the client boots from.
+func layout(container string) string {
 	return fmt.Sprintf(`<!doctype html>
 <html>
 <head>

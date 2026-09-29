@@ -119,7 +119,7 @@ test('thermostat: a path value reaches the mount', async ({ page }) => {
 
 The fixture server has one route per fixture, each a live page. It takes two
 flags: =-addr= sets the address it serves on, with =127.0.0.1:4004= as the
-default, and =-development= creates the =App= with =live.WithDevelopment()=.
+default, and =-development= creates the =App= with =devtool.Enable()=.
 
 #+name: fixture-main
 #+begin_src go :tangle e2e/support/main.go :noweb yes
@@ -130,6 +130,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
 )
 
@@ -139,7 +140,7 @@ func main() {
 	flag.Parse()
 	var opts []live.AppOption
 	if *development {
-		opts = append(opts, live.WithDevelopment())
+		opts = append(opts, devtool.Enable())
 	}
 	app := live.NewApp(opts...)
 	mux := http.NewServeMux()

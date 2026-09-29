@@ -265,3 +265,5 @@
 - Native runs every process through one loop, and processes cast server events to each other.
 - Every join goes through joinClaims and spawnJoin.
 - Added the devtools specs and a fixture server in development mode.
+- Devtools is a live page, rendered beside every page in development mode.
+- Removed the development channel and the overlay script.

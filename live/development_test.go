@@ -15,6 +15,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/wire"
@@ -36,6 +37,24 @@ func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// fetch returns the body of a GET of url.
+func fetch(t *testing.T, url string) string {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s answered %d", url, res.StatusCode)
+	}
+	return string(body)
 }
 
 // dial opens the server's socket.
@@ -79,35 +98,6 @@ func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	}
 }
 
-// joinDev joins the development channel with the probe's tokens, as the
-// overlay does.
-func joinDev(t *testing.T, srv *httptest.Server, conn *websocket.Conn) {
-	t.Helper()
-	_, session := deadRender(t, srv.URL+"/probe")
-	send(t, conn, fmt.Sprintf(`["1","1","live-templ:dev","phx_join",{"session":%q,"url":%q}]`, session, srv.URL+"/probe"))
-}
-
-// quiet reports whether no frame arrives on the topic for the duration.
-func quiet(t *testing.T, conn *websocket.Conn, topic string, d time.Duration) bool {
-	t.Helper()
-	if err := conn.SetReadDeadline(time.Now().Add(d)); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		_, data, err := conn.ReadMessage()
-		if err != nil {
-			return true
-		}
-		var f wire.Frame
-		if err := json.Unmarshal(data, &f); err != nil {
-			t.Fatal(err)
-		}
-		if f.Topic == topic {
-			return false
-		}
-	}
-}
-
 // joinProbe dead-renders the probe, joins it and returns its topic.
 func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
@@ -116,124 +106,50 @@ func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string 
 	return "lv:" + id
 }
 
-// click sends the probe's event.
-func click(t *testing.T, conn *websocket.Conn, topic, event string) {
+// joinDevtools dead-renders the probe, joins its devtools container and
+// returns the devtools topic.
+func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
-	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
+	body := fetch(t, srv.URL+"/probe")
+	id := match(t, `<div id="(phx-[^"]+)" data-phx-session=`, []byte(body))
+	session := match(t, `<div id="phx-[^"]+" data-phx-session="([^"]+)"`, []byte(body))
+	send(t, conn, fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
+	return "lv:" + id
 }
 
-// TestDevelopmentModeSmoke runs a warning from mount to the development
-// channel.
+// TestDevelopmentModeSmoke checks that devtools renders before the page and
+// joins beside it.
 func TestDevelopmentModeSmoke(t *testing.T) {
-	srv := devServer(t, true, live.WithDevelopment())
-	res, err := http.Get(srv.URL + "/probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, res.Body)
-	res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("the dead render answered %d", res.StatusCode)
+	srv := devServer(t, true, devtool.Enable())
+	body := fetch(t, srv.URL+"/probe")
+	devtools, main := strings.Index(body, `id="live-templ-devtools"`), strings.Index(body, "data-phx-main")
+	if devtools < 0 || main < devtools || strings.Count(body, "data-phx-main") != 1 {
+		t.Fatalf("the dead render has no devtools before the page: %s", body)
 	}
 	conn := dial(t, srv)
-	joinDev(t, srv, conn)
-	if f := next(t, conn, "live-templ:dev"); f.Event != "phx_reply" {
-		t.Fatalf("the development join answered %s", f.Event)
+	devTopic := joinDevtools(t, srv, conn)
+	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) ||
+		!strings.Contains(string(f.Payload), "live-templ-devtools") {
+		t.Fatalf("the devtools join answered %s %s", f.Event, f.Payload)
 	}
 	topic := joinProbe(t, srv, conn)
-	if f := next(t, conn, topic); f.Event != "phx_reply" {
-		t.Fatalf("the page join answered %s", f.Event)
-	}
-	if f := next(t, conn, "live-templ:dev"); f.Event != "warnings" {
-		t.Fatalf("the development channel got %s, want warnings", f.Event)
+	if f := next(t, conn, topic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) {
+		t.Fatalf("the page join answered %s %s", f.Event, f.Payload)
 	}
 }
 
-// TestDevelopmentChannelJoins checks the overlay's join with and without development mode.
-func TestDevelopmentChannelJoins(t *testing.T) {
-	t.Skip(`HOLE(1): reply "unmatched topic" without development mode, and spawn nothing`)
-	for _, c := range []struct {
-		name string
-		opts []live.AppOption
-		want string
-	}{
-		{"development", []live.AppOption{live.WithDevelopment()}, `{"status":"ok","response":{}}`},
-		{"production", nil, `{"status":"error","response":{"reason":"unmatched topic"}}`},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			srv := devServer(t, false, c.opts...)
-			conn := dial(t, srv)
-			joinDev(t, srv, conn)
-			if f := next(t, conn, "live-templ:dev"); string(f.Payload) != c.want {
-				t.Fatalf("the join answered %s, want %s", f.Payload, c.want)
-			}
-		})
-	}
-}
-
-// TestDevelopmentChannelAnswersAnEvent checks that the overlay's client events
-// reach the development process.
-func TestDevelopmentChannelAnswersAnEvent(t *testing.T) {
-	t.Skip("HOLE(1): answer with an ok reply")
-	srv := devServer(t, false, live.WithDevelopment())
-	conn := dial(t, srv)
-	joinDev(t, srv, conn)
-	next(t, conn, "live-templ:dev")
-	send(t, conn, `["1","2","live-templ:dev","event",{"type":"click","event":"Overlay:Clear","value":{}}]`)
-	f := next(t, conn, "live-templ:dev")
-	if want := `{"status":"ok","response":{}}`; f.Event != "phx_reply" || f.Ref != "2" || string(f.Payload) != want {
-		t.Fatalf("the event answered %s to ref %q with %s, want phx_reply to ref 2 with %s", f.Event, f.Ref, f.Payload, want)
-	}
-}
-
-// TestDevelopmentJoinChecksTheTokens checks that a join without the page's
-// tokens gets the empty reply and starts no development process.
-func TestDevelopmentJoinChecksTheTokens(t *testing.T) {
-	srv := devServer(t, true, live.WithDevelopment())
-	conn := dial(t, srv)
-	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
-	if f := next(t, conn, "live-templ:dev"); string(f.Payload) != `{"status":"ok","response":{}}` {
-		t.Fatalf("a join without tokens answered %s, want the empty reply", f.Payload)
-	}
-	topic := joinProbe(t, srv, conn)
-	next(t, conn, topic)
-	if !quiet(t, conn, "live-templ:dev", 300*time.Millisecond) {
-		t.Fatal("a join without tokens started the development process")
-	}
-}
-
-// TestDevelopmentChannelPushesWarnings checks that the warnings of a mount and of a handler reach the overlay.
-func TestDevelopmentChannelPushesWarnings(t *testing.T) {
-	t.Skip("HOLE(1): write the payload as JSON")
-	srv := devServer(t, true, live.WithDevelopment())
-	conn := dial(t, srv)
-	joinDev(t, srv, conn)
-	next(t, conn, "live-templ:dev")
-	topic := joinProbe(t, srv, conn)
-	next(t, conn, topic)
-	var mounted struct {
-		Topic    string `json:"topic"`
-		Warnings []struct {
-			Message string `json:"message"`
-		} `json:"warnings"`
-	}
-	f := next(t, conn, "live-templ:dev")
-	if err := json.Unmarshal(f.Payload, &mounted); err != nil {
-		t.Fatal(err)
-	}
-	if f.Event != "warnings" || mounted.Topic != topic || len(mounted.Warnings) != 1 || mounted.Warnings[0].Message != "mounted" {
-		t.Fatalf("the mount's warning pushed %s %s", f.Event, f.Payload)
-	}
-	click(t, conn, topic, "DevProbe:Warn")
-	f = next(t, conn, "live-templ:dev")
-	if !strings.Contains(string(f.Payload), `"message":"low stock","attrs":[["left","2"]]`) {
-		t.Fatalf("the handler's warning pushed %s", f.Payload)
+// TestNoDevtoolsWithoutDevelopmentMode checks that a page renders alone
+// without development mode.
+func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
+	srv := devServer(t, true)
+	if body := fetch(t, srv.URL+"/probe"); strings.Contains(body, "live-templ-devtools") || strings.Count(body, "data-phx-session") != 1 {
+		t.Fatalf("a page without development mode rendered devtools: %s", body)
 	}
 }
 
 // TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	t.Skip(`HOLE(2): reply "join crashed" to a crash during the join`)
+	t.Skip(`HOLE(4): reply "join crashed" to a crash during the join`)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
@@ -250,49 +166,5 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 	f := next(t, conn, topic)
 	if want := `{"status":"error","response":{"reason":"join crashed"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
 		t.Fatalf("a crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
-	}
-}
-
-// TestDevelopmentChannelPushesCrash checks that a monitor delivers the crash report to the overlay.
-func TestDevelopmentChannelPushesCrash(t *testing.T) {
-	t.Skip("HOLE(2): push the crash report of a crashed page process")
-	srv := devServer(t, false, live.WithDevelopment())
-	conn := dial(t, srv)
-	joinDev(t, srv, conn)
-	next(t, conn, "live-templ:dev")
-	topic := joinProbe(t, srv, conn)
-	next(t, conn, topic)
-	click(t, conn, topic, "DevProbe:Boom")
-	if f := next(t, conn, topic); f.Event != "phx_error" {
-		t.Fatalf("the crash answered %s, want phx_error", f.Event)
-	}
-	var crash struct {
-		Topic  string `json:"topic"`
-		Report struct {
-			Phase   string `json:"phase"`
-			Event   string `json:"event"`
-			Message string `json:"message"`
-			State   string `json:"state"`
-			Frames  []struct {
-				File    string `json:"file"`
-				Library bool   `json:"library"`
-			} `json:"frames"`
-		} `json:"report"`
-	}
-	f := next(t, conn, "live-templ:dev")
-	if err := json.Unmarshal(f.Payload, &crash); err != nil {
-		t.Fatal(err)
-	}
-	r := crash.Report
-	if f.Event != "crash" || crash.Topic != topic || r.Phase != "event" || r.Event != "DevProbe:Boom" ||
-		!strings.Contains(r.Message, "boom") || !strings.Contains(r.State, "Left:2") {
-		t.Fatalf("the crash pushed %s %s", f.Event, f.Payload)
-	}
-	var app bool
-	for _, fr := range r.Frames {
-		app = app || (!fr.Library && strings.HasSuffix(fr.File, "fixtures.go"))
-	}
-	if !app {
-		t.Fatalf("no app frame in the probe's file: %+v", r.Frames)
 	}
 }

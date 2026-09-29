@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/native"
 )
@@ -54,9 +53,4 @@ func (e *Engine) BootPage(id string, opts ...interpreter.Option) (*interpreter.I
 		return nil, fmt.Errorf("unknown page %q", id)
 	}
 	return interpreter.New(p, opts...), nil
-}
-
-// BootDevTools returns a fresh interpreter for the development channel.
-func (e *Engine) BootDevTools() *devtool.Interpreter {
-	return devtool.New()
 }

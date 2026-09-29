@@ -12,7 +12,8 @@ the later connection.
 ** Route registration
 
 =App.Handler= keeps the route pattern, the mount, the view function, and the
-session read together in a =livePage=.
+session read together in a =livePage=. =newLivePage= builds a live page
+from a path, a view and a mount.
 
 #+name: page-imports
 #+begin_src go :tangle no :exports none
@@ -33,6 +34,11 @@ type livePage struct {
 	view  func(lv Ctx, state any) Component
 	// session is the WithSession read, or nil.
 	session func(*http.Request) (map[string]string, error)
+}
+
+// newLivePage returns the live page at the path with its view and mount.
+func newLivePage(path string, view func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *livePage {
+	return &livePage{path: path, mount: mount, view: view}
 }
 #+end_src
 
@@ -120,8 +126,8 @@ type App struct {
 
 The first two fields correspond to these two jobs. The session chapter
 explains the signed tokens; [[#page-processes][Running page processes]] defines
-the engine. The third field, =development=, switches on
-[[#development-mode][Development mode]].
+the engine. The third field, =devtools=, holds the devtools page in
+[[#development-mode][Development mode]] and nil otherwise.
 
 #+name: app-fields
 #+caption: live/app.go
@@ -132,12 +138,12 @@ the engine. The third field, =development=, switches on
 // two machines behind a load balancer reject each other's tokens.
 signer token.Signer // signs and verifies the session and static tokens
 engine *engine.Engine
-development bool // shows warnings and crash reports on the page
+devtools *livePage // the devtools page in development mode, or nil
 #+end_src
 
 Each =NewApp= call creates a signing secret and an engine. Pages registered
-on that =App= share both values. =NewApp= takes options; =WithDevelopment=
-is the only option.
+on that =App= share both values. =NewApp= takes options; =WithDevTools=
+is the only one, and =NewApp= registers the devtools page in the engine.
 
 #+name: app-new
 #+caption: live/app.go
@@ -149,11 +155,15 @@ func NewApp(opts ...AppOption) App {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return App{
-		signer:      token.Signer{Secret: secret, MaxAge: sessionMaxAge},
-		engine:      engine.New(),
-		development: o.development,
+	app := App{
+		signer:   token.Signer{Secret: secret, MaxAge: sessionMaxAge},
+		engine:   engine.New(),
+		devtools: o.devtools,
 	}
+	if app.devtools != nil {
+		app.engine.Register(app.devtools.path, app.devtools)
+	}
+	return app
 }
 #+end_src
 

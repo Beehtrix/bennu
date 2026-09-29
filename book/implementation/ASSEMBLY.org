@@ -403,8 +403,6 @@ package tree
 <<source-wire-frame-go-8>>
 
 <<wire-crashed>>
-
-<<wire-push>>
 #+end_src
 
 #+begin_src go :tangle wire/frame_test.go :noweb yes :exports none

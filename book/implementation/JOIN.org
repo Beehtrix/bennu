@@ -141,9 +141,8 @@ becomes the join's =phx_reply=, whose response carries the tree under
 own. A =Morph= becomes an event's =phx_reply=,
 with the changed slots under "diff". A =Crash= becomes =phx_error= on the
 topic with the join ref and a null ref, and the client rejoins when it reads
-one. An =Ack= becomes an empty ok reply, a =Push= becomes a push frame, and a
-=Cast= adds no frame; [[#development-mode][Development mode]] describes all
-three. {{{missing(A crash
+one. A =Cast= adds no frame;
+[[#development-mode][Development mode]] describes it. {{{missing(A crash
 during the join becomes the join error reply "join crashed" instead of
 =phx_error=.)}}}
 The version constant is declared here, next to the reply format that uses it.
@@ -199,7 +198,7 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 }
 
 func (t *translator) VisitCrash(interpreter.Crash) {
-	// HOLE(2): reply "join crashed" to a crash during the join
+	// HOLE(4): reply "join crashed" to a crash during the join
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
@@ -268,38 +267,31 @@ func joinClaims(
 }
 #+end_src
 
-=spawnJoin= starts the process of a verified join by its topic. On
-=live-templ:dev= it spawns the development channel's interpreter from the
-engine's =BootDevTools=. On any other topic it checks that the topic names
-the token's page, boots the page's interpreter through the engine's
-=BootPage= with the page's options, and spawns it with the page's monitors.
-Whichever process gets it, the join message carries the token's page, URL
-and session and the client's URL.
+=spawnJoin= checks that the topic names the token's page, boots the page's
+interpreter through the engine's =BootPage= with the page's options, and
+spawns it with the page's monitors. Devtools is a page like any other; for
+it, =pageOptions= and =pageMonitors= return none. The join message carries
+the token's page, URL and session and the client's URL.
 
 #+name: spawn-join
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// spawnJoin starts the process of a verified join by the join's topic: the
-// development channel's on its topic, and otherwise the page's, whose topic
-// must name the token's page.
+// spawnJoin starts the page process of a verified join, whose topic must
+// name the token's page.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
-	if f.Topic == devtool.Topic {
-		procs.Spawn(app.engine.BootDevTools(), join)
-		return nil
-	}
 	// The client takes the id from the container <div> and prefixes it with
 	// "lv:".
 	if f.Topic != "lv:"+pageID(claims.Path) {
 		return fmt.Errorf("topic %s is not the token's page", f.Topic)
 	}
-	page, err := app.engine.BootPage(claims.Path, app.pageOptions()...)
+	page, err := app.engine.BootPage(claims.Path, app.pageOptions(claims.Path)...)
 	if err != nil {
 		return err
 	}
-	procs.Spawn(page, join, app.pageMonitors()...)
+	procs.Spawn(page, join, app.pageMonitors(claims.Path)...)
 	return nil
 }
 #+end_src
@@ -332,7 +324,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -384,8 +375,8 @@ render tree.
 The read loop sends every join through =joinClaims= and then =spawnJoin=.
 A join whose tokens, topic or page fail gets the empty reply, including a
 page the engine does not know. A successful join starts the topic's
-process, which answers the join; [[#development-mode][Development mode]] describes the
-process for =live-templ:dev=. A heartbeat on the topic =phoenix= gets the
+process, which answers the join. Every join is a page's join, devtools'
+included. A heartbeat on the topic =phoenix= gets the
 empty ok reply inline. A =phx_leave= closes the topic's process and gets
 the empty reply. The read loop decodes every other frame into a client
 event and delivers it to its topic's process.
@@ -454,7 +445,6 @@ defer conn.Close()
 sock := &wsWriter{conn: conn}
 <<begin-read-event-loop>>
 	case f.Event == "phx_join":
-		<<check-development-join>>
 		claims, clientURL, err := joinClaims(app.signer, f.Payload)
 		if err == nil {
 			err = app.spawnJoin(procs, f, claims, clientURL)
@@ -648,7 +638,7 @@ func deadRender(t *testing.T, url string) (id, session string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return match(t, `id="(phx-[^"]+)"`, body), match(t, `data-phx-session="([^"]+)"`, body)
+	return match(t, `id="(phx-[^"]+)" data-phx-main`, body), match(t, `data-phx-main data-phx-session="([^"]+)"`, body)
 }
 
 func match(t *testing.T, pattern string, body []byte) string {

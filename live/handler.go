@@ -22,7 +22,7 @@ func newPageHandler(
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
-	page := &livePage{path: path, mount: mount, view: view}
+	page := newLivePage(path, view, mount)
 	for _, opt := range options {
 		opt(page)
 	}
@@ -50,9 +50,18 @@ func newPageHandler(
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		body := container(pageID(path), tok, static, inner)
+		if app.devtools != nil {
+			devtools, err := app.renderDevtools(r)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			body = devtools + body
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// write errors mean the client left
-		_, _ = io.WriteString(w, layout(container(pageID(path), tok, static, inner), app.development))
+		_, _ = io.WriteString(w, layout(body))
 	})
 }
 

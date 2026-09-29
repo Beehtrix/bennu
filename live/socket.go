@@ -13,7 +13,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -60,7 +59,6 @@ func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case f.Event == "phx_join":
-			// HOLE(1): reply "unmatched topic" to a join on live-templ:dev without development mode, and spawn nothing
 			claims, clientURL, err := joinClaims(app.signer, f.Payload)
 			if err == nil {
 				err = app.spawnJoin(procs, f, claims, clientURL)
@@ -183,27 +181,22 @@ func joinClaims(
 	return claims, body.URL, nil
 }
 
-// spawnJoin starts the process of a verified join by the join's topic: the
-// development channel's on its topic, and otherwise the page's, whose topic
-// must name the token's page.
+// spawnJoin starts the page process of a verified join, whose topic must
+// name the token's page.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
-	if f.Topic == devtool.Topic {
-		procs.Spawn(app.engine.BootDevTools(), join)
-		return nil
-	}
 	// The client takes the id from the container <div> and prefixes it with
 	// "lv:".
 	if f.Topic != "lv:"+pageID(claims.Path) {
 		return fmt.Errorf("topic %s is not the token's page", f.Topic)
 	}
-	page, err := app.engine.BootPage(claims.Path, app.pageOptions()...)
+	page, err := app.engine.BootPage(claims.Path, app.pageOptions(claims.Path)...)
 	if err != nil {
 		return err
 	}
-	procs.Spawn(page, join, app.pageMonitors()...)
+	procs.Spawn(page, join, app.pageMonitors(claims.Path)...)
 	return nil
 }
 

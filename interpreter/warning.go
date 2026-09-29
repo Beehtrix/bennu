@@ -6,10 +6,10 @@ import "sync"
 
 // Warning is a message that page code or the library records through Warn.
 type Warning struct {
-	Message   string      `json:"message"`
-	Attrs     [][2]string `json:"attrs"`     // key and value, as text
-	Component string      `json:"component"` // the id of lv
-	Source    string      `json:"source"`    // the caller's file and line
+	Message   string
+	Attrs     [][2]string // key and value, as text
+	Component string      // the id of lv
+	Source    string      // the caller's file and line
 }
 
 // Warnings is the payload of a Cast: a page process's warnings from one message.
@@ -35,7 +35,7 @@ func newWarnings(connected bool) *warnings {
 // Warn logs msg through slog and, in a page process, records it for the
 // message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
-	// HOLE(1): log through slog, and record the attributes, the component and the caller
+	// HOLE(3): log through slog, and record the attributes, the component and the caller
 	if c.warnings == nil {
 		return
 	}

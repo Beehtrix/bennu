@@ -7,6 +7,13 @@ const { syncLV } = require('../utils');
 // port 4004 without it.
 test.use({ baseURL: 'http://127.0.0.1:4005' });
 
+test('devtools: the devtools container joins beside the page', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools')).toHaveCount(1);
+  await expect(page.locator('[data-phx-session].phx-connected')).toHaveCount(2);
+});
+
 // Skipped until stage 3: warnings reach devtools.
 test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
   await page.goto('/dev/probe');

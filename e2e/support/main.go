@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
 )
 
@@ -16,7 +17,7 @@ func main() {
 	flag.Parse()
 	var opts []live.AppOption
 	if *development {
-		opts = append(opts, live.WithDevelopment())
+		opts = append(opts, devtool.Enable())
 	}
 	app := live.NewApp(opts...)
 	mux := http.NewServeMux()

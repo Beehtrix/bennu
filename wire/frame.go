@@ -69,8 +69,3 @@ func Reply(f Frame, response json.RawMessage) Frame {
 func Crashed(topic, joinRef string) Frame {
 	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
 }
-
-// Push returns a server push of an event on a topic, with a null ref.
-func Push(topic, joinRef, event string, payload json.RawMessage) Frame {
-	return Frame{JoinRef: joinRef, Topic: topic, Event: event, Payload: payload}
-}

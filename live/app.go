@@ -22,7 +22,7 @@ type App struct {
 	// two machines behind a load balancer reject each other's tokens.
 	signer token.Signer // signs and verifies the session and static tokens
 	engine *engine.Engine
-	development bool // shows warnings and crash reports on the page
+	devtools *livePage // the devtools page in development mode, or nil
 }
 
 // NewApp creates an [App] with the options.
@@ -34,23 +34,34 @@ func NewApp(opts ...AppOption) App {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return App{
-		signer:      token.Signer{Secret: secret, MaxAge: sessionMaxAge},
-		engine:      engine.New(),
-		development: o.development,
+	app := App{
+		signer:   token.Signer{Secret: secret, MaxAge: sessionMaxAge},
+		engine:   engine.New(),
+		devtools: o.devtools,
 	}
+	if app.devtools != nil {
+		app.engine.Register(app.devtools.path, app.devtools)
+	}
+	return app
 }
 
 // appOptions holds the settings of NewApp's options.
-type appOptions struct{ development bool }
+type appOptions struct{ devtools *livePage }
 
 // AppOption configures an App.
 type AppOption func(*appOptions)
 
-// WithDevelopment turns on development mode: the page shows warnings and
-// crash reports.
-func WithDevelopment() AppOption {
-	return func(o *appOptions) { o.development = true }
+// devtoolsPath identifies the devtools page in its session tokens.
+const devtoolsPath = "/live-templ/devtools"
+
+// WithDevTools turns on development mode with a devtools page: the dead
+// render puts it beside every page, and every page sends it its warnings.
+func WithDevTools[T any](view func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
+	return func(o *appOptions) {
+		o.devtools = newLivePage(devtoolsPath,
+			func(lv Ctx, state any) Component { return view(lv, state.(*T)) },
+			func(lv Ctx) (any, error) { return mount(lv) })
+	}
 }
 
 // Assets serves the embedded client bundles and the pattern to mount
