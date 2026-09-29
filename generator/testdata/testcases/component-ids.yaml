@@ -620,3 +620,19 @@
 
   skip: |-
 
+- name: |-
+    a loop variable read only by the markup
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	for i, it := range b.Items {
+    		<div key={ i }>{ it.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+

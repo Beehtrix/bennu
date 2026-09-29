@@ -340,23 +340,29 @@ func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
 	qudyOut(`		for %v {
 `, l.header())
 //line live_qudy.go:209
+	for _, v := range l.unread {
+//line live_qudy.go:209
+		qudyOut(`			_ = %v
+`, v)
+//line live_qudy.go:211
+	}
 	if l.nilVar != "" {
-//line live_qudy.go:210
+//line live_qudy.go:213
 		qudyOut(`			if %v == nil {
 				continue
 			}
-`, /*line live_qudy.go:210*/ l.nilVar)
-//line live_qudy.go:213
+`, /*line live_qudy.go:213*/ l.nilVar)
+//line live_qudy.go:216
 	}
-//line live_qudy.go:214
+//line live_qudy.go:217
 	qudyOut(`			if !component.MatchKey(keys[%v], func() any { return %v }) {
 				continue
 			}
-`, /*line live_qudy.go:214*/ i, l.keyExpr)
-//line live_qudy.go:217
+`, /*line live_qudy.go:217*/ i, l.keyExpr)
+//line live_qudy.go:220
 	g.generateRowLoops(c, i+1)
-//line live_qudy.go:217
+//line live_qudy.go:220
 	qudyOut(`		}
 `)
-//line live_qudy.go:219
+//line live_qudy.go:222
 }

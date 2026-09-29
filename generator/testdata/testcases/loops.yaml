@@ -131,6 +131,21 @@
     			}
     			return it, true
 - name: |-
+    a loop variable read only by the markup
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for i, it := range b.Items {
+    		<div key={ it.ID }>{ i }@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    for i, it := range b.Items {
+    			_ = i
+    			if it == nil {
+- name: |-
     a stream loop consumes the batch
   state: |-
     type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }

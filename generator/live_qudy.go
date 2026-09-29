@@ -206,6 +206,9 @@ func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
 	}
 	l := c.loops[i]
 	//`		for ~{l.header()} {
+	for _, v := range l.unread {
+		//`			_ = ~v
+	}
 	if l.nilVar != "" {
 		//`			if ~l.nilVar == nil {
 		//`				continue

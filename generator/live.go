@@ -410,7 +410,7 @@ func newRowCase(template, name string, loops []rowLoop, state string) rowCase {
 
 // sameReplay reports whether two row cases replay the same loops to the same state.
 func (c rowCase) sameReplay(o rowCase) bool {
-	return c.state == o.state && slices.Equal(c.loops, o.loops)
+	return c.state == o.state && slices.EqualFunc(c.loops, o.loops, rowLoop.equal)
 }
 
 // rowLoop is one loop of a row case, replayed as written over the receiver.
@@ -418,11 +418,18 @@ type rowLoop struct {
 	lhs     string // the header before the range expression, as written: _, it := range
 	rangeOf string
 	keyExpr string
-	nilVar  string // the element to skip when nil, for a visible pointer type
+	nilVar  string   // the element to skip when nil, for a visible pointer type
+	unread  []string // the loop's variables without a read in the replay
 }
 
-func newRowLoop(lhs, rangeOf, keyExpr, nilVar string) rowLoop {
-	return rowLoop{lhs: lhs, rangeOf: rangeOf, keyExpr: keyExpr, nilVar: nilVar}
+func newRowLoop(lhs, rangeOf, keyExpr, nilVar string, unread []string) rowLoop {
+	return rowLoop{lhs: lhs, rangeOf: rangeOf, keyExpr: keyExpr, nilVar: nilVar, unread: unread}
+}
+
+// equal reports whether two loops replay alike.
+func (l rowLoop) equal(o rowLoop) bool {
+	return l.lhs == o.lhs && l.rangeOf == o.rangeOf && l.keyExpr == o.keyExpr &&
+		l.nilVar == o.nilVar && slices.Equal(l.unread, o.unread)
 }
 
 // header returns the loop's header as the replay writes it.
@@ -430,8 +437,14 @@ func (l rowLoop) header() string { return l.lhs + l.rangeOf }
 
 // rowCase builds a row call's case with owner as the receiver's name.
 func (g *liveGenerator) rowCase(template string, c componentSlot, state gosrc.Param, owner string) (rowCase, error) {
+	nested, err := renameState(c.state, state.Name, owner)
+	if err != nil {
+		return rowCase{}, err
+	}
 	loops := make([]rowLoop, len(c.loops))
-	for i, l := range c.loops {
+	reads := []string{nested}
+	for i := len(c.loops) - 1; i >= 0; i-- {
+		l := c.loops[i]
 		if owner != state.Name && slices.Contains(l.vars, owner) {
 			return rowCase{}, fmt.Errorf("for %s: the loop variable %s is the name of another template's state parameter, which the shared DispatchTarget uses", l.header.text, owner)
 		}
@@ -447,13 +460,37 @@ func (g *liveGenerator) rowCase(template string, c componentSlot, state gosrc.Pa
 		if typ, ok := fieldTypeOf(g.pkg, state, l.rangeOf); ok && l.value != "" && pointerElements(typ.Text) {
 			nilVar = l.value
 		}
-		loops[i] = newRowLoop(strings.TrimSuffix(l.header.text, l.rangeOf), rangeOf, keyExpr, nilVar)
-	}
-	nested, err := renameState(c.state, state.Name, owner)
-	if err != nil {
-		return rowCase{}, err
+		reads = append(reads, keyExpr)
+		unread, err := unreadVars(l.vars, nilVar, reads)
+		if err != nil {
+			return rowCase{}, fmt.Errorf("for %s: %w", l.header.text, err)
+		}
+		loops[i] = newRowLoop(strings.TrimSuffix(l.header.text, l.rangeOf), rangeOf, keyExpr, nilVar, unread)
+		reads = append(reads, rangeOf)
 	}
 	return newRowCase(template, c.rowName, loops, nested), nil
+}
+
+// unreadVars lists the variables without a read in the expressions or the nil check.
+func unreadVars(vars []string, nilVar string, reads []string) ([]string, error) {
+	var unread []string
+	for _, v := range vars {
+		read := v == nilVar
+		for _, expr := range reads {
+			if read {
+				break
+			}
+			uses, err := gosrc.UsesIdent(expr, v)
+			if err != nil {
+				return nil, err
+			}
+			read = uses
+		}
+		if !read {
+			unread = append(unread, v)
+		}
+	}
+	return unread, nil
 }
 
 // addRowCase adds a row case, skips a copy, and rejects another replay.
