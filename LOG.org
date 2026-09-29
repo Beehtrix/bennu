@@ -261,3 +261,4 @@
 * 2026-09-29
 - Fixed an unused loop variable in the generated dispatch code.
 - Documented lists and streams in a guide.
+- Fixed loop variables named keys or component in the generated dispatch code.

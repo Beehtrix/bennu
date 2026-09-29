@@ -3942,6 +3942,7 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	if err != nil {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
+	defer qudyScope()()
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	if len(cases) > 0 {
@@ -5448,6 +5449,8 @@ livegen fails with an error containing the rejection text of the test case.
 | a guard before the row                             | <<component-ids-a-guard-before-the-row-template>> | ~Items[1]/C:Inc~                     | ~Items.1~                                |         |          |
 | a stale row                                        | <<component-ids-a-stale-row-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc~ | ~Items.0, Items.1, none~          |         |          |
 | a loop variable read only by the markup           | <<component-ids-a-loop-variable-read-only-by-the-markup-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
+| a loop variable named keys                        | <<component-ids-a-loop-variable-named-keys-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
+| a loop variable named component                   | <<component-ids-a-loop-variable-named-component-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~ | ~Items.0, Items.1~ | | |
 
 #+name: component-ids-an-if-around-a-call-template
 #+begin_src go -i :exports none
@@ -5516,6 +5519,24 @@ templ page(lv live.Ctx, b *B) {
 templ page(lv live.Ctx, b *B) {
 	for i, it := range b.Items {
 		<div key={ i }>{ it.N }@cell(lv, &b.Items[i])</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-loop-variable-named-keys-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i, keys := range b.Items {
+		<div key={ i }>{ keys.N }@cell(lv, &b.Items[i])</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-loop-variable-named-component-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	for i, component := range b.Items {
+		<div key={ i }>{ component.N }@cell(lv, &b.Items[i])</div>
 	}
 }
 #+end_src
@@ -7137,18 +7158,25 @@ builds the loops from the innermost outward, since any loop inside another
 may read that loop's variables, and =unreadVars= checks each variable against
 the expressions inside its loop.
 
+A loop variable of the template may also be named =keys= or =component=, and
+inside the loops such a variable would hide the block's keys or the component
+package. So the block binds the keys and =component.MatchKey= to generated
+names before the first loop, and the loops call only those.
+
 #+name: livegen-row-case-set
 #+begin_src go :tangle generator/live_qudy.go
 // generateRowCase writes the DispatchTarget block that replays a row case's loops.
 func (g *liveGenerator) generateRowCase(c rowCase) {
-	//`	if keys := component.RowKeys(id, ~"c.name); len(keys) == ~{len(c.loops)} {
-	g.generateRowLoops(c, 0)
+	keys, match := qudyGensym("keys"), qudyGensym("match")
+	//`	if ~keys := component.RowKeys(id, ~"c.name); len(~{keys}) == ~{len(c.loops)} {
+	//`		~match := component.MatchKey
+	g.generateRowLoops(c, 0, keys, match)
 	//`		return nil, true
 	//`	}
 }
 
 // generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
-func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
+func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
 	if i == len(c.loops) {
 		//`		return ~c.state, true
 		return
@@ -7163,10 +7191,10 @@ func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
 		//`				continue
 		//`			}
 	}
-	//`			if !component.MatchKey(keys[~i], func() any { return ~l.keyExpr }) {
+	//`			if !~{match}(~{keys}[~i], func() any { return ~l.keyExpr }) {
 	//`				continue
 	//`			}
-	g.generateRowLoops(c, i+1)
+	g.generateRowLoops(c, i+1, keys, match)
 	//`		}
 }
 #+end_src
@@ -7176,12 +7204,13 @@ whose items are pointers:
 
 #+caption: A row case in e2e/support/rows_live.go
 #+begin_src go :tangle no
-	if keys := component.RowKeys(id, "Items"); len(keys) == 1 {
+	if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
+		match_qd2 := component.MatchKey
 		for _, it := range r.Items {
 			if it == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true
@@ -7211,7 +7240,7 @@ nested loop, a guard and a stale row.
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
-| a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~for _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !component.MatchKey(keys[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
+| a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {\n\t\tmatch_qd2 := component.MatchKey\n\t\tfor _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !match_qd2(keys_qd1[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
 | a loop variable read only by the markup | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor i, it := range b.Items {\n\t\t<div key={ it.ID }>{ i }@child(lv, it)</div>\n\t}\n}~ | ~for i, it := range b.Items {\n\t\t\t_ = i\n\t\t\tif it == nil {~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
 | a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |

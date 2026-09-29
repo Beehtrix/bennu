@@ -74,16 +74,17 @@ func (g *grid) DispatchTable() live.DispatchTable {
 
 // DispatchTarget is the nested component an id names, for the dispatch walk.
 func (g *grid) DispatchTarget(id string) (any, bool) {
-	if keys := component.RowKeys(id, "Rows"); len(keys) == 2 {
+	if keys_qd1 := component.RowKeys(id, "Rows"); len(keys_qd1) == 2 {
+		match_qd2 := component.MatchKey
 		for _, row := range g.Rows {
 			if row == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return row.ID }) {
+			if !match_qd2(keys_qd1[0], func() any { return row.ID }) {
 				continue
 			}
 			for _, c := range row.Cells {
-				if !component.MatchKey(keys[1], func() any { return c.ID }) {
+				if !match_qd2(keys_qd1[1], func() any { return c.ID }) {
 					continue
 				}
 				return c, true
@@ -96,8 +97,8 @@ func (g *grid) DispatchTarget(id string) (any, bool) {
 
 func gridCellTree(lv live.Ctx, c *gcell) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<span class=\"n\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/grid.templ:32:20*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:99:119*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:33:34*/live.On(lv, c.Inc)/*line e2e/support/grid_live.go:100:121*/))
+	t_qd1.Set(0, tree.Text(/*line e2e/support/grid.templ:32:20*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:100:120*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:33:34*/live.On(lv, c.Inc)/*line e2e/support/grid_live.go:101:121*/))
 	return t_qd1, nil
 }
 

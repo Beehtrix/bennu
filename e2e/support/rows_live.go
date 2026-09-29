@@ -146,45 +146,49 @@ func (r *rows) DispatchTarget(id string) (any, bool) {
 	case "Panel":
 		return &r.Panel, true
 	}
-	if keys := component.RowKeys(id, "Items"); len(keys) == 1 {
+	if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
+		match_qd2 := component.MatchKey
 		for _, it := range r.Items {
 			if it == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true
 		}
 		return nil, true
 	}
-	if keys := component.RowKeys(id, "Items~2"); len(keys) == 1 {
+	if keys_qd3 := component.RowKeys(id, "Items~2"); len(keys_qd3) == 1 {
+		match_qd4 := component.MatchKey
 		for _, it := range r.Items {
 			if it == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+			if !match_qd4(keys_qd3[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true
 		}
 		return nil, true
 	}
-	if keys := component.RowKeys(id, "Items~3"); len(keys) == 1 {
+	if keys_qd5 := component.RowKeys(id, "Items~3"); len(keys_qd5) == 1 {
+		match_qd6 := component.MatchKey
 		for _, it := range r.Items {
 			if it == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return it.Owner.Name }) {
+			if !match_qd6(keys_qd5[0], func() any { return it.Owner.Name }) {
 				continue
 			}
 			return &it.Counter, true
 		}
 		return nil, true
 	}
-	if keys := component.RowKeys(id, "Visible()"); len(keys) == 1 {
+	if keys_qd7 := component.RowKeys(id, "Visible()"); len(keys_qd7) == 1 {
+		match_qd8 := component.MatchKey
 		for _, it := range r.Visible() {
-			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+			if !match_qd8(keys_qd7[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true
@@ -197,11 +201,11 @@ func (r *rows) DispatchTarget(id string) (any, bool) {
 func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<ul id=\"panel\">", "</ul>"})
 	rows_qd3 := tree.NewList([]string{"", ""})
-	for/*line e2e/support/rows.templ:52:7*/_, it := range p.Items/*line e2e/support/rows_live.go:200:104*/{
+	for/*line e2e/support/rows.templ:52:7*/_, it := range p.Items/*line e2e/support/rows_live.go:204:104*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/rows.templ:53:14*/_key51_6 := it.ID/*line e2e/support/rows_live.go:202:97*/
+		/*line e2e/support/rows.templ:53:14*/_key51_6 := it.ID/*line e2e/support/rows_live.go:206:97*/
 		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
-		child_qd5, err_qd6 := rowCounterTree(/*line e2e/support/rows.templ:53:34*/lv.WithID(live.RowID("Items", _key51_6)), &it.Counter/*line e2e/support/rows_live.go:204:171*/)
+		child_qd5, err_qd6 := rowCounterTree(/*line e2e/support/rows.templ:53:34*/lv.WithID(live.RowID("Items", _key51_6)), &it.Counter/*line e2e/support/rows_live.go:208:171*/)
 		if err_qd6 != nil {
 			return nil, err_qd6
 		}
@@ -217,12 +221,13 @@ func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
 
 // DispatchTarget is the nested component an id names, for the dispatch walk.
 func (p *panel) DispatchTarget(id string) (any, bool) {
-	if keys := component.RowKeys(id, "Items"); len(keys) == 1 {
+	if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
+		match_qd2 := component.MatchKey
 		for _, it := range p.Items {
 			if it == nil {
 				continue
 			}
-			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true
@@ -234,7 +239,7 @@ func (p *panel) DispatchTarget(id string) (any, bool) {
 
 func rowCounterTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	t_qd1 := tree.New([]string{"<span class=\"count\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/rows.templ:59:24*/c.Count/*line e2e/support/rows_live.go:237:110*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:60:34*/live.On(lv, c.Inc)/*line e2e/support/rows_live.go:238:121*/))
+	t_qd1.Set(0, tree.Text(/*line e2e/support/rows.templ:59:24*/c.Count/*line e2e/support/rows_live.go:242:110*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:60:34*/live.On(lv, c.Inc)/*line e2e/support/rows_live.go:243:121*/))
 	return t_qd1, nil
 }

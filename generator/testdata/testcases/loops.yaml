@@ -122,11 +122,13 @@
     	}
     }
   want: |-
-    for _, it := range b.Items {
+    if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
+    		match_qd2 := component.MatchKey
+    		for _, it := range b.Items {
     			if it == nil {
     				continue
     			}
-    			if !component.MatchKey(keys[0], func() any { return it.ID }) {
+    			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
     				continue
     			}
     			return it, true

@@ -171,6 +171,7 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	if err != nil {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
+	defer qudyScope()()
 	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
 	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
 	if len(cases) > 0 {
@@ -192,14 +193,16 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 
 // generateRowCase writes the DispatchTarget block that replays a row case's loops.
 func (g *liveGenerator) generateRowCase(c rowCase) {
-	//`	if keys := component.RowKeys(id, ~"c.name); len(keys) == ~{len(c.loops)} {
-	g.generateRowLoops(c, 0)
+	keys, match := qudyGensym("keys"), qudyGensym("match")
+	//`	if ~keys := component.RowKeys(id, ~"c.name); len(~{keys}) == ~{len(c.loops)} {
+	//`		~match := component.MatchKey
+	g.generateRowLoops(c, 0, keys, match)
 	//`		return nil, true
 	//`	}
 }
 
 // generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
-func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
+func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
 	if i == len(c.loops) {
 		//`		return ~c.state, true
 		return
@@ -214,9 +217,9 @@ func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
 		//`				continue
 		//`			}
 	}
-	//`			if !component.MatchKey(keys[~i], func() any { return ~l.keyExpr }) {
+	//`			if !~{match}(~{keys}[~i], func() any { return ~l.keyExpr }) {
 	//`				continue
 	//`			}
-	g.generateRowLoops(c, i+1)
+	g.generateRowLoops(c, i+1, keys, match)
 	//`		}
 }

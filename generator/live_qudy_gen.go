@@ -275,94 +275,98 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	if err != nil {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
-//line live_qudy.go:174
+	defer qudyScope()()
+//line live_qudy.go:175
 	qudyOut(`// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (%v %v) DispatchTarget(id string) (any, bool) {
-`, /*line live_qudy.go:175*/ state.Name, state.Type.Text)
-//line live_qudy.go:176
+`, /*line live_qudy.go:176*/ state.Name, state.Type.Text)
+//line live_qudy.go:177
 	if len(cases) > 0 {
-//line live_qudy.go:176
+//line live_qudy.go:177
 		qudyOut(`	switch id {
 `)
-//line live_qudy.go:178
-		for _, c := range cases {
 //line live_qudy.go:179
+		for _, c := range cases {
+//line live_qudy.go:180
 			qudyOut(`	case %v:
 		return %v, true
-`, /*line live_qudy.go:179*/ c.label() /*line live_qudy.go:180*/, c.state)
-//line live_qudy.go:181
+`, /*line live_qudy.go:180*/ c.label() /*line live_qudy.go:181*/, c.state)
+//line live_qudy.go:182
 		}
-//line live_qudy.go:181
+//line live_qudy.go:182
 		qudyOut(`	}
 `)
-//line live_qudy.go:183
+//line live_qudy.go:184
 	}
 	for _, r := range rows {
 		g.generateRowCase(r)
 	}
-//line live_qudy.go:187
+//line live_qudy.go:188
 	qudyOut(`	return nil, false
 }
 
 `)
-//line live_qudy.go:190
+//line live_qudy.go:191
 	return nil
 }
 
 // generateRowCase writes the DispatchTarget block that replays a row case's loops.
 func (g *liveGenerator) generateRowCase(c rowCase) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:194
-	qudyOut(`	if keys := component.RowKeys(id, %q); len(keys) == %v {
-`, fmt.Sprint(c.name), len(c.loops))
 //line live_qudy.go:196
-	g.generateRowLoops(c, 0)
+	keys, match := qudyGensym("keys"), qudyGensym("match")
 //line live_qudy.go:197
+	qudyOut(`	if %v := component.RowKeys(id, %q); len(%v) == %v {
+		%v := component.MatchKey
+`, /*line live_qudy.go:197*/ keys, fmt.Sprint(c.name), keys, len(c.loops) /*line live_qudy.go:198*/, match)
+//line live_qudy.go:199
+	g.generateRowLoops(c, 0, keys, match)
+//line live_qudy.go:200
 	qudyOut(`		return nil, true
 	}
 `)
-//line live_qudy.go:199
+//line live_qudy.go:202
 }
 
 // generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
-func (g *liveGenerator) generateRowLoops(c rowCase, i int) {
+func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:203
+//line live_qudy.go:206
 	if i == len(c.loops) {
-//line live_qudy.go:203
+//line live_qudy.go:206
 		qudyOut(`		return %v, true
 `, c.state)
-//line live_qudy.go:205
+//line live_qudy.go:208
 		return
 	}
 	l := c.loops[i]
-//line live_qudy.go:207
+//line live_qudy.go:210
 	qudyOut(`		for %v {
 `, l.header())
-//line live_qudy.go:209
+//line live_qudy.go:212
 	for _, v := range l.unread {
-//line live_qudy.go:209
+//line live_qudy.go:212
 		qudyOut(`			_ = %v
 `, v)
-//line live_qudy.go:211
+//line live_qudy.go:214
 	}
 	if l.nilVar != "" {
-//line live_qudy.go:213
+//line live_qudy.go:216
 		qudyOut(`			if %v == nil {
 				continue
 			}
-`, /*line live_qudy.go:213*/ l.nilVar)
-//line live_qudy.go:216
+`, /*line live_qudy.go:216*/ l.nilVar)
+//line live_qudy.go:219
 	}
-//line live_qudy.go:217
-	qudyOut(`			if !component.MatchKey(keys[%v], func() any { return %v }) {
+//line live_qudy.go:220
+	qudyOut(`			if !%v(%v[%v], func() any { return %v }) {
 				continue
 			}
-`, /*line live_qudy.go:217*/ i, l.keyExpr)
-//line live_qudy.go:220
-	g.generateRowLoops(c, i+1)
-//line live_qudy.go:220
+`, /*line live_qudy.go:220*/ match, keys, i, l.keyExpr)
+//line live_qudy.go:223
+	g.generateRowLoops(c, i+1, keys, match)
+//line live_qudy.go:223
 	qudyOut(`		}
 `)
-//line live_qudy.go:222
+//line live_qudy.go:225
 }

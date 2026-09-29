@@ -636,3 +636,35 @@
 
   skip: |-
 
+- name: |-
+    a loop variable named keys
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	for i, keys := range b.Items {
+    		<div key={ i }>{ keys.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a loop variable named component
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	for i, component := range b.Items {
+    		<div key={ i }>{ component.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
