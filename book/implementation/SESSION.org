@@ -11,7 +11,7 @@ to its contents.
 During the dead render, the server writes the token into =data-phx-session=.
 The client returns it in the join message. The server verifies its signature
 and gives the connected mount the session map as =lv.Session=, together with
-the route and the original request URL. [[file:implementation/JOIN.org::#join][The join]] follows that exchange;
+the view's name and the original request URL. [[file:implementation/JOIN.org::#join][The join]] follows that exchange;
 [[#signed-data][Signing data]] defines the token format and verification rules.
 
 The signature protects the contents from changes, but does not encrypt them.
@@ -36,9 +36,9 @@ _, _ = rand.Read(secret)
 
 ** Giving the signed payload a meaning
 
-The session token contains the page's route, the URL from the dead render mount,
-and the session. The static token beside it contains the page's path, so the
-server can check that both tokens name the same page.
+The session token's =View= field holds the view's name, beside the URL from
+the dead render mount and the session. The static token's =View= field holds
+the same name, so the server can check that both tokens name the same view.
 
 #+name: source-live-session-go-1
 #+begin_src go :tangle no :exports none
@@ -53,15 +53,15 @@ import "time"
 // sessionToken is the token data-phx-session carries and the client
 // echoes back at the join. It holds no view state.
 type sessionToken struct {
-	Path    string            `json:"p"`
+	View    string            `json:"v"`
 	URL     string            `json:"u"`
 	Session map[string]string `json:"s,omitempty"`
 }
 
 // staticToken is the token data-phx-static carries, echoed at the join
-// the same way. The path binds it to its session token.
+// the same way. The view's name binds it to its session token.
 type staticToken struct {
-	Path string `json:"p"`
+	View string `json:"v"`
 }
 
 // sessionMaxAge is how long a signed token stays valid: two weeks.
@@ -71,8 +71,8 @@ const sessionMaxAge = 14 * 24 * time.Hour
 
 ** The dead render's side
 
-The caller supplies a function through =WithSession= to read session values
-from the HTTP request. The handler calls it before mounting the page. Without
+=Option= configures a view. The caller supplies a function through
+=WithSession= to read session values from the HTTP request. The handler calls it before mounting the page. Without
 that option, =readSession= returns an empty map.
 
 #+name: live-options
@@ -84,14 +84,14 @@ import "net/http"
 
 // Option configures how a page is served. Handler applies each one to
 // the page it registers.
-type Option func(*livePage)
+type Option func(*view)
 
 // WithSession registers the read that fills the session at the dead
 // render: what it returns goes into the signed token and comes back as
 // lv.Session on every later mount. The map goes to the unencrypted (but
 // signed) token the client holds, so keep it small and free of secrets.
 func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
-	return func(p *livePage) { p.session = read }
+	return func(v *view) { v.session = read }
 }
 #+end_src
 
@@ -100,15 +100,15 @@ func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 #+begin_src go :tangle no
 // readSession runs the WithSession read over the dead render's request.
 // A page without one has an empty session.
-func (p *livePage) readSession(r *http.Request) (map[string]string, error) {
-	if p.session == nil {
+func (v *view) readSession(r *http.Request) (map[string]string, error) {
+	if v.session == nil {
 		return map[string]string{}, nil
 	}
-	return p.session(r)
+	return v.session(r)
 }
 #+end_src
 
-The read's result goes into the claims beside the path and the URL. The
+The read's result goes into the claims beside the view's name and the URL. The
 handler signs the claims into a token and writes the token into the container.
 
 The next chapter combines these claims with the rendered HTML in the

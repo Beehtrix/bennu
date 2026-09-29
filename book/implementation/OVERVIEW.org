@@ -113,8 +113,8 @@ process mounts fresh state and renders its initial tree:
 <<join-mount-and-render>>
 #+end_src
 
-In this fragment, =s.page= is the registered page definition and =s= is the
-interpreter for this instance. The definition supplies =Mount= and =View=;
+In this fragment, =s.view= is the registered view definition and =s= is the
+interpreter for this instance. The definition supplies =Mount= and =Render=;
 the interpreter keeps the resulting state and tree. =NewRender= describes
 the result for the connection to send as a join reply.
 
@@ -137,7 +137,7 @@ state-to-update sequence:
 <<event-handle-and-render>>
 #+end_src
 
-The page's =HandleEvent= dispatches to =Inc=. =View= renders the updated
+The page's =HandleEvent= dispatches to =Inc=. =Render= renders the updated
 state, and =tree.Compare= compares that tree with the preceding render.
 =NewMorph= describes the change for the connection to encode in its reply.
 The process handles events in sequence, so each comparison starts from the

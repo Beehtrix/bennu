@@ -117,7 +117,7 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 }
 
 func (t *translator) VisitCrash(interpreter.Crash) {
-	// HOLE(4): reply "join crashed" to a crash during the join
+	// HOLE(5): reply "join crashed" to a crash during the join
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 

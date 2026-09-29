@@ -18,11 +18,11 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	view func(lv Ctx, state any) Component,
+	render func(lv Ctx, state any) Component,
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
-	page := newLivePage(path, view, mount)
+	page := newView(path, render, mount)
 	for _, opt := range options {
 		opt(page)
 	}
@@ -33,24 +33,16 @@ func newPageHandler(
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		inner, err := render(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
+		inner, err := deadRender(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		// The token is the session: it names the route to boot and the URL
-		// mount saw. No record of this render stays on the server.
-		tok, err := app.signer.Sign(sessionToken{Path: path, URL: r.URL.String(), Session: session})
+		body, err := app.containerOf(page, " data-phx-main", r.URL.String(), session, inner)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		static, err := app.signer.Sign(staticToken{Path: path})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		body := container(pageID(path), tok, static, inner)
 		if app.devtools != nil {
 			devtools, err := app.renderDevtools(r)
 			if err != nil {
@@ -65,21 +57,37 @@ func newPageHandler(
 	})
 }
 
+// containerOf wraps a view's dead-rendered markup in the view's container,
+// with the tokens the client sends back at the join. The session token is
+// the session: it names the view to boot and the URL mount saw, and no
+// record of this render stays on the server.
+func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
+	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
+	if err != nil {
+		return "", err
+	}
+	static, err := app.signer.Sign(staticToken{View: v.name})
+	if err != nil {
+		return "", err
+	}
+	return container(viewID(v.name), attrs, tok, static, inner), nil
+}
+
 // mountPage mounts the page and returns the component for this run.
 // Mount runs on the GET, on the join, and on every reconnect, so it
 // must be safe to call twice. Use lv.Connected, which returns true if
 // the WebSocket connection is open, to tell a dead render from join.
-func mountPage(p *livePage, lv Ctx) (Component, error) {
-	state, err := p.mount(lv)
+func mountPage(v *view, lv Ctx) (Component, error) {
+	state, err := v.mount(lv)
 	if err != nil {
 		return Component{}, fmt.Errorf("mount: %w", err)
 	}
-	return p.view(lv, state), nil
+	return v.render(lv, state), nil
 }
 
-// render mounts the page and renders its markup.
-func render(p *livePage, lv Ctx) (string, error) {
-	c, err := mountPage(p, lv)
+// deadRender mounts the view and renders its markup for the dead render.
+func deadRender(v *view, lv Ctx) (string, error) {
+	c, err := mountPage(v, lv)
 	if err != nil {
 		return "", err
 	}

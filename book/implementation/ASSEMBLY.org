@@ -143,6 +143,8 @@
 
 <<new-page-handler>>
 
+<<container-of>>
+
 <<mount-page-helper>>
 
 <<render-helper>>

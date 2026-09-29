@@ -8,8 +8,8 @@ messages.
 
 Addressed messages connect the two operations without introducing a socket.
 The native implementation supplies goroutines and queues; the engine
-supplies a registry of page definitions. By the end of this layer, the
-server can run independent page instances and receive their results.
+supplies a registry of view definitions. By the end of this layer, the
+server can run independent view instances and receive their results.
 
 #+INCLUDE: "STATE.org"
 #+INCLUDE: "PROCESSES.org"

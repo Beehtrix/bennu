@@ -7,17 +7,20 @@ The registered page can mount and render state, and the session adapter
 can obtain data from the request. The HTTP handler combines these operations
 into a complete document.
 
-The container establishes the page's identity for the client. The layout
+The container establishes the view's identity for the client. The layout
 loads the client code. The handler then supplies their content by mounting
 the page, rendering HTML and signing the session. Each part uses operations
 from the preceding chapters; none of them retains the mounted state.
 
 ** The container
 
-A container is a =div= element wrapping the component markup. The dead render
-handler signs the session token, and the static token, and puts them into the
-container's =data-phx-session= and =data-phx-static= attributes. The session
-token contains the route, request URL and session values.
+Every view has its own container, a =div= wrapping its markup. The
+=container(id, attrs, session, static, inner)= function writes the view's
+own attributes after the id: =data-phx-main= for a page, which the client
+treats as the main view, and a fixed position in the bottom right corner
+for devtools. It puts the signed tokens in =data-phx-session= and
+=data-phx-static=. The session token contains the view's name, request URL
+and session values.
 The container's separate =id= attribute gives the client its topic name.
 
 #+name: container-imports
@@ -34,27 +37,29 @@ import (
 #+name: live-container
 #+caption: live/container.go
 #+begin_src go :tangle no :noweb yes
-// container wraps markup in a div, with the session token and the
-// static token.
-func container(id, session, static, inner string) string {
+// container wraps a view's markup in a div, with the view's own attributes
+// after the id, such as data-phx-main for a page, and the session token and
+// the static token.
+func container(id, attrs, session, static, inner string) string {
 	return fmt.Sprintf(
-		`<div id="%s" data-phx-main data-phx-session="%s" data-phx-static="%s">%s</div>`,
-		id, session, static, inner)
+		`<div id="%s"%s data-phx-session="%s" data-phx-static="%s">%s</div>`,
+		id, attrs, session, static, inner)
 }
 #+end_src
 
-The =id= argument to the =container= function is a hashed page path. The client
-finds the container, takes its DOM id and opens its channel on the topic =lv:=
-plus that id. Every frame for the page carries that topic from then on: the
+The =id= argument to =container= comes from =viewID=, which hashes the
+view's name. The client finds the container, takes its DOM id and opens its
+channel on the topic =lv:=
+plus that id. Every frame for the view carries that topic from then on: the
 join, the events, the leave.
 
 #+name: page-id
 #+caption: live/container.go
 #+begin_src go :tangle no
-// pageID is the DOM id and channel topic for a page, derived from its
-// path so it is stable across builds and holds no slashes.
-func pageID(path string) string {
-	sum := sha256.Sum256([]byte(path))
+// viewID is the DOM id and channel topic for a view, derived from its
+// name so it is stable across builds and holds no slashes.
+func viewID(name string) string {
+	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
 #+end_src
@@ -62,7 +67,7 @@ func pageID(path string) string {
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix's static token carries what the static render
 computed, the =assign_new= keys and the flash, for the first connected mount.
-livetempl's carries the page's path and nothing else yet; the join verifies it and binds it to the session token.
+livetempl's carries the view's name and nothing else yet; the join verifies it and binds it to the session token.
 #+end_aside
 
 
@@ -71,8 +76,8 @@ livetempl's carries the page's path and nothing else yet; the join verifies it a
 The server puts the component's HTML inside a live container, then wraps that
 container in the root layout. The layout supplies the document and the client
 scripts. Socket updates change the content inside the container. The layout
-itself is not live{{{missing(\, though there are ways to interact it in some
-limited ways. For example\, you can dynamically change the page title.)}}}.
+itself is not live. {{{missing(There are limited ways to interact with it.
+For example\, you can dynamically change the page title.)}}}
 
 #+name: source-live-layout-go-3
 #+begin_src go :tangle no :exports none
@@ -91,14 +96,14 @@ func layout(container string) string {
 }
 #+end_src
 
-The component's markup is wrapped inside a live container, the div element the
-client finds and boots from.  The container has these four attributes:
+The page's markup is wrapped inside its live container, the div element the
+client finds and boots from. The page's container has these four attributes:
 
 - an ~id~ starting with ~phx-~  (the client derives the channel topic ~lv:<id>~  from
   it),
-- ~data-phx-main~, which marks the main component,
+- ~data-phx-main~, which marks the main view,
 - ~data-phx-session~, a signed token the client echoes back at join. It is the
-  session token. The token is opaque to the client, and it names the page the
+  session token. The token is opaque to the client, and it names the view the
   server renders on that join.
 - ~data-phx-static~, a second token, opaque the same way: the static token,
   signed the same way and echoed the same way.
@@ -243,7 +248,7 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	view func(lv Ctx, state any) Component,
+	render func(lv Ctx, state any) Component,
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
@@ -260,7 +265,7 @@ handler for the first request.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
-page := newLivePage(path, view, mount)
+page := newView(path, render, mount)
 for _, opt := range options {
 	opt(page)
 }
@@ -286,7 +291,7 @@ if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
 }
-inner, err := render(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
+inner, err := deadRender(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
 if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
@@ -301,31 +306,31 @@ if err != nil {
 // Mount runs on the GET, on the join, and on every reconnect, so it
 // must be safe to call twice. Use lv.Connected, which returns true if
 // the WebSocket connection is open, to tell a dead render from join.
-func mountPage(p *livePage, lv Ctx) (Component, error) {
-	state, err := p.mount(lv)
+func mountPage(v *view, lv Ctx) (Component, error) {
+	state, err := v.mount(lv)
 	if err != nil {
 		return Component{}, fmt.Errorf("mount: %w", err)
 	}
-	return p.view(lv, state), nil
+	return v.render(lv, state), nil
 }
 #+end_src
 
 #+name: render-helper
 #+caption: Rendering live page's HTML markup.
 #+begin_src go :tangle no :noweb yes
-// render mounts the page and renders its markup.
-func render(p *livePage, lv Ctx) (string, error) {
+// deadRender mounts the view and renders its markup for the dead render.
+func deadRender(v *view, lv Ctx) (string, error) {
 	<<dead-render-mount-and-html>>
 }
 #+end_src
 
-The helper buffers the complete component markup before returning it to the
-HTTP handler. A rendering error therefore precedes any successful response.
+The =deadRender= helper mounts the view and buffers its complete markup
+before returning it to the HTTP handler. A rendering error therefore precedes any successful response.
 
 #+name: dead-render-mount-and-html
 #+caption: Mounting and rendering the HTML response.
 #+begin_src go :tangle no
-c, err := mountPage(p, lv)
+c, err := mountPage(v, lv)
 if err != nil {
 	return "", err
 }
@@ -343,19 +348,11 @@ In development mode, the handler puts devtools' container before the page's;
 
 #+name: dead-render-response
 #+begin_src go :tangle no :noweb yes inline
-// The token is the session: it names the route to boot and the URL
-// mount saw. No record of this render stays on the server.
-tok, err := app.signer.Sign(sessionToken{Path: path, URL: r.URL.String(), Session: session})
+body, err := app.containerOf(page, " data-phx-main", r.URL.String(), session, inner)
 if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
 }
-static, err := app.signer.Sign(staticToken{Path: path})
-if err != nil {
-	http.Error(w, err.Error(), http.StatusInternalServerError)
-	return
-}
-body := container(pageID(path), tok, static, inner)
 if app.devtools != nil {
 	devtools, err := app.renderDevtools(r)
 	if err != nil {
@@ -369,8 +366,38 @@ w.Header().Set("Content-Type", "text/html; charset=utf-8")
 _, _ = io.WriteString(w, layout(body))
 #+end_src
 
+=containerOf(v, attrs, url, session, inner)= signs a session token with the
+view's name, URL and session, and a static token with the view's name. It
+then calls =container= with the view's id and the supplied attributes. Both
+the page's handler and =renderDevtools= call it, so no view's container is
+written by hand.
+
+#+name: container-of
+#+caption: live/handler.go
+#+begin_src go :tangle no
+// containerOf wraps a view's dead-rendered markup in the view's container,
+// with the tokens the client sends back at the join. The session token is
+// the session: it names the view to boot and the URL mount saw, and no
+// record of this render stays on the server.
+func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
+	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
+	if err != nil {
+		return "", err
+	}
+	static, err := app.signer.Sign(staticToken{View: v.name})
+	if err != nil {
+		return "", err
+	}
+	return container(viewID(v.name), attrs, tok, static, inner), nil
+}
+#+end_src
+
+*Phoenix vs livetempl:* Phoenix's =live_render= takes a =:container= option
+with the tag and attributes of a LiveView's container. livetempl passes the
+attributes to =containerOf=.
+
 The next connection goes to a different URL, =/live/websocket=. The server
-therefore includes the page's route, original URL and session values in a
+therefore includes the page's name, original URL and session values in a
 signed token. The client returns that token on join, and the server verifies
 its signature before using those values. [[#session][The session]] explains
 how the server creates the token. [[*Checking the join before mount][Checking the join before mount]] explains its verification.

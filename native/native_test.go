@@ -16,7 +16,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// page is a scripted interpreter.Page: it records its joins and the Ctx
+// page is a scripted interpreter.View: it records its joins and the Ctx
 // of the last one, and it can block, panic, fail, return a chosen tree,
 // or hold a handler until its Ctx ends.
 type page struct {
@@ -51,7 +51,7 @@ func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	return p, nil
 }
 
-func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
@@ -145,7 +145,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{View: "p"}))
 	const n = 50
 	for i := range n {
 		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{}))
@@ -170,7 +170,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
@@ -191,7 +191,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
@@ -214,7 +214,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 // have stopped, so the socket's side sees the end of the replies.
 func TestCloseEndsTheReplies(t *testing.T) {
 	c := native.NewConn()
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	c.Close()
 
 	ended := make(chan struct{})
@@ -236,7 +236,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", interpreter.Join{View: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	if _, ok := r.Effects[0].(interpreter.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
@@ -257,7 +257,7 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	rendered, ok := r.Effects[0].(interpreter.Render)
@@ -280,7 +280,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -296,7 +296,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -310,9 +310,9 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p1), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p1), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(interpreter.New(p2), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p2), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
@@ -336,7 +336,7 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})

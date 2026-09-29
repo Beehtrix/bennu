@@ -83,7 +83,7 @@ func (c *Conn) run(w *topicWorker) {
 			return
 		case m := <-w.mbox:
 			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(4): end after a crash, keeping its report for the monitors
+			// HOLE(5): end after a crash, keeping its report for the monitors
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
@@ -119,7 +119,7 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 // crash. It waits for room in the monitor's mailbox, the monitor's end or
 // the connection's close.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(4): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	// HOLE(5): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
 }
 
 // serverEvent addresses a payload from the process at a topic to w's process.

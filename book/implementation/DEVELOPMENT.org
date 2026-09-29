@@ -4,7 +4,7 @@
 :END:
 
 Development mode is off by default; =live.NewApp(devtool.Enable())=
-switches it on. Devtools is a live page of its own, in package =devtool=.
+switches it on. Devtools is a view of its own, in package =devtool=.
 The dead render puts it in a second live container before the page's
 container. The stock client joins every live container in document order,
 so devtools joins first and its process runs before the page sends it
@@ -16,13 +16,13 @@ and a click opens the warnings panel.)}}} {{{missing(After a crash\,
 devtools shows a panel with the error's text\, the stack\, the event's
 values\, the state and a Refresh link that reloads the page.)}}}
 
-Every page but devtools sends its warnings to devtools' topic as a =Cast=
+Every view but devtools sends its warnings to devtools' topic as a =Cast=
 effect. The native engine delivers it to devtools as a server event.
 Today devtools' interpreter logs that event as an unknown message and
 ignores it. {{{missing(Devtools handles the server event and renders again.
 The client applies the change\, which Phoenix sends as a =diff= push.)}}}
-{{{missing(Every page but devtools has devtools' topic as its monitor\, so
-devtools gets a down message with the crash report when a page crashes.)}}}
+{{{missing(Every view but devtools has devtools' topic as its monitor\, so
+devtools gets a down message with the crash report when a view crashes.)}}}
 
 Without development mode, the dead render puts no devtools container on
 the page, and the pages and their frames stay as they are.
@@ -34,16 +34,16 @@ mount. For development, =phoenix_live_reload= opens its own socket in a
 hidden iframe and streams server log lines to the browser's console.
 =Plug.Debugger= shows an exception of the dead render as a page with the
 stack. {{{missing(livetempl shows warnings and crash reports on the page
-itself\, in a live page of its own beside the page.)}}}
+itself\, in a view of its own beside the page.)}}}
 #+end_aside
 
 ** Switching it on
 
 =NewApp= takes =...AppOption=, and =WithDevTools= is the only option. Like
-=Handler=, it takes a view and a mount. It builds the devtools page under
-the reserved path =/live-templ/devtools=. That path names the page in its
-session tokens and is never served as a route. =NewApp= keeps the page in
-the =App= and registers it in the engine, so a join boots it like any page.
+=Handler=, it takes a view and a mount. It builds the devtools view with
+the name =devtools=, from =devtoolsName=. This name identifies the view in
+the registry and its tokens; devtools has no route. =NewApp= keeps the view
+in the =App= and registers it in the engine, so a join boots it like any view.
 
 =devtool.Enable= returns =WithDevTools= with devtools' view and mount.
 Package =devtool= imports =live=, so =live= cannot import it. The option
@@ -53,20 +53,20 @@ keeps =live= free of devtools' code.
 #+caption: live/app.go
 #+begin_src go :tangle no
 // appOptions holds the settings of NewApp's options.
-type appOptions struct{ devtools *livePage }
+type appOptions struct{ devtools *view }
 
 // AppOption configures an App.
 type AppOption func(*appOptions)
 
-// devtoolsPath identifies the devtools page in its session tokens.
-const devtoolsPath = "/live-templ/devtools"
+// devtoolsName names the devtools view in its tokens.
+const devtoolsName = "devtools"
 
-// WithDevTools turns on development mode with a devtools page: the dead
+// WithDevTools turns on development mode with a devtools view: the dead
 // render puts it beside every page, and every page sends it its warnings.
-func WithDevTools[T any](view func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
+func WithDevTools[T any](render func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
 	return func(o *appOptions) {
-		o.devtools = newLivePage(devtoolsPath,
-			func(lv Ctx, state any) Component { return view(lv, state.(*T)) },
+		o.devtools = newView(devtoolsName,
+			func(lv Ctx, state any) Component { return render(lv, state.(*T)) },
 			func(lv Ctx) (any, error) { return mount(lv) })
 	}
 }
@@ -83,15 +83,15 @@ Today, it records only the text in a list held by =lv=. {{{missing(It logs
 the warning through slog at level Warn and records the attributes as text\,
 the component's id and the caller's file and line.)}}}
 
-Only a page process's =lv= has this list; =NewCtx= gives none to the dead
+Only a view process's =lv= has this list; =NewCtx= gives none to the dead
 render. {{{missing(During the dead render\, a warning goes to the log
 alone.)}}} =lv= holds a pointer to the list, so copies made by =WithID=
 for nested components record into the same list. A mutex guards the list
 because a handler may start goroutines that warn.
 
 =WithWarningsTo(topic)= is an interpreter option that names the topic of the
-process that gets the page's warnings. =interpreter.New= takes options, and
-the engine's =BootPage= passes them on.
+process that gets the view's warnings. =interpreter.New= takes options, and
+the engine's =BootView= passes them on.
 
 After each message, =withWarnings= takes the recorded warnings from =lv=
 through =resetWarnings= and sends them to the destination topic.
@@ -144,7 +144,7 @@ func newWarnings(connected bool) *warnings {
 // Warn logs msg through slog and, in a page process, records it for the
 // message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
-	// HOLE(3): log through slog, and record the attributes, the component and the caller
+	// HOLE(4): log through slog, and record the attributes, the component and the caller
 	if c.warnings == nil {
 		return
 	}
@@ -234,7 +234,7 @@ type StackFrame struct {
 
 ** The devtools page
 
-=devtools= is the page's state, empty today, and =mount= returns it.
+=devtools= is the view's state, empty today, and =mount= returns it.
 =devtoolsComponent= wraps the templ markup: a div with the id
 =live-templ-devtools= holds the badge, a button with the id
 =live-templ-devtools-badge=. The button is empty and grey today. =Enable=
@@ -292,30 +292,29 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 
 ** Devtools beside the page
 
-=pageOptions(path)= returns the options of a page's interpreter. In
-development mode, every page but devtools gets =WithWarningsTo= with
-devtools' topic: =lv:= followed by the id of devtools' path. Devtools gets
-none, or its own warnings would come back to it. Without development mode,
-no page gets options.
+=viewOptions(name)= returns the options of a view's interpreter. In
+development mode, every view but devtools gets =WithWarningsTo= with
+devtools' topic: =lv:= followed by the id derived from devtools' name.
+Devtools gets none, or its own warnings would come back to it. Without development mode,
+no view gets options.
 
-=pageMonitors(path)= returns a page process's monitors. Today it returns
-none. {{{missing(In development mode\, every page but devtools gets
+=viewMonitors(name)= returns a view process's monitors. Today it returns
+none. {{{missing(In development mode\, every view but devtools gets
 devtools' topic as its monitor.)}}}
 
 =renderDevtools(r)= dead-renders devtools for a page request. It mounts
 devtools with a disconnected =lv= over the request's URL, renders it, and
-signs a session token and a static token. The session token holds devtools'
-path, the request's URL and no session. The function wraps the markup in
-a live container without =data-phx-main=, which only the page's container
-has, and fixes the container in the page's bottom right corner. The token
-carries the request's URL because the client joins every container with
+calls =containerOf= to sign the tokens and wrap the markup. The session
+token holds devtools' name, the request's URL and no session. The container
+has no =data-phx-main=, which only the page's container has. Its attributes
+fix it in the page's bottom right corner. The token carries the request's
+URL because the client joins every container with
 the page's URL, and the join checks that URL against the token's.
 
 #+begin_src go :tangle live/development.go :noweb yes :exports none
 package live
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/bilus/live-templ/interpreter"
@@ -327,41 +326,32 @@ import (
 #+name: app-development
 #+caption: live/development.go
 #+begin_src go :tangle no
-// pageOptions returns the options of a page's interpreter: in development
-// mode, every page but devtools sends its warnings to devtools.
-func (app App) pageOptions(path string) []interpreter.Option {
-	if app.devtools == nil || path == app.devtools.path {
+// viewOptions returns the options of a view's interpreter: in development
+// mode, every view but devtools sends its warnings to devtools.
+func (app App) viewOptions(name string) []interpreter.Option {
+	if app.devtools == nil || name == app.devtools.name {
 		return nil
 	}
-	return []interpreter.Option{interpreter.WithWarningsTo("lv:" + pageID(app.devtools.path))}
+	return []interpreter.Option{interpreter.WithWarningsTo("lv:" + viewID(app.devtools.name))}
 }
 
-// pageMonitors returns a page process's monitors: in development mode,
-// devtools, for every page but devtools itself.
-func (app App) pageMonitors(path string) []string {
-	// HOLE(4): devtools' topic, in development mode, for every page but devtools
+// viewMonitors returns a view process's monitors: in development mode,
+// devtools, for every view but devtools itself.
+func (app App) viewMonitors(name string) []string {
+	// HOLE(5): devtools' topic, in development mode, for every page but devtools
 	return nil
 }
 
-// renderDevtools dead-renders the devtools page for the page request r, in a
-// live container of its own, which the client joins beside the page's. The
+// renderDevtools dead-renders the devtools view for the page request r, in a
+// container of its own, which the client joins beside the page's. The
 // container stays in the page's bottom right corner.
 func (app App) renderDevtools(r *http.Request) (string, error) {
-	p := app.devtools
-	inner, err := render(p, interpreter.NewCtx(r.Context(), p.path, r.URL, nil, false))
+	v := app.devtools
+	inner, err := deadRender(v, interpreter.NewCtx(r.Context(), v.name, r.URL, nil, false))
 	if err != nil {
 		return "", err
 	}
-	tok, err := app.signer.Sign(sessionToken{Path: p.path, URL: r.URL.String()})
-	if err != nil {
-		return "", err
-	}
-	static, err := app.signer.Sign(staticToken{Path: p.path})
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf(`<div id="%s" data-phx-session="%s" data-phx-static="%s" style="position:fixed;right:12px;bottom:12px;z-index:2147483647">%s</div>`,
-		pageID(p.path), tok, static, inner), nil
+	return app.containerOf(v, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, r.URL.String(), nil, inner)
 }
 #+end_src
 
@@ -422,7 +412,7 @@ join answers. =TestNoDevtoolsWithoutDevelopmentMode= checks that a page
 renders alone without development mode.
 
 =TestJoinCrashRepliesJoinCrashed= guards against endless rejoins after a
-failed connected mount. It is skipped until stage 4. {{{missing(A failed
+failed connected mount. It is skipped until stage 5. {{{missing(A failed
 connected mount gets the "join crashed" reply\, which makes the stock client
 reload the page.)}}}
 
@@ -538,8 +528,8 @@ func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string 
 func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	body := fetch(t, srv.URL+"/probe")
-	id := match(t, `<div id="(phx-[^"]+)" data-phx-session=`, []byte(body))
-	session := match(t, `<div id="phx-[^"]+" data-phx-session="([^"]+)"`, []byte(body))
+	id := match(t, `<div id="(phx-[^"]+)" style=`, []byte(body))
+	session := match(t, `<div id="phx-[^"]+" style="[^"]*" data-phx-session="([^"]+)"`, []byte(body))
 	send(t, conn, fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
 	return "lv:" + id
 }
@@ -576,7 +566,7 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 
 // TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	t.Skip(`HOLE(4): reply "join crashed" to a crash during the join`)
+	t.Skip(`HOLE(5): reply "join crashed" to a crash during the join`)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
@@ -599,7 +589,7 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 
 =TestWarnReachesTheEffects= checks the interpreter's warning output before
 any transport. Losing the warning or sending it before the render fails the
-test. It is skipped until stage 3. {{{missing(A join with a destination
+test. It is skipped until stage 4. {{{missing(A join with a destination
 returns the render and then a =Cast= to that destination. Its =Warnings=
 payload holds the mount's warning with its attributes as text and its
 source.)}}}
@@ -624,7 +614,7 @@ func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
 	return struct{}{}, nil
 }
 
-func (warningPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
@@ -634,7 +624,7 @@ func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) 
 
 // TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
 func TestWarnReachesTheEffects(t *testing.T) {
-	t.Skip("HOLE(3): log through slog, and record the attributes, the component and the caller")
+	t.Skip("HOLE(4): log through slog, and record the attributes, the component and the caller")
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
@@ -651,7 +641,7 @@ func TestWarnReachesTheEffects(t *testing.T) {
 #+end_src
 
 =TestConsumeWarnsBelowMinusOne= counts the warnings of consuming a stream,
-so a missing or a repeated warning fails it. It is skipped until stage 3.
+so a missing or a repeated warning fails it. It is skipped until stage 4.
 {{{missing(Consuming a stream warns once per insert at a position below
 =-1=.)}}}
 
@@ -659,7 +649,7 @@ so a missing or a repeated warning fails it. It is skipped until stage 3.
 #+begin_src go :tangle no
 // TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
-	t.Skip("HOLE(3): warn through refs for each insert at a position below -1")
+	t.Skip("HOLE(4): warn through refs for each insert at a position below -1")
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))
 	s.Insert(2)
@@ -727,10 +717,10 @@ is on the page and both live containers connect. Another runs against the
 server without development mode on port 4004 and checks that the probe page
 has no devtools container.
 
-The two warning specs are skipped until stage 3. {{{missing(A mount's
+The two warning specs are skipped until stage 4. {{{missing(A mount's
 warning shows the badge with its count. Clicking the badge lists the
 warnings with their text and their attributes written as =key=value=.)}}}
-The two crash specs are skipped until stage 4. {{{missing(A panic opens
+The two crash specs are skipped until stage 5. {{{missing(A panic opens
 the crash panel with the error's text\, the event's name and a frame in the
 probe's file. The Refresh link reloads the page\, and the new page has no
 crash panel.)}}}
@@ -750,14 +740,14 @@ test('devtools: the devtools container joins beside the page', async ({ page }) 
   await expect(page.locator('[data-phx-session].phx-connected')).toHaveCount(2);
 });
 
-// Skipped until stage 3: warnings reach devtools.
+// Skipped until stage 4: warnings reach devtools.
 test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
 });
 
-// Skipped until stage 3: warnings reach devtools.
+// Skipped until stage 4: warnings reach devtools.
 test.skip('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
@@ -770,7 +760,7 @@ test.skip('devtools: a click on the badge lists the warnings', async ({ page }) 
   await expect(warnings).toContainText('left=2');
 });
 
-// Skipped until stage 4: crashes reach devtools.
+// Skipped until stage 5: crashes reach devtools.
 test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
@@ -781,7 +771,7 @@ test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
   await expect(crash).toContainText('devprobe.go');
 });
 
-// Skipped until stage 4: crashes reach devtools.
+// Skipped until stage 5: crashes reach devtools.
 test.skip('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);

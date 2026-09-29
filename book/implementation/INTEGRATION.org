@@ -1,13 +1,13 @@
 * Serving live pages
 
-The interpreter can evaluate a page, and the engine can run its process.
+The interpreter can evaluate a view, and the engine can run its process.
 The remaining work is to connect those operations to the caller's Go code
 and the client's protocol.
 
 A component pairs two renderers. Event names and dispatch tables connect
-client events to Go methods. A registered page implements the interpreter's
-page interface with those operations. Finally, the HTTP and socket handlers
-use the engine, signer and frame encoders to serve that page.
+client events to Go methods. A registered view implements the interpreter's
+view interface with those operations. Finally, the HTTP and socket handlers
+use the engine, signer and frame encoders to serve a page.
 
 #+INCLUDE: "APPLICATION.org"
 #+INCLUDE: "DYNAMICS.org"

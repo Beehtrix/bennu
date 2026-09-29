@@ -19,7 +19,7 @@ func (p *lifetimePage) Mount(lv interpreter.Ctx) (any, error) {
 	return p, nil
 }
 
-func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 

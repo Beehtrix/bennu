@@ -9,13 +9,13 @@ import "github.com/bilus/live-templ/component"
 type Msg interface{ isMsg() }
 
 // Join asks the interpreter to run its connected mount and reply with the
-// rendered tree. PageID names the page in the node-local registry; it came
+// rendered tree. View names the view in the node-local registry; it came
 // out of the verified session token, so the server trusts it. URL is the
 // dead render's URL, out of the same token. ClientURL is the join payload's
 // own, unsigned, and the interpreter checks it against URL before anything
 // runs. Session is the dead render's session map, out of the same token.
 type Join struct {
-	PageID    string
+	View      string
 	URL       string
 	ClientURL string
 	Session   map[string]string

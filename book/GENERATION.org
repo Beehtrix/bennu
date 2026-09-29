@@ -1454,7 +1454,7 @@ parser passes the element's style slots to =consumeAttrs=, and each class
 attribute takes the next one. The style slot stays empty without a CSS
 component. templ writes a component's style
 once per render, at its first use, and records it in the render's context.
-=live.CSS= passes lv to templ, and =View= gives lv a fresh templ context for
+=live.CSS= passes lv to templ, and =Render= gives lv a fresh templ context for
 every render, so the tree writes each style once per render too. Plain calls
 share that record.
 
@@ -1537,7 +1537,7 @@ func Scripts(ctx context.Context, scripts ...templ.ComponentScript) tree.Markup 
 A small template uses every kind, and its test compares the tree's stitched
 markup with templ's render, sanitized URL, absent attribute, joined classes
 and a CSS component's style included. The tree renders in a fresh templ
-context, the same as in =View=, so the second =card()= writes no style.
+context, the same as in =Render=, so the second =card()= writes no style.
 
 #+caption: e2e/support/attrs.templ
 #+begin_src go :tangle e2e/support/attrs.templ

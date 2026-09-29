@@ -111,8 +111,8 @@ func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string 
 func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	body := fetch(t, srv.URL+"/probe")
-	id := match(t, `<div id="(phx-[^"]+)" data-phx-session=`, []byte(body))
-	session := match(t, `<div id="phx-[^"]+" data-phx-session="([^"]+)"`, []byte(body))
+	id := match(t, `<div id="(phx-[^"]+)" style=`, []byte(body))
+	session := match(t, `<div id="phx-[^"]+" style="[^"]*" data-phx-session="([^"]+)"`, []byte(body))
 	send(t, conn, fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
 	return "lv:" + id
 }
@@ -149,7 +149,7 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 
 // TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	t.Skip(`HOLE(4): reply "join crashed" to a crash during the join`)
+	t.Skip(`HOLE(5): reply "join crashed" to a crash during the join`)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {

@@ -3,14 +3,14 @@
 :CUSTOM_ID: page-processes
 :END:
 
-The interpreter evaluates a message synchronously. A connected page needs
+The interpreter evaluates a message synchronously. A connected view needs
 those evaluations in order, with its own state and a way to stop pending work.
 The process layer supplies that execution model.
 
 First, an addressed message preserves the protocol identifiers around an
 interpreter input. Then a native connection owns a set of workers and a
 shared reply queue. Finally, the engine supplies a registry that can create
-an interpreter for a named page. Each step uses the preceding contracts.
+an interpreter for a named view. Each step uses the preceding contracts.
 
 {{{missing(There are two implementations. The native implementation uses
 goroutines and channels\, and fits local development and small-scale production
@@ -91,8 +91,8 @@ import (
 )
 #+end_src
 
-=Spawn= takes the page interpreter itself, =*interpreter.Interpreter=,
-one type for every live page, devtools included. The worker calls its
+=Spawn= takes the view interpreter itself, =*interpreter.Interpreter=,
+one type for every view, devtools included. The worker calls its
 =Handle= method, which runs one message and returns its effects and whether
 the process has ended, and its =Close= method, which ends the process from
 any goroutine. The interpreter does not depend on the package that runs
@@ -160,8 +160,8 @@ and replies with the effects other than the Casts, paired with the message's
 ids. It then routes each =Cast= to the process at its topic as a server
 event from the sender, addressed with the receiving process's topic and join
 ref, without waiting. A full mailbox drops the =Cast= with a log line; a
-topic without a process drops it. Because the reply goes first, a page's
-reply reaches the outbox before devtools receives the page's
+topic without a process drops it. Because the reply goes first, a view's
+reply reaches the outbox before devtools receives the view's
 warnings.
 
 The loop ends when =deleteTopic= closes the worker's stop channel or when
@@ -208,7 +208,7 @@ func (c *Conn) run(w *topicWorker) {
 			return
 		case m := <-w.mbox:
 			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(4): end after a crash, keeping its report for the monitors
+			// HOLE(5): end after a crash, keeping its report for the monitors
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
@@ -244,7 +244,7 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 // crash. It waits for room in the monitor's mailbox, the monitor's end or
 // the connection's close.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(4): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	// HOLE(5): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
 }
 
 // serverEvent addresses a payload from the process at a topic to w's process.
@@ -375,16 +375,17 @@ mailbox\, so no down message is lost while the monitor runs.)}}}
 
 ** The engine
 
-The engine owns a node's page registry and starts the process behind every
-join. =Handler= registers each live page under its path at setup, and =BootPage=
-resolves the same id out of a verified token. Every node registers the same
-pages, and that is what lets any node answer a join.
+The engine owns a node's view registry and starts the process behind every
+join. =Register(name, v)= registers a view by name. =Handler= uses the page's
+route pattern as its name, and =BootView= looks up the view by the name from
+a verified token. Every node registers the same views, and that is what lets
+any node answer a join.
 
 #+name: engine-registry
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// Package engine owns a node's live page registry and boots the
-// interpreter behind every joined page.
+// Package engine owns a node's view registry and boots the interpreter
+// behind every joined view.
 package engine
 
 import (
@@ -395,35 +396,35 @@ import (
 	"github.com/bilus/live-templ/native"
 )
 
-// Engine holds this node's page registry.
+// Engine holds this node's view registry.
 type Engine struct {
 	mu    sync.Mutex
-	pages map[string]interpreter.Page
+	views map[string]interpreter.View
 }
 
 // New returns an engine with an empty registry.
 func New() *Engine {
-	return &Engine{pages: map[string]interpreter.Page{}}
+	return &Engine{views: map[string]interpreter.View{}}
 }
 
-// Register adds a page under id. It panics on an empty or duplicate id:
-// both produce two pages that cannot be told apart, and registration is
-// the last moment at which that is visible.
-func (e *Engine) Register(id string, p interpreter.Page) {
-	if id == "" {
-		panic("engine: page id must not be empty")
+// Register adds a view under its name. It panics on an empty or a
+// duplicate name: both produce two views that cannot be told apart, and
+// registration is the last moment at which that is visible.
+func (e *Engine) Register(name string, v interpreter.View) {
+	if name == "" {
+		panic("engine: a view's name must not be empty")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, taken := e.pages[id]; taken {
-		panic(fmt.Sprintf("engine: page id %q registered twice", id))
+	if _, taken := e.views[name]; taken {
+		panic(fmt.Sprintf("engine: view %q registered twice", name))
 	}
-	e.pages[id] = p
+	e.views[name] = v
 }
 #+end_src
 
-=NewConn= returns a native connection. The socket boots each page's
-interpreter through =BootPage=, with options such as =WithWarningsTo=, and
+=NewConn= returns a native connection. The socket boots each view's
+interpreter through =BootView=, with options such as =WithWarningsTo=, and
 passes it to =Spawn=. The connection therefore never holds the registry.
 
 #+name: engine-conn
@@ -434,16 +435,16 @@ func (e *Engine) NewConn() *native.Conn {
 	return native.NewConn()
 }
 
-// BootPage resolves a verified page id into a fresh interpreter over the
-// registered page, with the options.
-func (e *Engine) BootPage(id string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
+// BootView resolves a verified view name into a fresh interpreter over the
+// registered view, with the options.
+func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
-	p, ok := e.pages[id]
+	v, ok := e.views[name]
 	e.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("unknown page %q", id)
+		return nil, fmt.Errorf("unknown view %q", name)
 	}
-	return interpreter.New(p, opts...), nil
+	return interpreter.New(v, opts...), nil
 }
 #+end_src
 
@@ -472,7 +473,7 @@ import (
 #+name: native-test-page
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// page is a scripted interpreter.Page: it records its joins and the Ctx
+// page is a scripted interpreter.View: it records its joins and the Ctx
 // of the last one, and it can block, panic, fail, return a chosen tree,
 // or hold a handler until its Ctx ends.
 type page struct {
@@ -507,7 +508,7 @@ func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	return p, nil
 }
 
-func (p *page) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
@@ -612,7 +613,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{View: "p"}))
 	const n = 50
 	for i := range n {
 		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{}))
@@ -641,7 +642,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
@@ -666,7 +667,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
@@ -697,7 +698,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 // have stopped, so the socket's side sees the end of the replies.
 func TestCloseEndsTheReplies(t *testing.T) {
 	c := native.NewConn()
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	c.Close()
 
 	ended := make(chan struct{})
@@ -723,7 +724,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", interpreter.Join{View: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	if _, ok := r.Effects[0].(interpreter.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
@@ -748,7 +749,7 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	rendered, ok := r.Effects[0].(interpreter.Render)
@@ -775,7 +776,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -795,7 +796,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{PageID: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
 	<-p.entered
@@ -813,9 +814,9 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p1), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p1), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(interpreter.New(p2), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p2), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
@@ -847,7 +848,7 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{PageID: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})

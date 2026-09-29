@@ -19,7 +19,7 @@ func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
 	return struct{}{}, nil
 }
 
-func (warningPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
@@ -29,7 +29,7 @@ func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) 
 
 // TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
 func TestWarnReachesTheEffects(t *testing.T) {
-	t.Skip("HOLE(3): log through slog, and record the attributes, the component and the caller")
+	t.Skip("HOLE(4): log through slog, and record the attributes, the component and the caller")
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))

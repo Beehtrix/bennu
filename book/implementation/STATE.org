@@ -3,15 +3,15 @@
 :CUSTOM_ID: page-state
 :END:
 
-A page evaluation turns an input message into changes to state and a list
+A view evaluation turns an input message into changes to state and a list
 of results. The interpreter uses =tree.Compare= to describe a changed
 render, but leaves encoding and delivery to its caller.
 
 Four contracts make that possible: =Ctx= supplies information for callbacks;
-=Msg= describes an input; =Effect= describes a result; and =Page= supplies
+=Msg= describes an input; =Effect= describes a result; and =View= supplies
 mounting, rendering and event handling. With these contracts in place, the
-interpreter can implement the page lifecycle without knowing the concrete
-page type or opening a connection.
+interpreter can implement the view lifecycle without knowing the concrete
+view type or opening a connection.
 
 ** Context for a page evaluation
 
@@ -21,7 +21,7 @@ connected evaluation. The caller can construct either form of the context
 with =NewCtx=; this constructor does not open a socket.
 
 The embedded Go context controls callback cancellation. The interpreter will
-cancel it when the page ends, allowing a handler to stop associated I/O.
+cancel it when the view ends, allowing a handler to stop associated I/O.
 
 The interpreter defines this context as part of its callback contract.
 
@@ -411,7 +411,7 @@ func TestNewIDRejects(t *testing.T) {
 #+end_src
 
 =WithID= adds the id of its argument to the receiver's, and =ID= returns the
-receiver's id. =WithContext= returns a copy over another context. =View= uses
+receiver's id. =WithContext= returns a copy over another context. =Render= uses
 it to give each live render a fresh templ context. =NextStreamRef= counts
 the refs of the page's streams from zero, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]. The count
@@ -719,7 +719,7 @@ func TestMatchKey(t *testing.T) {
 
 ** The messages
 
-The page interpreter accepts =Join= for the initial connected mount and
+The view interpreter accepts =Join= for the initial connected mount and
 render. A =ClientEvent= wraps a =component.Event=: the handler method that
 the client named and the values it sent. Neither input needs a socket or a
 goroutine: the caller passes the value to =Handle= and receives its effects.
@@ -728,10 +728,10 @@ A third message, =ServerEvent=, comes from another process of the same
 connection and carries the sender's topic and a payload. =Down= is such a
 payload: it tells a monitor that a process ended, with the crash report
 after a crash. See [[#development-mode][Development mode]] and
-[[#page-processes][Running page processes]]. The page interpreter handles no
+[[#page-processes][Running page processes]]. The view interpreter handles no
 server event yet: it logs one as an unknown message and ignores it.
 
-The caller must authenticate =Join.PageID=, =URL= and =Session= before the
+The caller must authenticate =Join.View=, =URL= and =Session= before the
 call. =ClientURL= remains untrusted; the interpreter compares it with =URL=.
 The socket chapter will establish those authenticated values from tokens.
 
@@ -747,13 +747,13 @@ import "github.com/bilus/live-templ/component"
 type Msg interface{ isMsg() }
 
 // Join asks the interpreter to run its connected mount and reply with the
-// rendered tree. PageID names the page in the node-local registry; it came
+// rendered tree. View names the view in the node-local registry; it came
 // out of the verified session token, so the server trusts it. URL is the
 // dead render's URL, out of the same token. ClientURL is the join payload's
 // own, unsigned, and the interpreter checks it against URL before anything
 // runs. Session is the dead render's session map, out of the same token.
 type Join struct {
-	PageID    string
+	View      string
 	URL       string
 	ClientURL string
 	Session   map[string]string
@@ -798,7 +798,7 @@ change, or a =Crash= with its crash report. After a message with warnings,
 it also returns a =Cast=, which sends them to another process of the
 connection. These four values, =Render=, =Morph=, =Crash= and =Cast=, satisfy
 the =Effect= interface. Its visitor lets the caller interpret each result
-without adding transport details to page evaluation.
+without adding transport details to view evaluation.
 
 #+name: interp-effect
 #+caption: interpreter/effect.go
@@ -862,16 +862,16 @@ func (Cast) isEffect()   {}
 
 ** The interpreter
 
-The interpreter keeps the page's behavior separate from its connection. It
+The interpreter keeps the view's behavior separate from its connection. It
 receives Go values and returns effects, without reading a socket or encoding
-a frame. The =Page= interface supplies the three operations from the page's
+a frame. The =View= interface supplies the three operations from the view's
 lifecycle: mount, render, and handle an event.
 
 The interpreter requires its caller to run =Handle= serially. That is an
 execution contract, not an internal queue. The next chapter will supply the
 goroutine and mailbox that enforce it.
 
-The =Page= value is a shared definition for a route. The interpreter holds
+The =View= value is a shared definition for a named view. The interpreter holds
 the state of each mounted instance separately.
 
 #+name: interp-page
@@ -892,18 +892,18 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// Page is a live page definition, stateless and shared by every process
-// on its route. Mount builds a fresh state over the process's Ctx; View
+// View is a view's definition, stateless and shared by every process of
+// the view. Mount builds a fresh state over the process's Ctx; Render
 // renders a state's tree; HandleEvent returns the state for the next
 // render.
-type Page interface {
+type View interface {
 	Mount(lv Ctx) (any, error)
-	View(lv Ctx, state any) (*tree.Tree, error)
+	Render(lv Ctx, state any) (*tree.Tree, error)
 	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
 }
 #+end_src
 
-The interpreter stores its page, its own context, which ends with the
+The interpreter stores its view, its own context, which ends with the
 process, the =Ctx= it builds at the join over that context, the state from
 the mount, and the tree last sent to the client. Dead is the context's
 state: crashed or closed, the context is cancelled. The caller runs =Handle=
@@ -912,7 +912,7 @@ from the interpreter's own code, outside the join and the event, and crashes
 the process, so the reply is a =Crash= and the next message finds the
 process dead.
 
-The interpreter also stores the topic of the process that gets the page's
+The interpreter also stores the topic of the process that gets the view's
 warnings. The option =WithWarningsTo= sets that topic; =New= takes options.
 
 #+name: interp-type
@@ -921,7 +921,7 @@ warnings. The option =WithWarningsTo= sets that topic; =New= takes options.
 // Interpreter evaluates a live page process's messages. Handle runs serially,
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
-	page Page
+	view View
 	// warnTo is the topic of the process that gets the page's warnings, or "".
 	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
@@ -935,9 +935,9 @@ type Interpreter struct {
 }
 
 // New creates a new [Interpreter] with the options.
-func New(p Page, opts ...Option) *Interpreter {
+func New(v View, opts ...Option) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Interpreter{page: p, ctx: ctx, cancel: cancel}
+	s := &Interpreter{view: v, ctx: ctx, cancel: cancel}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -969,10 +969,12 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 
 The join checks the client's URL against the token's first. The token's is
 signed and the client's is not, so a mismatch crashes the join, and a client
-cannot run one page's process under another page's path. Then it builds the =Ctx= from the token's page id and URL, runs the page's
-connected mount over it, and replies with the rendered tree. An
+cannot run one view's process under another URL. Then it builds the =Ctx=
+from =Join.View=, the view's name from the verified session token, and the URL.
+For a page, the join re-derives path values against that name, its route
+pattern. It runs the view's connected mount and replies with the rendered tree. An
 error or a panic anywhere in it crashes the process, the client's rejoin loop
-takes over from there. The interpreter continues to manage the page state
+takes over from there. The interpreter continues to manage the view state
 after the join. The join's tree stays too: a diff starts from the
 client's last tree, and that tree lives here.
 
@@ -1006,13 +1008,13 @@ tree. The Render effect leaves encoding to the connection adapter.
 #+name: join-mount-and-render
 #+caption: Mounting and rendering on join.
 #+begin_src go :tangle no
-s.lv = NewCtx(s.ctx, j.PageID, u, j.Session, true)
-state, err := s.page.Mount(s.lv)
+s.lv = NewCtx(s.ctx, j.View, u, j.Session, true)
+state, err := s.view.Mount(s.lv)
 if err != nil {
 	return err
 }
 s.state = state
-t, err := s.page.View(s.lv, state)
+t, err := s.view.Render(s.lv, state)
 if err != nil {
 	return err
 }
@@ -1129,7 +1131,7 @@ text\, the stack frames of a panic and the state printed with =%+v= and cut at
 func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	// HOLE(4): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
+	// HOLE(5): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
 	return []Effect{NewCrash(CrashReport{})}
 }
 
@@ -1181,7 +1183,7 @@ func (p *lifetimePage) Mount(lv interpreter.Ctx) (any, error) {
 	return p, nil
 }
 
-func (p *lifetimePage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
@@ -1245,11 +1247,11 @@ func TestCrashCancelsTheCtx(t *testing.T) {
 ** The interpreter runs the handler
 
 An event names its handler. The interpreter hands the state and the event to
-the page, and stores the state that comes back. Then it renders that state,
+the view, and stores the state that comes back. Then it renders that state,
 compares the fresh tree against the one last sent to the client, and replies
 with the diff, which the socket's side writes as the reply frame. The new tree
 becomes the baseline for the next event. An unknown name or a handler error
-crashes that page's process.
+crashes that view's process.
 If the statics change, the server sends the whole affected tree, and the
 client replaces its cached version.
 
@@ -1281,12 +1283,12 @@ is replaced only after the comparison, so the next event starts from this result
 #+name: event-handle-and-render
 #+caption: Handling an event and comparing its render.
 #+begin_src go :tangle no
-state, err := s.page.HandleEvent(s.lv, s.state, m.Event)
+state, err := s.view.HandleEvent(s.lv, s.state, m.Event)
 if err != nil {
 	return err
 }
 s.state = state
-next, err := s.page.View(s.lv, state)
+next, err := s.view.Render(s.lv, state)
 if err != nil {
 	return err
 }
@@ -1303,7 +1305,7 @@ form's query string into the same value map, as described in
 
 =ClientEvent=, from [[file:implementation/STATE.org::#page-state][the page state chapter]],
 wraps the event the handler gets, and the interpreter passes that event to
-the page unchanged.
+the view unchanged.
 
 
 ** Event evaluation tests
@@ -1329,7 +1331,7 @@ func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event
 	return state, nil
 }
 
-func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	p.renders++
 	statics := []string{"<p>", "</p>"}
 	if p.renders > 1 {

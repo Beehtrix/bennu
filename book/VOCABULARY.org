@@ -5,9 +5,13 @@ definition links to its own entry.
 
 - <<term-component>> component :: a piece of user interface that renders
   itself and knows which parts of its markup are dynamic.
-- <<term-page>> live page :: a [[term-component][component]] served at a route,
-  wrapped in the [[term-root-layout][root layout]].
-- <<term-mount>> mount :: the closure that builds a [[term-page][live page]]'s
+- <<term-view>> view :: a unit with its own [[term-process][process]],
+  [[term-channel][channel]] and [[term-live-container][container]] on the
+  document. Its name identifies it in the engine's registry and its tokens.
+- <<term-page>> live page :: a [[term-view][view]] at a route, wrapped in the
+  [[term-root-layout][root layout]]. Its name is the route's pattern; the
+  [[term-join][join]] re-derives path values against it.
+- <<term-mount>> mount :: the closure that builds a [[term-view][view]]'s
   state. One visit runs it at least twice: once for the
   [[term-dead-render][dead render]], again for the [[term-join][join]], and once
   more for every reconnect. Repeating it has to be safe.
@@ -16,7 +20,7 @@ definition links to its own entry.
 - <<term-statics>> statics :: the constant strings of that render tree, sent once
   at [[term-join][join]] and cached by the client.
 - <<term-stream>> stream :: a collection the server does not hold between
-  renders: the page state keeps the operations pending since the last render,
+  renders: the view state keeps the operations pending since the last render,
   the client's DOM holds the rows, and the wire carries the operations under
   "stream".
 - <<term-row-templates>> row templates :: the "p" table of a payload, with
@@ -29,7 +33,7 @@ definition links to its own entry.
 - <<term-dead-render>> dead render :: the plain HTTP response for a
   [[term-page][page]]: full HTML, served without a socket.
 - <<term-live-container>> live container :: the div around a
-  [[term-component][component]]'s markup, with the id and attributes the
+  [[term-view][view]]'s markup, with the id and attributes the
   client reads at boot.
 - <<term-root-layout>> root layout :: the document around the
   [[term-live-container][live container]]. It is rendered once per HTTP request
@@ -44,7 +48,7 @@ definition links to its own entry.
   by their [[term-component-id][component ids]].
 - <<term-component-id>> component id :: the ids =WithID= gave a
   [[term-nested-component][nested component]], joined by slashes, at each
-  level where a type repeats. The page's own id is empty.
+  level where a type repeats. The view's own id is empty.
 - <<term-event-name>> event name :: the string a =phx-*= attribute holds: the
   handler's receiver type and method name, joined by a colon, behind the
   [[term-component-id][component id]] when there is one.
@@ -54,21 +58,20 @@ definition links to its own entry.
 - <<term-row-id>> row id :: the id of a component called in a row of a loop:
   the name of the loop's collection and the row's key in brackets, =Items[3]=,
   which the generated =DispatchTarget= resolves by running the loop again.
-- <<term-inlined-entry>> inlined entry :: an entry of a page's
+- <<term-inlined-entry>> inlined entry :: an entry of a view's
   [[term-dispatch-table][dispatch table]] for a nested component's handler,
   under the full [[term-event-name][event name]], written when livegen can
   read the component's template.
-- <<term-session-token>> session token :: the signed payload naming the page,
+- <<term-session-token>> session token :: the signed payload naming the [[term-view][view]],
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].
-- <<term-static-token>> static token :: the signed payload in =data-phx-static=,
+- <<term-static-token>> static token :: the signed payload naming the [[term-view][view]] in =data-phx-static=,
   echoed back at the [[term-join][join]].
 - <<term-join>> join :: the exchange that opens a [[term-channel][channel]].
   A join replies with the [[term-render-tree][render tree]].
 - <<term-channel>> channel :: one conversation on the socket, in Phoenix
-  Channels v2. A page has one, and the socket carries as many as the tab has
-  pages. In [[term-development-mode][development mode]], it carries one more:
-  [[term-devtools][devtools]]' channel.
+  Channels v2. Each [[term-view][view]] has one, including
+  [[term-devtools][devtools]] in [[term-development-mode][development mode]].
 - <<term-frame>> frame :: one message on the socket: the five-slot JSON
   array. Frames stay on the connection's side, and the process exchanges
   [[term-message][messages]] instead.
@@ -88,15 +91,15 @@ definition links to its own entry.
   [[term-diff][diff]]: merge, restitch, apply.
 - <<term-process>> process :: a goroutine or an actor with a mailbox that
   runs an [[term-interpreter][interpreter]] and handles one
-  [[term-message][message]] at a time, so its state needs no lock. A page
-  process holds one open [[term-page][page]]'s state.
-  [[term-devtools][Devtools]] runs in a page process of its own. A process
+  [[term-message][message]] at a time, so its state needs no lock. A view
+  process holds one [[term-view][view]]'s state.
+  [[term-devtools][Devtools]] runs in a view process of its own. A process
   ends when its channel leaves or its connection closes. {{{missing(It also
   ends when it crashes.)}}}
 - <<term-interpreter>> interpreter :: a [[term-process][process]]'s
   behaviour, which handles one [[term-message][message]] and returns its
-  [[term-effect][effects]]. The page interpreter is the only interpreter;
-  it runs every [[term-page][live page]], [[term-devtools][devtools]] included.
+  [[term-effect][effects]]. The view interpreter is the only interpreter;
+  it runs every [[term-view][view]], [[term-devtools][devtools]] included.
 - <<term-message>> message :: what a [[term-process][process]] receives: a
   [[term-join][join]], a client event or a [[term-server-event][server
   event]], as plain data. A join and a client event carry the ids of the
@@ -106,7 +109,7 @@ definition links to its own entry.
   so it can run in another goroutine or on another machine.
 - <<term-server-event>> server event :: a [[term-message][message]] from
   another [[term-process][process]] of the same connection, with the
-  sender's [[term-topic][topic]]: a page process's
+  sender's [[term-topic][topic]]: a view process's
   [[term-warning][warnings]], or a down message. The native engine addresses it
   with the receiving channel's topic and [[term-join-ref][join ref]].
 - <<term-effect>> effect :: what a [[term-message][message]] produced in the
@@ -134,17 +137,17 @@ definition links to its own entry.
   =live.NewApp(devtool.Enable())=, off by default. It puts
   [[term-devtools][devtools]] beside every page. {{{missing(Devtools shows
   the page's warnings and crash reports.)}}}
-- <<term-devtools>> devtools :: the live page of
-  [[term-development-mode][development mode]], which the
-  [[term-dead-render][dead render]] puts in a second
+- <<term-devtools>> devtools :: the [[term-view][view]] of
+  [[term-development-mode][development mode]], named =devtools= and without
+  a route. The [[term-dead-render][dead render]] puts it in a second
   [[term-live-container][live container]] beside every page, fixed in its
-  bottom right corner. Every page sends it its [[term-warning][warnings]]
+  bottom right corner. Every other view sends it its [[term-warning][warnings]]
   as [[term-server-event][server events]]. {{{missing(It shows a badge with
   the warning count and\, on a click\, the warnings.)}}} {{{missing(It is
-  every page's [[term-monitor][monitor]] and shows a
+  every other view's [[term-monitor][monitor]] and shows a
   [[term-crash-report][crash report]] with a Refresh link.)}}}
 - <<term-warning>> warning :: text with attributes, recorded through
-  =lv.Warn=. After a message, a page process sends the message's warnings to
+  =lv.Warn=. After a message, a view process sends the message's warnings to
   the destination of its warnings, in [[term-development-mode][development
   mode]] [[term-devtools][devtools]].
   {{{missing(It also records the attributes as text\, the
@@ -161,7 +164,7 @@ definition links to its own entry.
   [[term-process][process]] tells when it ends. {{{missing(The native engine sends
   each monitor a [[term-server-event][server event]] with a down message\,
   which holds the [[term-crash-report][crash report]] after a crash. In
-  [[term-development-mode][development mode]]\, each page process has
+  [[term-development-mode][development mode]]\, each view process other than devtools has
   [[term-devtools][devtools]] as its monitor.)}}}
 - <<term-push>> push :: a [[term-frame][frame]] from the server on a
   [[term-topic][topic]] that answers no request, sent under the channel's

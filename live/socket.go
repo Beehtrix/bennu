@@ -132,19 +132,19 @@ func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
 	}
 }
 
-// Mount builds the page state over the interpreter's connected Ctx.
-func (p *livePage) Mount(lv Ctx) (any, error) {
-	state, err := p.mount(lv)
+// Mount builds the view's state over the interpreter's connected Ctx.
+func (v *view) Mount(lv Ctx) (any, error) {
+	state, err := v.mount(lv)
 	if err != nil {
 		return nil, fmt.Errorf("mount: %w", err)
 	}
 	return state, nil
 }
 
-// View renders the state's tree through the page's markup, in a fresh templ context.
-func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
+// Render renders the state's tree through the view's markup, in a fresh templ context.
+func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 	lv = lv.WithContext(templ.InitializeContext(lv))
-	return p.view(lv, state).RenderTree(lv)
+	return v.render(lv, state).RenderTree(lv)
 }
 
 // joinClaims verifies a join payload's tokens and returns the session's
@@ -174,34 +174,34 @@ func joinClaims(
 		if err := signer.Verify(body.Static, &static); err != nil {
 			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
 		}
-		if static.Path != claims.Path {
-			return sessionToken{}, "", errors.New("static token: another page's")
+		if static.View != claims.View {
+			return sessionToken{}, "", errors.New("static token: another view's")
 		}
 	}
 	return claims, body.URL, nil
 }
 
-// spawnJoin starts the page process of a verified join, whose topic must
-// name the token's page.
+// spawnJoin starts the process of a verified join's view, whose topic must
+// name the token's view.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
-		PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
+		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// The client takes the id from the container <div> and prefixes it with
 	// "lv:".
-	if f.Topic != "lv:"+pageID(claims.Path) {
-		return fmt.Errorf("topic %s is not the token's page", f.Topic)
+	if f.Topic != "lv:"+viewID(claims.View) {
+		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
-	page, err := app.engine.BootPage(claims.Path, app.pageOptions(claims.Path)...)
+	v, err := app.engine.BootView(claims.View, app.viewOptions(claims.View)...)
 	if err != nil {
 		return err
 	}
-	procs.Spawn(page, join, app.pageMonitors(claims.Path)...)
+	procs.Spawn(v, join, app.viewMonitors(claims.View)...)
 	return nil
 }
 
 // HandleEvent runs the handler the event names over the state and
 // returns the state for the next render.
-func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
+func (v *view) HandleEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }

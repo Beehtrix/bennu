@@ -1,19 +1,19 @@
-* A registered page
+* A registered view
 
-The component and dispatch operations now cover the interpreter's page
-contract. A =livePage= keeps the caller's mount and component functions,
-then implements =Mount=, =View= and =HandleEvent= with those operations.
+The component and dispatch operations now cover the interpreter's view
+contract. A =view= keeps the caller's mount and component functions,
+then implements =Mount=, =Render= and =HandleEvent= with those operations.
 The engine can register this adapter without knowing the caller's state type.
 
 =App= groups that engine with a token signer. Its handlers will use the same
-registered page definitions and signing secret for the initial request and
+registered view definitions and signing secret for the initial request and
 the later connection.
 
 ** Route registration
 
-=App.Handler= keeps the route pattern, the mount, the view function, and the
-session read together in a =livePage=. =newLivePage= builds a live page
-from a path, a view and a mount.
+=App.Handler= keeps the route pattern as the view's =name=, together with
+=mount=, =render= and =session= in a =view=. =newView= builds a view
+from a name, a render function and a mount.
 
 #+name: page-imports
 #+begin_src go :tangle no :exports none
@@ -25,33 +25,34 @@ import "net/http"
 #+name: live-page
 #+caption: live/page.go
 #+begin_src go :tangle no
-// livePage is a live page as Handler registered it.
-type livePage struct {
-	// path is the registered pattern; the join re-derives path values
-	// against it.
-	path  string
-	mount func(Ctx) (any, error)
-	view  func(lv Ctx, state any) Component
+// view is a view as Handler or WithDevTools registered it.
+type view struct {
+	// name identifies the view in its tokens. A page's is its route's
+	// pattern, and the join re-derives path values against it.
+	name   string
+	mount  func(Ctx) (any, error)
+	render func(lv Ctx, state any) Component
 	// session is the WithSession read, or nil.
 	session func(*http.Request) (map[string]string, error)
 }
 
-// newLivePage returns the live page at the path with its view and mount.
-func newLivePage(path string, view func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *livePage {
-	return &livePage{path: path, mount: mount, view: view}
+// newView returns the view with the name, its render and its mount.
+func newView(name string, render func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *view {
+	return &view{name: name, mount: mount, render: render}
 }
 #+end_src
 
 =WithSession= registers the session read, and =readSession= runs it before
 the mount. Both are in the session chapter.
 
-The path is the key under which =Handler= registers the page in the engine.
+A page's name is its route pattern. =Handler= registers the view under that
+name in the engine.
 On join, the client returns the signed token from the HTML without decoding
-it. The server verifies the token and uses its path to look up the page.
+it. The server verifies the token and uses its view name to look up the view.
 [[#page-processes][Running page processes]] defines the engine and its registry.
 
-=livePage= also satisfies =interpreter.Page=, the interface the page state
-chapter defines: =Mount=, =View= and =HandleEvent=, which the live page's
+=view= also satisfies =interpreter.View=, the interface the page state
+chapter defines: =Mount=, =Render= and =HandleEvent=, which the view's
 process calls after the join. The dead render uses the mount and the HTML renderer.
 
 
@@ -63,9 +64,9 @@ error ends the evaluation before rendering, with the mount named in the error.
 #+name: live-page-mount
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// Mount builds the page state over the interpreter's connected Ctx.
-func (p *livePage) Mount(lv Ctx) (any, error) {
-	state, err := p.mount(lv)
+// Mount builds the view's state over the interpreter's connected Ctx.
+func (v *view) Mount(lv Ctx) (any, error) {
+	state, err := v.mount(lv)
 	if err != nil {
 		return nil, fmt.Errorf("mount: %w", err)
 	}
@@ -87,32 +88,32 @@ outlive the first render, and the next render would drop every style.
 #+name: live-page-view
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// View renders the state's tree through the page's markup, in a fresh templ context.
-func (p *livePage) View(lv Ctx, state any) (*tree.Tree, error) {
+// Render renders the state's tree through the view's markup, in a fresh templ context.
+func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 	lv = lv.WithContext(templ.InitializeContext(lv))
-	return p.view(lv, state).RenderTree(lv)
+	return v.render(lv, state).RenderTree(lv)
 }
 #+end_src
 
 ** Handling its events
 
-The adapter delegates the event to =dispatch=. The handler mutates the page
-state, which the interpreter then passes to =View= for the next render.
+The adapter delegates the event to =dispatch=. The handler mutates the view
+state, which the interpreter then passes to =Render= for the next render.
 
 #+name: live-page-handle-event
 #+caption: live/socket.go
 #+begin_src go :tangle no
 // HandleEvent runs the handler the event names over the state and
 // returns the state for the next render.
-func (p *livePage) HandleEvent(lv Ctx, state any, e Event) (any, error) {
+func (v *view) HandleEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }
 #+end_src
 
 ** Registering a route
 
-An =App= groups live pages under a shared engine and signing secret. The engine
-registers each page and runs its processes. The signer signs and verifies the
+An =App= groups views under a shared engine and signing secret. The engine
+registers each view and runs its processes. The signer signs and verifies the
 tokens that connect the initial HTTP response to the later join.
 
 #+name: app-type
@@ -126,7 +127,7 @@ type App struct {
 
 The first two fields correspond to these two jobs. The session chapter
 explains the signed tokens; [[#page-processes][Running page processes]] defines
-the engine. The third field, =devtools=, holds the devtools page in
+the engine. The third field, =devtools=, holds the devtools view in
 [[#development-mode][Development mode]] and nil otherwise.
 
 #+name: app-fields
@@ -138,12 +139,12 @@ the engine. The third field, =devtools=, holds the devtools page in
 // two machines behind a load balancer reject each other's tokens.
 signer token.Signer // signs and verifies the session and static tokens
 engine *engine.Engine
-devtools *livePage // the devtools page in development mode, or nil
+devtools *view // the devtools view in development mode, or nil
 #+end_src
 
-Each =NewApp= call creates a signing secret and an engine. Pages registered
+Each =NewApp= call creates a signing secret and an engine. Views registered
 on that =App= share both values. =NewApp= takes options; =WithDevTools=
-is the only one, and =NewApp= registers the devtools page in the engine.
+is the only one, and =NewApp= registers the devtools view in the engine.
 
 #+name: app-new
 #+caption: live/app.go
@@ -161,7 +162,7 @@ func NewApp(opts ...AppOption) App {
 		devtools: o.devtools,
 	}
 	if app.devtools != nil {
-		app.engine.Register(app.devtools.path, app.devtools)
+		app.engine.Register(app.devtools.name, app.devtools)
 	}
 	return app
 }

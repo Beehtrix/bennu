@@ -19,7 +19,7 @@ func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event
 	return state, nil
 }
 
-func (p *brokenPage) View(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	p.renders++
 	statics := []string{"<p>", "</p>"}
 	if p.renders > 1 {

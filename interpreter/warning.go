@@ -35,7 +35,7 @@ func newWarnings(connected bool) *warnings {
 // Warn logs msg through slog and, in a page process, records it for the
 // message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
-	// HOLE(3): log through slog, and record the attributes, the component and the caller
+	// HOLE(4): log through slog, and record the attributes, the component and the caller
 	if c.warnings == nil {
 		return
 	}

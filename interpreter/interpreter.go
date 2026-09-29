@@ -15,20 +15,20 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// Page is a live page definition, stateless and shared by every process
-// on its route. Mount builds a fresh state over the process's Ctx; View
+// View is a view's definition, stateless and shared by every process of
+// the view. Mount builds a fresh state over the process's Ctx; Render
 // renders a state's tree; HandleEvent returns the state for the next
 // render.
-type Page interface {
+type View interface {
 	Mount(lv Ctx) (any, error)
-	View(lv Ctx, state any) (*tree.Tree, error)
+	Render(lv Ctx, state any) (*tree.Tree, error)
 	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
 }
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
 // one message at a time; a dead interpreter ignores everything.
 type Interpreter struct {
-	page Page
+	view View
 	// warnTo is the topic of the process that gets the page's warnings, or "".
 	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
@@ -42,9 +42,9 @@ type Interpreter struct {
 }
 
 // New creates a new [Interpreter] with the options.
-func New(p Page, opts ...Option) *Interpreter {
+func New(v View, opts ...Option) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Interpreter{page: p, ctx: ctx, cancel: cancel}
+	s := &Interpreter{view: v, ctx: ctx, cancel: cancel}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -84,13 +84,13 @@ func (s *Interpreter) join(j Join) []Effect {
 		if err := checkClientURL(u, j.ClientURL); err != nil {
 			return err
 		}
-		s.lv = NewCtx(s.ctx, j.PageID, u, j.Session, true)
-		state, err := s.page.Mount(s.lv)
+		s.lv = NewCtx(s.ctx, j.View, u, j.Session, true)
+		state, err := s.view.Mount(s.lv)
 		if err != nil {
 			return err
 		}
 		s.state = state
-		t, err := s.page.View(s.lv, state)
+		t, err := s.view.Render(s.lv, state)
 		if err != nil {
 			return err
 		}
@@ -123,7 +123,7 @@ func checkClientURL(token *url.URL, client string) error {
 func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
 	log.Printf("interpreter: %s crashed the process: %v", during, err)
 	s.cancel()
-	// HOLE(4): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
+	// HOLE(5): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
 	return []Effect{NewCrash(CrashReport{})}
 }
 
@@ -149,12 +149,12 @@ func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 func (s *Interpreter) event(m ClientEvent) []Effect {
 	var effects []Effect
 	err := guard(func() error {
-		state, err := s.page.HandleEvent(s.lv, s.state, m.Event)
+		state, err := s.view.HandleEvent(s.lv, s.state, m.Event)
 		if err != nil {
 			return err
 		}
 		s.state = state
-		next, err := s.page.View(s.lv, state)
+		next, err := s.view.Render(s.lv, state)
 		if err != nil {
 			return err
 		}

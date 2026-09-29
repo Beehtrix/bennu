@@ -4,12 +4,12 @@
 :END:
 
 The client uses the initial document to open a connection and identify a
-page. The socket adapter now has all the required operations: decode a
-frame, verify signed data, start a page process, deliver a message and encode
+view. The socket adapter now has all the required operations: decode a
+frame, verify signed data, start a view process, deliver a message and encode
 the resulting effects.
 
 The translation functions connect the interpreter's values to the wire
-format. Join validation supplies trusted page data. The socket loop then
+format. Join validation supplies trusted view data. The socket loop then
 coordinates these operations for each incoming frame and writes replies
 through a shared writer.
 
@@ -18,11 +18,11 @@ through a shared writer.
 :CUSTOM_ID: translation
 :END:
 
-The page process returns effects, but the client expects frames. The =live=
+The view process returns effects, but the client expects frames. The =live=
 package translates between the two beside the socket handler. On input it
 constructs =Join= and =ClientEvent= messages; on output it turns effects into
 replies or error frames. Package =wire= defines the frame format and its JSON
-encoding. The interpreter needs neither package to manage page state.
+encoding. The interpreter needs neither package to manage view state.
 
 On the way in, the read loop of the join chapter builds a =Join= from the verified
 token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
@@ -198,7 +198,7 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 }
 
 func (t *translator) VisitCrash(interpreter.Crash) {
-	// HOLE(4): reply "join crashed" to a crash during the join
+	// HOLE(5): reply "join crashed" to a crash during the join
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
@@ -215,18 +215,19 @@ TestAJSONNumberReachesTheHandlerAsText pins what a hook can push.
 
 The client sends both tokens back in the join payload. =joinClaims= verifies
 the session token. If the payload includes a static token, the function
-verifies its signature and checks its page too. It does not inspect the
-topic. Afterward, =spawnJoin= checks that a page's topic is =lv:= followed
-by the id of the token's page. The socket handler puts the verified claims
-and the client's URL in the internal join message.
+verifies its signature and checks that both =View= fields name the same
+view. It does not inspect the topic. Afterward, =spawnJoin= checks that a
+view's topic is =lv:= followed by the id derived from the token's view name.
+The socket handler puts the verified claims and the client's URL in the
+internal join message.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
 topic to be =lv:= followed by that token's id, and requires the static token's
 id to match it. Its static token contains the =assign_new= keys and the flash
 for the first connected mount. livetempl checks the session token and topic
-against the page's path. It also verifies a static token when the join includes
-that token; the token contains only the path.
+against the view's name. It also verifies a static token when the join includes
+that token; the token contains only the view's name.
 #+end_aside
 
 #+name: join-claims
@@ -259,44 +260,44 @@ func joinClaims(
 		if err := signer.Verify(body.Static, &static); err != nil {
 			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
 		}
-		if static.Path != claims.Path {
-			return sessionToken{}, "", errors.New("static token: another page's")
+		if static.View != claims.View {
+			return sessionToken{}, "", errors.New("static token: another view's")
 		}
 	}
 	return claims, body.URL, nil
 }
 #+end_src
 
-=spawnJoin= checks that the topic names the token's page, boots the page's
-interpreter through the engine's =BootPage= with the page's options, and
-spawns it with the page's monitors. Devtools is a page like any other; for
-it, =pageOptions= and =pageMonitors= return none. The join message carries
-the token's page, URL and session and the client's URL.
+=spawnJoin= checks that the topic names the token's view, boots the view's
+interpreter through the engine's =BootView= with the view's options, and
+spawns it with the view's monitors. Devtools is a view like any other; for
+it, =viewOptions= and =viewMonitors= return none. The join message carries
+the token's view name in =Join.View=, its URL and session and the client's URL.
 
 #+name: spawn-join
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// spawnJoin starts the page process of a verified join, whose topic must
-// name the token's page.
+// spawnJoin starts the process of a verified join's view, whose topic must
+// name the token's view.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
-		PageID: claims.Path, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
+		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// The client takes the id from the container <div> and prefixes it with
 	// "lv:".
-	if f.Topic != "lv:"+pageID(claims.Path) {
-		return fmt.Errorf("topic %s is not the token's page", f.Topic)
+	if f.Topic != "lv:"+viewID(claims.View) {
+		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
-	page, err := app.engine.BootPage(claims.Path, app.pageOptions(claims.Path)...)
+	v, err := app.engine.BootView(claims.View, app.viewOptions(claims.View)...)
 	if err != nil {
 		return err
 	}
-	procs.Spawn(page, join, app.pageMonitors(claims.Path)...)
+	procs.Spawn(v, join, app.viewMonitors(claims.View)...)
 	return nil
 }
 #+end_src
 
-After these checks, the server can start the page's connected mount. The
+After these checks, the server can start the view's connected mount. The
 interpreter puts the verified session in =Ctx=, so the caller reads its values
 through =Session=. [[#page-state][Page state]] follows that mount and explains
 what the server keeps between messages.
@@ -306,7 +307,7 @@ what the server keeps between messages.
 
 The root layout starts the client at =/live=. The client appends
 =/websocket= to that path and opens the connection. A socket can contain
-several page topics; the server addresses each page process by its topic.
+several view topics; the server addresses each view process by its topic.
 
 
 #+name: socket-imports
@@ -373,9 +374,9 @@ anything else. The client sends a =phx_join= message and the server replies with
 render tree.
 
 The read loop sends every join through =joinClaims= and then =spawnJoin=.
-A join whose tokens, topic or page fail gets the empty reply, including a
-page the engine does not know. A successful join starts the topic's
-process, which answers the join. Every join is a page's join, devtools'
+A join whose tokens, topic or view fail gets the empty reply, including a
+view the engine does not know. A successful join starts the topic's
+process, which answers the join. Every join is a view's join, devtools'
 included. A heartbeat on the topic =phoenix= gets the
 empty ok reply inline. A =phx_leave= closes the topic's process and gets
 the empty reply. The read loop decodes every other frame into a client
@@ -796,9 +797,9 @@ func TestSessionReachesTheJoin(t *testing.T) {
 #+end_src
 
 The following tests cover a forged session token, another topic, a forged
-static token, a static token from another page and a different URL. The socket
+static token, a static token from another view and a different URL. The socket
 handler answers token and topic failures with an empty reply. A URL mismatch
-causes the page process to send =phx_error=.
+causes the view process to send =phx_error=.
 
 #+name: TestForgedTokenJoinRepliesEmpty
 #+caption: live/join_test.go
