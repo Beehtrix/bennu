@@ -260,3 +260,4 @@
 - Decided to reject components in stream rows.
 * 2026-09-29
 - Fixed an unused loop variable in the generated dispatch code.
+- Documented lists and streams in a guide.

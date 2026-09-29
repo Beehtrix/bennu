@@ -17,6 +17,7 @@ These guides focus on server-side functionality:
 - [[TODO][Deployments and recovery]]
 - [[TODO][Error and exception handling]]
 - [[TODO][Internationalization]]
+- [[#lists-and-streams][Lists and streams]]
 - [[TODO][Live layouts]]
 - [[TODO][Live navigation]]
 - [[TODO][Security considerations]]

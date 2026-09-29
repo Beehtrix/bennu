@@ -1,0 +1,368 @@
+** Lists and streams
+:PROPERTIES:
+:CUSTOM_ID: lists-and-streams
+:END:
+
+A live template renders a collection with a =for= loop. The page can keep
+its items in state and render a keyed loop, or send changes through a stream
+whose rows stay in the DOM.
+
+*** Two ways to render a collection
+
+A keyed loop renders a collection from the page state. At each event, the
+server renders the whole page again, compares it with the previous render,
+and sends the changed slots to the client. The server matches the loop's
+rows by their keys. For a changed row, it sends the changed slots. For a
+moved row, it sends the old position.
+
+A stream keeps pending operations: inserts, deletes and a reset. The
+render reads the pending inserts, and the client adds or updates their rows
+in the DOM. The stream doesn't retain the collection. The DOM keeps the
+rows, and a row without a pending insert takes no part in the next render
+or its payload.
+
+Choose a keyed loop when the page keeps the collection in memory anyway:
+a short list, rows with state of their own, or rows from which the template
+computes a total. Choose a stream when the page only shows the collection:
+a long list, a growing feed, or rows loaded from a database.
+
+The server still keeps the rendered rows of each render until the next
+render. After a join with many rows, those rendered rows stay in memory
+until the first event, even though the stream itself keeps only operations.
+
+*** One todo list, rendered both ways
+
+Both pages show todos with an id, a title and a done flag. The =status=
+function supplies the text for the toggle button.
+
+#+caption: A todo and its status text
+#+begin_src go :tangle no
+// todo is an item of the list.
+type todo struct {
+	ID    int
+	Title string
+	Done  bool
+}
+
+// status returns the text of a todo's state.
+func status(t todo) string {
+	if t.Done {
+		return "done"
+	}
+	return "open"
+}
+#+end_src
+
+The keyed page keeps every todo in a slice. Its handlers change that slice,
+so the next render has the updated collection.
+
+#+caption: The keyed page's state and handlers
+#+begin_src go :tangle no
+// todoList is the state of the keyed page: every todo stays on the server.
+type todoList struct {
+	Items []todo
+}
+
+// Toggle flips the todo with the id.
+func (l *todoList) Toggle(lv live.Ctx, id int) {
+	for i := range l.Items {
+		if l.Items[i].ID == id {
+			l.Items[i].Done = !l.Items[i].Done
+		}
+	}
+}
+
+// Remove drops the todo with the id.
+func (l *todoList) Remove(lv live.Ctx, id int) {
+	l.Items = slices.DeleteFunc(l.Items, func(t todo) bool { return t.ID == id })
+}
+#+end_src
+
+The loop identifies each row by the todo's id. The template can compute the
+count directly from the slice, since the page state holds every item.
+
+#+caption: The keyed todo list template
+#+begin_src go :tangle no
+templ todoListPage(lv live.Ctx, l *todoList) {
+	<ul id="todos">
+		for _, t := range l.Items {
+			<li key={ t.ID }>
+				{ t.Title }
+				<button phx-click={ l.Toggle(t.ID) }>{ status(t) }</button>
+				<button phx-click={ l.Remove(t.ID) }>remove</button>
+			</li>
+		}
+	</ul>
+	<p>{ strconv.Itoa(len(l.Items)) } todos</p>
+}
+#+end_src
+
+The binding =phx-click={ l.Toggle(t.ID) }= calls a handler of the template's
+state with the row's key. For todo 2, livegen writes =phx-value-id="2"= on
+the button, and the client sends the value back with the click. The
+[[#bindings][bindings]] chapter describes these handler bindings. The =key=
+attribute itself doesn't reach the HTML: livegen removes it.
+
+The streamed page reaches its todos through a store. The store belongs to
+the application and stands in for a database. Its implementation is omitted
+here, with =get=, =put=, =remove=, =add=, =all= and =count= as its methods.
+The page state holds the stream and a cached count.
+
+#+caption: The streamed page's state and mount function
+#+begin_src go :tangle no
+// todoFeed is the state of the streamed page: the rows live in the browser.
+type todoFeed struct {
+	store *todoStore
+	Todos *stream.Stream[todo]
+	Count int
+}
+
+// mountTodoFeed returns the streamed page's mount function over a store.
+func mountTodoFeed(s *todoStore) func(live.Ctx) (*todoFeed, error) {
+	return func(lv live.Ctx) (*todoFeed, error) {
+		return newTodoFeed(s), nil
+	}
+}
+
+// newTodoFeed returns the state over a store, with every stored todo as a row.
+func newTodoFeed(s *todoStore) *todoFeed {
+	f := &todoFeed{store: s, Todos: stream.New("todos", todoKey), Count: s.count()}
+	f.Todos.Reset(s.all())
+	return f
+}
+
+// todoKey returns a todo's key in the stream, its id.
+func todoKey(t todo) any { return t.ID }
+#+end_src
+
+The application creates the store once and passes it to =mountTodoFeed=
+when it registers the page. The call =mountTodoFeed(store)= returns the
+mount function. The store reaches the page through that argument; =lv=
+holds the page's route values and session values.
+
+#+caption: Registering the streamed page with its store
+#+begin_src go :tangle no
+mux.Handle(app.Handler("/todos", todoFeedPageComponent, mountTodoFeed(store)))
+#+end_src
+
+The =todoFeedPageComponent= pairs the page's template with its tree
+renderer, just as =thermostatPageComponent= does in the Welcome chapter's
+[[#code-generation][code generation]] section. Its definition is omitted here.
+
+The page calls the returned mount function for the dead render and for
+each join. That function calls =newTodoFeed=, which calls =Reset= with the
+stored todos. The dead render lists those todos, and the join replaces
+them in the DOM.
+
+The streamed page's handlers change the store and queue operations for the
+client. Toggling a todo requires an insert of the changed item. Removing
+one requires a delete of its key.
+
+#+caption: The streamed page's handlers
+#+begin_src go :tangle no
+// Toggle flips the stored todo with the id and sends its row again.
+func (f *todoFeed) Toggle(lv live.Ctx, id int) {
+	t, ok := f.store.get(id)
+	if !ok {
+		return
+	}
+	t.Done = !t.Done
+	f.store.put(t)
+	f.Todos.Insert(t, stream.UpdateOnly())
+}
+
+// Remove deletes the stored todo with the id and its row.
+func (f *todoFeed) Remove(lv live.Ctx, id int) {
+	if !f.store.remove(id) {
+		return
+	}
+	f.Todos.DeleteKey(id)
+	f.Count--
+}
+
+// Add stores a todo and puts its row at the top, keeping the first 50 rows.
+func (f *todoFeed) Add(lv live.Ctx, title string) {
+	t := f.store.add(title)
+	f.Todos.Insert(t, stream.At(0), stream.Limit(50))
+	f.Count++
+}
+#+end_src
+
+The =Add= handler puts a new todo at the top and limits the client to the
+first 50 rows. This template has no button for =Add=. A form or another
+handler calls it with a title.
+
+The stream loop ranges over pending inserts. Each row receives its DOM id
+from the stream, so the first todo renders as =<li id="todos-1">=.
+
+#+caption: The streamed todo list template
+#+begin_src go :tangle no
+templ todoFeedPage(lv live.Ctx, f *todoFeed) {
+	<ul id="todos" phx-update="stream">
+		for id, t := range f.Todos.Items() {
+			<li id={ id }>
+				{ t.Title }
+				<button phx-click={ f.Toggle(t.ID) }>{ status(t) }</button>
+				<button phx-click={ f.Remove(t.ID) }>remove</button>
+			</li>
+		}
+	</ul>
+	<p>{ strconv.Itoa(f.Count) } todos</p>
+}
+#+end_src
+
+With two stored todos, "milk" and "bread", whose ids are 1 and 2, a call
+to =Toggle(2)= on the keyed page sends only the changed slot of the second
+row.
+
+#+caption: The keyed page's diff after toggling todo 2
+#+begin_src json :tangle no
+{"0":{"k":{"1":{"0":{"3":"done"}},"kc":2}}}
+#+end_src
+
+On the streamed page, calling =Toggle(2)=, =Add("eggs")= and =Remove(1)=
+in one event sends the two inserted rows whole, together with the stream's
+operations. The rows appear under ="k"=. The operations part alone reads:
+
+#+caption: The stream operations after toggling, adding and removing todos
+#+begin_src json :tangle no
+"stream":["0",[["todos-3",0,50,null],["todos-2",-1,null,true]],["todos-1"]]
+#+end_src
+
+The first value, ="0"=, is the stream's ref. The insert of =todos-3= puts
+the row at position 0 with a limit of 50. The insert of =todos-2= specifies
+the end position and update-only behavior, so it updates the existing row
+in place. The delete removes =todos-1=. The latest insert comes first on
+the wire.
+
+*** Side by side
+
+The two pages differ in the state they retain and in the changes their
+handlers send to the client.
+
+| Aspect | Keyed loop | Stream |
+|--------+------------+--------|
+| State field | The items, =Items []todo= | =Todos *stream.Stream[todo]= |
+| Loop | =for _, t := range l.Items= | =for id, t := range f.Todos.Items()=, the one child of an element with =phx-update="stream"= and an =id= |
+| Row's identity | =key={ t.ID }= on a top-level element of the row, unique in the collection | The DOM id from the stream: its name, a dash and the key, =todos-1=, written as =id={ id }= on the row's one element |
+| Change a row | Change the item | Insert the item again, with =stream.UpdateOnly()= for a row on the page |
+| Remove a row | Remove the item | =DeleteKey(key)=, or =Delete(item)= |
+| Order | The collection's order | =At(i)= places a new row, an existing row keeps its place |
+| Count | =len(l.Items)= in the template | A field of the state, kept by the handlers |
+| Live component in a row | Allowed | Rejected |
+| =break=, =continue= | Before the row's markup only | Rejected |
+| Join and reconnect | Mount builds the state again | Mount builds the state again, and its =Reset= replaces the rows |
+
+[[#templ-differences][Differences from templ]] gives the rules for keyed
+loops: every loop gives its rows a key, and a component in a row gets its
+id from that key. The address of a loop variable over a slice of values
+points to a copy. A =break= or =continue= works only before the row's
+markup. The [[#tree-rows][keyed rows implementation]] describes how the
+server compares rows between renders.
+
+*** The stream's operations
+
+A stream records changes until the live render sends them to the client.
+Its operations identify rows by keys, while its template receives DOM ids.
+
+- =stream.New(name, key)= creates a stream. The key function returns an
+  item's key. The stream builds each row's DOM id from the name, a dash and
+  the key as =fmt.Sprint= prints it: =todos-1=.
+- =Insert(item, options...)= sends an item's row. Without options, a new
+  row goes to the end. An insert of a key already on the page updates that
+  row in place and keeps its position.
+- =stream.At(i)= places a new row at an index. Position 0 means the top,
+  and -1 means the end, which is the default. Another index places the row
+  at that index, or at the end if the index is past the last row. For an
+  index below -1, the client adds no row and the stream logs a warning.
+- =stream.Limit(n)= limits the rows after the client places a new row.
+  For a positive =n=, the client keeps the first =n= rows. For a negative
+  =n=, it keeps the last =-n= rows. The client removes the others without
+  telling the server which rows it removed.
+- =stream.UpdateOnly()= updates a row already on the page without adding
+  a row. A row deleted in the same render is the exception: the insert
+  restores that row.
+- =Delete(item)= and =DeleteKey(key)= remove a row.
+- =Reset(items, options...)= removes every row of the stream from the page,
+  then inserts the items with the supplied options on each insert.
+- =Items()= yields the DOM id and item of each pending insert for the
+  template's loop. The dead render lists these rows. The live render sends
+  them and clears the pending operations.
+
+Several calls in a handler reach the client together. The client applies
+the reset first, then the deletes, then the inserts. When two inserts use
+the same key, the latest supplies the item and the first supplies the
+position. A delete and an insert of the same key move a row on the page to
+the insert's position.
+
+Each stream of a page gets a ref of its own from a counter of the page.
+The client uses the ref to find the stream's rows for a reset. Two streams
+may share a name.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix builds a row's DOM id from the stream's
+name and the item's =id= field by default, as in =songs-1=. Its
+=stream_configure= takes a function returning the whole DOM id. livetempl
+always builds the DOM id from the name and the key. Phoenix's
+=stream_insert= takes =at=, =limit= and =update_only= options, while
+livetempl's =Insert= takes =At=, =Limit= and =UpdateOnly=. Phoenix numbers
+refs with a counter of the socket, and livetempl uses a counter of the page.
+#+end_aside
+
+The [[#streams][streams section of the generation chapter]] describes the
+generated loop. The [[#streams-package][stream package implementation]]
+describes how the stream records its operations.
+
+*** Totals
+
+The stream doesn't retain its rows, so the template cannot count them or
+add their values. A total belongs in the page state, with handlers keeping
+it up to date. In the todo feed, mount sets =Count= from the store, =Add=
+raises it, and =Remove= lowers it.
+
+That count describes the stored todos. A limit removes rows only in the
+DOM, without telling the server which rows it removed, so =Count= doesn't
+track the number of visible rows.
+
+*** What a stream cannot do
+
+A stream row cannot hold a live component, since the server keeps no state
+for the row. livegen rejects the call with this error:
+
+#+begin_quote
+a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key
+#+end_quote
+
+The row's buttons bind handlers of the template's state with the row's key,
+as in =f.Toggle(t.ID)=. The handler loads the item, changes it, stores it
+and inserts it again. A plain templ component, without =lv=, is allowed in
+a stream row. [[#stream-row-component][Stream row components]] explains
+this restriction.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix takes a LiveComponent as a stream's row.
+livetempl keeps a component's state inside its caller's state, so it
+rejects a live component in a stream row.
+#+end_aside
+
+A stream row also rejects =break= and =continue=. The row must render every
+pending insert.
+
+An insert replaces the row's whole markup. Text typed into an input in the
+row, or an open =details= element, returns to the server's markup when the
+client applies the insert.
+
+The key reaches the handler from the browser. The server doesn't keep a
+list of the rows on the page, so every handler checks the item's existence
+and the user's permission to change it. A handler parameter has one of five
+types: =string=, =int=, =int64=, =float64= or =bool=. A key of a named type,
+such as =type UserID int=, needs a conversion in the template and in the
+handler.
+
+Stream names need care when nested components share a page. Two nested
+components with streams of the same name and equal keys write the same DOM
+id twice. Each use needs a stream name of its own.
+
+A keyed loop inside a stream row needs an =id= on each of its rows.
+Without those ids, the client replaces those elements at every insert of
+the stream row.
