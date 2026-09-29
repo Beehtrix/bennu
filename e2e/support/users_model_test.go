@@ -135,17 +135,22 @@ func (o *oracle) remove(id int) {
 
 // op is an operation of a script for the run form.
 type op struct {
-	kind   string
-	id, at int
+	kind          string
+	id, at, limit int
 }
 
-func newOp(kind string, id, at int) op { return op{kind: kind, id: id, at: at} }
+func newOp(kind string, id, at, limit int) op {
+	return op{kind: kind, id: id, at: at, limit: limit}
+}
 
 // String writes the operation in the run form's syntax.
 func (p op) String() string {
 	switch p.kind {
 	case "r":
-		return "r"
+		if p.limit == 0 {
+			return "r"
+		}
+		return fmt.Sprintf("r%d", p.limit)
 	case "i", "u":
 		return fmt.Sprintf("%s%d@%d", p.kind, p.id, p.at)
 	}
@@ -163,7 +168,7 @@ func (o *oracle) run(script []op) {
 		case p.kind == "r":
 			reset = true
 			for _, u := range o.dir {
-				inserts = append(inserts, newCall(u, -1, 0, false))
+				inserts = append(inserts, newCall(u, -1, p.limit, false))
 			}
 		case p.kind == "d":
 			deletes = append(deletes, p.id)
@@ -178,7 +183,7 @@ func (o *oracle) run(script []op) {
 }
 
 // reload resets the rows from the directory.
-func (o *oracle) reload() { o.run([]op{newOp("r", 0, -1)}) }
+func (o *oracle) reload() { o.run([]op{newOp("r", 0, -1, 0)}) }
 
 // showAll shows the whole directory, for a reconnect.
 func (o *oracle) showAll() { o.rows = slices.Clone(o.dir) }
@@ -610,7 +615,8 @@ func TestUsersMatchTheModel(t *testing.T) {
 				script := rapid.SliceOfN(rapid.Custom(func(rt *rapid.T) op {
 					kind := rapid.SampledFrom([]string{"i", "u", "d", "t", "r"}).Draw(rt, "kind")
 					id := rapid.IntRange(1, o.next+1).Draw(rt, "id")
-					return newOp(kind, id, rapid.IntRange(-3, 7).Draw(rt, "at"))
+					at := rapid.IntRange(-3, 7).Draw(rt, "at")
+					return newOp(kind, id, at, rapid.IntRange(-3, 3).Draw(rt, "limit"))
 				}), 1, 5).Draw(rt, "script")
 				texts := make([]string, len(script))
 				for i, p := range script {

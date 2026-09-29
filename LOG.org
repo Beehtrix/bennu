@@ -255,3 +255,4 @@
 - A stream position below -1 reaches the client as written (with a warning).
 - Stream DOM ids are the name and the key as written.
 - Fixed a livegen crash on marker text in an attribute value.
+- A stream reset takes the options of an insert.

@@ -38,9 +38,10 @@ negative count, and the client trims the others once the row is in place.
 the position and the limit to a new row and leaves an existing row in its
 place, so an insert of a known id is an update in place. =Delete= records
 the delete of an item's row, and =DeleteKey= of a key's row. =Reset= marks
-the stream for a reset and inserts the given items, so mount calls it with
-the loaded rows, and a join or a reconnect, which reruns mount, replaces the
-dead render's rows. These calls have no error result and no panic: the
+the stream for a reset and inserts the given items, each with the options of
+the call, so a limit on a reset trims the rows as they arrive. Mount calls
+=Reset= with the loaded rows, and a join or a reconnect, which reruns mount,
+replaces the dead render's rows. These calls have no error result and no panic: the
 stream records every index, count and key as given.
 
 =Items= yields the rows of the pending inserts, the DOM id first, without
@@ -169,10 +170,10 @@ func (s *Stream[T]) Delete(item T) { s.DeleteKey(s.key(item)) }
 func (s *Stream[T]) DeleteKey(key any) { s.deletes = append(s.deletes, s.id(key)) }
 
 // Reset marks the stream for a reset and inserts the items.
-func (s *Stream[T]) Reset(items ...T) {
+func (s *Stream[T]) Reset(items []T, opts ...Option) {
 	s.reset = true
 	for _, item := range items {
-		s.Insert(item)
+		s.Insert(item, opts...)
 	}
 }
 
@@ -240,8 +241,9 @@ Each test case of =TestDOMIDs= gives a stream's name and a key, and the DOM
 id of the key's row, and =TestInsertTakesAnEmptyKey= finds the id of the
 empty key. =TestDeleteKeepsThePendingInsert= and
 =TestInsertKeepsThePendingDelete= find both operations on one id in the
-batch, and =TestResetKeepsThePendingOperations= finds the operations from
-before a reset. =TestConsumeClearsTheOperations= checks that a second batch
+batch, =TestResetKeepsThePendingOperations= finds the operations from
+before a reset, and =TestResetOptionsReachEveryInsert= a reset's options on
+each of its inserts. =TestConsumeClearsTheOperations= checks that a second batch
 is empty. =TestInsertOptionsReachTheOperations= reads an insert's placement
 off the batch, with and without options, and
 =TestAtKeepsAPositionBelowTheEnd= finds the position =-5= in the batch and
@@ -439,7 +441,7 @@ func TestInsertKeepsThePendingDelete(t *testing.T) {
 func TestResetKeepsThePendingOperations(t *testing.T) {
 	s := names("ada")
 	s.DeleteKey("grace")
-	s.Reset("linus", "ada")
+	s.Reset([]string{"linus", "ada"})
 	if got := ids(s.Items()); got != "names-linus, names-ada" {
 		t.Errorf("Items yields %s, want names-linus, names-ada", got)
 	}
@@ -449,6 +451,20 @@ func TestResetKeepsThePendingOperations(t *testing.T) {
 	}
 	if want := []string{"names-grace"}; !slices.Equal(ops.Deletes, want) {
 		t.Errorf("the batch deletes %v, want %v", ops.Deletes, want)
+	}
+}
+#+end_src
+
+#+name: TestResetOptionsReachEveryInsert
+#+begin_src go :tangle no :exports none
+// TestResetOptionsReachEveryInsert resets with a position and a limit and reads both inserts.
+func TestResetOptionsReachEveryInsert(t *testing.T) {
+	s := names()
+	s.Reset([]string{"ada", "grace"}, stream.At(0), stream.Limit(-5))
+	ops := s.Consume().Stream()
+	want := []tree.Insert{tree.NewInsert("names-grace", 0, -5, false), tree.NewInsert("names-ada", 0, -5, false)}
+	if !slices.Equal(ops.Inserts, want) {
+		t.Fatalf("the batch inserts %+v, want %+v", ops.Inserts, want)
 	}
 }
 #+end_src
@@ -493,7 +509,7 @@ func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 // TestConsumeClearsTheOperations finds a second batch empty after a reset and a delete.
 func TestConsumeClearsTheOperations(t *testing.T) {
 	s := names()
-	s.Reset("ada")
+	s.Reset([]string{"ada"})
 	s.DeleteKey("grace")
 	s.Consume()
 	if ops := s.Consume().Stream(); !ops.Empty() {

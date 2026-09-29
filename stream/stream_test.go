@@ -148,7 +148,7 @@ func TestInsertKeepsThePendingDelete(t *testing.T) {
 func TestResetKeepsThePendingOperations(t *testing.T) {
 	s := names("ada")
 	s.DeleteKey("grace")
-	s.Reset("linus", "ada")
+	s.Reset([]string{"linus", "ada"})
 	if got := ids(s.Items()); got != "names-linus, names-ada" {
 		t.Errorf("Items yields %s, want names-linus, names-ada", got)
 	}
@@ -161,10 +161,21 @@ func TestResetKeepsThePendingOperations(t *testing.T) {
 	}
 }
 
+// TestResetOptionsReachEveryInsert resets with a position and a limit and reads both inserts.
+func TestResetOptionsReachEveryInsert(t *testing.T) {
+	s := names()
+	s.Reset([]string{"ada", "grace"}, stream.At(0), stream.Limit(-5))
+	ops := s.Consume().Stream()
+	want := []tree.Insert{tree.NewInsert("names-grace", 0, -5, false), tree.NewInsert("names-ada", 0, -5, false)}
+	if !slices.Equal(ops.Inserts, want) {
+		t.Fatalf("the batch inserts %+v, want %+v", ops.Inserts, want)
+	}
+}
+
 // TestConsumeClearsTheOperations finds a second batch empty after a reset and a delete.
 func TestConsumeClearsTheOperations(t *testing.T) {
 	s := names()
-	s.Reset("ada")
+	s.Reset([]string{"ada"})
 	s.DeleteKey("grace")
 	s.Consume()
 	if ops := s.Consume().Stream(); !ops.Empty() {

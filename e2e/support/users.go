@@ -118,7 +118,7 @@ func mountUsers(lv live.Ctx) (*users, error) {
 // newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
 	u := &users{dir: dir, Users: stream.New("users", userKey)}
-	u.Users.Reset(dir.users...)
+	u.Users.Reset(dir.users)
 	u.Count = len(dir.users)
 	return u
 }
@@ -162,7 +162,7 @@ func (u *users) Remove(lv live.Ctx, id int) {
 
 // Reload replaces every row from the directory.
 func (u *users) Reload(lv live.Ctx) {
-	u.Users.Reset(u.dir.users...)
+	u.Users.Reset(u.dir.users)
 	u.Count = len(u.dir.users)
 }
 
@@ -176,13 +176,9 @@ func (u *users) Run(lv live.Ctx) {
 
 // run applies an operation of a script and skips an unknown one.
 func (u *users) run(op string) {
-	if op == "r" {
-		u.Users.Reset(u.dir.users...)
-		return
-	}
 	number, position, placed := strings.Cut(op[1:], "@")
 	id, err := strconv.Atoi(number)
-	if err != nil {
+	if err != nil && op != "r" {
 		return
 	}
 	at := -1
@@ -193,6 +189,8 @@ func (u *users) run(op string) {
 	}
 	user, known := u.dir.get(id)
 	switch kind := op[:1]; {
+	case kind == "r":
+		u.Users.Reset(u.dir.users, stream.Limit(id))
 	case kind == "d":
 		u.Users.DeleteKey(id)
 	case !known:

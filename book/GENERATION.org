@@ -8196,8 +8196,9 @@ the stream records any position, and the client adds no row for one below
 stream in one render, so a spec can make several calls on one id between two
 renders. =i2@0= inserts the user 2 at the position 0, and =i2= at the end.
 =u2= inserts it update-only, =d2= deletes its row, =t2= flips the user in the
-directory alone, and =r= resets the stream from the directory. The handler
-skips an operation with an unknown letter or user.
+directory alone, and =r= resets the stream from the directory, =r-2= with
+the limit =-2=. The handler skips an operation with an unknown letter or
+user.
 
 #+caption: e2e/support/users.go
 #+begin_src go :tangle e2e/support/users.go
@@ -8319,7 +8320,7 @@ func mountUsers(lv live.Ctx) (*users, error) {
 // newUsers returns the page state over a directory, with its users as the rows.
 func newUsers(dir *directory) *users {
 	u := &users{dir: dir, Users: stream.New("users", userKey)}
-	u.Users.Reset(dir.users...)
+	u.Users.Reset(dir.users)
 	u.Count = len(dir.users)
 	return u
 }
@@ -8363,7 +8364,7 @@ func (u *users) Remove(lv live.Ctx, id int) {
 
 // Reload replaces every row from the directory.
 func (u *users) Reload(lv live.Ctx) {
-	u.Users.Reset(u.dir.users...)
+	u.Users.Reset(u.dir.users)
 	u.Count = len(u.dir.users)
 }
 
@@ -8377,13 +8378,9 @@ func (u *users) Run(lv live.Ctx) {
 
 // run applies an operation of a script and skips an unknown one.
 func (u *users) run(op string) {
-	if op == "r" {
-		u.Users.Reset(u.dir.users...)
-		return
-	}
 	number, position, placed := strings.Cut(op[1:], "@")
 	id, err := strconv.Atoi(number)
-	if err != nil {
+	if err != nil && op != "r" {
 		return
 	}
 	at := -1
@@ -8394,6 +8391,8 @@ func (u *users) run(op string) {
 	}
 	user, known := u.dir.get(id)
 	switch kind := op[:1]; {
+	case kind == "r":
+		u.Users.Reset(u.dir.users, stream.Limit(id))
 	case kind == "d":
 		u.Users.DeleteKey(id)
 	case !known:
@@ -8720,6 +8719,16 @@ test('users: a position below -1 adds no row', async ({ page }) => {
   await run(page, 't2 i2@-2');
   expect(await names(page)).toEqual(['grace', 'linus']);
   await expect(row(page, 'grace').locator('.status')).toHaveText('inactive');
+});
+
+// A reset's limit trims the rows as they arrive, from the far end.
+test('users: a reset with a limit keeps the rows on its side', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'r-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 'r2');
+  expect(await names(page)).toEqual(['ada', 'grace']);
 });
 
 // The first insert of an id decides update-only, also when a reset follows.

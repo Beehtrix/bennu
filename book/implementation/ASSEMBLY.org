@@ -250,6 +250,8 @@ package tree
 
 <<TestResetKeepsThePendingOperations>>
 
+<<TestResetOptionsReachEveryInsert>>
+
 <<TestConsumeClearsTheOperations>>
 
 <<TestInsertOptionsReachTheOperations>>

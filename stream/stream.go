@@ -87,10 +87,10 @@ func (s *Stream[T]) Delete(item T) { s.DeleteKey(s.key(item)) }
 func (s *Stream[T]) DeleteKey(key any) { s.deletes = append(s.deletes, s.id(key)) }
 
 // Reset marks the stream for a reset and inserts the items.
-func (s *Stream[T]) Reset(items ...T) {
+func (s *Stream[T]) Reset(items []T, opts ...Option) {
 	s.reset = true
 	for _, item := range items {
-		s.Insert(item)
+		s.Insert(item, opts...)
 	}
 }
 

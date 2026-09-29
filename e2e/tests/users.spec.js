@@ -211,6 +211,16 @@ test('users: a position below -1 adds no row', async ({ page }) => {
   await expect(row(page, 'grace').locator('.status')).toHaveText('inactive');
 });
 
+// A reset's limit trims the rows as they arrive, from the far end.
+test('users: a reset with a limit keeps the rows on its side', async ({ page }) => {
+  await page.goto(url());
+  await syncLV(page);
+  await run(page, 'r-2');
+  expect(await names(page)).toEqual(['grace', 'linus']);
+  await run(page, 'r2');
+  expect(await names(page)).toEqual(['ada', 'grace']);
+});
+
 // The first insert of an id decides update-only, also when a reset follows.
 test('users: an update-only insert before a reset hides a missing row', async ({ page }) => {
   await page.goto(url());
