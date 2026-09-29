@@ -3,6 +3,7 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"net/http"
 
@@ -10,7 +11,14 @@ import (
 )
 
 func main() {
-	app := live.NewApp()
+	addr := flag.String("addr", "127.0.0.1:4004", "the address to serve on")
+	development := flag.Bool("development", false, "serve in development mode")
+	flag.Parse()
+	var opts []live.AppOption
+	if *development {
+		opts = append(opts, live.WithDevelopment())
+	}
+	app := live.NewApp(opts...)
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", helloComponent, mountHello))
 	mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
@@ -28,8 +36,9 @@ func main() {
 	mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))
 	mux.Handle(app.Handler("/signup", signupComponent, mountSignup))
 	mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))
+	mux.Handle(app.Handler("/dev/probe", devProbeComponent, mountDevProbe))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
-	log.Println("fixture server on http://127.0.0.1:4004")
-	log.Fatal(http.ListenAndServe("127.0.0.1:4004", mux))
+	log.Printf("fixture server on http://%s", *addr)
+	log.Fatal(http.ListenAndServe(*addr, mux))
 }

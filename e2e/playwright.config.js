@@ -12,6 +12,11 @@ module.exports = defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: 'go run ./support -addr 127.0.0.1:4005 -development',
+      port: 4005,
+      reuseExistingServer: false,
+    },
+    {
       command: 'go run .',
       cwd: '../examples/thermostat',
       port: 4000,

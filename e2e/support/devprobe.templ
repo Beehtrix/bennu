@@ -1,0 +1,10 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ devProbePage(lv live.Ctx, p *devProbe) {
+	<button id="probe-warn" phx-click={ live.On(lv, p.Warn) }>warn</button>
+	<button id="probe-boom" phx-click={ live.On(lv, p.Boom) }>boom</button>
+}

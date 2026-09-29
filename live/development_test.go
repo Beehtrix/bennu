@@ -79,6 +79,35 @@ func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	}
 }
 
+// joinDev joins the development channel with the probe's tokens, as the
+// overlay does.
+func joinDev(t *testing.T, srv *httptest.Server, conn *websocket.Conn) {
+	t.Helper()
+	_, session := deadRender(t, srv.URL+"/probe")
+	send(t, conn, fmt.Sprintf(`["1","1","live-templ:dev","phx_join",{"session":%q,"url":%q}]`, session, srv.URL+"/probe"))
+}
+
+// quiet reports whether no frame arrives on the topic for the duration.
+func quiet(t *testing.T, conn *websocket.Conn, topic string, d time.Duration) bool {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(d)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return true
+		}
+		var f wire.Frame
+		if err := json.Unmarshal(data, &f); err != nil {
+			t.Fatal(err)
+		}
+		if f.Topic == topic {
+			return false
+		}
+	}
+}
+
 // joinProbe dead-renders the probe, joins it and returns its topic.
 func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
@@ -107,7 +136,7 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 		t.Fatalf("the dead render answered %d", res.StatusCode)
 	}
 	conn := dial(t, srv)
-	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	joinDev(t, srv, conn)
 	if f := next(t, conn, "live-templ:dev"); f.Event != "phx_reply" {
 		t.Fatalf("the development join answered %s", f.Event)
 	}
@@ -132,8 +161,9 @@ func TestDevelopmentChannelJoins(t *testing.T) {
 		{"production", nil, `{"status":"error","response":{"reason":"unmatched topic"}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			conn := dial(t, devServer(t, false, c.opts...))
-			send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+			srv := devServer(t, false, c.opts...)
+			conn := dial(t, srv)
+			joinDev(t, srv, conn)
 			if f := next(t, conn, "live-templ:dev"); string(f.Payload) != c.want {
 				t.Fatalf("the join answered %s, want %s", f.Payload, c.want)
 			}
@@ -145,8 +175,9 @@ func TestDevelopmentChannelJoins(t *testing.T) {
 // reach the development process.
 func TestDevelopmentChannelAnswersAnEvent(t *testing.T) {
 	t.Skip("HOLE(1): answer with an ok reply")
-	conn := dial(t, devServer(t, false, live.WithDevelopment()))
-	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	srv := devServer(t, false, live.WithDevelopment())
+	conn := dial(t, srv)
+	joinDev(t, srv, conn)
 	next(t, conn, "live-templ:dev")
 	send(t, conn, `["1","2","live-templ:dev","event",{"type":"click","event":"Overlay:Clear","value":{}}]`)
 	f := next(t, conn, "live-templ:dev")
@@ -155,12 +186,28 @@ func TestDevelopmentChannelAnswersAnEvent(t *testing.T) {
 	}
 }
 
+// TestDevelopmentJoinChecksTheTokens checks that a join without the page's
+// tokens gets the empty reply and starts no development process.
+func TestDevelopmentJoinChecksTheTokens(t *testing.T) {
+	srv := devServer(t, true, live.WithDevelopment())
+	conn := dial(t, srv)
+	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	if f := next(t, conn, "live-templ:dev"); string(f.Payload) != `{"status":"ok","response":{}}` {
+		t.Fatalf("a join without tokens answered %s, want the empty reply", f.Payload)
+	}
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	if !quiet(t, conn, "live-templ:dev", 300*time.Millisecond) {
+		t.Fatal("a join without tokens started the development process")
+	}
+}
+
 // TestDevelopmentChannelPushesWarnings checks that the warnings of a mount and of a handler reach the overlay.
 func TestDevelopmentChannelPushesWarnings(t *testing.T) {
 	t.Skip("HOLE(1): write the payload as JSON")
 	srv := devServer(t, true, live.WithDevelopment())
 	conn := dial(t, srv)
-	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	joinDev(t, srv, conn)
 	next(t, conn, "live-templ:dev")
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
@@ -211,7 +258,7 @@ func TestDevelopmentChannelPushesCrash(t *testing.T) {
 	t.Skip("HOLE(2): push the crash report of a crashed page process")
 	srv := devServer(t, false, live.WithDevelopment())
 	conn := dial(t, srv)
-	send(t, conn, `["1","1","live-templ:dev","phx_join",{}]`)
+	joinDev(t, srv, conn)
 	next(t, conn, "live-templ:dev")
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)

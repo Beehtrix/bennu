@@ -1,0 +1,57 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// The fixture server on port 4005 runs in development mode, and the one on
+// port 4004 without it.
+test.use({ baseURL: 'http://127.0.0.1:4005' });
+
+// Skipped until stage 3: warnings reach devtools.
+test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
+});
+
+// Skipped until stage 3: warnings reach devtools.
+test.skip('devtools: a click on the badge lists the warnings', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-warn');
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('2');
+  await page.click('#live-templ-devtools-badge');
+  const warnings = page.locator('#live-templ-devtools-warnings');
+  await expect(warnings).toContainText('mounted');
+  await expect(warnings).toContainText('low stock');
+  await expect(warnings).toContainText('left=2');
+});
+
+// Skipped until stage 4: crashes reach devtools.
+test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-boom');
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('boom');
+  await expect(crash).toContainText('devProbe:Boom');
+  await expect(crash).toContainText('devprobe.go');
+});
+
+// Skipped until stage 4: crashes reach devtools.
+test.skip('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  await page.click('#probe-boom');
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toBeVisible();
+  await Promise.all([page.waitForEvent('load'), crash.locator('a', { hasText: 'Refresh' }).click()]);
+  await syncLV(page);
+  await expect(crash).toHaveCount(0);
+});
+
+test('devtools: without development mode the page has no devtools', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4004/dev/probe');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools')).toHaveCount(0);
+});

@@ -27,9 +27,10 @@ web server. The config points it at the fixture web server, and defines the
 command starting the server. Playwright kills it automatically, when it's no
 longer needed.
 
-Playwright starts two servers. The fixture server carries the pages the specs
-were written against, and =baseURL= points there. The second is the welcome
-guide's thermostat example. Each server is started from scratch;
+Playwright starts three servers. The fixture server runs twice from the same
+code: on port 4004, where =baseURL= points, and in development mode on port
+4005 for the devtools specs. The third is the welcome guide's thermostat
+example. Each server is started from scratch;
 =reuseExistingServer= is off, so if there's a process already using the port, the
 tests won't start.
 
@@ -43,6 +44,11 @@ module.exports = defineConfig({
     {
       command: 'go run ./support',
       port: 4004,
+      reuseExistingServer: false,
+    },
+    {
+      command: 'go run ./support -addr 127.0.0.1:4005 -development',
+      port: 4005,
       reuseExistingServer: false,
     },
     {
@@ -111,13 +117,16 @@ test('thermostat: a path value reaches the mount', async ({ page }) => {
 });
 #+end_src
 
-The fixture server has one route per fixture, i.e. a live page and serves them on port 4004:
+The fixture server has one route per fixture, each a live page. It takes two
+flags: =-addr= sets the address it serves on, with =127.0.0.1:4004= as the
+default, and =-development= creates the =App= with =live.WithDevelopment()=.
 
 #+name: fixture-main
 #+begin_src go :tangle e2e/support/main.go :noweb yes
 package main
 
 import (
+	"flag"
 	"log"
 	"net/http"
 
@@ -125,12 +134,19 @@ import (
 )
 
 func main() {
-	app := live.NewApp()
+	addr := flag.String("addr", "127.0.0.1:4004", "the address to serve on")
+	development := flag.Bool("development", false, "serve in development mode")
+	flag.Parse()
+	var opts []live.AppOption
+	if *development {
+		opts = append(opts, live.WithDevelopment())
+	}
+	app := live.NewApp(opts...)
 	mux := http.NewServeMux()
 	<<conformance-test-routes>>
 	<<live-templ-routes>>
-	log.Println("fixture server on http://127.0.0.1:4004")
-	log.Fatal(http.ListenAndServe("127.0.0.1:4004", mux))
+	log.Printf("fixture server on http://%s", *addr)
+	log.Fatal(http.ListenAndServe(*addr, mux))
 }
 #+end_src
 
@@ -154,6 +170,7 @@ mux.Handle(app.Handler("/twins/{name}", twinsComponent, mountTwins))
 mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))
 mux.Handle(app.Handler("/signup", signupComponent, mountSignup))
 mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))
+mux.Handle(app.Handler("/dev/probe", devProbeComponent, mountDevProbe))
 #+end_src
 
 Additionally, every livetempl server needs these routes. The first one

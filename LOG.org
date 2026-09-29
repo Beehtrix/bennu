@@ -264,3 +264,4 @@
 - Fixed loop variables named keys or component in the generated dispatch code.
 - Native runs every process through one loop, and processes cast server events to each other.
 - Every join goes through joinClaims and spawnJoin.
+- Added the devtools specs and a fixture server in development mode.
