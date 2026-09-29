@@ -19,6 +19,10 @@ func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event
 	return state, nil
 }
 
+func (p *brokenPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	p.renders++
 	statics := []string{"<p>", "</p>"}

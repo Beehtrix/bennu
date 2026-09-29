@@ -17,12 +17,13 @@ import (
 
 // View is a view's definition, stateless and shared by every process of
 // the view. Mount builds a fresh state over the process's Ctx; Render
-// renders a state's tree; HandleEvent returns the state for the next
-// render.
+// renders a state's tree; HandleEvent and HandleInfo return the state for
+// the next render, after a client event and after a server event.
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
 	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
+	HandleInfo(lv Ctx, state any, e ServerEvent) (any, error)
 }
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
@@ -67,6 +68,8 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 		return s.withWarnings(s.join(m)), s.dead()
 	case ClientEvent:
 		return s.withWarnings(s.event(m)), s.dead()
+	case ServerEvent:
+		return s.withWarnings(s.info(m)), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
@@ -165,6 +168,31 @@ func (s *Interpreter) event(m ClientEvent) []Effect {
 	})
 	if err != nil {
 		return s.crash("event", m, err)
+	}
+	return effects
+}
+
+// info runs the view's handler of a server event and replies with the
+// changed slots.
+func (s *Interpreter) info(m ServerEvent) []Effect {
+	var effects []Effect
+	err := guard(func() error {
+		state, err := s.view.HandleInfo(s.lv, s.state, m)
+		if err != nil {
+			return err
+		}
+		s.state = state
+		next, err := s.view.Render(s.lv, state)
+		if err != nil {
+			return err
+		}
+		change, _ := tree.Compare(s.tree, next)
+		s.tree = next
+		effects = append(effects, NewMorph(change))
+		return nil
+	})
+	if err != nil {
+		return s.crash("info", m, err)
 	}
 	return effects
 }
