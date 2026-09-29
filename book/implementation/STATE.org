@@ -36,6 +36,7 @@ package interpreter
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/bilus/live-templ/component"
@@ -64,6 +65,9 @@ type Ctx struct {
 
 	// id is the component id, built by WithID.
 	id component.ID
+
+	// refs counts the refs of the page's streams.
+	refs *int
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -94,6 +98,7 @@ func NewCtx(
 		session:    session,
 		connected:  connected,
 		id:         component.NoID(),
+		refs:       new(int),
 	}
 }
 #+end_src
@@ -140,6 +145,7 @@ package interpreter_test
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/bilus/live-templ/internal/testcases"
@@ -402,7 +408,12 @@ func TestNewIDRejects(t *testing.T) {
 
 =WithID= adds the id of its argument to the receiver's, and =ID= returns the
 receiver's id. =WithContext= returns a copy over another context. =View= uses
-it to give each live render a fresh templ context.
+it to give each live render a fresh templ context. =NextStreamRef= counts
+the refs of the page's streams from zero, see
+[[file:implementation/STREAMS.org::#streams-package][Streams]]. The count
+is behind a pointer, so the =Ctx= of a nested component counts on the page's
+counter. A =Ctx= built without =NewCtx= has no counter and returns an empty
+ref.
 
 #+name: ctx-with-id
 #+caption: interpreter/ctx.go
@@ -420,6 +431,32 @@ func (c Ctx) ID() component.ID { return c.id }
 func (c Ctx) WithContext(ctx context.Context) Ctx {
 	c.Context = ctx
 	return c
+}
+
+// NextStreamRef returns the next ref of the page's streams, counted from zero.
+func (c Ctx) NextStreamRef() string {
+	if c.refs == nil {
+		return ""
+	}
+	*c.refs++
+	return strconv.Itoa(*c.refs - 1)
+}
+#+end_src
+
+#+name: TestNextStreamRefCountsPerPage
+#+caption: interpreter/ctx_test.go
+#+begin_src go :tangle no
+// TestNextStreamRefCountsPerPage counts a page's refs across its nested components.
+func TestNextStreamRefCountsPerPage(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	refs := []string{page.NextStreamRef(), page.WithID("Left").NextStreamRef(), page.NextStreamRef()}
+	if want := []string{"0", "1", "2"}; !slices.Equal(refs, want) {
+		t.Errorf("the page's refs are %v, want %v", refs, want)
+	}
+	other := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	if got := other.NextStreamRef(); got != "0" {
+		t.Errorf("another page's first ref is %q, want 0", got)
+	}
 }
 #+end_src
 

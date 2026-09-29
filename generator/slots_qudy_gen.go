@@ -166,8 +166,8 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
 //line slots_qudy.go:92
-		qudyOut(`%v := %v.Consume()
-%v := tree.NewList([]string{`, /*line slots_qudy.go:92*/ batch, s.stream /*line slots_qudy.go:93*/, rows)
+		qudyOut(`%v := %v.Consume(%v)
+%v := tree.NewList([]string{`, /*line slots_qudy.go:92*/ batch, s.stream, s.lv /*line slots_qudy.go:93*/, rows)
 //line slots_qudy.go:93
 		for qudyI, qudyX := range s.statics {
 			if qudyI > 0 {

@@ -1,0 +1,21 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ twinsPage(lv live.Ctx, t *twins) {
+	<main id="twins-page">
+		<ul id="first" phx-update="stream">
+			for id, l := range t.First.Items() {
+				<li id={ id }>{ l }</li>
+			}
+		</ul>
+		<ul id="second" phx-update="stream">
+			for id, l := range t.Second.Items() {
+				<li id={ id }>{ l }</li>
+			}
+		</ul>
+		<button id="reset-first" phx-click={ t.ResetFirst }>reset first</button>
+	</main>
+}

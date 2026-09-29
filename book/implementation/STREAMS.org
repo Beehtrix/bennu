@@ -16,6 +16,7 @@ the rows. livetempl's stream does the same with its pending operations.
 #+end_aside
 
 =New= takes the stream's name and a function returning an item's key. The
+name serves the DOM ids alone. The
 stream builds each row's DOM id from the two, =users-1= for the stream
 =users= and the key =1=, and the client places the row by that id. The
 stream writes the key with =fmt.Sprint= and changes nothing in it, so every
@@ -47,7 +48,11 @@ stream records every index, count and key as given.
 =Items= yields the rows of the pending inserts, the DOM id first, without
 consuming them, so the dead render lists the initial rows as stock templ
 code. An id has one row, with the item of its latest insert, at that
-insert's place among the rows. =Consume= moves the pending operations into a =Batch= for one render: the
+insert's place among the rows. =Consume= moves the pending operations into a
+=Batch= for one render, and takes the page's =Ctx=, which counts the refs of
+the page's streams. The stream gets its ref at the first consume and keeps
+it, so two streams of a page never share a ref, and no name reaches the
+client's selector. The
 tree render ranges over the batch's =Items= and hands the batch's =Stream=,
 the operations, to the list. The dead render consumes nothing, so a test
 comparing both renders of one state runs the dead render first.
@@ -55,7 +60,9 @@ comparing both renders of one state runs the dead render first.
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix attaches an =after_render= hook to the
 socket, and the hook prunes the stream after each render. livetempl has no
-hook: the tree render consumes the stream while reading it.
+hook: the tree render consumes the stream while reading it. Phoenix numbers
+a stream's ref at its definition, from a counter of the socket. livetempl
+numbers it at the first consume, from a counter of the page.
 #+end_aside
 
 The stream records every call until the render, and the client decides the
@@ -98,6 +105,7 @@ import (
 // Stream is a collection on the client, with the server's pending operations.
 type Stream[T any] struct {
 	name    string
+	ref     string
 	key     func(T) any
 	inserts []entry[T]
 	deletes []string
@@ -180,23 +188,29 @@ func (s *Stream[T]) Reset(items []T, opts ...Option) {
 // Items yields a row per pending id, the DOM id first, and consumes nothing.
 func (s *Stream[T]) Items() iter.Seq2[string, T] { return rows(s.inserts) }
 
+// Refs counts the refs of a page's streams.
+type Refs interface{ NextStreamRef() string }
+
 // Consume moves the pending operations into a batch, for one render.
-func (s *Stream[T]) Consume() *Batch[T] {
-	b := newBatch(s.name, s.inserts, s.deletes, s.reset)
+func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
+	if s.ref == "" && refs != nil {
+		s.ref = refs.NextStreamRef()
+	}
+	b := newBatch(s.ref, s.inserts, s.deletes, s.reset)
 	s.inserts, s.deletes, s.reset = nil, nil, false
 	return b
 }
 
 // Batch is one render's operations, as the tree render reads them.
 type Batch[T any] struct {
-	name    string
+	ref     string
 	entries []entry[T]
 	deletes []string
 	reset   bool
 }
 
-func newBatch[T any](name string, entries []entry[T], deletes []string, reset bool) *Batch[T] {
-	return &Batch[T]{name: name, entries: entries, deletes: deletes, reset: reset}
+func newBatch[T any](ref string, entries []entry[T], deletes []string, reset bool) *Batch[T] {
+	return &Batch[T]{ref: ref, entries: entries, deletes: deletes, reset: reset}
 }
 
 // Items yields a row per id of the batch, the DOM id first.
@@ -210,7 +224,7 @@ func (b *Batch[T]) Stream() *tree.Stream {
 	}
 	deletes := slices.Clone(b.deletes)
 	slices.Reverse(deletes)
-	return tree.NewStream(b.name, inserts, deletes, b.reset)
+	return tree.NewStream(b.ref, inserts, deletes, b.reset)
 }
 
 // rows yields each DOM id's latest entry, in the order of those entries.
@@ -237,6 +251,9 @@ latest item, after the other row. =TestConsumeDrains= consumes and finds the
 batch full and the stream empty. =TestBatchStreamListsTheLatestFirst= reads
 the inserts and the deletes off the batch, and
 =TestBatchStreamKeepsEveryInsertOfAnID= finds both inserts of one id there.
+=TestConsumeTakesARefOnce= finds one ref in two batches of a stream, and
+=TestStreamsOfOneNameTakeTwoRefs= two refs for two streams of one name. The
+tests count the refs with =counter=, in the place of a page.
 Each test case of =TestDOMIDs= gives a stream's name and a key, and the DOM
 id of the key's row, and =TestInsertTakesAnEmptyKey= finds the id of the
 empty key. =TestDeleteKeepsThePendingInsert= and
@@ -257,6 +274,7 @@ import (
 	"bytes"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -272,6 +290,17 @@ func names(inserted ...string) *stream.Stream[string] {
 		s.Insert(name)
 	}
 	return s
+}
+
+// counter counts a page's refs for a test.
+type counter struct{ next int }
+
+func newCounter() *counter { return &counter{} }
+
+// NextStreamRef returns the count as text and counts on.
+func (c *counter) NextStreamRef() string {
+	c.next++
+	return strconv.Itoa(c.next - 1)
 }
 
 // ids joins the DOM ids of a sequence.
@@ -317,7 +346,7 @@ func TestItemsShowTheLatestInsertOfAnID(t *testing.T) {
 // TestConsumeDrains finds the batch full and the stream empty.
 func TestConsumeDrains(t *testing.T) {
 	s := names("ada", "grace")
-	batch := s.Consume()
+	batch := s.Consume(newCounter())
 	if got := ids(batch.Items()); got != "names-ada, names-grace" {
 		t.Fatalf("the batch yields %s, want names-ada, names-grace", got)
 	}
@@ -334,12 +363,38 @@ func TestBatchStreamListsTheLatestFirst(t *testing.T) {
 	s := names("ada", "grace")
 	s.DeleteKey("linus")
 	s.DeleteKey("alan")
-	ops := s.Consume().Stream()
-	if got := ids(items(ops)); ops.Ref != "names" || got != "names-grace, names-ada" {
-		t.Errorf("Stream gave the ref %s and the inserts %s, want names and grace before ada", ops.Ref, got)
+	ops := s.Consume(newCounter()).Stream()
+	if got := ids(items(ops)); ops.Ref != "0" || got != "names-grace, names-ada" {
+		t.Errorf("Stream gave the ref %s and the inserts %s, want 0 and grace before ada", ops.Ref, got)
 	}
 	if want := []string{"names-alan", "names-linus"}; !slices.Equal(ops.Deletes, want) {
 		t.Errorf("Stream gave the deletes %v, want %v", ops.Deletes, want)
+	}
+}
+#+end_src
+
+#+name: TestConsumeTakesARefOnce
+#+begin_src go :tangle no :exports none
+// TestConsumeTakesARefOnce consumes a stream twice and finds one ref in both batches.
+func TestConsumeTakesARefOnce(t *testing.T) {
+	page := newCounter()
+	s := names("ada")
+	first := s.Consume(page).Stream().Ref
+	s.Insert("grace")
+	if second := s.Consume(page).Stream().Ref; first != "0" || second != "0" {
+		t.Fatalf("the two batches have the refs %q and %q, want 0 twice", first, second)
+	}
+}
+#+end_src
+
+#+name: TestStreamsOfOneNameTakeTwoRefs
+#+begin_src go :tangle no :exports none
+// TestStreamsOfOneNameTakeTwoRefs consumes two streams of one name on one page.
+func TestStreamsOfOneNameTakeTwoRefs(t *testing.T) {
+	page := newCounter()
+	first := names("ada").Consume(page).Stream().Ref
+	if second := names("ada").Consume(page).Stream().Ref; first != "0" || second != "1" {
+		t.Fatalf("the two streams have the refs %q and %q, want 0 and 1", first, second)
 	}
 }
 #+end_src
@@ -348,7 +403,7 @@ func TestBatchStreamListsTheLatestFirst(t *testing.T) {
 #+begin_src go :tangle no :exports none
 // TestBatchStreamKeepsEveryInsertOfAnID finds both inserts of one id in the batch.
 func TestBatchStreamKeepsEveryInsertOfAnID(t *testing.T) {
-	ops := names("ada", "grace", "ada").Consume().Stream()
+	ops := names("ada", "grace", "ada").Consume(newCounter()).Stream()
 	if got := ids(items(ops)); got != "names-ada, names-grace, names-ada" {
 		t.Fatalf("Stream gave the inserts %s, want ada, grace and ada", got)
 	}
@@ -403,7 +458,7 @@ func TestDeleteKeepsThePendingInsert(t *testing.T) {
 	if got := ids(s.Items()); got != "names-ada, names-grace" {
 		t.Errorf("Items yields %s, want names-ada, names-grace", got)
 	}
-	ops := s.Consume().Stream()
+	ops := s.Consume(newCounter()).Stream()
 	if got := ids(items(ops)); got != "names-grace, names-ada" || !slices.Equal(ops.Deletes, []string{"names-ada"}) || ops.Reset {
 		t.Errorf("the batch inserts %s and deletes %v, want grace and ada, and ada", got, ops.Deletes)
 	}
@@ -428,7 +483,7 @@ func TestInsertKeepsThePendingDelete(t *testing.T) {
 	s := names()
 	s.DeleteKey("ada")
 	s.Insert("ada")
-	ops := s.Consume().Stream()
+	ops := s.Consume(newCounter()).Stream()
 	if got := ids(items(ops)); got != "names-ada" || !slices.Equal(ops.Deletes, []string{"names-ada"}) {
 		t.Fatalf("the batch inserts %s and deletes %v, want ada in both", got, ops.Deletes)
 	}
@@ -445,7 +500,7 @@ func TestResetKeepsThePendingOperations(t *testing.T) {
 	if got := ids(s.Items()); got != "names-linus, names-ada" {
 		t.Errorf("Items yields %s, want names-linus, names-ada", got)
 	}
-	ops := s.Consume().Stream()
+	ops := s.Consume(newCounter()).Stream()
 	if got := ids(items(ops)); !ops.Reset || got != "names-ada, names-linus, names-ada" {
 		t.Errorf("the batch resets %v and inserts %s, want a reset with ada, linus and ada", ops.Reset, got)
 	}
@@ -461,7 +516,7 @@ func TestResetKeepsThePendingOperations(t *testing.T) {
 func TestResetOptionsReachEveryInsert(t *testing.T) {
 	s := names()
 	s.Reset([]string{"ada", "grace"}, stream.At(0), stream.Limit(-5))
-	ops := s.Consume().Stream()
+	ops := s.Consume(newCounter()).Stream()
 	want := []tree.Insert{tree.NewInsert("names-grace", 0, -5, false), tree.NewInsert("names-ada", 0, -5, false)}
 	if !slices.Equal(ops.Inserts, want) {
 		t.Fatalf("the batch inserts %+v, want %+v", ops.Inserts, want)
@@ -475,7 +530,7 @@ func TestResetOptionsReachEveryInsert(t *testing.T) {
 func TestInsertOptionsReachTheOperations(t *testing.T) {
 	s := names("ada")
 	s.Insert("grace", stream.At(0), stream.Limit(-5), stream.UpdateOnly())
-	ops := s.Consume().Stream()
+	ops := s.Consume(newCounter()).Stream()
 	if want := tree.NewInsert("names-grace", 0, -5, true); ops.Inserts[0] != want {
 		t.Errorf("the latest insert is %+v, want %+v", ops.Inserts[0], want)
 	}
@@ -495,7 +550,7 @@ func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 	defer slog.SetDefault(before)
 	s := names()
 	s.Insert("ada", stream.At(-5))
-	if at := s.Consume().Stream().Inserts[0].At; at != -5 {
+	if at := s.Consume(newCounter()).Stream().Inserts[0].At; at != -5 {
 		t.Errorf("the insert's position is %d, want -5", at)
 	}
 	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "at=-5") {
@@ -511,8 +566,8 @@ func TestConsumeClearsTheOperations(t *testing.T) {
 	s := names()
 	s.Reset([]string{"ada"})
 	s.DeleteKey("grace")
-	s.Consume()
-	if ops := s.Consume().Stream(); !ops.Empty() {
+	s.Consume(newCounter())
+	if ops := s.Consume(newCounter()).Stream(); !ops.Empty() {
 		t.Fatalf("the second batch is %+v, want nothing", ops)
 	}
 }

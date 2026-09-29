@@ -15,6 +15,7 @@ import (
 // Stream is a collection on the client, with the server's pending operations.
 type Stream[T any] struct {
 	name    string
+	ref     string
 	key     func(T) any
 	inserts []entry[T]
 	deletes []string
@@ -97,23 +98,29 @@ func (s *Stream[T]) Reset(items []T, opts ...Option) {
 // Items yields a row per pending id, the DOM id first, and consumes nothing.
 func (s *Stream[T]) Items() iter.Seq2[string, T] { return rows(s.inserts) }
 
+// Refs counts the refs of a page's streams.
+type Refs interface{ NextStreamRef() string }
+
 // Consume moves the pending operations into a batch, for one render.
-func (s *Stream[T]) Consume() *Batch[T] {
-	b := newBatch(s.name, s.inserts, s.deletes, s.reset)
+func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
+	if s.ref == "" && refs != nil {
+		s.ref = refs.NextStreamRef()
+	}
+	b := newBatch(s.ref, s.inserts, s.deletes, s.reset)
 	s.inserts, s.deletes, s.reset = nil, nil, false
 	return b
 }
 
 // Batch is one render's operations, as the tree render reads them.
 type Batch[T any] struct {
-	name    string
+	ref     string
 	entries []entry[T]
 	deletes []string
 	reset   bool
 }
 
-func newBatch[T any](name string, entries []entry[T], deletes []string, reset bool) *Batch[T] {
-	return &Batch[T]{name: name, entries: entries, deletes: deletes, reset: reset}
+func newBatch[T any](ref string, entries []entry[T], deletes []string, reset bool) *Batch[T] {
+	return &Batch[T]{ref: ref, entries: entries, deletes: deletes, reset: reset}
 }
 
 // Items yields a row per id of the batch, the DOM id first.
@@ -127,7 +134,7 @@ func (b *Batch[T]) Stream() *tree.Stream {
 	}
 	deletes := slices.Clone(b.deletes)
 	slices.Reverse(deletes)
-	return tree.NewStream(b.name, inserts, deletes, b.reset)
+	return tree.NewStream(b.ref, inserts, deletes, b.reset)
 }
 
 // rows yields each DOM id's latest entry, in the order of those entries.

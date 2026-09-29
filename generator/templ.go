@@ -450,7 +450,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, mp.lv, statics, slots, codes))
 	return nil
 }
 

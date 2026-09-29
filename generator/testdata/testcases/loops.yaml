@@ -143,7 +143,7 @@
     	</tbody>
     }
   want: |-
-    batch_qd4 := t.Users.Consume()
+    batch_qd4 := t.Users.Consume(lv)
 - name: |-
     a stream's list carries the batch's operations
   state: |-

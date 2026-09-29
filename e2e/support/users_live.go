@@ -20,7 +20,7 @@ func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
 	t_qd1.Set(2, tree.Text(/*line e2e/support/users.templ:17:24*/live.For(lv, u.Script)/*line e2e/support/users_live.go:20:126*/))
 	t_qd1.Set(3, tree.Text(/*line e2e/support/users.templ:17:62*/live.On(lv, u.Run)/*line e2e/support/users_live.go:21:122*/))
 	t_qd1.Set(4, tree.Text(/*line e2e/support/users.templ:21:19*/strconv.Itoa(u.Count)/*line e2e/support/users_live.go:22:125*/))
-	batch_qd4 := u.Users.Consume()
+	batch_qd4 := u.Users.Consume(lv)
 	rows_qd3 := tree.NewList([]string{"", ""})
 	rows_qd3.Stream = batch_qd4.Stream()
 	for/*line e2e/support/users.templ:24:9*/id, user := range batch_qd4.Items()/*line e2e/support/users_live.go:26:118*/{

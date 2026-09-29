@@ -4,6 +4,7 @@ package interpreter_test
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/bilus/live-templ/internal/testcases"
@@ -67,4 +68,17 @@ func TestWithIDRejectsASeparator(t *testing.T) {
 		}
 	}()
 	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
+}
+
+// TestNextStreamRefCountsPerPage counts a page's refs across its nested components.
+func TestNextStreamRefCountsPerPage(t *testing.T) {
+	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	refs := []string{page.NextStreamRef(), page.WithID("Left").NextStreamRef(), page.NextStreamRef()}
+	if want := []string{"0", "1", "2"}; !slices.Equal(refs, want) {
+		t.Errorf("the page's refs are %v, want %v", refs, want)
+	}
+	other := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	if got := other.NextStreamRef(); got != "0" {
+		t.Errorf("another page's first ref is %q, want 0", got)
+	}
 }

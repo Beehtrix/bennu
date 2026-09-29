@@ -17,13 +17,14 @@ type loopSlot struct {
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
 	key     string   // the variable holding the row's key
 	stream  string   // the stream the loop consumes, or nothing for a keyed loop
+	lv      string   // the template's Ctx parameter
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, key, stream string, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key, stream, lv string, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, lv: lv, statics: statics, slots: slots, codes: codes}
 }
 
 // header returns the marked header of a stream loop over the batch's items.

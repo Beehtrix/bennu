@@ -256,3 +256,4 @@
 - Stream DOM ids are the name and the key as written.
 - Fixed a livegen crash on marker text in an attribute value.
 - A stream reset takes the options of an insert.
+- A page counts the refs of its streams, like Phoenix per socket.

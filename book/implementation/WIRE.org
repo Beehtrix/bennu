@@ -707,11 +707,10 @@ row that stays keeps its DOM node.
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix writes this array from its LiveStream, with
 =false= for an insert without the update-only flag. livetempl writes =null=
-there, and the client reads both as no flag. Phoenix numbers the refs with a
-counter per socket. livetempl's ref is the stream's name, unique on the page
-and the same in every render. The client needs no more of a ref: it marks
-the rows with =data-phx-stream=, and a reset removes the rows with that
-mark.
+there, and the client reads both as no flag. Both take the ref from a
+counter, Phoenix per socket and livetempl per page. The client marks the
+rows with the ref, as =data-phx-stream=, and a reset removes the rows with
+that mark.
 #+end_aside
 
 #+name: wire-stream

@@ -5,6 +5,7 @@ package interpreter
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/bilus/live-templ/component"
@@ -29,6 +30,9 @@ type Ctx struct {
 
 	// id is the component id, built by WithID.
 	id component.ID
+
+	// refs counts the refs of the page's streams.
+	refs *int
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -59,6 +63,7 @@ func NewCtx(
 		session:    session,
 		connected:  connected,
 		id:         component.NoID(),
+		refs:       new(int),
 	}
 }
 
@@ -99,4 +104,13 @@ func (c Ctx) ID() component.ID { return c.id }
 func (c Ctx) WithContext(ctx context.Context) Ctx {
 	c.Context = ctx
 	return c
+}
+
+// NextStreamRef returns the next ref of the page's streams, counted from zero.
+func (c Ctx) NextStreamRef() string {
+	if c.refs == nil {
+		return ""
+	}
+	*c.refs++
+	return strconv.Itoa(*c.refs - 1)
 }

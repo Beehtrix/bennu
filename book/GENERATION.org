@@ -6653,13 +6653,14 @@ type loopSlot struct {
 	rangeOf string   // the ranged expression, or nothing for a three-clause loop
 	key     string   // the variable holding the row's key
 	stream  string   // the stream the loop consumes, or nothing for a keyed loop
+	lv      string   // the template's Ctx parameter
 	statics []string
 	slots   []slot
 	codes   []codeBlock
 }
 
-func newLoopSlot(header excerpt, f gosrc.For, key, stream string, statics []string, slots []slot, codes []codeBlock) loopSlot {
-	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, statics: statics, slots: slots, codes: codes}
+func newLoopSlot(header excerpt, f gosrc.For, key, stream, lv string, statics []string, slots []slot, codes []codeBlock) loopSlot {
+	return loopSlot{excerpt: header, vars: f.Vars, rangeOf: f.Range, key: key, stream: stream, lv: lv, statics: statics, slots: slots, codes: codes}
 }
 
 // header returns the marked header of a stream loop over the batch's items.
@@ -6739,7 +6740,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	}
 	statics, slots, sources, codes := row.done()
 	mp.sources = append(mp.sources, sources...)
-	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, statics, slots, codes))
+	mp.openSlot(newLoopSlot(newExcerpt(header, n.Expression.Range.From), f, key, stream, mp.lv, statics, slots, codes))
 	return nil
 }
 
@@ -6898,7 +6899,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	if s.stream != "" {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
-		//`~batch := ~{s.stream}.Consume()
+		//`~batch := ~{s.stream}.Consume(~{s.lv})
 		//`~rows := tree.NewList([]string{~@"s.statics})
 		//`~{rows}.Stream = ~{batch}.Stream()
 	} else {
@@ -7153,7 +7154,7 @@ nested loop, a guard and a stale row.
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
 | a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~for _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !component.MatchKey(keys[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
-| a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume()~ |
+| a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
 | a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
@@ -8152,14 +8153,15 @@ reads the marker through =transform.StreamExpr= and keeps the stream for the
 next loop, and =consumeFor= records it in the loop's slot and scope.
 The loop slot then writes the tree render's side of the contract in
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: it consumes
-the stream into a batch, ranges over the batch's items instead of the
+the stream into a batch, with the template's =Ctx= for the stream's ref,
+ranges over the batch's items instead of the
 stream's, and gives the list the batch's operations. The dead render keeps
 ranging over =Items()=, which consumes nothing, so the two renders of one
 state list the same rows when the dead render goes first.
 
 #+caption: The loop of the users page, as livegen writes it into e2e/support/users_live.go
 #+begin_src go :tangle no
-	batch_qd3 := u.Users.Consume()
+	batch_qd3 := u.Users.Consume(lv)
 	rows_qd2 := tree.NewList([]string{"<tr id=\"", "\"><td class=\"name\">", "</td><td class=\"status\">", "</td><td><button class=\"toggle\" phx-click=\"", "\" phx-value-id=\"", "\">toggle</button></td></tr>"})
 	rows_qd2.Stream = batch_qd3.Stream()
 	for id, user := range batch_qd3.Items() {
@@ -8738,6 +8740,117 @@ test('users: an update-only insert before a reset hides a missing row', async ({
   await run(page, 'd1');
   await run(page, 'u1 r');
   expect(await names(page)).toEqual(['grace', 'linus']);
+});
+#+end_src
+
+*** Two streams on a page
+
+=/twins/{name}= renders two streams under one name, the path's: =ul#first=
+with the letters =a= and =b=, and =ul#second= with =c= and =d=.
+=#reset-first= resets the first stream to its letters. The client removes
+the rows of a reset by the stream's ref, so the two streams need two refs,
+and the ref has to fit into the client's CSS selector, whatever the name.
+
+#+caption: e2e/support/twins.go
+#+begin_src go :tangle e2e/support/twins.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/live-templ/tree"
+)
+
+// twins is the page state of /twins, two streams under one name.
+type twins struct {
+	First  *stream.Stream[string]
+	Second *stream.Stream[string]
+}
+
+func mountTwins(lv live.Ctx) (*twins, error) {
+	return newTwins(lv.PathValue("name")), nil
+}
+
+// newTwins returns two streams under the name, with two letters each.
+func newTwins(name string) *twins {
+	t := &twins{First: stream.New(name, letter), Second: stream.New(name, letter)}
+	t.First.Reset([]string{"a", "b"})
+	t.Second.Reset([]string{"c", "d"})
+	return t
+}
+
+// letter returns a letter as its own key.
+func letter(l string) any { return l }
+
+// ResetFirst resets the first stream to its letters.
+func (t *twins) ResetFirst(lv live.Ctx) {
+	t.First.Reset([]string{"a", "b"})
+}
+
+func twinsComponent(lv live.Ctx, t *twins) live.Component {
+	return component.Must(component.New(
+		twinsPage(lv, t).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return twinsPageTree(lv, t)
+		},
+	))
+}
+#+end_src
+
+#+caption: e2e/support/twins.templ
+#+begin_src go :tangle e2e/support/twins.templ
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ twinsPage(lv live.Ctx, t *twins) {
+	<main id="twins-page">
+		<ul id="first" phx-update="stream">
+			for id, l := range t.First.Items() {
+				<li id={ id }>{ l }</li>
+			}
+		</ul>
+		<ul id="second" phx-update="stream">
+			for id, l := range t.Second.Items() {
+				<li id={ id }>{ l }</li>
+			}
+		</ul>
+		<button id="reset-first" phx-click={ t.ResetFirst }>reset first</button>
+	</main>
+}
+#+end_src
+
+#+name: twins-spec
+#+begin_src js :tangle e2e/tests/twins.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// letters reads a list's letters in page order.
+const letters = (page, list) => page.locator(`#${list} li`).allTextContents();
+
+// resetFirst opens the page under the name and resets its first stream.
+const resetFirst = async (page, name) => {
+  await page.goto('/twins/' + encodeURIComponent(name));
+  await syncLV(page);
+  await page.click('#reset-first');
+  await syncLV(page);
+};
+
+// A reset removes the rows of its own stream alone.
+test('twins: a reset of one stream keeps the rows of the other', async ({ page }) => {
+  await resetFirst(page, 'items');
+  expect(await letters(page, 'first')).toEqual(['a', 'b']);
+  expect(await letters(page, 'second')).toEqual(['c', 'd']);
+});
+
+// A quote in the stream's name stays out of the client's selector.
+test('twins: a reset works under a name with a quote', async ({ page }) => {
+  await resetFirst(page, 'it"ems');
+  expect(await letters(page, 'first')).toEqual(['a', 'b']);
+  expect(await letters(page, 'second')).toEqual(['c', 'd']);
 });
 #+end_src
 

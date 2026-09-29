@@ -238,6 +238,10 @@ package tree
 
 <<TestBatchStreamListsTheLatestFirst>>
 
+<<TestConsumeTakesARefOnce>>
+
+<<TestStreamsOfOneNameTakeTwoRefs>>
+
 <<TestBatchStreamKeepsEveryInsertOfAnID>>
 
 <<TestDOMIDs>>
@@ -437,6 +441,8 @@ package tree
 <<TestWithIDRejectsAnEmptyID>>
 
 <<TestWithIDRejectsASeparator>>
+
+<<TestNextStreamRefCountsPerPage>>
 #+end_src
 
 #+begin_src go :tangle live/join_test.go :noweb yes :exports none
