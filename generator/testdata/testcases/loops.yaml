@@ -145,6 +145,21 @@
   want: |-
     batch_qd4 := t.Users.Consume(lv)
 - name: |-
+    a plain call in a stream row
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ badge(name string) { <b>{ name }</b> }
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>@badge(u.Name)</tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    live.Markup(lv, badge(u.Name))
+- name: |-
     a stream's list carries the batch's operations
   state: |-
     type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }

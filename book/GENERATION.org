@@ -3759,8 +3759,8 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if !ok {
 		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
 	}
-	if mp.loops[len(mp.loops)-1].stream != "" {
-		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
+	if slices.ContainsFunc(mp.loops, func(l loopScope) bool { return l.stream != "" }) {
+		return fmt.Errorf("%s: @%s: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key", lineCol(n.Expression.Range.From), call.Fun)
 	}
 	if lvArg == mp.lv {
 		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
@@ -7155,6 +7155,7 @@ nested loop, a guard and a stale row.
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
 | a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~for _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !component.MatchKey(keys[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
+| a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |
 | a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 
@@ -7170,7 +7171,8 @@ nested loop, a guard and a stale row.
 | a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | the key uses k |
 | a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | does not start at the state parameter |
 | a break in a stream row                 | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t{{ if u.Name == "" { break } }}\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | renders every pending insert |
-| a component call in a stream row        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ child(lv live.Ctx, c *User) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@child(lv, &u)</tr>\n\t\t}\n\t</tbody>\n}~ | in a stream row is not supported yet |
+| a component call in a stream row        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ child(lv live.Ctx, c *User) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@child(lv, &u)</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component, since the server keeps no state for a row |
+| a component call in a loop nested in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string; Tags []*Tag }; type Tag struct{ ID int }~ | ~templ child(lv live.Ctx, c *Tag) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>\n\t\t\t\tfor _, tag := range u.Tags {\n\t\t\t\t\t<td key={ tag.ID }>@child(lv, tag)</td>\n\t\t\t\t}\n\t\t\t</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component |
 | a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c from a Go code block |
 | a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
@@ -8168,10 +8170,13 @@ state list the same rows when the dead render goes first.
 #+end_src
 
 A stream row renders every pending insert, since the client gets an insert
-for each, so a =break= or =continue= in the row is rejected, and so is a live
-component call in it for now: the dispatch walk finds a row by replaying its
-loop over the state, and a stream has no rows in the state to replay. Stage 4
-of the streams plan decides what such a call becomes.
+for each, so a =break= or =continue= in the row is rejected. A live
+component call in the row is rejected too, also inside a keyed loop of the
+row: the dispatch walk finds a row by
+replaying its loop over the state, and a stream has no rows in the state.
+=consumeRowCall= reports the call's position and callee, and the way out: a
+handler of the template's state with the row's key, as in
+[[file:TEMPL.org::#stream-row-component][A stream row holds no live component]].
 
 *** The fixture page
 

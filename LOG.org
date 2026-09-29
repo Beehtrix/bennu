@@ -257,3 +257,4 @@
 - Fixed a livegen crash on marker text in an attribute value.
 - A stream reset takes the options of an insert.
 - A page counts the refs of its streams, like Phoenix per socket.
+- Decided to reject components in stream rows.

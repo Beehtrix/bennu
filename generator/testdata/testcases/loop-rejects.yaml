@@ -109,7 +109,26 @@
     	</tbody>
     }
   rejects: |-
-    in a stream row is not supported yet
+    a stream row cannot hold a live component, since the server keeps no state for a row
+- name: |-
+    a component call in a loop nested in a stream row
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string; Tags []*Tag }; type Tag struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *Tag) { <b>x</b> }
+    templ p(lv live.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>
+    				for _, tag := range u.Tags {
+    					<td key={ tag.ID }>@child(lv, tag)</td>
+    				}
+    			</tr>
+    		}
+    	</tbody>
+    }
+  rejects: |-
+    a stream row cannot hold a live component
 - name: |-
     a state argument from a code block
   state: |-

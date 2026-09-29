@@ -90,8 +90,8 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if !ok {
 		return fmt.Errorf("@%s: want %s and the state as arguments", expr, mp.lv)
 	}
-	if mp.loops[len(mp.loops)-1].stream != "" {
-		return fmt.Errorf("@%s: a component call in a stream row is not supported yet", expr)
+	if slices.ContainsFunc(mp.loops, func(l loopScope) bool { return l.stream != "" }) {
+		return fmt.Errorf("%s: @%s: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key", lineCol(n.Expression.Range.From), call.Fun)
 	}
 	if lvArg == mp.lv {
 		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)

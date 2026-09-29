@@ -105,8 +105,34 @@ rows: an =id= on that element, the DOM id as the loop's first variable,
 =for id, u := range t.Users.Items()=, and that variable as the row's =id=,
 =<tr id={ id }>=, on the row's one element. A stream's row has no =key=: its
 DOM id is its identity, for the client and for the server alike. The row
-renders every pending insert, so a =break= or =continue= in it is rejected,
-and so is a live component call in it, for now.
+renders every pending insert, so a =break= or =continue= in it is rejected.
+
+** A stream row holds no live component
+:PROPERTIES:
+:CUSTOM_ID: stream-row-component
+:END:
+
+A row of a keyed loop may call a live component, =@counter(lv, &it.Counter)=,
+since the component's state is part of the element, and the element stays in
+the state. The server keeps no row of a stream, so a component in a stream
+row would have no state at the time of its event. livetempl rejects such a
+call, also inside a keyed loop of the row.
+
+Bind the row's events to a handler of the template's state and pass the
+row's key, =phx-click={ u.Toggle(user.ID) }=. The handler loads the item by
+the key, changes it, saves it and inserts it into the stream again, so the
+client updates the row. The key comes from the client, so the handler checks
+it like any other input. A plain templ component, =@badge(user.Name)=, has no
+state, so a stream row may call it.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix takes a LiveComponent as a stream's row, and
+its tests cover a reset of such a stream. livetempl keeps a component's
+state inside the state of its caller, so it rejects a live component in a
+stream row. The handler recommended here follows the examples of Phoenix's
+stream documentation, which load the record again by its id,
+=get_song!(id)=.
+#+end_aside
 
 ** The address of a loop variable
 
