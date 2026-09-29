@@ -15,11 +15,11 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
 	return state, nil
 }
 
-func (p *brokenPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

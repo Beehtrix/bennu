@@ -28,8 +28,8 @@ type devtools struct {
 // mount starts devtools without warnings, with the panel closed.
 func mount(live.Ctx) (*devtools, error) { return &devtools{}, nil }
 
-// HandleInfo keeps the warnings that a view sends.
-func (d *devtools) HandleInfo(lv live.Ctx, e live.ServerEvent) {
+// HandleServerEvent keeps the warnings that a view sends.
+func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	if w, ok := e.Payload.(interpreter.Warnings); ok {
 		d.Warnings = append(d.Warnings, w.List...)
 	}

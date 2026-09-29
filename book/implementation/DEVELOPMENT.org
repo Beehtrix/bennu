@@ -215,11 +215,12 @@ func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 ** Crash reports
 
 A =Crash= effect carries a =CrashReport=. The report has fields for the phase
-(join or event), the event's name and values, the error's text, the stack
+(join, client event or server event), the event's name and values, the error's text, the stack
 frames of a panic and the state. Today, =crash= returns an empty report.
 
 {{{missing(The =crash= function records the phase as join for a crash during
-a join and event otherwise. It records the event's name and values\, the
+a join\, client event for one during a client event and server event for one
+during a server event. It records the event's name and values\, the
 error's text and the state printed with =%+v= and cut at 8 KB. A panic adds
 stack frames; a returned error has none.)}}}
 
@@ -241,7 +242,7 @@ package interpreter
 #+begin_src go :tangle no
 // CrashReport describes a page process's crash for devtools.
 type CrashReport struct {
-	Phase   string // join or event
+	Phase   string // join, client event or server event
 	Event   string
 	Values  map[string]string
 	Message string
@@ -261,7 +262,7 @@ type StackFrame struct {
 ** The devtools page
 
 =devtools= holds the warnings sent by the page's views and whether the panel
-is open. =mount= returns this state. =HandleInfo= appends the warnings from
+is open. =mount= returns this state. =HandleServerEvent= appends the warnings from
 a server event with a =Warnings= payload. =Toggle= opens or closes the panel.
 =Enable= switches devtools on by returning the app option with this view
 and mount.
@@ -313,8 +314,8 @@ type devtools struct {
 // mount starts devtools without warnings, with the panel closed.
 func mount(live.Ctx) (*devtools, error) { return &devtools{}, nil }
 
-// HandleInfo keeps the warnings that a view sends.
-func (d *devtools) HandleInfo(lv live.Ctx, e live.ServerEvent) {
+// HandleServerEvent keeps the warnings that a view sends.
+func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	if w, ok := e.Payload.(interpreter.Warnings); ok {
 		d.Warnings = append(d.Warnings, w.List...)
 	}
@@ -705,11 +706,11 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

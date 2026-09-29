@@ -23,11 +23,11 @@ func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
-func (p *lifetimePage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *lifetimePage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

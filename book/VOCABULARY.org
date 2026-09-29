@@ -157,7 +157,7 @@ definition links to its own entry.
   which has no warning list.
 - <<term-crash-report>> crash report :: the =CrashReport= in a crash
   [[term-effect][effect]], empty today. {{{missing(It records the phase as
-  join or event\, the event's name and values\, the error's text\, the stack
+  join\, client event or server event\, the event's name and values\, the error's text\, the stack
   frames of a panic and the state printed with =%+v= and cut at 8 KB. A
   returned error has no stack frames. An app frame belongs to the main
   module\, and any other frame is a library frame.)}}}

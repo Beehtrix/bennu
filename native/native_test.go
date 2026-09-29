@@ -28,8 +28,8 @@ type page struct {
 	panics  bool
 	err     error
 	tree    *tree.Tree
-	wait    bool          // HandleEvent blocks until the Ctx ends
-	entered chan struct{} // HandleEvent sends on it when it starts
+	wait    bool          // HandleClientEvent blocks until the Ctx ends
+	entered chan struct{} // HandleClientEvent sends on it when it starts
 }
 
 func (p *page) Mount(lv interpreter.Ctx) (any, error) {
@@ -59,7 +59,7 @@ func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ component.Event) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -72,7 +72,7 @@ func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ component.Event) (an
 	return state, nil
 }
 
-func (p *page) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

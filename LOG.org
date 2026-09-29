@@ -268,3 +268,6 @@
 - Devtools is a live page, rendered beside every page in development mode.
 - Removed the development channel and the overlay script.
 - Page -> View.
+- Devtools shows warnings: a badge with the count, and a panel on a click.
+- Views handle server events, and their changes go out as diff pushes.
+- lv.Warn logs through slog and records the attributes and the caller.

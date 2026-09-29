@@ -540,9 +540,7 @@ package tree
 
 <<interp-close>>
 
-<<interp-event>>
-
-<<interp-info>>
+<<interp-handle>>
 #+end_src
 
 #+begin_src go :tangle interpreter/join_test.go :noweb yes :exports none

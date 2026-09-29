@@ -4,7 +4,7 @@ package interpreter
 
 // CrashReport describes a page process's crash for devtools.
 type CrashReport struct {
-	Phase   string // join or event
+	Phase   string // join, client event or server event
 	Event   string
 	Values  map[string]string
 	Message string

@@ -23,11 +23,11 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

@@ -2,7 +2,7 @@
 
 The component and dispatch operations now cover the interpreter's view
 contract. A =view= keeps the caller's mount and component functions,
-then implements =Mount=, =Render= and =HandleEvent= with those operations.
+then implements =Mount=, =Render= and =HandleClientEvent= with those operations.
 The engine can register this adapter without knowing the caller's state type.
 
 =App= groups that engine with a token signer. Its handlers will use the same
@@ -52,7 +52,7 @@ it. The server verifies the token and uses its view name to look up the view.
 [[#page-processes][Running page processes]] defines the engine and its registry.
 
 =view= also satisfies =interpreter.View=, the interface the page state
-chapter defines: =Mount=, =Render= and =HandleEvent=, which the view's
+chapter defines: =Mount=, =Render= and =HandleClientEvent=, which the view's
 process calls after the join. The dead render uses the mount and the HTML renderer.
 
 
@@ -103,18 +103,18 @@ state, which the interpreter then passes to =Render= for the next render.
 #+name: live-page-handle-event
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// HandleEvent runs the handler the event names over the state and
+// HandleClientEvent runs the handler the event names over the state and
 // returns the state for the next render.
-func (v *view) HandleEvent(lv Ctx, state any, e Event) (any, error) {
+func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }
 #+end_src
 
 =live= names the interpreter's server event =ServerEvent=. A view's state
-handles these events when it implements =InfoHandler=. Its
-=HandleInfo(lv, e)= method may change the state, as Phoenix's =handle_info=
-does. The adapter's =HandleInfo= calls this method and returns the state for
-the next render. A state without =InfoHandler= ignores the event.
+handles these events when it implements =ServerEventHandler=. Its
+=HandleServerEvent(lv, e)= method may change the state, as Phoenix's =handle_info=
+does. The adapter's =HandleServerEvent= calls this method and returns the state for
+the next render. A state without =ServerEventHandler= ignores the event.
 
 #+name: live-view-handle-info
 #+caption: live/socket.go
@@ -122,17 +122,17 @@ the next render. A state without =InfoHandler= ignores the event.
 // ServerEvent is a message from another view's process of the connection.
 type ServerEvent = interpreter.ServerEvent
 
-// InfoHandler is a view's state that handles server events, as Phoenix's
+// ServerEventHandler is a view's state that handles server events, as Phoenix's
 // handle_info does.
-type InfoHandler interface {
-	HandleInfo(lv Ctx, e ServerEvent)
+type ServerEventHandler interface {
+	HandleServerEvent(lv Ctx, e ServerEvent)
 }
 
-// HandleInfo runs the state's HandleInfo on a server event and returns the
+// HandleServerEvent runs the state's HandleServerEvent on a server event and returns the
 // state for the next render. A state without one ignores the event.
-func (v *view) HandleInfo(lv Ctx, state any, e ServerEvent) (any, error) {
-	if h, ok := state.(InfoHandler); ok {
-		h.HandleInfo(lv, e)
+func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) {
+	if h, ok := state.(ServerEventHandler); ok {
+		h.HandleServerEvent(lv, e)
 	}
 	return state, nil
 }

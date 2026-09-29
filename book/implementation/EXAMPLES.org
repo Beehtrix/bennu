@@ -460,7 +460,7 @@ the count's slot.
 
 #+caption: The counter's event uses the shared interpreter operation.
 #+begin_src go :tangle no :noweb yes inline
-<<event-handle-and-render>>
+<<handle-and-render>>
 #+end_src
 
 The interpreter processes messages in the order they arrive, one at a time, in

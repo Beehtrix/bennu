@@ -17,13 +17,13 @@ import (
 
 // View is a view's definition, stateless and shared by every process of
 // the view. Mount builds a fresh state over the process's Ctx; Render
-// renders a state's tree; HandleEvent and HandleInfo return the state for
+// renders a state's tree; HandleClientEvent and HandleServerEvent return the state for
 // the next render, after a client event and after a server event.
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
-	HandleInfo(lv Ctx, state any, e ServerEvent) (any, error)
+	HandleClientEvent(lv Ctx, state any, e component.Event) (any, error)
+	HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error)
 }
 
 // Interpreter evaluates a live page process's messages. Handle runs serially,
@@ -67,9 +67,13 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 	case Join:
 		return s.withWarnings(s.join(m)), s.dead()
 	case ClientEvent:
-		return s.withWarnings(s.event(m)), s.dead()
+		return s.withWarnings(s.handle("client event", m, func(state any) (any, error) {
+			return s.view.HandleClientEvent(s.lv, state, m.Event)
+		})), s.dead()
 	case ServerEvent:
-		return s.withWarnings(s.info(m)), s.dead()
+		return s.withWarnings(s.handle("server event", m, func(state any) (any, error) {
+			return s.view.HandleServerEvent(s.lv, state, m)
+		})), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
@@ -148,11 +152,14 @@ func (s *Interpreter) Close() { s.cancel() }
 // dead reports whether the process has ended, by a crash or by Close.
 func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 
-// event runs the handler the event names and replies with the changed slots.
-func (s *Interpreter) event(m ClientEvent) []Effect {
+// handle runs one of the view's handlers over the state, HandleClientEvent for a
+// client event or HandleServerEvent for a server event, and replies with the
+// changed slots. An error or a panic crashes the process during the named
+// phase.
+func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any, error)) []Effect {
 	var effects []Effect
 	err := guard(func() error {
-		state, err := s.view.HandleEvent(s.lv, s.state, m.Event)
+		state, err := handler(s.state)
 		if err != nil {
 			return err
 		}
@@ -167,32 +174,7 @@ func (s *Interpreter) event(m ClientEvent) []Effect {
 		return nil
 	})
 	if err != nil {
-		return s.crash("event", m, err)
-	}
-	return effects
-}
-
-// info runs the view's handler of a server event and replies with the
-// changed slots.
-func (s *Interpreter) info(m ServerEvent) []Effect {
-	var effects []Effect
-	err := guard(func() error {
-		state, err := s.view.HandleInfo(s.lv, s.state, m)
-		if err != nil {
-			return err
-		}
-		s.state = state
-		next, err := s.view.Render(s.lv, state)
-		if err != nil {
-			return err
-		}
-		change, _ := tree.Compare(s.tree, next)
-		s.tree = next
-		effects = append(effects, NewMorph(change))
-		return nil
-	})
-	if err != nil {
-		return s.crash("info", m, err)
+		return s.crash(during, m, err)
 	}
 	return effects
 }

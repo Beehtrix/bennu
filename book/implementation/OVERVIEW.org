@@ -134,10 +134,10 @@ state-to-update sequence:
 
 #+caption: The event handler, the new render and the comparison.
 #+begin_src go :tangle no :noweb yes inline
-<<event-handle-and-render>>
+<<handle-and-render>>
 #+end_src
 
-The page's =HandleEvent= dispatches to =Inc=. =Render= renders the updated
+The page's =HandleClientEvent= dispatches to =Inc=. =Render= renders the updated
 state, and =tree.Compare= compares that tree with the preceding render.
 =NewMorph= describes the change for the connection to encode in its reply.
 The process handles events in sequence, so each comparison starts from the
