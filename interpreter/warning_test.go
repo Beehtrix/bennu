@@ -27,9 +27,12 @@ func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) 
 	return state, nil
 }
 
+func (warningPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 // TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
 func TestWarnReachesTheEffects(t *testing.T) {
-	t.Skip("HOLE(4): log through slog, and record the attributes, the component and the caller")
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))

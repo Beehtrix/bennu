@@ -32,10 +32,10 @@ builds the id from the name and the key.
 =Insert= records the insert of an item's row, and its options place the
 row. =At= gives the row's index, =0= for the top and =-1= for the end,
 which is the default. The client reads an index past the end as the end
-too. It adds no row for an index below =-1=, so =At= logs a warning for such
-an index. {{{missing(=Consume= warns through the page's =lv= once per insert
-at a position below =-1=\, so a developer sees it on the page in development
-mode. =At= no longer warns.)}}}
+too. It adds no row for an index below =-1=. =At= records the position
+without warning. =Consume= warns through the page's =lv= once per insert at
+a position below =-1=, so a developer sees the warning in devtools in
+development mode, and in the log.
 =Limit= keeps the first rows on the client, or the last for a
 negative count, and the client trims the others once the row is in place.
 =UpdateOnly= patches an existing row and never adds one. The client applies
@@ -96,7 +96,6 @@ package stream
 import (
 	"fmt"
 	"iter"
-	"log/slog"
 	"slices"
 
 	"github.com/bilus/live-templ/tree"
@@ -148,10 +147,6 @@ type Option func(*placement)
 
 // At puts the row at the index, or last for -1.
 func At(i int) Option {
-	// HOLE(4): stop warning here, since Consume warns
-	if i < -1 {
-		slog.Warn("stream: the client adds no row for a position below -1", "at", i)
-	}
 	return func(p *placement) { p.at = i }
 }
 
@@ -204,7 +199,11 @@ func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
 	if s.ref == "" && refs != nil {
 		s.ref = refs.NextStreamRef()
 	}
-	// HOLE(4): warn through refs for each insert at a position below -1
+	for _, e := range s.inserts {
+		if e.at < -1 && refs != nil {
+			refs.Warn("stream: the client adds no row for a position below -1", "at", e.at)
+		}
+	}
 	b := newBatch(s.ref, s.inserts, s.deletes, s.reset)
 	s.inserts, s.deletes, s.reset = nil, nil, false
 	return b
@@ -272,16 +271,14 @@ before a reset, and =TestResetOptionsReachEveryInsert= a reset's options on
 each of its inserts. =TestConsumeClearsTheOperations= checks that a second batch
 is empty. =TestInsertOptionsReachTheOperations= reads an insert's placement
 off the batch, with and without options, and
-=TestAtKeepsAPositionBelowTheEnd= finds the position =-5= in the batch and
-a warning in the log.
+=TestAtKeepsAPositionBelowTheEnd= finds the position =-5= in the batch. It
+does not check the log.
 
 #+name: source-stream-stream-test-go
 #+begin_src go :tangle no :exports none
 package stream_test
 
 import (
-	"bytes"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -557,19 +554,12 @@ func TestInsertOptionsReachTheOperations(t *testing.T) {
 
 #+name: TestAtKeepsAPositionBelowTheEnd
 #+begin_src go :tangle no :exports none
-// TestAtKeepsAPositionBelowTheEnd finds the position -5 in the batch, and a warning in the log.
+// TestAtKeepsAPositionBelowTheEnd finds the position -5 in the batch.
 func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
-	var log bytes.Buffer
-	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	defer slog.SetDefault(before)
 	s := names()
 	s.Insert("ada", stream.At(-5))
 	if at := s.Consume(newCounter()).Stream().Inserts[0].At; at != -5 {
 		t.Errorf("the insert's position is %d, want -5", at)
-	}
-	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "at=-5") {
-		t.Errorf("the log has %q, want a warning with the position -5", log.String())
 	}
 }
 #+end_src

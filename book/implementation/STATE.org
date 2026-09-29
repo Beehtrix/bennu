@@ -9,7 +9,8 @@ render, but leaves encoding and delivery to its caller.
 
 Four contracts make that possible: =Ctx= supplies information for callbacks;
 =Msg= describes an input; =Effect= describes a result; and =View= supplies
-mounting, rendering and event handling. With these contracts in place, the
+mounting, rendering, client event handling and server event handling. With
+these contracts in place, the
 interpreter can implement the view lifecycle without knowing the concrete
 view type or opening a connection.
 
@@ -728,8 +729,8 @@ A third message, =ServerEvent=, comes from another process of the same
 connection and carries the sender's topic and a payload. =Down= is such a
 payload: it tells a monitor that a process ended, with the crash report
 after a crash. See [[#development-mode][Development mode]] and
-[[#page-processes][Running page processes]]. The view interpreter handles no
-server event yet: it logs one as an unknown message and ignores it.
+[[#page-processes][Running page processes]]. The view interpreter passes a
+server event to the view's =HandleInfo= and renders again.
 
 The caller must authenticate =Join.View=, =URL= and =Session= before the
 call. =ClientURL= remains untrusted; the interpreter compares it with =URL=.
@@ -864,8 +865,9 @@ func (Cast) isEffect()   {}
 
 The interpreter keeps the view's behavior separate from its connection. It
 receives Go values and returns effects, without reading a socket or encoding
-a frame. The =View= interface supplies the three operations from the view's
-lifecycle: mount, render, and handle an event.
+a frame. The =View= interface supplies four operations from the view's
+lifecycle: mount, render, handle a client event, and handle a server event.
+=HandleInfo= handles the server event, like Phoenix's =handle_info=.
 
 The interpreter requires its caller to run =Handle= serially. That is an
 execution contract, not an internal queue. The next chapter will supply the
@@ -894,12 +896,13 @@ import (
 
 // View is a view's definition, stateless and shared by every process of
 // the view. Mount builds a fresh state over the process's Ctx; Render
-// renders a state's tree; HandleEvent returns the state for the next
-// render.
+// renders a state's tree; HandleEvent and HandleInfo return the state for
+// the next render, after a client event and after a server event.
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
 	HandleEvent(lv Ctx, state any, e component.Event) (any, error)
+	HandleInfo(lv Ctx, state any, e ServerEvent) (any, error)
 }
 #+end_src
 
@@ -960,6 +963,8 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 		return s.withWarnings(s.join(m)), s.dead()
 	case ClientEvent:
 		return s.withWarnings(s.event(m)), s.dead()
+	case ServerEvent:
+		return s.withWarnings(s.info(m)), s.dead()
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
@@ -1191,6 +1196,10 @@ func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ component.Eve
 	return state, errors.New("scripted failure")
 }
 
+func (p *lifetimePage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 // crashed reports whether effects is the one Crash a dead process replies with.
 func crashed(effects []interpreter.Effect) bool {
 	if len(effects) != 1 {
@@ -1277,6 +1286,40 @@ func (s *Interpreter) event(m ClientEvent) []Effect {
 }
 #+end_src
 
+=info= handles a server event as =event= handles a client event. It passes
+the event and the current state to the view's =HandleInfo=, keeps the
+returned state, and renders it. It compares the new tree with the one last
+sent and replies with a =Morph=. An error or a panic crashes the process.
+
+#+name: interp-info
+#+caption: interpreter/interpreter.go
+#+begin_src go :tangle no
+// info runs the view's handler of a server event and replies with the
+// changed slots.
+func (s *Interpreter) info(m ServerEvent) []Effect {
+	var effects []Effect
+	err := guard(func() error {
+		state, err := s.view.HandleInfo(s.lv, s.state, m)
+		if err != nil {
+			return err
+		}
+		s.state = state
+		next, err := s.view.Render(s.lv, state)
+		if err != nil {
+			return err
+		}
+		change, _ := tree.Compare(s.tree, next)
+		s.tree = next
+		effects = append(effects, NewMorph(change))
+		return nil
+	})
+	if err != nil {
+		return s.crash("info", m, err)
+	}
+	return effects
+}
+#+end_src
+
 A successful handler supplies the state for the next render. The saved tree
 is replaced only after the comparison, so the next event starts from this result.
 
@@ -1328,6 +1371,10 @@ type brokenPage struct{ renders int }
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
 func (p *brokenPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	return state, nil
+}
+
+func (p *brokenPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
 	return state, nil
 }
 

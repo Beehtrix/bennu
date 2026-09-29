@@ -117,8 +117,8 @@ func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) stri
 	return "lv:" + id
 }
 
-// TestDevelopmentModeSmoke checks that devtools renders before the page and
-// joins beside it.
+// TestDevelopmentModeSmoke checks that devtools renders before the page,
+// joins beside it, and shows the page's warning.
 func TestDevelopmentModeSmoke(t *testing.T) {
 	srv := devServer(t, true, devtool.Enable())
 	body := fetch(t, srv.URL+"/probe")
@@ -135,6 +135,9 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 	topic := joinProbe(t, srv, conn)
 	if f := next(t, conn, topic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) {
 		t.Fatalf("the page join answered %s %s", f.Event, f.Payload)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mounted") {
+		t.Fatalf("devtools got %s %s, want a diff with the mount's warning", f.Event, f.Payload)
 	}
 }
 

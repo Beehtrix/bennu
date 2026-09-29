@@ -6,7 +6,6 @@ package stream
 import (
 	"fmt"
 	"iter"
-	"log/slog"
 	"slices"
 
 	"github.com/bilus/live-templ/tree"
@@ -54,10 +53,6 @@ type Option func(*placement)
 
 // At puts the row at the index, or last for -1.
 func At(i int) Option {
-	// HOLE(4): stop warning here, since Consume warns
-	if i < -1 {
-		slog.Warn("stream: the client adds no row for a position below -1", "at", i)
-	}
 	return func(p *placement) { p.at = i }
 }
 
@@ -110,7 +105,11 @@ func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
 	if s.ref == "" && refs != nil {
 		s.ref = refs.NextStreamRef()
 	}
-	// HOLE(4): warn through refs for each insert at a position below -1
+	for _, e := range s.inserts {
+		if e.at < -1 && refs != nil {
+			refs.Warn("stream: the client adds no row for a position below -1", "at", e.at)
+		}
+	}
 	b := newBatch(s.ref, s.inserts, s.deletes, s.reset)
 	s.inserts, s.deletes, s.reset = nil, nil, false
 	return b

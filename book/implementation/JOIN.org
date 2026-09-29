@@ -138,8 +138,11 @@ On the way out, =framesOf= turns a reply into the client's frames, through one
 =translator= that visits every effect and collects the frames. A =Render=
 becomes the join's =phx_reply=, whose response carries the tree under
 "rendered" beside the LiveView version, which the client compares with its
-own. A =Morph= becomes an event's =phx_reply=,
-with the changed slots under "diff". A =Crash= becomes =phx_error= on the
+own. A =Morph= that answers a client event becomes the event's =phx_reply=,
+with the changed slots under "diff". A server event's =Morph= answers no
+request, so its reply has no ref. It becomes a =diff= push with the changed
+slots as its payload, as Phoenix pushes the render after =handle_info=.
+A =Crash= becomes =phx_error= on the
 topic with the join ref and a null ref, and the client rejoins when it reads
 one. A =Cast= adds no frame;
 [[#development-mode][Development mode]] describes it. {{{missing(A crash
@@ -192,6 +195,11 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 	diff, err := wire.Diff(m.Change)
 	if err != nil {
 		t.err = err
+		return
+	}
+	if t.request.Ref == "" {
+		// a server event's change answers no request: Phoenix pushes it as a diff
+		t.add(wire.Push(t.request.Topic, t.request.JoinRef, "diff", diff))
 		return
 	}
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))

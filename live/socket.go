@@ -205,3 +205,21 @@ func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, 
 func (v *view) HandleEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }
+
+// ServerEvent is a message from another view's process of the connection.
+type ServerEvent = interpreter.ServerEvent
+
+// InfoHandler is a view's state that handles server events, as Phoenix's
+// handle_info does.
+type InfoHandler interface {
+	HandleInfo(lv Ctx, e ServerEvent)
+}
+
+// HandleInfo runs the state's HandleInfo on a server event and returns the
+// state for the next render. A state without one ignores the event.
+func (v *view) HandleInfo(lv Ctx, state any, e ServerEvent) (any, error) {
+	if h, ok := state.(InfoHandler); ok {
+		h.HandleInfo(lv, e)
+	}
+	return state, nil
+}

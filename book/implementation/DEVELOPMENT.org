@@ -10,17 +10,15 @@ container. The stock client joins every live container in document order,
 so devtools joins first and its process runs before the page sends it
 anything.
 
-Devtools' container sits fixed in the page's bottom right corner. Today it
-shows an empty grey badge. {{{missing(The badge shows the warning count\,
-and a click opens the warnings panel.)}}} {{{missing(After a crash\,
+Devtools' container sits fixed in the page's bottom right corner. Its badge
+shows the warning count, and a click opens the warnings panel. {{{missing(After a crash\,
 devtools shows a panel with the error's text\, the stack\, the event's
 values\, the state and a Refresh link that reloads the page.)}}}
 
 Every view but devtools sends its warnings to devtools' topic as a =Cast=
 effect. The native engine delivers it to devtools as a server event.
-Today devtools' interpreter logs that event as an unknown message and
-ignores it. {{{missing(Devtools handles the server event and renders again.
-The client applies the change\, which Phoenix sends as a =diff= push.)}}}
+Devtools handles the server event with the page's warnings and renders
+again. The client applies the change, which arrives as a =diff= push.
 {{{missing(Every view but devtools has devtools' topic as its monitor\, so
 devtools gets a down message with the crash report when a view crashes.)}}}
 
@@ -78,14 +76,15 @@ A warning is text with attributes. =Warning= has fields for the text, the
 attributes as pairs of text keys and values, the component's id and the
 caller's file and line.
 
-=lv.Warn(msg, args...)= takes its arguments as slog key and value pairs.
-Today, it records only the text in a list held by =lv=. {{{missing(It logs
-the warning through slog at level Warn and records the attributes as text\,
-the component's id and the caller's file and line.)}}}
+=lv.Warn(msg, args...)= logs the warning through slog at level Warn, with
+its arguments as slog attributes. In a view's process, it also records the
+warning in a list held by =lv=. It reads the attributes through a slog
+record and stores them as text, together with the component's id and the
+caller's file and line.
 
 Only a view process's =lv= has this list; =NewCtx= gives none to the dead
-render. {{{missing(During the dead render\, a warning goes to the log
-alone.)}}} =lv= holds a pointer to the list, so copies made by =WithID=
+render. During the dead render, a warning goes to the log alone. =lv=
+holds a pointer to the list, so copies made by =WithID=
 for nested components record into the same list. A mutex guards the list
 because a handler may start goroutines that warn.
 
@@ -99,13 +98,18 @@ through =resetWarnings= and sends them to the destination topic.
 mutex, so the interpreter never touches the list itself. =withWarnings=
 adds one =Cast= effect after the message's own effects, with a =Warnings=
 payload holding the list. It does the same after a crash. Without a
-destination, it drops the list.
-{{{missing(By then\, =Warn= has logged each warning.)}}}
+destination, it drops the list, since =Warn= has logged each warning.
 
 #+begin_src go :tangle interpreter/warning.go :noweb yes :exports none
 package interpreter
 
-import "sync"
+import (
+	"fmt"
+	"log/slog"
+	"runtime"
+	"sync"
+	"time"
+)
 
 <<interp-warning>>
 #+end_src
@@ -119,6 +123,11 @@ type Warning struct {
 	Attrs     [][2]string // key and value, as text
 	Component string      // the id of lv
 	Source    string      // the caller's file and line
+}
+
+// newWarning returns a warning with its attributes, component and source.
+func newWarning(message string, attrs [][2]string, component, source string) Warning {
+	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
 // Warnings is the payload of a Cast: a page process's warnings from one message.
@@ -141,16 +150,33 @@ func newWarnings(connected bool) *warnings {
 	return &warnings{}
 }
 
-// Warn logs msg through slog and, in a page process, records it for the
-// message's effects.
+// Warn logs msg through slog with args as its attributes and, in a view's
+// process, records it with the attributes as text, the component and the
+// caller, for the message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
-	// HOLE(4): log through slog, and record the attributes, the component and the caller
+	slog.Warn(msg, args...)
 	if c.warnings == nil {
 		return
 	}
+	source := ""
+	if _, file, line, ok := runtime.Caller(1); ok {
+		source = fmt.Sprintf("%s:%d", file, line)
+	}
 	c.warnings.mu.Lock()
 	defer c.warnings.mu.Unlock()
-	c.warnings.list = append(c.warnings.list, Warning{Message: msg})
+	c.warnings.list = append(c.warnings.list, newWarning(msg, attrsOf(args), c.id.String(), source))
+}
+
+// attrsOf reads slog's key and value arguments into pairs of text.
+func attrsOf(args []any) [][2]string {
+	r := slog.NewRecord(time.Time{}, slog.LevelWarn, "", 0)
+	r.Add(args...)
+	var attrs [][2]string
+	r.Attrs(func(a slog.Attr) bool {
+		attrs = append(attrs, [2]string{a.Key, a.Value.String()})
+		return true
+	})
+	return attrs
 }
 
 // Option configures an Interpreter.
@@ -234,11 +260,23 @@ type StackFrame struct {
 
 ** The devtools page
 
-=devtools= is the view's state, empty today, and =mount= returns it.
+=devtools= holds the warnings sent by the page's views and whether the panel
+is open. =mount= returns this state. =HandleInfo= appends the warnings from
+a server event with a =Warnings= payload. =Toggle= opens or closes the panel.
+=Enable= switches devtools on by returning the app option with this view
+and mount.
+
 =devtoolsComponent= wraps the templ markup: a div with the id
 =live-templ-devtools= holds the badge, a button with the id
-=live-templ-devtools-badge=. The button is empty and grey today. =Enable=
-switches devtools on by returning the app option with this view and mount.
+=live-templ-devtools-badge=. The badge shows the warning count, or nothing
+without warnings. It is grey before any warning arrives and turns yellow
+once there is a warning.
+
+The panel has a white background and lists each warning's text and its
+attributes as =key=value=. Each warning has a row keyed by its position,
+since warnings are only appended. A =<style>= element in the markup holds
+the look. The badge and panel switch classes because live templates have
+no =if= yet.
 
 #+begin_src go :tangle devtool/devtool.go :noweb yes :exports none
 // Package devtool is development mode's page: devtools, which the dead
@@ -247,8 +285,11 @@ package devtool
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -262,11 +303,43 @@ import (
 // Enable turns on development mode: devtools goes beside every page.
 func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount) }
 
-// devtools is the state of the devtools page.
-type devtools struct{}
+// devtools is the state of the devtools view: the warnings that the
+// page's views sent, and whether their panel is open.
+type devtools struct {
+	Warnings []interpreter.Warning
+	Open     bool
+}
 
-// mount starts devtools without warnings.
+// mount starts devtools without warnings, with the panel closed.
 func mount(live.Ctx) (*devtools, error) { return &devtools{}, nil }
+
+// HandleInfo keeps the warnings that a view sends.
+func (d *devtools) HandleInfo(lv live.Ctx, e live.ServerEvent) {
+	if w, ok := e.Payload.(interpreter.Warnings); ok {
+		d.Warnings = append(d.Warnings, w.List...)
+	}
+}
+
+// Toggle opens the warnings panel, or closes it.
+func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
+
+// count returns the badge's text: the number of warnings, or nothing
+// without warnings.
+func (d *devtools) count() string {
+	if len(d.Warnings) == 0 {
+		return ""
+	}
+	return strconv.Itoa(len(d.Warnings))
+}
+
+// attrsText writes a warning's attributes as key=value pairs.
+func attrsText(attrs [][2]string) string {
+	pairs := make([]string, 0, len(attrs))
+	for _, a := range attrs {
+		pairs = append(pairs, a[0]+"="+a[1])
+	}
+	return strings.Join(pairs, " ")
+}
 
 // devtoolsComponent returns the devtools page's component.
 func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
@@ -285,7 +358,18 @@ import "github.com/bilus/live-templ/live"
 
 templ devtoolsPage(lv live.Ctx, d *devtools) {
 	<div id="live-templ-devtools">
-		<button id="live-templ-devtools-badge" type="button" style="min-width:24px;height:24px;border:0;border-radius:12px;background:#9ca3af"></button>
+		<style>
+			#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
+			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
+			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
+		</style>
+		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+			for i, w := range d.Warnings {
+				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
+			}
+		</div>
 	</div>
 }
 #+end_src
@@ -408,8 +492,9 @@ with its session token.
 =TestDevelopmentModeSmoke= checks that the dead render puts devtools'
 container before the page's, with =data-phx-main= on the page's alone. It
 also checks that devtools' join answers with its render and that the page's
-join answers. =TestNoDevtoolsWithoutDevelopmentMode= checks that a page
-renders alone without development mode.
+join answers. After the page's join, it checks that devtools gets a =diff=
+push with the mount's warning. =TestNoDevtoolsWithoutDevelopmentMode=
+checks that a page renders alone without development mode.
 
 =TestJoinCrashRepliesJoinCrashed= guards against endless rejoins after a
 failed connected mount. It is skipped until stage 5. {{{missing(A failed
@@ -534,8 +619,8 @@ func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) stri
 	return "lv:" + id
 }
 
-// TestDevelopmentModeSmoke checks that devtools renders before the page and
-// joins beside it.
+// TestDevelopmentModeSmoke checks that devtools renders before the page,
+// joins beside it, and shows the page's warning.
 func TestDevelopmentModeSmoke(t *testing.T) {
 	srv := devServer(t, true, devtool.Enable())
 	body := fetch(t, srv.URL+"/probe")
@@ -552,6 +637,9 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 	topic := joinProbe(t, srv, conn)
 	if f := next(t, conn, topic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) {
 		t.Fatalf("the page join answered %s %s", f.Event, f.Payload)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mounted") {
+		t.Fatalf("devtools got %s %s, want a diff with the mount's warning", f.Event, f.Payload)
 	}
 }
 
@@ -589,10 +677,9 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 
 =TestWarnReachesTheEffects= checks the interpreter's warning output before
 any transport. Losing the warning or sending it before the render fails the
-test. It is skipped until stage 4. {{{missing(A join with a destination
-returns the render and then a =Cast= to that destination. Its =Warnings=
-payload holds the mount's warning with its attributes as text and its
-source.)}}}
+test. The test runs without a skip. A join with a destination returns the
+render and then a =Cast= to that destination. Its =Warnings= payload holds
+the mount's warning with its attributes as text and its source.
 
 #+begin_src go :tangle interpreter/warning_test.go
 package interpreter_test
@@ -622,9 +709,12 @@ func (warningPage) HandleEvent(_ interpreter.Ctx, state any, _ component.Event) 
 	return state, nil
 }
 
+func (warningPage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 // TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
 func TestWarnReachesTheEffects(t *testing.T) {
-	t.Skip("HOLE(4): log through slog, and record the attributes, the component and the caller")
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
@@ -641,15 +731,13 @@ func TestWarnReachesTheEffects(t *testing.T) {
 #+end_src
 
 =TestConsumeWarnsBelowMinusOne= counts the warnings of consuming a stream,
-so a missing or a repeated warning fails it. It is skipped until stage 4.
-{{{missing(Consuming a stream warns once per insert at a position below
-=-1=.)}}}
+so a missing or a repeated warning fails it. The test runs without a skip.
+Consuming a stream warns once per insert at a position below =-1=.
 
 #+name: TestConsumeWarnsBelowMinusOne
 #+begin_src go :tangle no
 // TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
-	t.Skip("HOLE(4): warn through refs for each insert at a position below -1")
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))
 	s.Insert(2)
@@ -717,9 +805,9 @@ is on the page and both live containers connect. Another runs against the
 server without development mode on port 4004 and checks that the probe page
 has no devtools container.
 
-The two warning specs are skipped until stage 4. {{{missing(A mount's
-warning shows the badge with its count. Clicking the badge lists the
-warnings with their text and their attributes written as =key=value=.)}}}
+The two warning specs run without a skip. A mount's warning shows the badge
+with its count. Clicking the badge lists the warnings with their text and
+their attributes written as =key=value=.
 The two crash specs are skipped until stage 5. {{{missing(A panic opens
 the crash panel with the error's text\, the event's name and a frame in the
 probe's file. The Refresh link reloads the page\, and the new page has no
@@ -740,15 +828,13 @@ test('devtools: the devtools container joins beside the page', async ({ page }) 
   await expect(page.locator('[data-phx-session].phx-connected')).toHaveCount(2);
 });
 
-// Skipped until stage 4: warnings reach devtools.
-test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
+test("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
 });
 
-// Skipped until stage 4: warnings reach devtools.
-test.skip('devtools: a click on the badge lists the warnings', async ({ page }) => {
+test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-warn');

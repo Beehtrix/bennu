@@ -2,7 +2,13 @@
 
 package interpreter
 
-import "sync"
+import (
+	"fmt"
+	"log/slog"
+	"runtime"
+	"sync"
+	"time"
+)
 
 // Warning is a message that page code or the library records through Warn.
 type Warning struct {
@@ -10,6 +16,11 @@ type Warning struct {
 	Attrs     [][2]string // key and value, as text
 	Component string      // the id of lv
 	Source    string      // the caller's file and line
+}
+
+// newWarning returns a warning with its attributes, component and source.
+func newWarning(message string, attrs [][2]string, component, source string) Warning {
+	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
 // Warnings is the payload of a Cast: a page process's warnings from one message.
@@ -32,16 +43,33 @@ func newWarnings(connected bool) *warnings {
 	return &warnings{}
 }
 
-// Warn logs msg through slog and, in a page process, records it for the
-// message's effects.
+// Warn logs msg through slog with args as its attributes and, in a view's
+// process, records it with the attributes as text, the component and the
+// caller, for the message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
-	// HOLE(4): log through slog, and record the attributes, the component and the caller
+	slog.Warn(msg, args...)
 	if c.warnings == nil {
 		return
 	}
+	source := ""
+	if _, file, line, ok := runtime.Caller(1); ok {
+		source = fmt.Sprintf("%s:%d", file, line)
+	}
 	c.warnings.mu.Lock()
 	defer c.warnings.mu.Unlock()
-	c.warnings.list = append(c.warnings.list, Warning{Message: msg})
+	c.warnings.list = append(c.warnings.list, newWarning(msg, attrsOf(args), c.id.String(), source))
+}
+
+// attrsOf reads slog's key and value arguments into pairs of text.
+func attrsOf(args []any) [][2]string {
+	r := slog.NewRecord(time.Time{}, slog.LevelWarn, "", 0)
+	r.Add(args...)
+	var attrs [][2]string
+	r.Attrs(func(a slog.Attr) bool {
+		attrs = append(attrs, [2]string{a.Key, a.Value.String()})
+		return true
+	})
+	return attrs
 }
 
 // Option configures an Interpreter.

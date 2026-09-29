@@ -14,15 +14,13 @@ test('devtools: the devtools container joins beside the page', async ({ page }) 
   await expect(page.locator('[data-phx-session].phx-connected')).toHaveCount(2);
 });
 
-// Skipped until stage 4: warnings reach devtools.
-test.skip("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
+test("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
 });
 
-// Skipped until stage 4: warnings reach devtools.
-test.skip('devtools: a click on the badge lists the warnings', async ({ page }) => {
+test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-warn');

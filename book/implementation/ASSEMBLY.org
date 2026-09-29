@@ -405,6 +405,8 @@ package tree
 <<source-wire-frame-go-8>>
 
 <<wire-crashed>>
+
+<<wire-push>>
 #+end_src
 
 #+begin_src go :tangle wire/frame_test.go :noweb yes :exports none
@@ -433,6 +435,8 @@ package tree
 <<spawn-join>>
 
 <<live-page-handle-event>>
+
+<<live-view-handle-info>>
 #+end_src
 
 #+begin_src go :tangle interpreter/ctx_test.go :noweb yes :exports none
@@ -537,6 +541,8 @@ package tree
 <<interp-close>>
 
 <<interp-event>>
+
+<<interp-info>>
 #+end_src
 
 #+begin_src go :tangle interpreter/join_test.go :noweb yes :exports none

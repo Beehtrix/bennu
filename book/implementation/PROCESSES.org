@@ -529,6 +529,10 @@ func (p *page) HandleEvent(lv interpreter.Ctx, state any, _ component.Event) (an
 	return state, nil
 }
 
+func (p *page) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 func (p *page) joins() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()

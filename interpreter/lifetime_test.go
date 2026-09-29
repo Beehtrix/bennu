@@ -27,6 +27,10 @@ func (p *lifetimePage) HandleEvent(_ interpreter.Ctx, state any, _ component.Eve
 	return state, errors.New("scripted failure")
 }
 
+func (p *lifetimePage) HandleInfo(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
 // crashed reports whether effects is the one Crash a dead process replies with.
 func crashed(effects []interpreter.Effect) bool {
 	if len(effects) != 1 {

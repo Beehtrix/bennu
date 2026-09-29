@@ -6,6 +6,17 @@ import "github.com/bilus/live-templ/live"
 
 templ devtoolsPage(lv live.Ctx, d *devtools) {
 	<div id="live-templ-devtools">
-		<button id="live-templ-devtools-badge" type="button" style="min-width:24px;height:24px;border:0;border-radius:12px;background:#9ca3af"></button>
+		<style>
+			#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
+			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
+			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
+		</style>
+		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+			for i, w := range d.Warnings {
+				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
+			}
+		</div>
 	</div>
 }

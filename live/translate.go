@@ -113,6 +113,11 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 		t.err = err
 		return
 	}
+	if t.request.Ref == "" {
+		// a server event's change answers no request: Phoenix pushes it as a diff
+		t.add(wire.Push(t.request.Topic, t.request.JoinRef, "diff", diff))
+		return
+	}
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 

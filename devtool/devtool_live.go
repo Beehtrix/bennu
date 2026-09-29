@@ -3,6 +3,7 @@
 package devtool
 
 import (
+	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -12,6 +13,38 @@ import (
 var _ = livegen_devtool
 
 func devtoolsPageTree(lv live.Ctx, d *devtools) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"live-templ-devtools\"><button id=\"live-templ-devtools-badge\" type=\"button\" style=\"min-width:24px;height:24px;border:0;border-radius:12px;background:#9ca3af\"></button></div>"})
+	t_qd1 := tree.New([]string{"<div id=\"live-templ-devtools\"><style>\n\t\t\t#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }\n\t\t\t#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }\n\t\t\t#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }\n\t\t\t#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }\n\t\t</style>", "<button id=\"live-templ-devtools-badge\" type=\"button\" class=\"", "\" phx-click=\"", "\">", "</button>", "<div id=\"live-templ-devtools-warnings\" class=\"", "\">", "</div></div>"})
+	classes_qd2 := []any{/*line devtool/devtool.templ:15:64*/templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0)/*line devtool/devtool_live.go:17:157*/}
+	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
+	t_qd1.Set(2, tree.Text(/*line devtool/devtool.templ:15:138*/live.On(lv, d.Toggle)/*line devtool/devtool_live.go:20:122*/))
+	t_qd1.Set(3, tree.Text(/*line devtool/devtool.templ:15:164*/d.count()/*line devtool/devtool_live.go:21:110*/))
+	classes_qd3 := []any{/*line devtool/devtool.templ:16:50*/templ.KV("live-templ-devtools-open", d.Open)/*line devtool/devtool_live.go:22:142*/}
+	t_qd1.Set(4, live.CSS(lv, classes_qd3...))
+	t_qd1.Set(5, tree.Text(live.Classes(classes_qd3...)))
+	rows_qd5 := tree.NewList([]string{"", ""})
+	for/*line devtool/devtool.templ:17:8*/i, w := range d.Warnings/*line devtool/devtool_live.go:26:103*/{
+		row_qd4 := rows_qd5.Row()
+		/*line devtool/devtool.templ:18:16*/_key16_7 := i/*line devtool/devtool_live.go:28:90*/
+		root_qd6 := tree.NewRoot([]string{"<div>", " ", "</div>"})
+		root_qd6.Set(0, tree.Text(/*line devtool/devtool.templ:18:22*/w.Message/*line devtool/devtool_live.go:30:113*/))
+		root_qd6.Set(1, tree.Text(/*line devtool/devtool.templ:18:36*/attrsText(w.Attrs)/*line devtool/devtool_live.go:31:122*/))
+		row_qd4.Set(0, root_qd6)
+		if err_qd7 := row_qd4.Add(_key16_7); err_qd7 != nil {
+			return nil, err_qd7
+		}
+	}
+	t_qd1.Set(6, rows_qd5)
 	return t_qd1, nil
+}
+
+// DispatchTable maps the template's event names to the functions that
+// bind their values and call their methods.
+func (d *devtools) DispatchTable() live.DispatchTable {
+	return live.DispatchTable{
+		"devtools:Toggle": func(lv live.Ctx, _ live.Event) error {
+			d.Toggle(lv)
+			return nil
+		},
+	}
 }

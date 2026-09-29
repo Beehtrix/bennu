@@ -142,18 +142,19 @@ definition links to its own entry.
   a route. The [[term-dead-render][dead render]] puts it in a second
   [[term-live-container][live container]] beside every page, fixed in its
   bottom right corner. Every other view sends it its [[term-warning][warnings]]
-  as [[term-server-event][server events]]. {{{missing(It shows a badge with
-  the warning count and\, on a click\, the warnings.)}}} {{{missing(It is
+  as [[term-server-event][server events]]. It shows a badge with the warning
+  count and, on a click, a panel with the warnings. {{{missing(It is
   every other view's [[term-monitor][monitor]] and shows a
   [[term-crash-report][crash report]] with a Refresh link.)}}}
 - <<term-warning>> warning :: text with attributes, recorded through
   =lv.Warn=. After a message, a view process sends the message's warnings to
   the destination of its warnings, in [[term-development-mode][development
   mode]] [[term-devtools][devtools]].
-  {{{missing(It also records the attributes as text\, the
+  It also records the attributes as text, the
   [[term-component-id][component id]] and the caller's file and line. The
-  call to =lv.Warn= logs through slog at level Warn\, including during the
-  [[term-dead-render][dead render]]\, which has no warning list.)}}}
+  call to =lv.Warn= logs through slog at level Warn with the arguments as
+  slog attributes, including during the [[term-dead-render][dead render]],
+  which has no warning list.
 - <<term-crash-report>> crash report :: the =CrashReport= in a crash
   [[term-effect][effect]], empty today. {{{missing(It records the phase as
   join or event\, the event's name and values\, the error's text\, the stack
