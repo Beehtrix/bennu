@@ -2001,7 +2001,9 @@ lines that follow report as their own. The generated file goes through
 =gofmt= before it is written, and formatting moves code, so a directive
 written early would point at a line and column from before the move. The
 generator writes markers instead, through =Marked=, formats the file, and
-then =PlaceDirectives= replaces each marker with its directive. A directive
+then =PlaceDirectives= replaces each marker with its directive. A marker is
+a comment, and =PlaceDirectives= scans the file's tokens for such comments,
+so a marker's text inside a string literal stays as written. A directive
 back into the generated file names the position right after itself, so its
 own width counts. =PlaceDirectives= writes it with a guess and rewrites it
 until the width stays the same. =gofmt= puts a space between a comment and
@@ -2009,14 +2011,19 @@ its neighbours in some positions, and =PlaceDirectives= removes one space on
 each side of a marker, so the directive stays glued to the excerpt.
 
 =Marked= takes the line and the column as the directive writes them,
-counted from one. It returns an error for a text with a marker inside, since
-=PlaceDirectives= would read that marker as one of its own.
+counted from one. It returns an error for a text with a marker comment
+inside, since =PlaceDirectives= would read that marker as one of its own.
+Both find the markers through =markers=, so they agree on every text.
 
 #+begin_src go :tangle gosrc/directive.go :exports none
 package gosrc
 
 import (
+	"bytes"
 	"fmt"
+	"go/scanner"
+	"go/token"
+	"iter"
 	"strings"
 )
 #+end_src
@@ -2025,10 +2032,29 @@ import (
 #+begin_src go :tangle gosrc/directive.go
 // Marked returns the text between a marker to path:line:col and one back.
 func Marked(text, path string, line, col int) (string, error) {
-	if strings.Contains(text, atMarkerPrefix) || strings.Contains(text, backMarker) {
+	for range markers([]byte(text)) {
 		return "", fmt.Errorf("gosrc: the excerpt %q contains a line marker", text)
 	}
 	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker), nil
+}
+
+// markers yields the offset and the text of each marker comment of a source.
+func markers(src []byte) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		fset := token.NewFileSet()
+		file := fset.AddFile("", fset.Base(), len(src))
+		var s scanner.Scanner
+		s.Init(file, src, nil, scanner.ScanComments)
+		for pos, tok, lit := s.Scan(); tok != token.EOF; pos, tok, lit = s.Scan() {
+			_, opening := atDirective(lit)
+			if tok != token.COMMENT || !opening && lit != backMarker {
+				continue
+			}
+			if !yield(file.Offset(pos), lit) {
+				return
+			}
+		}
+	}
 }
 
 // atMarkerPrefix and backMarker stand in for the two directives until
@@ -2038,37 +2064,42 @@ const (
 	backMarker     = "/*@back@*/"
 )
 
-// PlaceDirectives writes a line directive over each marker of the formatted file.
+// PlaceDirectives writes a line directive over each marker comment of the formatted file.
 func PlaceDirectives(src []byte, generatedPath string) []byte {
-	text := string(src)
-	for {
-		i := strings.Index(text, atMarkerPrefix)
-		if i < 0 {
-			break
+	var out []byte
+	copied := 0
+	for offset, marker := range markers(src) {
+		out = append(out, bytes.TrimSuffix(src[copied:offset], []byte(" "))...)
+		directive, opening := atDirective(marker)
+		if !opening {
+			directive = backDirective(out, generatedPath)
 		}
-		end := strings.Index(text[i:], "@*/") + i
-		spec := text[i+len(atMarkerPrefix) : end]
-		head := strings.TrimSuffix(text[:i], " ")
-		rest := strings.TrimPrefix(text[end+len("@*/"):], " ")
-		text = fmt.Sprintf("%s/*line %s*/%s", head, spec, rest)
+		out = append(out, directive...)
+		copied = offset + len(marker)
+		if copied < len(src) && src[copied] == ' ' {
+			copied++
+		}
 	}
-	for {
-		i := strings.Index(text, backMarker)
-		if i < 0 {
-			break
-		}
-		head := strings.TrimSuffix(text[:i], " ")
-		tail := strings.TrimPrefix(text[i+len(backMarker):], " ")
-		line := 1 + strings.Count(head, "\n")
-		start := len(head) - strings.LastIndex(head, "\n")
-		directive := fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start)
-		for width := 0; width != len(directive); {
-			width = len(directive)
-			directive = fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start+width)
-		}
-		text = head + directive + tail
+	return append(out, src[copied:]...)
+}
+
+// atDirective returns the line directive of an opening marker.
+func atDirective(marker string) (string, bool) {
+	spec, opens := strings.CutPrefix(marker, atMarkerPrefix)
+	spec, closes := strings.CutSuffix(spec, "@*/")
+	return "/*line " + spec + "*/", opens && closes
+}
+
+// backDirective returns the line directive to the position right after itself.
+func backDirective(out []byte, generatedPath string) string {
+	line := 1 + bytes.Count(out, []byte("\n"))
+	start := len(out) - bytes.LastIndexByte(out, '\n')
+	directive := fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start)
+	for width := 0; width != len(directive); {
+		width = len(directive)
+		directive = fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start+width)
 	}
-	return []byte(text)
+	return directive
 }
 #+end_src
 
@@ -2076,6 +2107,9 @@ Each test case of =TestPlaceDirectives= marks the excerpt between ={{= and
 =}}= in the source at the position, places the directives and compares the
 line. =TestPlaceDirectivesCountsTheDirectivesBefore= marks two excerpts on
 one line, so the second returning directive counts the first pair.
+=TestPlaceDirectivesLeavesAStringLiteralAlone= gives three string literals
+with a marker's text and wants each back as written, and
+=TestMarkedTakesAStringLiteral= marks such a literal as an excerpt.
 =TestMarkedRejectsANestedMarker= wants an error for an excerpt with a marker
 inside.
 
@@ -2087,6 +2121,7 @@ inside.
 | an excerpt in a statement            | ~x := f({{a + b}})~          | ~3:7~  | ~x := f(/*line p.templ:3:7*/a + b/*line p_live.go:1:56*/)~        |
 | an excerpt on a later line           | ~a := 1\n\tb := {{c}}~       | ~9:12~ | ~a := 1\n\tb :=/*line p.templ:9:12*/c/*line p_live.go:2:51*/~     |
 | gofmt's spaces around the markers go | ~for {{_, s := range xs}} {~ | ~4:5~  | ~for/*line p.templ:4:5*/_, s := range xs/*line p_live.go:1:63*/{~ |
+| a marker's text in a string literal  | ~s := "/*@back@*/" + {{x}}~  | ~2:3~  | ~s := "/*@back@*/" +/*line p.templ:2:3*/x/*line p_live.go:1:64*/~ |
 
 #+begin_src go :tangle gosrc/directive_test.go :exports none
 package gosrc_test
@@ -2140,6 +2175,24 @@ func TestPlaceDirectives(t *testing.T) {
 func TestPlaceDirectivesCountsTheDirectivesBefore(t *testing.T) {
 	src := "g(" + marked(t, "x", 2, 3) + ", " + marked(t, "y", 2, 6) + ")"
 	want := "g(/*line p.templ:2:3*/x/*line p_live.go:1:47*/,/*line p.templ:2:6*/y/*line p_live.go:1:92*/)"
+	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
+		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestPlaceDirectivesLeavesAStringLiteralAlone places nothing over a marker's text in a string.
+func TestPlaceDirectivesLeavesAStringLiteralAlone(t *testing.T) {
+	for _, src := range []string{`s := "/*@at "`, `s := "/*@at p.templ:1:1@*/"`, `s := "/*@back@*/"`} {
+		if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != src {
+			t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, src)
+		}
+	}
+}
+
+// TestMarkedTakesAStringLiteral marks an excerpt with a marker's text in a string.
+func TestMarkedTakesAStringLiteral(t *testing.T) {
+	src := "f(" + marked(t, `"/*@back@*/"`, 1, 3) + ")"
+	want := `f(/*line p.templ:1:3*/"/*@back@*/"/*line p_live.go:1:58*/)`
 	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
 		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
 	}

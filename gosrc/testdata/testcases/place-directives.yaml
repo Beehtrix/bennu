@@ -26,3 +26,11 @@
     4:5
   expected: |-
     for/*line p.templ:4:5*/_, s := range xs/*line p_live.go:1:63*/{
+- description: |-
+    a marker's text in a string literal
+  source: |-
+    s := "/*@back@*/" + {{x}}
+  at: |-
+    2:3
+  expected: |-
+    s := "/*@back@*/" +/*line p.templ:2:3*/x/*line p_live.go:1:64*/

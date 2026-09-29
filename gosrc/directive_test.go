@@ -56,6 +56,24 @@ func TestPlaceDirectivesCountsTheDirectivesBefore(t *testing.T) {
 	}
 }
 
+// TestPlaceDirectivesLeavesAStringLiteralAlone places nothing over a marker's text in a string.
+func TestPlaceDirectivesLeavesAStringLiteralAlone(t *testing.T) {
+	for _, src := range []string{`s := "/*@at "`, `s := "/*@at p.templ:1:1@*/"`, `s := "/*@back@*/"`} {
+		if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != src {
+			t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, src)
+		}
+	}
+}
+
+// TestMarkedTakesAStringLiteral marks an excerpt with a marker's text in a string.
+func TestMarkedTakesAStringLiteral(t *testing.T) {
+	src := "f(" + marked(t, `"/*@back@*/"`, 1, 3) + ")"
+	want := `f(/*line p.templ:1:3*/"/*@back@*/"/*line p_live.go:1:58*/)`
+	if got := string(gosrc.PlaceDirectives([]byte(src), "p_live.go")); got != want {
+		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
+	}
+}
+
 // TestMarkedRejectsANestedMarker wants an error for an excerpt with a marker inside.
 func TestMarkedRejectsANestedMarker(t *testing.T) {
 	if _, err := gosrc.Marked(marked(t, "x", 1, 1), "p.templ", 1, 1); err == nil {

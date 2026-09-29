@@ -2537,6 +2537,9 @@ generated file of each test case below.
 | a doctype is static                                    | ~templ p(lv live.Ctx) { <!DOCTYPE html> }~ | ~[]string{"<!doctype html>"}~ |
 | a style element is static                              | ~templ p(lv live.Ctx) { <style>.a { color: red; }</style> }~ | ~[]string{"<style>.a { color: red; }</style>"}~ |
 | a script element is static                             | ~templ p(lv live.Ctx) { <script>let a = 1;</script> }~ | ~[]string{"<script>let a = 1;</script>"}~ |
+| a returning marker's text in an attribute value is static | ~templ p(lv live.Ctx) { <p title="/*@back@*/">x</p> }~ | ~[]string{"<p title=\"/*@back@*/\">x</p>"}~ |
+| an opening marker's text in an attribute value is static | ~templ p(lv live.Ctx) { <p title="/*@at ">x</p> }~ | ~[]string{"<p title=\"/*@at \">x</p>"}~ |
+| a marker's text in an expression's string literal | ~templ p(lv live.Ctx) { <p>{ "/*@back@*/" }</p> }~ | ~t_qd1.Set(0, tree.Text("/*@back@*/"))~ |
 | a script attribute from an expression opens a slot     | ~templ p(lv live.Ctx, u string) { <script src={ u }></script> }~ | ~[]string{"<script src=\"", "\"></script>"}~ |
 | a style element attribute from an expression opens a slot | ~templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }~ | ~[]string{"<style media=\"", "\">.a{}</style>"}~ |
 | a class expression on a script is plain text           | ~templ p(lv live.Ctx, c string) { <script class={ c }></script> }~ | ~[]string{"<script class=\"", "\"></script>"}~ |

@@ -192,6 +192,24 @@
   want: |-
     []string{"<script>let a = 1;</script>"}
 - name: |-
+    a returning marker's text in an attribute value is static
+  template: |-
+    templ p(lv live.Ctx) { <p title="/*@back@*/">x</p> }
+  want: |-
+    []string{"<p title=\"/*@back@*/\">x</p>"}
+- name: |-
+    an opening marker's text in an attribute value is static
+  template: |-
+    templ p(lv live.Ctx) { <p title="/*@at ">x</p> }
+  want: |-
+    []string{"<p title=\"/*@at \">x</p>"}
+- name: |-
+    a marker's text in an expression's string literal
+  template: |-
+    templ p(lv live.Ctx) { <p>{ "/*@back@*/" }</p> }
+  want: |-
+    t_qd1.Set(0, tree.Text("/*@back@*/"))
+- name: |-
     a script attribute from an expression opens a slot
   template: |-
     templ p(lv live.Ctx, u string) { <script src={ u }></script> }
