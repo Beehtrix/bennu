@@ -93,9 +93,10 @@ The rendering helper contains that sequence:
 <<dead-render-mount-and-html>>
 #+end_src
 
-=mountPage= calls the registered mount and component functions. The handler
-then wraps this markup in a live container and a document containing the
-client scripts. The container includes signed data identifying the page for
+=deadRender= calls the view's =Mount= and =Render=, then assembles HTML from
+the render tree with =MarshalHTML=. The handler wraps this markup in a live
+container and a document containing the client scripts. The container includes
+signed data identifying the page for
 the later connection.
 
 This is the /dead render/. The browser can display it before script execution.

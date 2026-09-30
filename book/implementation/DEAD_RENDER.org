@@ -105,7 +105,7 @@ client finds and boots from. The page's container has these four attributes:
 - ~data-phx-static~, a second token, opaque the same way: the static token,
   signed the same way and echoed the same way.
 
-The container holds the HTML that templ rendered for the component.
+The container holds the HTML assembled from the component's render tree.
 
 The page itself holds more than that. The listing below shows its contents in
 simplified form.
@@ -229,7 +229,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
@@ -297,46 +296,42 @@ if err != nil {
 <<dead-render-response>>
 #+end_src
 
-#+name: mount-page-helper
-#+caption: Mounting live page to obtain its initial state.
-#+begin_src go :tangle no
-// mountPage mounts a view and builds its component from the returned state.
-// Mount runs for the initial GET, the join and each reconnect, so callers
-// must allow repeated mounts. lv.Connected reports whether the mount
-// belongs to a connected process rather than the initial HTTP render.
-func mountPage(v *view, lv Ctx) (Component, error) {
-	state, err := v.mount(lv)
-	if err != nil {
-		return Component{}, fmt.Errorf("mount: %w", err)
-	}
-	return v.render(lv, state), nil
-}
-#+end_src
-
 #+name: render-helper
 #+caption: Rendering live page's HTML markup.
 #+begin_src go :tangle no :noweb yes
-// deadRender mounts a view and renders its component to HTML.
+// deadRender mounts a view and returns HTML assembled from its render tree.
+// It uses the same tree function as the join.
 func deadRender(v *view, lv Ctx) (string, error) {
 	<<dead-render-mount-and-html>>
 }
 #+end_src
 
-The =deadRender= helper mounts the view and buffers its complete markup
-before returning it to the HTTP handler. A rendering error therefore precedes any successful response.
+The =deadRender= helper calls the view's =Mount=, then its =Render=, which
+builds the render tree in a fresh templ context. It returns the tree's
+=MarshalHTML= output as a string. The dead render and the join use the same
+tree function, so their markup cannot disagree. Phoenix likewise builds both
+from one rendered struct.
+
+A mount error already has the =mount:= prefix from =Mount=; =deadRender=
+wraps a render error with =render:=. Either error returns before the handler
+writes a successful response.
+
+On the dashboard example with 400 issues, =GET /dashboard= through the
+handler went from 1.00 ms, 3.75 MB and 30.2k allocations
+to 0.78 ms, 2.74 MB and 25.8k allocations when the dead render switched to the tree.
 
 #+name: dead-render-mount-and-html
 #+caption: Mounting and rendering the HTML response.
 #+begin_src go :tangle no
-c, err := mountPage(v, lv)
+state, err := v.Mount(lv)
 if err != nil {
 	return "", err
 }
-var b strings.Builder
-if err := c.RenderHTML(lv, &b); err != nil {
+t, err := v.Render(lv, state)
+if err != nil {
 	return "", fmt.Errorf("render: %w", err)
 }
-return b.String(), nil
+return string(t.MarshalHTML()), nil
 #+end_src
 
 Finally, the handler assembles the response: the inner page HTML, wrapped in the

@@ -145,8 +145,6 @@
 
 <<container-of>>
 
-<<mount-page-helper>>
-
 <<render-helper>>
 #+end_src
 

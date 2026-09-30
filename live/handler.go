@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
@@ -70,27 +69,16 @@ func (app App) containerOf(v *view, attrs, url string, session map[string]string
 	return container(engine.ViewID(v.name), attrs, tok, static, inner), nil
 }
 
-// mountPage mounts a view and builds its component from the returned state.
-// Mount runs for the initial GET, the join and each reconnect, so callers
-// must allow repeated mounts. lv.Connected reports whether the mount
-// belongs to a connected process rather than the initial HTTP render.
-func mountPage(v *view, lv Ctx) (Component, error) {
-	state, err := v.mount(lv)
-	if err != nil {
-		return Component{}, fmt.Errorf("mount: %w", err)
-	}
-	return v.render(lv, state), nil
-}
-
-// deadRender mounts a view and renders its component to HTML.
+// deadRender mounts a view and returns HTML assembled from its render tree.
+// It uses the same tree function as the join.
 func deadRender(v *view, lv Ctx) (string, error) {
-	c, err := mountPage(v, lv)
+	state, err := v.Mount(lv)
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	if err := c.RenderHTML(lv, &b); err != nil {
+	t, err := v.Render(lv, state)
+	if err != nil {
 		return "", fmt.Errorf("render: %w", err)
 	}
-	return b.String(), nil
+	return string(t.MarshalHTML()), nil
 }

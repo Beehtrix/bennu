@@ -6,8 +6,8 @@ methods on a Go type. The live package adapts those functions to the
 interpreter's =View= interface.
 
 The first adapter is a =Component=, from the =component= package: a pair of
-rendering functions for the same content. The HTTP handler will use its HTML renderer; the view adapter
-will use its tree renderer.
+rendering functions for the same content. The view adapter uses its tree
+renderer for both the dead render and the live connection.
 
 ** Combining the renderers
 
@@ -38,9 +38,8 @@ type Component struct {
 }
 #+end_src
 
-A page needs both representations from the start: the GET must succeed, and
-the following join must have a tree. =New= rejects either missing
-function.[fn:complete-component]
+=New= requires both rendering functions, including templ's HTML render
+function, and rejects either missing function.[fn:complete-component]
 
 #+name: component-new
 #+caption: component/component.go
@@ -76,8 +75,8 @@ func Must(c Component, err error) Component {
 }
 #+end_src
 
-During the dead render, the server calls =RenderHTML= to write the component's
-markup into the HTTP response.
+=Component= retains =RenderHTML=, but nothing in the library calls it.
+The dead render assembles the component's markup from the render tree.
 
 #+name: component-render-html
 #+caption: component/component.go
