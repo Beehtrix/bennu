@@ -396,41 +396,49 @@ report to the monitors.
 ** The engine
 
 The engine owns a node's view registry and starts the process behind every
-join. =Register(name, v)= registers a view by name. =Handler= uses the page's
+join. =RegisterView(name, v)= registers a view by name. It panics on an empty
+name or a second registration of the same name. =Handler= uses the page's
 route pattern as its name, and =BootView= looks up the view by the name from
 a verified token. Every node registers the same views, and that is what lets
-any node answer a join.
+any node answer a join. =New(signer token.Signer)= creates an engine with no
+views. The engine uses that signer to sign and verify view tokens.
 
 #+name: engine-registry
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// Package engine registers views by name and creates interpreters
-// for joined views.
+// Package engine runs registered views over client connections and
+// signs and verifies their tokens.
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/native"
+	"github.com/bilus/live-templ/token"
 )
 
-// Engine stores the views registered on this node.
+// Engine holds this node's view registry and token signer, and serves
+// client connections.
 type Engine struct {
-	mu    sync.Mutex
-	views map[string]interpreter.View
+	signer   token.Signer
+	mu       sync.Mutex
+	views    map[string]interpreter.View
+	devtools string // devtools' view name, or "" without development mode
 }
 
-// New creates an engine with no registered views.
-func New() *Engine {
-	return &Engine{views: map[string]interpreter.View{}}
+// New creates an empty view registry and uses signer to sign and verify
+// the views' tokens.
+func New(signer token.Signer) *Engine {
+	return &Engine{signer: signer, views: map[string]interpreter.View{}}
 }
 
-// Register associates name with v. The name must be nonempty and unique
-// within this engine. An empty name or a second registration under the
-// same name causes a panic.
-func (e *Engine) Register(name string, v interpreter.View) {
+// RegisterView registers v under name for later joins. It panics if name
+// is empty or already registered, so each view needs a distinct, nonempty
+// name within the engine.
+func (e *Engine) RegisterView(name string, v interpreter.View) {
 	if name == "" {
 		panic("engine: a view's name must not be empty")
 	}
@@ -443,18 +451,14 @@ func (e *Engine) Register(name string, v interpreter.View) {
 }
 #+end_src
 
-=NewConn= returns a native connection. The socket boots each view's
-interpreter through =BootView=, with options such as =WithWarningsTo=, and
-passes it to =Spawn=. The connection therefore never holds the registry.
+=Serve= creates one native connection per client connection and closes it
+when it returns. For each join, =Serve= boots the view's interpreter through
+=BootView= with the view's options, then passes it to =Spawn= with the view's
+monitors. The native connection therefore never holds the registry.
 
-#+name: engine-conn
+#+name: engine-boot
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// NewConn creates a connection to manage client processes.
-func (e *Engine) NewConn() *native.Conn {
-	return native.NewConn()
-}
-
 // BootView creates an interpreter for a registered view and applies opts.
 // It returns an error if name is absent from the registry.
 func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
@@ -467,7 +471,6 @@ func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter
 	return interpreter.New(v, opts...), nil
 }
 #+end_src
-
 
 ** Tests
 

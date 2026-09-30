@@ -1,32 +1,38 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package engine registers views by name and creates interpreters
-// for joined views.
+// Package engine runs registered views over client connections and
+// signs and verifies their tokens.
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/native"
+	"github.com/bilus/live-templ/token"
 )
 
-// Engine stores the views registered on this node.
+// Engine holds this node's view registry and token signer, and serves
+// client connections.
 type Engine struct {
-	mu    sync.Mutex
-	views map[string]interpreter.View
+	signer   token.Signer
+	mu       sync.Mutex
+	views    map[string]interpreter.View
+	devtools string // devtools' view name, or "" without development mode
 }
 
-// New creates an engine with no registered views.
-func New() *Engine {
-	return &Engine{views: map[string]interpreter.View{}}
+// New creates an empty view registry and uses signer to sign and verify
+// the views' tokens.
+func New(signer token.Signer) *Engine {
+	return &Engine{signer: signer, views: map[string]interpreter.View{}}
 }
 
-// Register associates name with v. The name must be nonempty and unique
-// within this engine. An empty name or a second registration under the
-// same name causes a panic.
-func (e *Engine) Register(name string, v interpreter.View) {
+// RegisterView registers v under name for later joins. It panics if name
+// is empty or already registered, so each view needs a distinct, nonempty
+// name within the engine.
+func (e *Engine) RegisterView(name string, v interpreter.View) {
 	if name == "" {
 		panic("engine: a view's name must not be empty")
 	}
@@ -36,11 +42,6 @@ func (e *Engine) Register(name string, v interpreter.View) {
 		panic(fmt.Sprintf("engine: view %q registered twice", name))
 	}
 	e.views[name] = v
-}
-
-// NewConn creates a connection to manage client processes.
-func (e *Engine) NewConn() *native.Conn {
-	return native.NewConn()
 }
 
 // BootView creates an interpreter for a registered view and applies opts.
@@ -53,4 +54,52 @@ func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter
 		return nil, fmt.Errorf("unknown view %q", name)
 	}
 	return interpreter.New(v, opts...), nil
+}
+
+// ViewID derives a stable DOM ID from name. The container and the
+// engine use the same ID for the client's channel topic.
+func ViewID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return "phx-" + hex.EncodeToString(sum[:4])
+}
+
+// RegisterDevTools registers v and records name as the devtools view.
+// A later call replaces the recorded name; RegisterView still requires
+// a nonempty name that has not already been registered.
+func (e *Engine) RegisterDevTools(name string, v interpreter.View) {
+	e.RegisterView(name, v)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.devtools = name
+}
+
+// viewOptions directs a view's warnings to registered devtools.
+// Devtools itself, or a view without devtools, gets no options.
+func (e *Engine) viewOptions(name string) []interpreter.Option {
+	topic, ok := e.devtoolsTopic(name)
+	if !ok {
+		return nil
+	}
+	return []interpreter.Option{interpreter.WithWarningsTo(topic)}
+}
+
+// viewMonitors names registered devtools as the view's monitor.
+// Devtools itself, or a view without devtools, gets no monitors.
+func (e *Engine) viewMonitors(name string) []string {
+	topic, ok := e.devtoolsTopic(name)
+	if !ok {
+		return nil
+	}
+	return []string{topic}
+}
+
+// devtoolsTopic derives the registered devtools topic from ViewID.
+// It returns false if devtools is absent or name identifies devtools.
+func (e *Engine) devtoolsTopic(name string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.devtools == "" || name == e.devtools {
+		return "", false
+	}
+	return "lv:" + ViewID(e.devtools), true
 }

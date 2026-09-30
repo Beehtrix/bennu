@@ -1335,8 +1335,9 @@ effects = append(effects, NewMorph(change))
 
 The event contains its name and the values from the element's =phx-value=
 attributes. The client sends those values as strings, and the handler reads
-them through =Value=. For a form event, the socket handler first decodes the
-form's query string into the same value map, as described in
+them through =Value=. For a form event, the engine's read loop uses
+=messageOf= to decode the form's query string into the same value map, as
+described in
 [[file:implementation/FORMS.org::#forms][Forms]].
 
 =ClientEvent=, from [[file:implementation/STATE.org::#page-state][the page state chapter]],

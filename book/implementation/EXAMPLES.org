@@ -128,9 +128,9 @@ The server sends a complete render tree in the join reply. After an event,
 it sends a diff, which includes a replacement tree if the statics have changed.
 
 @@latex:Figure~\ref{fig:join}@@ traces one join. The socket handler upgrades the
-connection and reads the frame. The loop verifies the
-token, hands the join to the page's own process, and the process answers with
-the render tree.
+connection. The engine's =Serve= reads the frames, verifies the claims and
+hands the join to the page's own process. The process answers with the render
+tree.
 
 #+name: fig:join
 #+caption: The join
@@ -172,8 +172,8 @@ the render tree.
 #+end_src
 
 The client opens the socket and returns the token from the container.
-The socket adapter verifies the claims, and the engine looks up the page
-definition by its route. A native worker receives the addressed =Join= and
+The engine's =Serve= verifies the claims and looks up the page definition
+by its route. A native worker receives the addressed =Join= and
 passes its input to the interpreter.
 
 The interpreter calls =mountHello= again. The earlier state is gone; this
@@ -441,7 +441,7 @@ the HTML again, and patches the DOM.
 
 *** From the socket to the process
 
-The socket adapter handles heartbeats, joins and leaves separately. For
+The engine's =Serve= handles heartbeats, joins and leaves separately. For
 other frames, it decodes a client event and sends it to the topic's process.
 
 The same click takes a different representation at each boundary:

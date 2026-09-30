@@ -17,12 +17,11 @@ import (
 // App holds the shared configuration and view registry for live pages.
 type App struct {
 	//
-	// TODO(bilus): persist it. A secret generated per App dies with the
-	// process, so a restart invalidates every token in every open tab, and
-	// two machines behind a load balancer reject each other's tokens.
-	signer token.Signer // signs and verifies the session and static tokens
-	engine *engine.Engine
-	devtools *view // devtools view, or nil when development mode is disabled
+	// TODO(bilus): persist the signing secret. NewApp generates a fresh secret,
+	// so a restart invalidates open tabs' tokens. Two applications with
+	// different secrets cannot verify each other's tokens.
+	engine   *engine.Engine // runs views and signs and verifies view tokens
+	devtools *view          // development view; nil outside development mode
 }
 
 // NewApp creates an [App] and applies opts.
@@ -35,12 +34,11 @@ func NewApp(opts ...AppOption) App {
 		opt(&o)
 	}
 	app := App{
-		signer:   token.Signer{Secret: secret, MaxAge: sessionMaxAge},
-		engine:   engine.New(),
+		engine:   engine.New(token.Signer{Secret: secret, MaxAge: sessionMaxAge}),
 		devtools: o.devtools,
 	}
 	if app.devtools != nil {
-		app.engine.Register(app.devtools.name, app.devtools)
+		app.engine.RegisterDevTools(app.devtools.name, app.devtools)
 	}
 	return app
 }

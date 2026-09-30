@@ -574,16 +574,68 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 
 ** Devtools beside the page
 
-=viewOptions(name)= returns the options of a view's interpreter. In
+The engine's =viewOptions(name)= returns the options of a view's interpreter. In
 development mode, every view but devtools gets =WithWarningsTo= with
 devtools' topic: =lv:= followed by the id derived from devtools' name.
 Devtools gets none, or its own warnings would come back to it. Without development mode,
 no view gets options.
 
-=viewMonitors(name)= returns a view process's monitors. In development
+The engine's =viewMonitors(name)= returns a view process's monitors. In development
 mode, every view but devtools gets devtools' topic as its monitor.
 
-=renderDevtools(r)= dead-renders devtools for a page request. It mounts
+=RegisterDevTools(name, v)= registers =v= as a view and records =name= as
+devtools' name. A later call replaces the recorded name. Both =viewOptions=
+and =viewMonitors= find the topic through =devtoolsTopic(name)=, which
+returns =lv:= followed by =ViewID= of devtools' name. It returns false when
+no devtools is registered or when =name= is devtools' own name.
+
+#+name: engine-devtools
+#+caption: engine/engine.go
+#+begin_src go :tangle no
+// RegisterDevTools registers v and records name as the devtools view.
+// A later call replaces the recorded name; RegisterView still requires
+// a nonempty name that has not already been registered.
+func (e *Engine) RegisterDevTools(name string, v interpreter.View) {
+	e.RegisterView(name, v)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.devtools = name
+}
+
+// viewOptions directs a view's warnings to registered devtools.
+// Devtools itself, or a view without devtools, gets no options.
+func (e *Engine) viewOptions(name string) []interpreter.Option {
+	topic, ok := e.devtoolsTopic(name)
+	if !ok {
+		return nil
+	}
+	return []interpreter.Option{interpreter.WithWarningsTo(topic)}
+}
+
+// viewMonitors names registered devtools as the view's monitor.
+// Devtools itself, or a view without devtools, gets no monitors.
+func (e *Engine) viewMonitors(name string) []string {
+	topic, ok := e.devtoolsTopic(name)
+	if !ok {
+		return nil
+	}
+	return []string{topic}
+}
+
+// devtoolsTopic derives the registered devtools topic from ViewID.
+// It returns false if devtools is absent or name identifies devtools.
+func (e *Engine) devtoolsTopic(name string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.devtools == "" || name == e.devtools {
+		return "", false
+	}
+	return "lv:" + ViewID(e.devtools), true
+}
+#+end_src
+
+=live/development.go= contains only =renderDevtools(r)=, which dead-renders
+devtools for a page request. It mounts
 devtools with a disconnected =lv= over the request's URL, renders it, and
 calls =containerOf= to sign the tokens and wrap the markup. The session
 token holds devtools' name, the request's URL and no session. The container
@@ -607,24 +659,6 @@ import (
 #+name: app-development
 #+caption: live/development.go
 #+begin_src go :tangle no
-// viewOptions configures warning delivery to devtools in development mode.
-// The devtools view itself receives no forwarding option.
-func (app App) viewOptions(name string) []interpreter.Option {
-	if app.devtools == nil || name == app.devtools.name {
-		return nil
-	}
-	return []interpreter.Option{interpreter.WithWarningsTo("lv:" + viewID(app.devtools.name))}
-}
-
-// viewMonitors returns the devtools topic as a monitor in development mode.
-// It returns no monitors for devtools itself or when development is off.
-func (app App) viewMonitors(name string) []string {
-	if app.devtools == nil || name == app.devtools.name {
-		return nil
-	}
-	return []string{"lv:" + viewID(app.devtools.name)}
-}
-
 // renderDevtools renders the development view for r in its own container.
 // The client joins that container separately from the main page.
 // Inline styles fix it to the bottom right of the viewport.
@@ -640,9 +674,10 @@ func (app App) renderDevtools(r *http.Request) (string, error) {
 
 A =Cast= adds no frame. The native engine takes the Casts out of a
 message's effects before the reply, so none reaches the translation.
+=VisitCast= belongs to the translator in =engine/translate.go=.
 
-#+name: live-frames-of-development
-#+caption: live/translate.go
+#+name: engine-frames-of-development
+#+caption: engine/translate.go
 #+begin_src go :tangle no
 // VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(interpreter.Cast) {}

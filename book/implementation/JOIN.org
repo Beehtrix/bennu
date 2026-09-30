@@ -4,12 +4,12 @@
 :END:
 
 The client uses the initial document to open a connection and identify a
-view. The socket adapter now has all the required operations: decode a
-frame, verify signed data, start a view process, deliver a message and encode
-the resulting effects.
+view. The handler in =live= upgrades the connection, and the engine's
+=Serve= runs the socket loop: it decodes frames, verifies signed data, starts
+view processes, delivers messages and encodes the resulting effects.
 
 The translation functions connect the interpreter's values to the wire
-format. Join validation supplies trusted view data. The socket loop then
+format. Join validation supplies trusted view data. =Serve= then
 coordinates these operations for each incoming frame and writes replies
 through a shared writer.
 
@@ -18,14 +18,18 @@ through a shared writer.
 :CUSTOM_ID: translation
 :END:
 
-The view process returns effects, but the client expects frames. The =live=
-package translates between the two beside the socket handler. On input it
+The view process returns effects, but the client expects frames. The =engine=
+package translates between the two beside its read loop. On input it
 constructs =Join= and =ClientEvent= messages; on output it turns effects into
 replies or error frames. Package =wire= defines the frame format and its JSON
 encoding. The interpreter needs neither package to manage view state.
 
-On the way in, the read loop of the join chapter builds a =Join= from the verified
-token, and =messageOf= reads an event frame's payload into a =ClientEvent=: the
+The translation lives in =engine/translate.go=: =messageOf= and =valueText=
+decode events, while =framesOf= and the =translator= encode replies beside
+the =liveviewVersion= constant.
+
+On the way in, =spawnJoin= builds a =Join= from the verified token, and
+=messageOf= reads an event frame's payload into a =ClientEvent=: the
 handler's name under =event=, which =component.ParseMethod= reads into a
 =Method=, and the phx-value attributes as the object under
 =value=. The client sends attribute values as strings. A JavaScript hook can
@@ -57,9 +61,9 @@ and merges =meta= into them with =Map.merge=, so when both have the same key, th
 handler gets the value from =meta=. livetempl merges in the same order.
 #+end_aside
 
-#+name: source-live-translate-go-23
+#+name: engine-translate-imports
 #+begin_src go :tangle no :exports none
-package live
+package engine
 
 import (
 	"encoding/json"
@@ -74,8 +78,8 @@ import (
 )
 #+end_src
 
-#+name: live-message-of
-#+caption: live/translate.go
+#+name: engine-message-of
+#+caption: engine/translate.go
 #+begin_src go :tangle no
 // messageOf reads an event frame into the message its topic's process gets.
 func messageOf(f wire.Frame) (message.Message, error) {
@@ -152,8 +156,8 @@ seconds. A =Cast= adds no frame;
 
 The version constant is declared here, next to the reply format that uses it.
 
-#+name: live-frames-of
-#+caption: live/translate.go
+#+name: engine-frames-of
+#+caption: engine/translate.go
 #+begin_src go :tangle no :noweb yes
 // liveviewVersion is the client version the join reply names.
 const liveviewVersion = "1.2.8"
@@ -216,24 +220,27 @@ func (t *translator) VisitCrash(c interpreter.Crash) {
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
-<<live-frames-of-development>>
+<<engine-frames-of-development>>
 #+end_src
 
-The socket's own tests cover both directions, since nothing but the handler
-calls the translation: a join's reply carries the rendered tree and the
-version, an event's carries the diff, a crash becomes =phx_error=, and
-TestAJSONNumberReachesTheHandlerAsText pins what a hook can push.
+Only =Serve= calls the translation, through its frame handler and reply
+pump. The socket tests in =live= cover both directions through a WebSocket:
+a join's reply contains the rendered tree and version, an event's reply
+contains the diff, and a crash becomes =phx_error=.
+=TestAJSONNumberReachesTheHandlerAsText= checks that a hook's JSON number
+reaches the handler as text.
 
 
 ** Checking the join before mount
 
 The client sends both tokens back in the join payload. =joinClaims= verifies
-the session token. If the payload includes a static token, the function
+the session token using the engine's signer, supplied by =Serve=. The
+function lives in =engine/serve.go=. If the payload includes a static token, it
 verifies its signature and checks that both =View= fields name the same
 view. It does not inspect the topic. Afterward, =spawnJoin= checks that a
-view's topic is =lv:= followed by the id derived from the token's view name.
-The socket handler puts the verified claims and the client's URL in the
-internal join message.
+view's topic is =lv:= followed by =ViewID= of the token's view name.
+=spawnJoin= puts the verified claims and the client's URL in the internal
+join message.
 
 #+begin_aside
 *Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
@@ -245,7 +252,7 @@ that token; the token contains only the view's name.
 #+end_aside
 
 #+name: join-claims
-#+caption: live/socket.go
+#+caption: engine/serve.go
 #+begin_src go :tangle no
 // joinClaims verifies the session and optional static tokens in a join.
 // It returns their claims and the client's still-unverified URL.
@@ -282,31 +289,31 @@ func joinClaims(
 }
 #+end_src
 
-=spawnJoin= checks that the topic names the token's view, boots the view's
-interpreter through the engine's =BootView= with the view's options, and
-spawns it with the view's monitors. Devtools is a view like any other; for
+The engine's =spawnJoin= checks that the topic names the token's view, boots
+the interpreter through =BootView= with =viewOptions=, and passes it to
+=Spawn= with =viewMonitors=. Devtools is a view like any other; for
 it, =viewOptions= and =viewMonitors= return none. The join message carries
 the token's view name in =Join.View=, its URL and session and the client's URL.
 
 #+name: spawn-join
-#+caption: live/socket.go
+#+caption: engine/serve.go
 #+begin_src go :tangle no
-// spawnJoin checks that the topic matches the verified view name,
-// then starts an interpreter and delivers the join.
-func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
+// spawnJoin validates the topic against ViewID of the verified view,
+// then boots and spawns its interpreter with the view's options and monitors.
+func (e *Engine) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
-	// The topic must use the container ID from the signed view name,
-	// with the client's "lv:" prefix.
-	if f.Topic != "lv:"+viewID(claims.View) {
+	// Bind the topic to the signed view name through the same ID
+	// that identifies the dead render's container.
+	if f.Topic != "lv:"+ViewID(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
-	v, err := app.engine.BootView(claims.View, app.viewOptions(claims.View)...)
+	v, err := e.BootView(claims.View, e.viewOptions(claims.View)...)
 	if err != nil {
 		return err
 	}
-	procs.Spawn(v, join, app.viewMonitors(claims.View)...)
+	procs.Spawn(v, join, e.viewMonitors(claims.View)...)
 	return nil
 }
 #+end_src
@@ -329,7 +336,6 @@ several view topics; the server addresses each view process by its topic.
 package live
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -340,22 +346,20 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/native"
-	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
 )
 #+end_src
 
 The =Socket= method of an =App= returns the pattern and =serveSocket= as
 the handler. =serveSocket= checks the serializer version, upgrades the
-request to a WebSocket and runs the read loop, which routes each frame by
-its topic.
+request to a WebSocket, defers closing it, and calls
+=app.engine.Serve(r.Context(), conn, newWSWriter(conn))=. If =Serve= returns
+an error, the handler logs it with the prefix =socket:= unless =closed(err)=
+identifies a closed WebSocket connection.
 
 #+name: socket-method
 #+caption: live/socket.go
-#+begin_src go :tangle no :noweb yes
+#+begin_src go :tangle no
 // upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
 
@@ -365,10 +369,22 @@ func (app App) Socket() (string, http.Handler) {
 	return "GET /live/websocket", http.HandlerFunc(app.serveSocket)
 }
 
-// serveSocket accepts a WebSocket connection and dispatches incoming
-// frames to the appropriate process or protocol reply.
+// serveSocket upgrades a request with the supported serializer version
+// and delegates the connection to the engine. It closes the connection
+// on return and logs errors other than WebSocket closure.
 func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
-	<<app-socket>>
+	if r.URL.Query().Get("vsn") != "2.0.0" {
+		http.Error(w, "unsupported vsn", http.StatusBadRequest)
+		return
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	if err := app.engine.Serve(r.Context(), conn, newWSWriter(conn)); err != nil && !closed(err) {
+		log.Println("socket:", err)
+	}
 }
 #+end_src
 
@@ -387,146 +403,400 @@ To initiate the exchange, the client connects to the socket mount path plus
 anything else. The client sends a =phx_join= message and the server replies with a
 render tree.
 
-The read loop sends every join through =joinClaims= and then =spawnJoin=.
-A join whose tokens, topic or view fail gets the empty reply, including a
-view the engine does not know. A successful join starts the topic's
-process, which answers the join. Every join is a view's join, devtools'
-included. A heartbeat on the topic =phoenix= gets the
-empty ok reply inline. A =phx_leave= closes the topic's process and gets
-the empty reply. The read loop decodes every other frame into a client
-event and delivers it to its topic's process.
+=handleFrame= handles each frame for =Serve=. It sends joins through
+=joinClaims= and then =spawnJoin=. A join whose tokens, topic or view fail
+gets the empty reply and a log line starting with =join:=, including a view
+the engine does not know. A successful join starts the topic's process,
+which answers the join. Every join is a view's join, devtools' included. A
+heartbeat on =phoenix= gets the empty reply. A =phx_leave= closes the topic's
+process and gets the empty reply. For other frames, =messageOf= decodes a
+client event for the topic's process. An invalid event payload ends that
+process with =phx_error=.
 
 The processes communicate using messages, without knowing anything about the
 wire format. Their replies come back through the connection's outbox, and
-=writeReplies=, a goroutine on the socket's side, translates each into frames
-and writes them. The interpreter supplies the effects; the process layer
-associates them with message identifiers. The socket adapter combines those
-results with the frame encoders defined in the wire chapter.
+=writeReplies=, the engine's reply pump, translates each into frames and
+writes them. The interpreter supplies the effects; the process layer
+associates them with message identifiers. The engine combines those results
+with the frame encoders defined in the wire chapter.
 
-#+name: begin-read-event-loop
-#+begin_src go :lit-hide yes
-procs := app.engine.NewConn()
-defer procs.Close()
-go writeReplies(sock, procs.Replies())
-empty := json.RawMessage(`{}`)
-for {
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		return
-	}
-	var f wire.Frame
-	if err := json.Unmarshal(data, &f); err != nil {
-		log.Printf("bad frame: %v", err)
-		return
-	}
-	switch {
+=Serve(ctx context.Context, in socket, out io.Writer) error= accepts a
+reader with gorilla's =ReadMessage() (int, []byte, error)= method;
+=*websocket.Conn= satisfies this =socket= interface. =Serve= derives a
+cancelable context and creates a native connection. It starts two
+goroutines: =writeReplies= pumps replies, and =readAll= sends each read
+result to the loop until a read fails or the context ends.
+
+=Serve= returns =ctx.Err()= when the context ends, the read error when a
+read fails, or the pump's error when translation or writing fails. Invalid
+frame JSON produces an error starting with =bad frame=, and a failed write
+of the loop's own reply also returns its error. A pump failure therefore
+ends =Serve= and the connection, rather than leaving the loop reading. A
+bad frame ends the connection with a log line starting =socket: bad frame:=.
+
+On return, =Serve= closes the native connection, ending every process and
+the replies, then cancels its context. The caller must close the client
+connection to end a read still pending at that point. The deferred close
+in =serveSocket= does this for a WebSocket.
+
+#+name: engine-serve-imports
+#+begin_src go :tangle no :exports none
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/native"
+	"github.com/bilus/live-templ/token"
+	"github.com/bilus/live-templ/wire"
+)
 #+end_src
 
-#+name: handle-heartbeat
-#+begin_src go :lit-hide yes
-case f.Topic == "phoenix":
-if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
-        return
+#+name: engine-serve
+#+caption: engine/serve.go
+#+begin_src go :tangle no
+// socket reads messages through the same method as gorilla's connection.
+// A *websocket.Conn satisfies this interface.
+type socket interface {
+	ReadMessage() (int, []byte, error)
 }
-#+end_src
 
-#+name: handle-user-event
-#+begin_src go :lit-hide yes
-default:
-	m, err := messageOf(f)
-	if err != nil {
-		// An invalid event payload ends the process, like a handler error.
-		log.Printf("event on %s: %v", f.Topic, err)
-		procs.CloseSession(f.Topic)
-		if err := sock.WriteFrame(wire.Crashed(f.Topic, f.JoinRef)); err != nil {
+// Serve runs the views on one client connection, reading frames from in
+// and writing one frame per Write to out. Its loop and reply pump write
+// concurrently without an engine lock; out must be safe for concurrent use.
+// It returns on cancellation, a read or write error, a translation error,
+// or malformed frame JSON. Returning closes the native connection and ends
+// its processes. The caller must close the client connection afterward
+// to release any pending read.
+func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	procs := native.NewConn()
+	defer procs.Close()
+	written := make(chan error, 1)
+	go func() { written <- writeReplies(out, procs.Replies()) }()
+	reads := make(chan read)
+	go readAll(in, reads, ctx.Done())
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-written:
+			return err
+		case r := <-reads:
+			if r.err != nil {
+				return r.err
+			}
+			if err := e.handleFrame(procs, out, r.data); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// read pairs a message's bytes with the read error.
+type read struct {
+	data []byte
+	err  error
+}
+
+func newRead(data []byte, err error) read { return read{data: data, err: err} }
+
+// readAll forwards each read result, including errors, to reads.
+// It stops after a failed read or when done closes.
+func readAll(in socket, reads chan<- read, done <-chan struct{}) {
+	for {
+		_, data, err := in.ReadMessage()
+		select {
+		case reads <- newRead(data, err):
+		case <-done:
 			return
 		}
-		continue
+		if err != nil {
+			return
+		}
 	}
-	procs.Deliver(m)
-#+end_src
+}
 
-#+name: app-socket
-#+begin_src go :noweb yes inline
-if r.URL.Query().Get("vsn") != "2.0.0" {
-	http.Error(w, "unsupported vsn", http.StatusBadRequest)
-	return
-}
-conn, err := upgrader.Upgrade(w, r, nil)
-if err != nil {
-	return
-}
-defer conn.Close()
-sock := &wsWriter{conn: conn}
-<<begin-read-event-loop>>
+// handleFrame routes joins and events to view processes, using writeFrame
+// for replies to out. Heartbeats, leaves and rejected joins get empty replies.
+// An invalid event ends its process with phx_error. Malformed frame JSON
+// and failed writes return errors to Serve.
+func (e *Engine) handleFrame(procs *native.Conn, out io.Writer, data []byte) error {
+	var f wire.Frame
+	if err := json.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("bad frame: %w", err)
+	}
+	empty := json.RawMessage(`{}`)
+	switch {
 	case f.Event == "phx_join":
-		claims, clientURL, err := joinClaims(app.signer, f.Payload)
+		claims, clientURL, err := joinClaims(e.signer, f.Payload)
 		if err == nil {
-			err = app.spawnJoin(procs, f, claims, clientURL)
+			err = e.spawnJoin(procs, f, claims, clientURL)
 		}
 		if err != nil {
 			// Reject this join without closing the connection.
 			// The empty reply does not expose the verification error.
 			log.Println("join:", err)
-			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
-				return
-			}
+			return writeFrame(out, wire.Reply(f, empty))
 		}
-	<<handle-heartbeat>>
-
+		return nil
+	case f.Topic == "phoenix":
+		return writeFrame(out, wire.Reply(f, empty))
 	case f.Event == "phx_leave":
 		procs.CloseSession(f.Topic)
-		if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
-			return
+		return writeFrame(out, wire.Reply(f, empty))
+	default:
+		m, err := messageOf(f)
+		if err != nil {
+			// An invalid event payload ends the process, like a handler error.
+			log.Printf("event on %s: %v", f.Topic, err)
+			procs.CloseSession(f.Topic)
+			return writeFrame(out, wire.Crashed(f.Topic, f.JoinRef))
 		}
-    <<handle-user-event>>
+		procs.Deliver(m)
+		return nil
 	}
 }
 #+end_src
 
-Gorilla allows one concurrent writer per connection, and its documentation
-makes the application responsible for enforcing that. This connection has two
-writers: the pump that writes the processes' replies, and the read loop, which
-answers heartbeats and leaves. Both run on the socket's side of
-[[file:implementation/JOIN.org::#translation][Frames and messages]], whether
-a process is a goroutine or a remote actor. =wsWriter= wraps the connection
-with a mutex, so every frame goes out whole, one at a time.
+Gorilla allows one concurrent reader and one concurrent writer per
+connection. =readAll= is the only reader. The reply pump and =Serve='s loop
+both write to =out=, so that writer must be safe for concurrent use. The
+engine takes no lock. =writeFrame(out, f)= encodes a frame and writes it to
+=out= in one =Write= call; =live='s =wsWriter= locks around each text message.
+
+=writeReplies(out, replies)= calls =writeFrame= to write each reply's
+frames to =out= until the replies end,
+[[file:implementation/JOIN.org::#translation][translation]] fails or a write fails. A translation error starts with
+=reply on= followed by the topic. =Serve= receives the pump's error and
+returns it to the caller.
+
+#+name: frame-writer
+#+caption: engine/serve.go
+#+begin_src go :tangle no
+// writeFrame encodes f, then calls out.Write once without taking a lock.
+func writeFrame(out io.Writer, f wire.Frame) error {
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(data)
+	return err
+}
+
+// writeReplies translates replies and calls writeFrame to write them to out.
+// It stops when replies closes or returns the first translation or write error.
+func writeReplies(out io.Writer, replies <-chan message.Reply) error {
+	for r := range replies {
+		frames, err := framesOf(r)
+		if err != nil {
+			return fmt.Errorf("reply on %s: %w", r.Topic, err)
+		}
+		for _, f := range frames {
+			if err := writeFrame(out, f); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+#+end_src
+
+In =live=, =wsWriter= holds a mutex beside the gorilla connection.
+Its =Write(p)= takes the lock around sending =p= as one text message,
+satisfying gorilla's limit of one concurrent writer per connection.
+=newWSWriter= returns a pointer, and =Write= has a pointer receiver.
+=closed= recognizes =*websocket.CloseError= and =websocket.ErrCloseSent= so
+=serveSocket= can omit those errors from its log. Gorilla returns a
+=*websocket.CloseError= for a client's close frame and, with code 1006,
+for a dropped connection.
 
 #+name: ws-writer
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// wsWriter serializes frame writes onto one connection: gorilla allows
-// a single concurrent writer, and the pump and the read loop share it.
+// wsWriter holds a gorilla connection and a mutex for concurrent writes.
+// Its Write method locks around each text message to satisfy gorilla's
+// limit of one concurrent writer per connection.
 type wsWriter struct {
 	mu   sync.Mutex
 	conn *websocket.Conn
 }
 
-// WriteFrame encodes f and writes it as one text message.
-func (w *wsWriter) WriteFrame(f wire.Frame) error {
-	out, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
+func newWSWriter(conn *websocket.Conn) *wsWriter { return &wsWriter{conn: conn} }
+
+// Write holds the mutex while sending p as one WebSocket text message.
+func (w *wsWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.conn.WriteMessage(websocket.TextMessage, out)
+	if err := w.conn.WriteMessage(websocket.TextMessage, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
-// writeReplies writes each reply's frames until the replies end or a
-// write fails.
-func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
-	for r := range replies {
-		frames, err := framesOf(r)
-		if err != nil {
-			log.Printf("reply on %s: %v", r.Topic, err)
-			return
-		}
-		for _, f := range frames {
-			if err := sock.WriteFrame(f); err != nil {
-				return
-			}
-		}
+// closed recognizes gorilla close errors and ErrCloseSent.
+func closed(err error) bool {
+	var ce *websocket.CloseError
+	return errors.As(err, &ce) || errors.Is(err, websocket.ErrCloseSent)
+}
+#+end_src
+
+=engine/serve_test.go= exercises =Serve= with a fake socket and a sink.
+The socket returns each message sent on its channel, then =io.EOF= after
+the test closes the channel. The sink decodes each =Write= into a frame.
+
+=TestServeRepliesToAJoin= signs tokens with =SignView=, sends a join on the
+view's topic and checks for a =phx_reply= containing the rendered tree.
+Closing the socket's channel then makes =Serve= return =io.EOF=.
+=TestServeReturnsWhenCtxEnds= cancels the context and checks that =Serve=
+returns =context.Canceled= while a read is still pending.
+
+#+name: engine-serve-test-imports
+#+begin_src go :tangle no :exports none
+package engine_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/engine"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/token"
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
+)
+#+end_src
+
+#+name: engine-serve-test-helpers
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// hello supplies the fixed paragraph for the join test.
+type hello struct{}
+
+func (hello) Mount(interpreter.Ctx) (any, error) { return struct{}{}, nil }
+
+func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	return tree.New([]string{"<p>hello</p>"}), nil
+}
+
+func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	return state, nil
+}
+
+func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// newEngine registers hello with a signer for the tests.
+func newEngine() *engine.Engine {
+	e := engine.New(token.Signer{Secret: []byte("test secret"), MaxAge: time.Hour})
+	e.RegisterView("/hello", hello{})
+	return e
+}
+
+// fakeSocket reads test messages from in. Closing the channel makes
+// ReadMessage return io.EOF.
+type fakeSocket struct {
+	in chan []byte
+}
+
+func newFakeSocket() fakeSocket { return fakeSocket{in: make(chan []byte)} }
+
+func (s fakeSocket) ReadMessage() (int, []byte, error) {
+	data, ok := <-s.in
+	if !ok {
+		return 0, nil, io.EOF
+	}
+	return 1, data, nil
+}
+
+// frameSink makes each written frame available to the test.
+type frameSink struct {
+	frames chan wire.Frame
+}
+
+func newFrameSink() frameSink { return frameSink{frames: make(chan wire.Frame, 8)} }
+
+func (s frameSink) Write(p []byte) (int, error) {
+	var f wire.Frame
+	if err := json.Unmarshal(p, &f); err != nil {
+		return 0, err
+	}
+	s.frames <- f
+	return len(p), nil
+}
+
+// next waits for a frame and fails after one second.
+func (s frameSink) next(t *testing.T) wire.Frame {
+	t.Helper()
+	select {
+	case f := <-s.frames:
+		return f
+	case <-time.After(time.Second):
+		t.Fatal("no frame written")
+		return wire.Frame{}
+	}
+}
+#+end_src
+
+#+name: TestServeRepliesToAJoin
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+func TestServeRepliesToAJoin(t *testing.T) {
+	e := newEngine()
+	sock, sink := newFakeSocket(), newFrameSink()
+	served := make(chan error, 1)
+	go func() { served <- e.Serve(t.Context(), sock, sink) }()
+
+	const url = "http://example.com/hello"
+	session, static, err := e.SignView("/hello", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/hello"), payload)
+
+	reply := sink.next(t)
+	if reply.Event != "phx_reply" || !strings.Contains(string(reply.Payload), `"rendered"`) {
+		t.Fatalf("reply = %s %s, want a phx_reply with the rendered tree", reply.Event, reply.Payload)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
+	}
+}
+#+end_src
+
+#+name: TestServeReturnsWhenCtxEnds
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+func TestServeReturnsWhenCtxEnds(t *testing.T) {
+	sock := newFakeSocket()
+	defer close(sock.in) // releases the pending read after Serve returns
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(ctx, sock, newFrameSink()) }()
+	cancel()
+	if err := <-served; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Serve = %v, want context.Canceled", err)
 	}
 }
 #+end_src
@@ -666,7 +936,8 @@ func match(t *testing.T, pattern string, body []byte) string {
 }
 #+end_src
 
-The socket handler verifies the tokens and topic before calling =Spawn=.
+The engine's =Serve= verifies the tokens through =joinClaims=, then
+=spawnJoin= checks the topic before calling =Spawn=.
 The interpreter checks the URL before mount.
 [[*Checking the join before mount][Checking the join before mount]] explains these checks and the tests for
 invalid joins.

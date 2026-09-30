@@ -132,7 +132,7 @@ definition links to its own entry.
   [[term-frame][frames]].
 - <<term-translation>> translation :: turning [[term-frame][frames]] into
   [[term-message][messages]] and [[term-reply][replies]] back into frames. It
-  happens where the socket is, and nowhere else.
+  happens in the engine beside =Serve='s read loop.
 - <<term-development-mode>> development mode :: enabled by
   =live.NewApp(devtool.Enable())=, off by default. It puts
   [[term-devtools][devtools]] beside every page. Devtools shows

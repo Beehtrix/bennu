@@ -5,9 +5,9 @@ contract. A =view= keeps the caller's mount and component functions,
 then implements =Mount=, =Render= and =HandleClientEvent= with those operations.
 The engine can register this adapter without knowing the caller's state type.
 
-=App= groups that engine with a token signer. Its handlers will use the same
-registered view definitions and signing secret for the initial request and
-the later connection.
+=App= holds the engine, which holds the token signer. Its handlers use the
+same registered view definitions and signing secret for the initial request
+and the later connection.
 
 ** Route registration
 
@@ -141,8 +141,9 @@ func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) 
 ** Registering a route
 
 An =App= groups views under a shared engine and signing secret. The engine
-registers each view and runs its processes. The signer signs and verifies the
-tokens that connect the initial HTTP response to the later join.
+registers each view and runs its processes. It also holds the signer that
+signs and verifies the tokens connecting the initial HTTP response to the
+later join.
 
 #+name: app-type
 #+caption: live/app.go
@@ -153,26 +154,27 @@ type App struct {
 }
 #+end_src
 
-The first two fields correspond to these two jobs. The session chapter
-explains the signed tokens; [[#page-processes][Running page processes]] defines
-the engine. The third field, =devtools=, holds the devtools view in
+The =engine= field serves both jobs. The session chapter explains the signed
+tokens; [[#page-processes][Running page processes]] defines the engine. The
+=devtools= field holds the devtools view in
 [[#development-mode][Development mode]] and nil otherwise.
 
 #+name: app-fields
 #+caption: live/app.go
 #+begin_src go
 //
-// TODO(bilus): persist it. A secret generated per App dies with the
-// process, so a restart invalidates every token in every open tab, and
-// two machines behind a load balancer reject each other's tokens.
-signer token.Signer // signs and verifies the session and static tokens
-engine *engine.Engine
-devtools *view // devtools view, or nil when development mode is disabled
+// TODO(bilus): persist the signing secret. NewApp generates a fresh secret,
+// so a restart invalidates open tabs' tokens. Two applications with
+// different secrets cannot verify each other's tokens.
+engine   *engine.Engine // runs views and signs and verifies view tokens
+devtools *view          // development view; nil outside development mode
 #+end_src
 
-Each =NewApp= call creates a signing secret and an engine. Views registered
-on that =App= share both values. =NewApp= takes options; =WithDevTools=
-is the only one, and =NewApp= registers the devtools view in the engine.
+Each =NewApp= call creates a signing secret and constructs the engine with
+=engine.New(token.Signer{Secret: secret, MaxAge: sessionMaxAge})=. Views
+registered on that =App= share the engine and its signer. =NewApp= takes
+options; =WithDevTools= is the only one. In development mode, =NewApp= calls
+=RegisterDevTools= to register the devtools view in the engine.
 
 #+name: app-new
 #+caption: live/app.go
@@ -185,12 +187,11 @@ func NewApp(opts ...AppOption) App {
 		opt(&o)
 	}
 	app := App{
-		signer:   token.Signer{Secret: secret, MaxAge: sessionMaxAge},
-		engine:   engine.New(),
+		engine:   engine.New(token.Signer{Secret: secret, MaxAge: sessionMaxAge}),
 		devtools: o.devtools,
 	}
 	if app.devtools != nil {
-		app.engine.Register(app.devtools.name, app.devtools)
+		app.engine.RegisterDevTools(app.devtools.name, app.devtools)
 	}
 	return app
 }

@@ -1,0 +1,202 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/native"
+	"github.com/bilus/live-templ/token"
+	"github.com/bilus/live-templ/wire"
+)
+
+// socket reads messages through the same method as gorilla's connection.
+// A *websocket.Conn satisfies this interface.
+type socket interface {
+	ReadMessage() (int, []byte, error)
+}
+
+// Serve runs the views on one client connection, reading frames from in
+// and writing one frame per Write to out. Its loop and reply pump write
+// concurrently without an engine lock; out must be safe for concurrent use.
+// It returns on cancellation, a read or write error, a translation error,
+// or malformed frame JSON. Returning closes the native connection and ends
+// its processes. The caller must close the client connection afterward
+// to release any pending read.
+func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	procs := native.NewConn()
+	defer procs.Close()
+	written := make(chan error, 1)
+	go func() { written <- writeReplies(out, procs.Replies()) }()
+	reads := make(chan read)
+	go readAll(in, reads, ctx.Done())
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-written:
+			return err
+		case r := <-reads:
+			if r.err != nil {
+				return r.err
+			}
+			if err := e.handleFrame(procs, out, r.data); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// read pairs a message's bytes with the read error.
+type read struct {
+	data []byte
+	err  error
+}
+
+func newRead(data []byte, err error) read { return read{data: data, err: err} }
+
+// readAll forwards each read result, including errors, to reads.
+// It stops after a failed read or when done closes.
+func readAll(in socket, reads chan<- read, done <-chan struct{}) {
+	for {
+		_, data, err := in.ReadMessage()
+		select {
+		case reads <- newRead(data, err):
+		case <-done:
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// handleFrame routes joins and events to view processes, using writeFrame
+// for replies to out. Heartbeats, leaves and rejected joins get empty replies.
+// An invalid event ends its process with phx_error. Malformed frame JSON
+// and failed writes return errors to Serve.
+func (e *Engine) handleFrame(procs *native.Conn, out io.Writer, data []byte) error {
+	var f wire.Frame
+	if err := json.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("bad frame: %w", err)
+	}
+	empty := json.RawMessage(`{}`)
+	switch {
+	case f.Event == "phx_join":
+		claims, clientURL, err := joinClaims(e.signer, f.Payload)
+		if err == nil {
+			err = e.spawnJoin(procs, f, claims, clientURL)
+		}
+		if err != nil {
+			// Reject this join without closing the connection.
+			// The empty reply does not expose the verification error.
+			log.Println("join:", err)
+			return writeFrame(out, wire.Reply(f, empty))
+		}
+		return nil
+	case f.Topic == "phoenix":
+		return writeFrame(out, wire.Reply(f, empty))
+	case f.Event == "phx_leave":
+		procs.CloseSession(f.Topic)
+		return writeFrame(out, wire.Reply(f, empty))
+	default:
+		m, err := messageOf(f)
+		if err != nil {
+			// An invalid event payload ends the process, like a handler error.
+			log.Printf("event on %s: %v", f.Topic, err)
+			procs.CloseSession(f.Topic)
+			return writeFrame(out, wire.Crashed(f.Topic, f.JoinRef))
+		}
+		procs.Deliver(m)
+		return nil
+	}
+}
+
+// writeFrame encodes f, then calls out.Write once without taking a lock.
+func writeFrame(out io.Writer, f wire.Frame) error {
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(data)
+	return err
+}
+
+// writeReplies translates replies and calls writeFrame to write them to out.
+// It stops when replies closes or returns the first translation or write error.
+func writeReplies(out io.Writer, replies <-chan message.Reply) error {
+	for r := range replies {
+		frames, err := framesOf(r)
+		if err != nil {
+			return fmt.Errorf("reply on %s: %w", r.Topic, err)
+		}
+		for _, f := range frames {
+			if err := writeFrame(out, f); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// joinClaims verifies the session and optional static tokens in a join.
+// It returns their claims and the client's still-unverified URL.
+func joinClaims(
+	signer token.Signer,
+	payload []byte,
+) (
+	sessionToken,
+	string,
+	error,
+) {
+	var body struct {
+		Session string `json:"session"`
+		Static  string `json:"static"`
+		URL     string `json:"url"`
+	}
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return sessionToken{}, "", fmt.Errorf("join payload: %w", err)
+	}
+	var claims sessionToken
+	if err := signer.Verify(body.Session, &claims); err != nil {
+		return sessionToken{}, "", fmt.Errorf("session token: %w", err)
+	}
+	if body.Static != "" {
+		var static staticToken
+		if err := signer.Verify(body.Static, &static); err != nil {
+			return sessionToken{}, "", fmt.Errorf("static token: %w", err)
+		}
+		if static.View != claims.View {
+			return sessionToken{}, "", errors.New("static token: another view's")
+		}
+	}
+	return claims, body.URL, nil
+}
+
+// spawnJoin validates the topic against ViewID of the verified view,
+// then boots and spawns its interpreter with the view's options and monitors.
+func (e *Engine) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
+	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
+		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
+	})
+	// Bind the topic to the signed view name through the same ID
+	// that identifies the dead render's container.
+	if f.Topic != "lv:"+ViewID(claims.View) {
+		return fmt.Errorf("topic %s is not the token's view", f.Topic)
+	}
+	v, err := e.BootView(claims.View, e.viewOptions(claims.View)...)
+	if err != nil {
+		return err
+	}
+	procs.Spawn(v, join, e.viewMonitors(claims.View)...)
+	return nil
+}

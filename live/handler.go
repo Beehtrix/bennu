@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -26,7 +27,7 @@ func newPageHandler(
 	for _, opt := range options {
 		opt(page)
 	}
-	app.engine.Register(path, page)
+	app.engine.RegisterView(path, page)
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := page.readSession(r)
 		if err != nil {
@@ -62,15 +63,11 @@ func newPageHandler(
 // the view name, mount URL and session map, so this function leaves no
 // record of the render on the server.
 func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
-	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
+	tok, static, err := app.engine.SignView(v.name, url, session)
 	if err != nil {
 		return "", err
 	}
-	static, err := app.signer.Sign(staticToken{View: v.name})
-	if err != nil {
-		return "", err
-	}
-	return container(viewID(v.name), attrs, tok, static, inner), nil
+	return container(engine.ViewID(v.name), attrs, tok, static, inner), nil
 }
 
 // mountPage mounts a view and builds its component from the returned state.

@@ -19,9 +19,9 @@ Anyone with the token can read its session map.
 
 ** The secret
 
-The =App= generates a secret for its signer. Tokens from that application
+The =App= generates a secret for the engine's signer. Tokens from that application
 verify against the same secret. A new application generates a new secret,
-so its signer rejects tokens from an earlier instance.
+so the engine's signer rejects tokens from an earlier instance.
 
 {{{missing(The caller can provide a stable secret through =WithSessionSecret=\,
 so tokens remain valid across server restarts.)}}}
@@ -39,6 +39,9 @@ _, _ = rand.Read(secret)
 The session token's =View= field holds the view's name, beside the URL from
 the dead render mount and the session. The static token's =View= field holds
 the same name, so the server can check that both tokens name the same view.
+Both types, =sessionToken= and =staticToken=, belong to =engine/token.go=.
+The engine's =SignView(name, url, session)= signs these payloads and returns
+both tokens for the dead render.
 
 #+name: source-live-session-go-1
 #+begin_src go :tangle no :exports none
@@ -47,8 +50,13 @@ package live
 import "time"
 #+end_src
 
-#+name: session-token
-#+caption: live/session.go
+#+name: engine-token-imports
+#+begin_src go :tangle no :exports none
+package engine
+#+end_src
+
+#+name: engine-tokens
+#+caption: engine/token.go
 #+begin_src go :tangle no
 // sessionToken holds the claims signed into data-phx-session and returned
 // by the client on join. It does not contain the view's state.
@@ -64,6 +72,27 @@ type staticToken struct {
 	View string `json:"v"`
 }
 
+// SignView returns signed session and static tokens for the dead render.
+// Both name the view; the session token also holds url and session.
+func (e *Engine) SignView(name, url string, session map[string]string) (sessionTok, staticTok string, err error) {
+	sessionTok, err = e.signer.Sign(sessionToken{View: name, URL: url, Session: session})
+	if err != nil {
+		return "", "", err
+	}
+	staticTok, err = e.signer.Sign(staticToken{View: name})
+	if err != nil {
+		return "", "", err
+	}
+	return sessionTok, staticTok, nil
+}
+#+end_src
+
+=sessionMaxAge= stays in =live/session.go=. =NewApp= passes this lifetime to
+the signer when it constructs the engine.
+
+#+name: session-token
+#+caption: live/session.go
+#+begin_src go :tangle no
 // sessionMaxAge is how long a signed token stays valid: two weeks.
 const sessionMaxAge = 14 * 24 * time.Hour
 #+end_src
@@ -109,7 +138,8 @@ func (v *view) readSession(r *http.Request) (map[string]string, error) {
 #+end_src
 
 The read's result goes into the claims beside the view's name and the URL. The
-handler signs the claims into a token and writes the token into the container.
+handler gets the signed tokens from the engine's =SignView= and writes them
+into the container.
 
 The next chapter combines these claims with the rendered HTML in the
 [[#dead-render][dead render response]].

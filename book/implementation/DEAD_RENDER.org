@@ -27,11 +27,7 @@ The container's separate =id= attribute gives the client its topic name.
 #+begin_src go :tangle no :exports none
 package live
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-)
+import "fmt"
 #+end_src
 
 #+name: live-container
@@ -47,18 +43,19 @@ func container(id, attrs, session, static, inner string) string {
 }
 #+end_src
 
-The =id= argument to =container= comes from =viewID=, which hashes the
+The =id= argument to =container= comes from =engine.ViewID=, which hashes the
 view's name. The client finds the container, takes its DOM id and opens its
 channel on the topic =lv:=
 plus that id. Every frame for the view carries that topic from then on: the
-join, the events, the leave.
+join, the events, the leave. =ViewID= lives in =engine/engine.go=;
+=containerOf=, =spawnJoin= and =devtoolsTopic= use the same function.
 
 #+name: page-id
-#+caption: live/container.go
+#+caption: engine/engine.go
 #+begin_src go :tangle no
-// viewID hashes the view name into a stable DOM ID without slashes.
-// The client uses this ID to construct the view's channel topic.
-func viewID(name string) string {
+// ViewID derives a stable DOM ID from name. The container and the
+// engine use the same ID for the client's channel topic.
+func ViewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
@@ -234,6 +231,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
 )
 #+end_src
@@ -260,8 +258,8 @@ The caller registers each live page route with a call to =App.Handler=.
 Registration comes first, ahead of the server's own start and ahead of the first
 request. [[*Route registration][Route registration]] covers what the table holds.
 
-Registration stores the page definition for future joins and returns the HTTP
-handler for the first request.
+The handler calls =RegisterView= to store the page definition for future
+joins, then returns the HTTP handler for the first request.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
@@ -269,7 +267,7 @@ page := newView(path, render, mount)
 for _, opt := range options {
 	opt(page)
 }
-app.engine.Register(path, page)
+app.engine.RegisterView(path, page)
 return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	<<dead-render-body>>
 })
@@ -366,9 +364,11 @@ w.Header().Set("Content-Type", "text/html; charset=utf-8")
 _, _ = io.WriteString(w, layout(body))
 #+end_src
 
-=containerOf(v, attrs, url, session, inner)= signs a session token with the
-view's name, URL and session, and a static token with the view's name. It
-then calls =container= with the view's id and the supplied attributes. Both
+=containerOf(v, attrs, url, session, inner)= gets both tokens from the
+engine's =SignView(name, url, session)=. The session token contains the
+view's name, URL and session; the static token contains the view's name.
+The engine holds the signer, and =App= holds none. =containerOf= then calls
+=container= with the ID from =engine.ViewID= and the supplied attributes. Both
 the page's handler and =renderDevtools= call it, so no view's container is
 written by hand.
 
@@ -380,15 +380,11 @@ written by hand.
 // the view name, mount URL and session map, so this function leaves no
 // record of the render on the server.
 func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
-	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
+	tok, static, err := app.engine.SignView(v.name, url, session)
 	if err != nil {
 		return "", err
 	}
-	static, err := app.signer.Sign(staticToken{View: v.name})
-	if err != nil {
-		return "", err
-	}
-	return container(viewID(v.name), attrs, tok, static, inner), nil
+	return container(engine.ViewID(v.name), attrs, tok, static, inner), nil
 }
 #+end_src
 
