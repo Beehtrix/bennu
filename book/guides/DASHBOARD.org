@@ -1,0 +1,658 @@
+** Example: a project dashboard
+:PROPERTIES:
+:CUSTOM_ID: example-dashboard
+:END:
+
+The dashboard puts live templates to work on a realistic page of a
+complex web app: Acme's issue tracker. Like the thermostat example, it
+lives in its own module. Run ~go run .~ in ~examples/dashboard~ and open
+http://127.0.0.1:4001/dashboard.
+
+The top bar holds the Acme brand, a search form, an inbox button above a
+list of notifications, and the user's avatar. The button shows the unread
+count; each avatar is a person's initials in a colored circle. Below the
+bar, the sidebar lists 12 projects with their open counts and highlights
+the current project. Four summary cards and status tabs sit above the
+issues table. Each tab includes an issue count. An activity feed of 30
+entries, a team panel of 15 members, and a footer complete the page.
+
+Every list uses a keyed loop, as described in
+[[#lists-and-streams][Lists and streams]]: notifications, projects, cards,
+tabs, issues, labels, activity, and team members. The labels form a loop
+inside the issues loop. Each issue row renders ~issueRow~ with the issue
+as its state, and each activity entry renders ~activityItem~ with the
+entry as its state. A button event goes to that row's component:
+~issue.Select~ and ~issue.Archive~ handle issue buttons, while
+~event.React~ handles activity reactions.
+
+The page binds its search form to ~Filter~ with ~live.For~. Both
+~phx-change~ and ~phx-submit~ call ~Search~. The inbox button calls
+~ToggleInbox~, and each status tab calls ~ShowStatus~ with its status as
+an argument. The template also calls ~Unread~, ~Tabs~, and ~Visible~ to
+read the page state.
+
+Classes supply the conditional display and styling because live templates
+have no ~if~ yet. ~templ.KV~ adds classes such as ~unread~, ~open~,
+~active~, ~read~, and ~selected~ according to the state. The notifications
+list, for example, is visible only with the ~open~ class. The template
+starts with a ~<style>~ element containing the page's CSS; the listing
+shows the ~<<dashboard-css>>~ reference in its place.
+
+#+name: dashboard-templ
+#+caption: examples/dashboard/dashboard.templ
+#+begin_src templ :tangle no :noweb no-export
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ dashboardPage(lv live.Ctx, d *Dashboard) {
+	<style>
+		<<dashboard-css>>
+	</style>
+	<div id="app" class="app">
+		<header class="topbar">
+			<a class="brand" href="/dashboard">{ d.Org }</a>
+			<form id="search" for={ live.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
+			</form>
+			<div class="inbox">
+				<button id="inbox" class={ templ.KV("unread", d.Unread() > 0) } phx-click={ d.ToggleInbox }>{ strconv.Itoa(d.Unread()) }</button>
+				<ul id="notifications" class={ templ.KV("open", d.InboxOpen) }>
+					for _, n := range d.Notifications {
+						<li key={ n.ID } class={ templ.KV("read", n.Read) }>{ n.Text }</li>
+					}
+				</ul>
+			</div>
+			<span class={ "avatar " + d.Me.Color }>{ d.Me.Initials }</span>
+		</header>
+		<nav class="sidebar">
+			<ul id="projects">
+				for _, p := range d.Projects {
+					<li key={ p.ID } class={ templ.KV("active", p.ID == d.Current) }>
+						<a href={ "/dashboard?project=" + p.Slug }>{ p.Name }</a>
+						<span class="badge">{ strconv.Itoa(p.Open) }</span>
+					</li>
+				}
+			</ul>
+		</nav>
+		<main class="content">
+			<h1>{ d.Title }</h1>
+			<section id="stats" class="stats">
+				for _, s := range d.Stats {
+					<div key={ s.Label } class={ "card " + s.Trend }>
+						<span class="label-text">{ s.Label }</span>
+						<span class="value">{ s.Value }</span>
+						<span class="delta">{ s.Delta }</span>
+					</div>
+				}
+			</section>
+			<div id="tabs" class="tabs">
+				for _, t := range d.Tabs() {
+					<button key={ t.Status } class={ templ.KV("active", t.Active) } phx-click={ d.ShowStatus(t.Status) }>{ t.Label } { strconv.Itoa(t.Count) }</button>
+				}
+			</div>
+			<table id="issues" class="issues">
+				<thead>
+					<tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Assignee</th><th>Labels</th><th>Due</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, it := range d.Visible() {
+						<tr key={ it.ID } class={ templ.KV("selected", it.Selected) }>@issueRow(lv, it)</tr>
+					}
+				</tbody>
+			</table>
+			<section id="activity">
+				for _, e := range d.Activity {
+					<article key={ e.ID } class="event">@activityItem(lv, e)</article>
+				}
+			</section>
+		</main>
+		<aside id="team" class="team">
+			for _, m := range d.Team {
+				<div key={ m.ID } class={ m.Class() }>
+					<span class={ "avatar " + m.Person.Color }>{ m.Person.Initials }</span>
+					<span class="name">{ m.Person.Name }</span>
+					<span class="role">{ m.Role }</span>
+				</div>
+			}
+		</aside>
+		<footer>{ d.Footer }</footer>
+	</div>
+}
+
+templ issueRow(lv live.Ctx, it *issue) {
+	<td class="id">{ it.Key }</td>
+	<td class="title"><a href={ "/dashboard?issue=" + it.Key }>{ it.Title }</a></td>
+	<td><span class={ "status " + it.Status }>{ it.Status }</span></td>
+	<td class={ "priority p" + strconv.Itoa(it.Priority) }>{ "P" + strconv.Itoa(it.Priority) }</td>
+	<td class="assignee"><span class={ "avatar " + it.Assignee.Color }>{ it.Assignee.Initials }</span> { it.Assignee.Name }</td>
+	<td class="labels">
+		for _, l := range it.Labels {
+			<span key={ l.Name } class={ "label " + l.Color }>{ l.Name }</span>
+		}
+	</td>
+	<td class="due">{ it.Due }</td>
+	<td>
+		<button class="select" phx-click={ it.Select }>select</button>
+		<button class="archive" phx-click={ it.Archive }>archive</button>
+	</td>
+}
+
+templ activityItem(lv live.Ctx, e *event) {
+	<span class={ "avatar " + e.Actor.Color }>{ e.Actor.Initials }</span>
+	<p><b>{ e.Actor.Name }</b> { e.Verb } <a href={ "/dashboard?issue=" + e.Target }>{ e.Target }</a></p>
+	<time>{ e.Ago }</time>
+	<button class="react" phx-click={ e.React }>{ "+" + strconv.Itoa(e.Reactions) }</button>
+}
+#+end_src
+
+#+name: dashboard-css
+#+begin_src css :tangle no :exports none
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #1f2937; background: #f3f4f6; }
+.app { display: grid; grid-template: "top top top" 56px "nav main team" 1fr / 220px 1fr 240px; min-height: 100vh; }
+.topbar { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #111827; color: #f9fafb; }
+.brand { color: inherit; font-weight: 700; text-decoration: none; }
+#search { flex: 1; }
+#search input { width: 100%; max-width: 420px; padding: 6px 10px; border: 0; border-radius: 6px; }
+.inbox { position: relative; }
+#inbox { min-width: 28px; border: 0; border-radius: 14px; background: #374151; color: #f9fafb; cursor: pointer; }
+#inbox.unread { background: #dc2626; }
+#notifications { display: none; position: absolute; right: 0; top: 36px; width: 280px; margin: 0; padding: 8px; list-style: none; background: #fff; color: #1f2937; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+#notifications.open { display: block; }
+#notifications li { padding: 6px; border-bottom: 1px solid #e5e7eb; }
+#notifications li.read { color: #9ca3af; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }
+.avatar.c0 { background: #2563eb; } .avatar.c1 { background: #16a34a; } .avatar.c2 { background: #d97706; } .avatar.c3 { background: #9333ea; } .avatar.c4 { background: #db2777; }
+.sidebar { grid-area: nav; padding: 12px; background: #fff; border-right: 1px solid #e5e7eb; }
+.sidebar ul { margin: 0; padding: 0; list-style: none; }
+.sidebar li { display: flex; justify-content: space-between; padding: 6px 8px; border-radius: 6px; }
+.sidebar li.active { background: #e0e7ff; font-weight: 600; }
+.sidebar a { color: inherit; text-decoration: none; }
+.badge { padding: 0 6px; border-radius: 8px; background: #e5e7eb; font-size: 12px; }
+.content { grid-area: main; padding: 16px 24px; overflow: auto; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+.card { padding: 12px; background: #fff; border-radius: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.card .value { display: block; font-size: 22px; font-weight: 700; }
+.card.up .delta { color: #16a34a; } .card.down .delta { color: #dc2626; }
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.tabs button { padding: 4px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; }
+.tabs button.active { background: #111827; color: #fff; }
+.issues { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; }
+.issues th, .issues td { padding: 6px 8px; border-bottom: 1px solid #f3f4f6; text-align: left; }
+.issues tr.selected { background: #eef2ff; }
+.status { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e5e7eb; }
+.status.in-progress { background: #dbeafe; } .status.in-review { background: #fef3c7; } .status.done { background: #dcfce7; }
+.priority { font-weight: 700; } .priority.p1 { color: #dc2626; } .priority.p2 { color: #d97706; }
+.label { margin-right: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #fff; }
+.label.red { background: #ef4444; } .label.green { background: #22c55e; } .label.blue { background: #3b82f6; } .label.amber { background: #f59e0b; } .label.violet { background: #8b5cf6; }
+#activity { margin-top: 16px; }
+.event { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #e5e7eb; }
+.event p { flex: 1; margin: 0; }
+.event time { color: #6b7280; font-size: 12px; }
+.team { grid-area: team; padding: 12px; background: #fff; border-left: 1px solid #e5e7eb; }
+.member { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.member .role { margin-left: auto; color: #6b7280; font-size: 12px; }
+.member.online .name::after { content: " ●"; color: #16a34a; }
+footer { grid-column: 1 / -1; padding: 8px 16px; color: #6b7280; font-size: 12px; }
+#+end_src
+
+The state separates the page's controls from the actions on individual
+rows. ~Filter~ holds a ~searchForm~, whose ~Query~ field binds to the
+input name ~q~. Form binding updates that field before ~Search~ runs,
+so the handler needs no body. ~Visible~ excludes archived issues, applies
+the chosen status unless it is ~"all"~, and matches the query against
+the title or key without regard to case.
+
+~ShowStatus~ chooses the status tab. ~Tabs~ returns an "All" tab and one
+per status, with counts of unarchived issues. ~issue.Select~ toggles the
+selection class on its row. ~issue.Archive~ removes the issue from the
+table and reduces the tab counts. ~event.React~ increments the reaction
+count shown on the activity entry's button.
+
+~ToggleInbox~ opens or closes the notification list. Opening it marks
+every notification read, so ~Unread~ returns zero. Closing it changes
+only whether the list is open.
+
+The ~newX~ constructors build the values for the page. ~newDashboard(n)~
+creates ~n~ issues alongside fixed panels: 12 projects, four cards, 30
+activity entries, 15 team members, and six notifications. Names, project
+names, and issue titles come from fixed lists, so every run shows the
+same page. ~mountDashboard~ mounts a dashboard with 60 issues.
+
+#+name: dashboard-state
+#+caption: examples/dashboard/dashboard.go
+#+begin_src go :tangle no
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/live"
+)
+
+// person supplies a name and avatar initials.
+type person struct {
+	Name, Initials, Color string
+}
+
+func newPerson(name string, i int) person {
+	var initials strings.Builder
+	for _, word := range strings.Fields(name) {
+		initials.WriteString(word[:1])
+	}
+	return person{Name: name, Initials: initials.String(), Color: fmt.Sprintf("c%d", i%5)}
+}
+
+// project holds a sidebar entry and count.
+type project struct {
+	ID         int
+	Name, Slug string
+	Open       int
+}
+
+func newProject(id int, name string, open int) *project {
+	return &project{ID: id, Name: name, Slug: strings.ReplaceAll(strings.ToLower(name), " ", "-"), Open: open}
+}
+
+// stat holds the content of a summary card.
+type stat struct {
+	Label, Value, Delta, Trend string
+}
+
+func newStat(label, value, delta, trend string) *stat {
+	return &stat{Label: label, Value: value, Delta: delta, Trend: trend}
+}
+
+// tab describes a status choice and issue count.
+type tab struct {
+	Status, Label string
+	Count         int
+	Active        bool
+}
+
+func newTab(status, label string, count int, active bool) tab {
+	return tab{Status: status, Label: label, Count: count, Active: active}
+}
+
+// label gives an issue tag its name and color.
+type label struct {
+	Name, Color string
+}
+
+func newLabel(name, color string) label { return label{Name: name, Color: color} }
+
+// issue holds the state of an issue row.
+type issue struct {
+	ID                 int
+	Key, Title, Status string
+	Priority           int
+	Assignee           person
+	Labels             []label
+	Due                string
+	Selected, Archived bool
+}
+
+func newIssue(id int, title, status string, priority int, assignee person, labels []label, due string) *issue {
+	return &issue{ID: id, Key: fmt.Sprintf("PLAT-%d", 1000+id), Title: title, Status: status, Priority: priority, Assignee: assignee, Labels: labels, Due: due}
+}
+
+// Select toggles the selected state of this row.
+func (it *issue) Select(lv live.Ctx) { it.Selected = !it.Selected }
+
+// Archive excludes this issue from the table and tab counts.
+func (it *issue) Archive(lv live.Ctx) { it.Archived = true }
+
+// event holds the state of an activity entry.
+type event struct {
+	ID                int
+	Actor             person
+	Verb, Target, Ago string
+	Reactions         int
+}
+
+func newEvent(id int, actor person, verb, target, ago string) *event {
+	return &event{ID: id, Actor: actor, Verb: verb, Target: target, Ago: ago}
+}
+
+// React adds one to this entry's reaction count.
+func (e *event) React(lv live.Ctx) { e.Reactions++ }
+
+// member describes a person in the team panel.
+type member struct {
+	ID     int
+	Person person
+	Role   string
+	Online bool
+}
+
+func newMember(id int, p person, role string, online bool) *member {
+	return &member{ID: id, Person: p, Role: role, Online: online}
+}
+
+// Class returns member classes, including online when applicable.
+func (m *member) Class() string {
+	if m.Online {
+		return "member online"
+	}
+	return "member"
+}
+
+// notification holds inbox text and its read state.
+type notification struct {
+	ID   int
+	Text string
+	Read bool
+}
+
+func newNotification(id int, text string, read bool) *notification {
+	return &notification{ID: id, Text: text, Read: read}
+}
+
+// searchForm binds the q input to Query.
+type searchForm struct {
+	form.Form
+	Query string `form:"q"`
+}
+
+// Dashboard holds the page state and its lists.
+type Dashboard struct {
+	Org, Title, Footer string
+	Me                 person
+	Current            int
+	Status             string // chosen status; "all" includes every status
+	InboxOpen          bool
+	Filter             searchForm
+	Projects           []*project
+	Stats              []*stat
+	Issues             []*issue
+	Activity           []*event
+	Team               []*member
+	Notifications      []*notification
+}
+
+var (
+	people = []string{"Ada Lovelace", "Grace Hopper", "Alan Turing", "Margaret Hamilton", "Linus Torvalds",
+		"Barbara Liskov", "Ken Thompson", "Radia Perlman", "Dennis Ritchie", "Frances Allen",
+		"Donald Knuth", "Katherine Johnson", "John Backus", "Adele Goldberg", "Edsger Dijkstra"}
+	projectNames = []string{"Platform", "Billing", "Mobile", "Search", "Onboarding", "Data pipeline",
+		"Design system", "Growth", "Security", "Infrastructure", "Integrations", "Docs"}
+	titles = []string{"Retry logic in the sync worker drops events", "Invoice PDF misses the VAT line",
+		"Dark mode colors fail contrast checks", "Search ranks archived projects first",
+		"Sign-up form rejects plus addresses", "Nightly export times out on large accounts",
+		"Button focus ring missing in Safari", "Webhook signatures fail after key rotation",
+		"Rate limiter counts retries twice", "Timezone shifts due dates by a day",
+		"Slack integration posts duplicate messages", "API docs show the old pagination"}
+	statuses   = []string{"backlog", "todo", "in-progress", "in-review", "done"}
+	labelNames = []string{"bug", "feature", "ui", "backend", "perf", "docs", "security"}
+	colors     = []string{"red", "green", "blue", "amber", "violet"}
+	roles      = []string{"engineer", "designer", "product", "qa"}
+	verbs      = []string{"commented on", "moved", "closed", "opened", "assigned"}
+)
+
+// newDashboard creates the requested number of issues with fixed data.
+// The side panels contain 12 projects, 4 cards, 30 activity entries,
+// 15 team members, and 6 notifications.
+func newDashboard(issues int) *Dashboard {
+	d := &Dashboard{
+		Org: "Acme", Title: "Platform: sprint 42", Footer: "© 2026 Acme Inc.",
+		Me: newPerson(people[0], 0), Current: 1, Status: "all",
+	}
+	for i, name := range projectNames {
+		d.Projects = append(d.Projects, newProject(i+1, name, (i*7)%23+2))
+	}
+	d.Stats = []*stat{
+		newStat("Open", "128", "+12", "up"),
+		newStat("In progress", "34", "-3", "down"),
+		newStat("Done this week", "57", "+9", "up"),
+		newStat("Cycle time", "3.2d", "-0.4d", "up"),
+	}
+	for i, name := range people {
+		d.Team = append(d.Team, newMember(i+1, newPerson(name, i), roles[i%len(roles)], i%3 == 0))
+	}
+	for i := 1; i <= issues; i++ {
+		var labels []label
+		for j := range i % 4 {
+			labels = append(labels, newLabel(labelNames[(i+j)%len(labelNames)], colors[(i+j)%len(colors)]))
+		}
+		assignee := newPerson(people[i%len(people)], i%len(people))
+		d.Issues = append(d.Issues, newIssue(i, titles[i%len(titles)], statuses[i%len(statuses)], i%4+1, assignee, labels, fmt.Sprintf("Oct %d", i%28+1)))
+	}
+	for i := 1; i <= 30; i++ {
+		actor := newPerson(people[i%len(people)], i%len(people))
+		d.Activity = append(d.Activity, newEvent(i, actor, verbs[i%len(verbs)], fmt.Sprintf("PLAT-%d", 1000+i), fmt.Sprintf("%d min ago", i*7)))
+	}
+	for i := 1; i <= 6; i++ {
+		d.Notifications = append(d.Notifications, newNotification(i, fmt.Sprintf("%s mentioned you in PLAT-%d", people[i], 1000+i), i > 3))
+	}
+	return d
+}
+
+func mountDashboard(live.Ctx) (*Dashboard, error) { return newDashboard(60), nil }
+
+// Search does nothing; form binding has already updated Filter.
+func (d *Dashboard) Search(lv live.Ctx) {}
+
+// ToggleInbox toggles the notification list and marks every notification
+// read when opening it.
+func (d *Dashboard) ToggleInbox(lv live.Ctx) {
+	d.InboxOpen = !d.InboxOpen
+	if d.InboxOpen {
+		for _, n := range d.Notifications {
+			n.Read = true
+		}
+	}
+}
+
+// ShowStatus selects a status tab, with "all" covering every status.
+func (d *Dashboard) ShowStatus(lv live.Ctx, status string) { d.Status = status }
+
+// Unread returns the number of unread notifications.
+func (d *Dashboard) Unread() int {
+	n := 0
+	for _, x := range d.Notifications {
+		if !x.Read {
+			n++
+		}
+	}
+	return n
+}
+
+// Tabs returns All and each status with unarchived issue counts.
+func (d *Dashboard) Tabs() []tab {
+	tabs := []tab{newTab("all", "All", d.count(""), d.Status == "all")}
+	for _, s := range statuses {
+		tabs = append(tabs, newTab(s, s, d.count(s), d.Status == s))
+	}
+	return tabs
+}
+
+// count returns an unarchived issue count; "" includes every status.
+func (d *Dashboard) count(status string) int {
+	n := 0
+	for _, it := range d.Issues {
+		if !it.Archived && (status == "" || it.Status == status) {
+			n++
+		}
+	}
+	return n
+}
+
+// Visible returns unarchived issues matching the chosen status and query.
+// The query matches titles or keys without regard to case.
+func (d *Dashboard) Visible() []*issue {
+	q := strings.ToLower(d.Filter.Query)
+	return slices.DeleteFunc(slices.Clone(d.Issues), func(it *issue) bool {
+		return it.Archived ||
+			d.Status != "all" && it.Status != d.Status ||
+			q != "" && !strings.Contains(strings.ToLower(it.Title+" "+it.Key), q)
+	})
+}
+#+end_src
+
+~dashboardComponent~ wraps the template in a ~live.Component~, following
+the thermostat example's ~livegen.go~. It supplies two ways to render the
+same state: templ's ~Render~ produces HTML, and the generated
+~dashboardPageTree~ produces the render tree.
+
+~main~ registers the page at ~/dashboard~, along with the client assets
+and the socket, then listens on ~127.0.0.1:4001~.
+
+#+name: dashboard-component
+#+caption: examples/dashboard/component.go
+#+begin_src go :tangle no
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+func dashboardComponent(lv live.Ctx, d *Dashboard) live.Component {
+	return component.Must(component.New(
+		dashboardPage(lv, d).Render,
+		func(context.Context) (*tree.Tree, error) {
+			return dashboardPageTree(lv, d)
+		},
+	))
+}
+#+end_src
+
+#+name: dashboard-main
+#+caption: examples/dashboard/main.go
+#+begin_src go :tangle no
+package main
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/bilus/live-templ/live"
+)
+
+func main() {
+	app := live.NewApp()
+
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/dashboard", dashboardComponent, mountDashboard))
+	mux.Handle(app.Assets())
+	mux.Handle(app.Socket())
+
+	log.Println("serving http://127.0.0.1:4001/dashboard")
+	log.Fatal(http.ListenAndServe("127.0.0.1:4001", mux))
+}
+#+end_src
+
+~TestDashboardTreeMatchesRender~ checks that both renderers produce the
+same HTML for a dashboard with 60 issues. It compares templ's ~Render~
+output with the render tree stitched into HTML by ~MarshalHTML~.
+
+~BenchmarkDeadRender~ compares those two ways of producing HTML at 25,
+100, and 400 issues. Run ~go test -bench DeadRender~ in
+~examples/dashboard~ to run the benchmark.
+
+#+name: dashboard-test
+#+caption: examples/dashboard/dashboard_test.go
+#+begin_src go :tangle no
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/a-h/templ"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// TestDashboardTreeMatchesRender compares HTML from both renderers
+// for a dashboard with 60 issues.
+func TestDashboardTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
+	d := newDashboard(60)
+	var b strings.Builder
+	if err := dashboardPage(lv, d).Render(lv, &b); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := dashboardPageTree(lv, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != b.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
+	}
+}
+
+// BenchmarkDeadRender measures HTML rendering at 25, 100, and 400 issues
+// with templ's Render and the render tree's MarshalHTML.
+func BenchmarkDeadRender(b *testing.B) {
+	for _, issues := range []int{25, 100, 400} {
+		d := newDashboard(issues)
+		lv := interpreter.NewCtx(b.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
+		b.Run(fmt.Sprintf("issues=%d/html", issues), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				var s strings.Builder
+				if err := dashboardPage(lv, d).Render(lv, &s); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("issues=%d/tree", issues), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				tlv := lv.WithContext(templ.InitializeContext(lv))
+				tr, err := dashboardPageTree(tlv, d)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_ = tr.MarshalHTML()
+			}
+		})
+	}
+}
+#+end_src
+
+#+name: dashboard-gomod
+#+begin_src gomod :tangle no :exports none
+module dashboard
+
+go 1.27
+
+replace github.com/bilus/live-templ => ../..
+#+end_src
+
+#+begin_src go :tangle examples/dashboard/dashboard.templ :noweb yes :exports none
+<<dashboard-templ>>
+#+end_src
+
+#+begin_src go :tangle examples/dashboard/dashboard.go :noweb yes :exports none
+<<dashboard-state>>
+#+end_src
+
+#+begin_src go :tangle examples/dashboard/component.go :noweb yes :exports none
+<<dashboard-component>>
+#+end_src
+
+#+begin_src go :tangle examples/dashboard/main.go :noweb yes :exports none
+<<dashboard-main>>
+#+end_src
+
+#+begin_src go :tangle examples/dashboard/dashboard_test.go :noweb yes :exports none
+<<dashboard-test>>
+#+end_src
+
+#+begin_src gomod :tangle examples/dashboard/go.mod :noweb yes :exports none
+<<dashboard-gomod>>
+#+end_src
