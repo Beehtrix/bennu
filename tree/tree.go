@@ -34,11 +34,20 @@ func (Markup) dyn() {}
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
-func Text(v any) Markup {
-	if s, ok := v.(string); ok {
+func Text[T stringable](v T) Markup {
+	if s, ok := any(v).(string); ok {
 		return Markup(html.EscapeString(s)) // a string needs no fmt
 	}
 	return Markup(html.EscapeString(fmt.Sprint(v)))
+}
+
+// stringable is the types templ writes as text: numbers, strings and
+// booleans, and the types built on them.
+type stringable interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 |
+		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr |
+		~float32 | ~float64 | ~complex64 | ~complex128 |
+		~string | ~bool
 }
 
 // Raw is the slot for markup a caller escaped itself.
