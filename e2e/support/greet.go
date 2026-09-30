@@ -24,7 +24,6 @@ func mountGreeter(live.Ctx) (*greeter, error) {
 
 func greetComponent(lv live.Ctx, g *greeter) live.Component {
 	return component.Must(component.New(
-		greetPage(lv, g).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return greetPageTree(lv, g)
 		},

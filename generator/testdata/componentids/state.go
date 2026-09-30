@@ -94,7 +94,6 @@ func NewB(on bool) *B {
 // PageComponent returns the page's component, built from page and pageTree.
 func PageComponent(lv live.Ctx, b *B) live.Component {
 	return component.Must(component.New(
-		page(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) { return pageTree(lv, b) },
 	))
 }

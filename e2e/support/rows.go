@@ -75,7 +75,6 @@ func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
 
 func rowsComponent(lv live.Ctx, r *rows) live.Component {
 	return component.Must(component.New(
-		rowsPage(lv, r).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return rowsPageTree(lv, r)
 		},

@@ -12,7 +12,6 @@ import (
 
 func dashboardComponent(lv live.Ctx, d *Dashboard) live.Component {
 	return component.Must(component.New(
-		dashboardPage(lv, d).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return dashboardPageTree(lv, d)
 		},

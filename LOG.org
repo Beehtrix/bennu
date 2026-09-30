@@ -275,5 +275,6 @@
 - A crashed join gets "join crashed", as in Phoenix.
 - A process tells its monitors when it ends, with the crash report after a crash.
 - Refactor: move processing loop to `engine`.
+* 2026-09-30
 - Added a dashboard example.
 - Optimized the render tree, the diff and the wire encoding.

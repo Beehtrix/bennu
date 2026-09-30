@@ -24,7 +24,6 @@ func mountBar(live.Ctx) (*bar, error) {
 
 func barComponent(lv live.Ctx, b *bar) live.Component {
 	return component.Must(component.New(
-		barPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return barPageTree(lv, b)
 		},

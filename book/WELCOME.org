@@ -202,11 +202,12 @@ method and its parameters.
 
 A /render tree/ represents the page's rendered content in a form the server
 can compare with another render. The HTML renderer and tree renderer must
-describe the same content for the same state. The initial request uses HTML;
-the connected page uses trees to calculate differences.
+describe the same content for the same state. The initial request stitches
+the tree into HTML with =MarshalHTML=; the connected page uses trees to
+calculate differences.
 
-A /component/ pairs those two renderers. The following handwritten function
-builds that pair for a particular thermostat state:
+A /component/ holds the function that builds its render tree. The following
+handwritten function supplies it for a particular thermostat state:
 
 #+caption: examples/thermostat/livegen.go
 #+name: thermostat-livegen
@@ -223,7 +224,6 @@ import (
 
 func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 	return component.Must(component.New(
-		thermostatPage(lv, t).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return thermostatPageTree(lv, t)
 		},
@@ -232,8 +232,9 @@ func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 
 #+end_src
 
-=thermostatPage= supplies the HTML renderer, and =thermostatPageTree= supplies
-the tree renderer. =component.Must= unwraps the result of =component.New=,
+=thermostatPageTree= builds the component's tree. templ also generates an
+HTML =Render= function, which tests use to check the tree's stitched HTML;
+the library does not call it. =component.Must= unwraps the result of =component.New=,
 panicking if construction fails. The methods on =Thermostat= remain ordinary
 Go methods; generated dispatch code calls them when events arrive.
 

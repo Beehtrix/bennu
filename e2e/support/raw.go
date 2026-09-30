@@ -32,7 +32,6 @@ func mountRaw(live.Ctx) (*raw, error) {
 
 func rawComponent(lv live.Ctx, r *raw) live.Component {
 	return component.Must(component.New(
-		rawPage(lv, r).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return rawPageTree(lv, r)
 		},

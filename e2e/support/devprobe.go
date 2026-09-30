@@ -21,7 +21,6 @@ func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
 func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
 	return component.Must(component.New(
-		devProbePage(lv, p).Render,
 		func(context.Context) (*tree.Tree, error) { return devProbePageTree(lv, p) },
 	))
 }

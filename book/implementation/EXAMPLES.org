@@ -37,7 +37,7 @@ templ helloPage(lv live.Ctx) {
 }
 #+end_src
 
-The caller combines the generated HTML and tree renderers in a component.
+The caller supplies the generated tree renderer through a component.
 The mount returns an empty state because this page has no data of its own.
 [[#code-generation-part][Code generation]] explains how livegen writes both
 rendering functions from the template.
@@ -59,7 +59,6 @@ type hello struct{}
 
 func helloComponent(lv live.Ctx, _ *hello) live.Component {
 	return component.Must(component.New(
-		helloPage(lv).Render,
 		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
 	))
 }
@@ -277,10 +276,11 @@ The Go type supplies the state and the button handlers. =mountCounter= is the
 [[term-mount][mount function]]: the server calls it to create the initial state.
 =Inc= and =Dec= change the count without rendering HTML themselves.
 
-=counterComponent= connects this state to both generated renderers.
-=counterPage(lv, c).Render= writes HTML, and =counterPageTree(lv, c)= returns the
-same content as a tree. The caller supplies this wrapper; livegen generates the
-tree renderer and the event dispatch table from the template and Go methods.
+=counterComponent= supplies a function that calls =counterPageTree(lv, c)=
+to build the tree for this state. The caller supplies this wrapper; livegen
+generates the tree renderer and the event dispatch table from the template
+and Go methods. templ's =counterPage(lv, c).Render= supplies the HTML for
+the tree comparison test below.
 
 #+name: counter-handler
 #+caption: e2e/support/counter.go
@@ -318,15 +318,14 @@ func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 #+end_src
 
-The state methods do not render a page. The component function supplies that
-operation by pairing the generated renderers for the current state.
+The state methods do not render a page. The component function supplies
+the tree function for the current state.
 
 #+name: counter-component-wrapper
-#+caption: Pairing the counter renderers.
+#+caption: Wrapping the counter's tree function.
 #+begin_src go :tangle no
 func counterComponent(lv live.Ctx, c *counter) live.Component {
 	return component.Must(component.New(
-		counterPage(lv, c).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return counterPageTree(lv, c)
 		},
@@ -751,7 +750,6 @@ func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
 
 func signupComponent(lv live.Ctx, s *signup) live.Component {
 	return component.Must(component.New(
-		signupPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupPageTree(lv, s)
 		},
@@ -999,7 +997,6 @@ func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSu
 
 func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
 	return component.Must(component.New(
-		signupOnSubmitPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupOnSubmitPageTree(lv, s)
 		},

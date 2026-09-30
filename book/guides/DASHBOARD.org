@@ -496,10 +496,10 @@ func (d *Dashboard) Visible() []*issue {
 }
 #+end_src
 
-~dashboardComponent~ wraps the template in a ~live.Component~, following
-the thermostat example's ~livegen.go~. It supplies two ways to render the
-same state: templ's ~Render~ produces HTML, and the generated
-~dashboardPageTree~ produces the render tree.
+~dashboardComponent~ supplies a tree function to ~live.Component~, following
+the thermostat example's ~livegen.go~. That function calls the generated
+~dashboardPageTree~ with the dashboard state. The dead render stitches
+the tree into HTML with ~MarshalHTML~, and the join sends the tree.
 
 ~main~ registers the page at ~/dashboard~, along with the client assets
 and the socket, then listens on ~127.0.0.1:4001~.
@@ -519,7 +519,6 @@ import (
 
 func dashboardComponent(lv live.Ctx, d *Dashboard) live.Component {
 	return component.Must(component.New(
-		dashboardPage(lv, d).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return dashboardPageTree(lv, d)
 		},

@@ -5,29 +5,22 @@ package component
 import (
 	"context"
 	"errors"
-	"io"
 
 	"github.com/bilus/live-templ/tree"
 )
 
-// Component is a renderable piece of UI.
+// Component holds the function that builds
+// its render tree.
 type Component struct {
-	renderHTML func(ctx context.Context, w io.Writer) error
 	renderTree func(ctx context.Context) (*tree.Tree, error)
 }
 
-// New builds a Component from its two rendering functions, both required.
-func New(
-	renderHTML func(ctx context.Context, w io.Writer) error,
-	renderTree func(ctx context.Context) (*tree.Tree, error),
-) (Component, error) {
-	if renderHTML == nil {
-		return Component{}, errors.New("component: New: renderHTML must not be nil")
-	}
+// New builds a Component, returning an error for a nil tree function.
+func New(renderTree func(ctx context.Context) (*tree.Tree, error)) (Component, error) {
 	if renderTree == nil {
 		return Component{}, errors.New("component: New: renderTree must not be nil")
 	}
-	return Component{renderHTML: renderHTML, renderTree: renderTree}, nil
+	return Component{renderTree: renderTree}, nil
 }
 
 // Must returns New's component, and panics on its error.
@@ -36,11 +29,6 @@ func Must(c Component, err error) Component {
 		panic(err)
 	}
 	return c
-}
-
-// RenderHTML streams the component's markup.
-func (c Component) RenderHTML(ctx context.Context, w io.Writer) error {
-	return c.renderHTML(ctx, w)
 }
 
 // RenderTree generates the render tree from the markup; the join

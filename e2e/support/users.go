@@ -214,7 +214,6 @@ func status(u User) string {
 
 func usersComponent(lv live.Ctx, u *users) live.Component {
 	return component.Must(component.New(
-		usersPage(lv, u).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return usersPageTree(lv, u)
 		},

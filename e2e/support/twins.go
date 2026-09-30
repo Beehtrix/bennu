@@ -39,7 +39,6 @@ func (t *twins) ResetFirst(lv live.Ctx) {
 
 func twinsComponent(lv live.Ctx, t *twins) live.Component {
 	return component.Must(component.New(
-		twinsPage(lv, t).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return twinsPageTree(lv, t)
 		},

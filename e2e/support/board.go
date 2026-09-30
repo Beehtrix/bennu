@@ -28,7 +28,6 @@ func mountBoard(live.Ctx) (*board, error) {
 
 func boardComponent(lv live.Ctx, b *board) live.Component {
 	return component.Must(component.New(
-		boardPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return boardPageTree(lv, b)
 		},

@@ -669,7 +669,7 @@ func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
 
 // ProbePage is the probe's component.
 func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
-	return component.Must(component.New(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return probePageTree(lv, p)
 	}))
 }
@@ -801,7 +801,7 @@ func (s *Setter) Set(lv live.Ctx, n int) {
 
 // SetterPage is the setter's component.
 func SetterPage(lv live.Ctx, s *Setter) live.Component {
-	return component.Must(component.New(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return setterPageTree(lv, s)
 	}))
 }
@@ -1186,10 +1186,7 @@ func (b *pingBoard) DispatchTarget(id string) (any, bool) {
 }
 
 func pingBoardPage(live.Ctx, *pingBoard) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
 }

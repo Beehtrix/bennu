@@ -55,7 +55,6 @@ func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
 
 func signupComponent(lv live.Ctx, s *signup) live.Component {
 	return component.Must(component.New(
-		signupPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupPageTree(lv, s)
 		},
@@ -75,7 +74,6 @@ func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSu
 
 func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
 	return component.Must(component.New(
-		signupOnSubmitPage(lv, s).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return signupOnSubmitPageTree(lv, s)
 		},

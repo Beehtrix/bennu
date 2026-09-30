@@ -832,10 +832,7 @@ import (
 type greeting struct{}
 
 func greetingPage(live.Ctx, *greeting) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
 	}))
 }
@@ -1418,7 +1415,7 @@ func (c *Clicker) Ping(lv live.Ctx) {
 
 // ClickerPage is the clicker's component.
 func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
-	return component.Must(component.New(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return clickerPageTree(lv, c)
 	}))
 }

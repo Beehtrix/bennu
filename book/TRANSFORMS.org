@@ -352,8 +352,8 @@ parameter, so writing it out tells the reader nothing new. The sugar
 transform lets a handler leave =lv= out: =phx-click={ c.Inc }= means the same
 as the form above, and the transform writes =lv= in before anything reads the
 tree.
-templ's generator reads the rewritten tree too, so the dead render and the
-live tree evaluate the same expressions.
+templ's generator reads the rewritten tree too, so templ's HTML renderer
+and livegen's tree renderer evaluate the same expressions.
 
 A handler attribute is a =phx-*= expression attribute other than
 =phx-value-*=. The generator uses the same rule to find handlers. An

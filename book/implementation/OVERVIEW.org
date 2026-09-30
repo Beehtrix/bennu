@@ -47,15 +47,18 @@ next steps after the method call.
 ** Two renderers for the same content
 
 =livegen= uses templ's tooling to produce an HTML renderer and also generates
-a render-tree function. The caller combines the two functions in a
+a render-tree function. The caller supplies only the tree function to a
 =Component=:
 
-#+caption: A component pairs the generated renderers.
+#+caption: A component wraps the generated tree function.
 #+begin_src go :tangle no :noweb yes inline
 <<counter-component-wrapper>>
 #+end_src
 
-The HTML renderer writes markup. The tree renderer returns the constant
+templ's HTML renderer provides the comparison for the =...TreeMatchesRender=
+tests and =TestRenderMatchesTempl=. These tests check livegen's tree by
+comparing its stitched HTML with templ's output. The library itself uses
+only the tree. The tree renderer returns the constant
 strings, called /statics/, and the values between them, called /dynamics/.
 For a count inside a span, the idea is:
 

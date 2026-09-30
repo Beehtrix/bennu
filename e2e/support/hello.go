@@ -14,7 +14,6 @@ type hello struct{}
 
 func helloComponent(lv live.Ctx, _ *hello) live.Component {
 	return component.Must(component.New(
-		helloPage(lv).Render,
 		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
 	))
 }

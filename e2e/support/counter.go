@@ -26,7 +26,6 @@ func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 
 func counterComponent(lv live.Ctx, c *counter) live.Component {
 	return component.Must(component.New(
-		counterPage(lv, c).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return counterPageTree(lv, c)
 		},

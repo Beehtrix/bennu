@@ -61,7 +61,6 @@ func mountWalk(live.Ctx) (*walk, error) {
 
 func walkComponent(lv live.Ctx, w *walk) live.Component {
 	return component.Must(component.New(
-		walkPage(lv, w).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return walkPageTree(lv, w)
 		},

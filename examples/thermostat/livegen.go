@@ -12,7 +12,6 @@ import (
 
 func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
 	return component.Must(component.New(
-		thermostatPage(lv, t).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return thermostatPageTree(lv, t)
 		},

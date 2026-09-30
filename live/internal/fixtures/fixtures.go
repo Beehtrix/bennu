@@ -21,7 +21,7 @@ func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
 
 // ProbePage is the probe's component.
 func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
-	return component.Must(component.New(probePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return probePageTree(lv, p)
 	}))
 }
@@ -42,7 +42,7 @@ func (s *Setter) Set(lv live.Ctx, n int) {
 
 // SetterPage is the setter's component.
 func SetterPage(lv live.Ctx, s *Setter) live.Component {
-	return component.Must(component.New(setterPage(lv, s).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return setterPageTree(lv, s)
 	}))
 }
@@ -63,7 +63,7 @@ func (c *Clicker) Ping(lv live.Ctx) {
 
 // ClickerPage is the clicker's component.
 func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
-	return component.Must(component.New(clickerPage(lv, c).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return clickerPageTree(lv, c)
 	}))
 }
@@ -82,7 +82,7 @@ func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
 // DevProbePage builds the probe's live component.
 func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
-	return component.Must(component.New(devProbePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return devProbePageTree(lv, p)
 	}))
 }

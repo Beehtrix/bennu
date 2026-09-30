@@ -1741,10 +1741,7 @@ func (s *styled) DispatchTable() live.DispatchTable {
 var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
 func styledPage(lv live.Ctx, s *styled) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>styled</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
 		t.Set(0, live.CSS(lv, card))
 		t.Set(1, tree.Text(s.Pings))
@@ -1884,7 +1881,6 @@ func mountBar(live.Ctx) (*bar, error) {
 
 func barComponent(lv live.Ctx, b *bar) live.Component {
 	return component.Must(component.New(
-		barPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return barPageTree(lv, b)
 		},
@@ -1987,7 +1983,6 @@ func mountRaw(live.Ctx) (*raw, error) {
 
 func rawComponent(lv live.Ctx, r *raw) live.Component {
 	return component.Must(component.New(
-		rawPage(lv, r).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return rawPageTree(lv, r)
 		},
@@ -2142,7 +2137,6 @@ func mountGreeter(live.Ctx) (*greeter, error) {
 
 func greetComponent(lv live.Ctx, g *greeter) live.Component {
 	return component.Must(component.New(
-		greetPage(lv, g).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return greetPageTree(lv, g)
 		},
@@ -4269,7 +4263,6 @@ func mountBoard(live.Ctx) (*board, error) {
 
 func boardComponent(lv live.Ctx, b *board) live.Component {
 	return component.Must(component.New(
-		boardPage(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return boardPageTree(lv, b)
 		},
@@ -4962,7 +4955,6 @@ func mountWalk(live.Ctx) (*walk, error) {
 
 func walkComponent(lv live.Ctx, w *walk) live.Component {
 	return component.Must(component.New(
-		walkPage(lv, w).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return walkPageTree(lv, w)
 		},
@@ -5062,10 +5054,7 @@ func (b *inlinedBoard) DispatchTable() live.DispatchTable {
 }
 
 func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
 }
@@ -5759,7 +5748,6 @@ func NewB(on bool) *B {
 // PageComponent returns the page's component, built from page and pageTree.
 func PageComponent(lv live.Ctx, b *B) live.Component {
 	return component.Must(component.New(
-		page(lv, b).Render,
 		func(context.Context) (*tree.Tree, error) { return pageTree(lv, b) },
 	))
 }
@@ -7550,7 +7538,6 @@ func (l *list) Tag(lv live.Ctx, n int) { l.Tagged = n }
 
 func listComponent(lv live.Ctx, l *list) live.Component {
 	return component.Must(component.New(
-		listPage(lv, l).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return listPageTree(lv, l)
 		},
@@ -7685,7 +7672,6 @@ func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
 
 func rowsComponent(lv live.Ctx, r *rows) live.Component {
 	return component.Must(component.New(
-		rowsPage(lv, r).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return rowsPageTree(lv, r)
 		},
@@ -7834,7 +7820,6 @@ func (g *grid) ReverseRows(lv live.Ctx) { slices.Reverse(g.Rows) }
 
 func gridComponent(lv live.Ctx, g *grid) live.Component {
 	return component.Must(component.New(
-		gridPage(lv, g).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return gridPageTree(lv, g)
 		},
@@ -8600,7 +8585,6 @@ func status(u User) string {
 
 func usersComponent(lv live.Ctx, u *users) live.Component {
 	return component.Must(component.New(
-		usersPage(lv, u).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return usersPageTree(lv, u)
 		},
@@ -8974,7 +8958,6 @@ func (t *twins) ResetFirst(lv live.Ctx) {
 
 func twinsComponent(lv live.Ctx, t *twins) live.Component {
 	return component.Must(component.New(
-		twinsPage(lv, t).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return twinsPageTree(lv, t)
 		},

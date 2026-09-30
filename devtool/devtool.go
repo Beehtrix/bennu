@@ -110,7 +110,7 @@ func frameText(f interpreter.StackFrame) string {
 
 // devtoolsComponent builds the component for the devtools view.
 func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
-	return component.Must(component.New(devtoolsPage(lv, d).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return devtoolsPageTree(lv, d)
 	}))
 }

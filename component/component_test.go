@@ -4,54 +4,34 @@ package component_test
 
 import (
 	"context"
-	"io"
-	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
 )
 
-// TestNewRequiresCompleteComponent ensures that a component is complete in that it
-// knows how to render both HTML bytes and its tree.
-func TestNewRequiresCompleteComponent(t *testing.T) {
-	render := func(context.Context, io.Writer) error { return nil }
-	build := func(context.Context) (*tree.Tree, error) { return tree.New([]string{""}), nil }
-
-	if _, err := component.New(nil, build); err == nil {
-		t.Error("New accepted a nil render function")
-	}
-	if _, err := component.New(render, nil); err == nil {
+// TestNewRequiresATreeFunction checks that New rejects
+// a nil tree function.
+func TestNewRequiresATreeFunction(t *testing.T) {
+	if _, err := component.New(nil); err == nil {
 		t.Error("New accepted a nil tree function")
 	}
 }
 
-// TestComponent checks the component itself renders and returns the tree.
+// TestComponent checks the returned tree stitches to the expected markup.
 func TestComponent(t *testing.T) {
 	const markup = "<p>hi</p>"
-	c, err := component.New(
-		func(_ context.Context, w io.Writer) error {
-			_, err := io.WriteString(w, markup)
-			return err
-		},
-		func(context.Context) (*tree.Tree, error) {
-			return tree.New([]string{markup}), nil
-		},
-	)
+	c, err := component.New(func(context.Context) (*tree.Tree, error) {
+		return tree.New([]string{markup}), nil
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-
-	var b strings.Builder
-	if err := c.RenderHTML(t.Context(), &b); err != nil {
 		t.Fatal(err)
 	}
 	tr, err := c.RenderTree(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tr.MarshalHTML()
-	if b.String() != string(got) {
-		t.Fatalf("render wrote %q, tree stitches to %q", b.String(), got)
+	if got := string(tr.MarshalHTML()); got != markup {
+		t.Fatalf("the tree stitches to %q, want %q", got, markup)
 	}
 }

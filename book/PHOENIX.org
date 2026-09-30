@@ -35,7 +35,7 @@ The [[https://hexdocs.pm/phoenix_live_view/Phoenix.LiveView.html][Phoenix.LiveVi
   code converts event values to the method's parameter types before the call.
 - *Rendering.* LiveView templates use HEEx. livetempl uses templ and =livegen=
   to generate HTML rendering, tree rendering and dispatch code. The caller
-  writes a component function that pairs the two renderers for a state value.
+  writes a component function that supplies the tree function for a state value.
 - *Execution.* LiveView runs in BEAM processes. livetempl runs page evaluation
   in goroutines, with channels for incoming messages and outgoing results.
 - *HTTP integration.* livetempl registers handlers with Go's =http.ServeMux=.

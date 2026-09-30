@@ -520,7 +520,7 @@ func frameText(f interpreter.StackFrame) string {
 
 // devtoolsComponent builds the component for the devtools view.
 func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
-	return component.Must(component.New(devtoolsPage(lv, d).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return devtoolsPageTree(lv, d)
 	}))
 }
@@ -714,7 +714,7 @@ func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
 // DevProbePage builds the probe's live component.
 func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
-	return component.Must(component.New(devProbePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return devProbePageTree(lv, p)
 	}))
 }
@@ -1112,7 +1112,6 @@ func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
 func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
 	return component.Must(component.New(
-		devProbePage(lv, p).Render,
 		func(context.Context) (*tree.Tree, error) { return devProbePageTree(lv, p) },
 	))
 }

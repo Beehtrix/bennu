@@ -27,15 +27,13 @@
 
 <<component-must>>
 
-<<component-render-html>>
-
 <<component-render-tree>>
 #+end_src
 
 #+begin_src go :tangle component/component_test.go :noweb yes :exports none
 <<source-live-component-test-go-7>>
 
-<<TestNewRequiresCompleteComponent>>
+<<TestNewRequiresATreeFunction>>
 
 <<TestComponent>>
 #+end_src

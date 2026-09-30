@@ -72,7 +72,6 @@ func (g *grid) ReverseRows(lv live.Ctx) { slices.Reverse(g.Rows) }
 
 func gridComponent(lv live.Ctx, g *grid) live.Component {
 	return component.Must(component.New(
-		gridPage(lv, g).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return gridPageTree(lv, g)
 		},

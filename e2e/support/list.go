@@ -127,7 +127,6 @@ func (l *list) Tag(lv live.Ctx, n int) { l.Tagged = n }
 
 func listComponent(lv live.Ctx, l *list) live.Component {
 	return component.Must(component.New(
-		listPage(lv, l).Render,
 		func(context.Context) (*tree.Tree, error) {
 			return listPageTree(lv, l)
 		},

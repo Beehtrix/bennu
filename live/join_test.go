@@ -26,10 +26,7 @@ import (
 type greeting struct{}
 
 func greetingPage(live.Ctx, *greeting) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<h1>Hello, world!</h1>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
 	}))
 }
@@ -668,10 +665,7 @@ func (b *pingBoard) DispatchTarget(id string) (any, bool) {
 }
 
 func pingBoardPage(live.Ctx, *pingBoard) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
 }
@@ -902,10 +896,7 @@ func (s *styled) DispatchTable() live.DispatchTable {
 var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
 func styledPage(lv live.Ctx, s *styled) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>styled</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
 		t.Set(0, live.CSS(lv, card))
 		t.Set(1, tree.Text(s.Pings))
@@ -1000,10 +991,7 @@ func (b *inlinedBoard) DispatchTable() live.DispatchTable {
 }
 
 func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
-	return component.Must(component.New(func(ctx context.Context, w io.Writer) error {
-		_, err := io.WriteString(w, "<p>board</p>")
-		return err
-	}, func(context.Context) (*tree.Tree, error) {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
 }
