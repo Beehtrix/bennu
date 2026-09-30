@@ -276,3 +276,4 @@
 - A process tells its monitors when it ends, with the crash report after a crash.
 - Refactor: move processing loop to `engine`.
 - Added a dashboard example.
+- Optimized the render tree, the diff and the wire encoding.

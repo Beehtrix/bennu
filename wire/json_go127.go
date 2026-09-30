@@ -10,8 +10,8 @@ import (
 	"fmt"
 )
 
-// jsonWriter writes JSON with jsontext, which escapes no HTML, so markup
-// keeps its bytes.
+// jsonWriter uses jsontext to write strings without HTML escaping.
+// The payload and row statics share this writer.
 type jsonWriter struct {
 	b       *bytes.Buffer
 	scratch []byte
@@ -19,7 +19,7 @@ type jsonWriter struct {
 
 func newJSONWriter(b *bytes.Buffer) *jsonWriter { return &jsonWriter{b: b} }
 
-// write writes v, a string or a list of strings, as JSON to the payload.
+// write appends a string or string slice as JSON to the payload.
 func (w *jsonWriter) write(v any) error {
 	out, err := appendJSON(w.b.AvailableBuffer(), v)
 	if err != nil {
@@ -29,8 +29,8 @@ func (w *jsonWriter) write(v any) error {
 	return nil
 }
 
-// text returns v, a string or a list of strings, as JSON, valid until the
-// next call.
+// text encodes a string or string slice as JSON in reused scratch space.
+// The returned bytes remain valid until the next text call.
 func (w *jsonWriter) text(v any) ([]byte, error) {
 	out, err := appendJSON(w.scratch[:0], v)
 	if err != nil {
@@ -40,7 +40,7 @@ func (w *jsonWriter) text(v any) ([]byte, error) {
 	return out, nil
 }
 
-// appendJSON appends v, a string or a list of strings, as JSON.
+// appendJSON appends the JSON encoding of a string or string slice.
 func appendJSON(dst []byte, v any) ([]byte, error) {
 	switch v := v.(type) {
 	case string:
@@ -58,9 +58,9 @@ func appendJSON(dst []byte, v any) ([]byte, error) {
 	return nil, fmt.Errorf("wire: internal error: no JSON for a %T", v)
 }
 
-// appendString appends s as a JSON string. jsontext replaces invalid UTF-8
-// with U+FFFD and reports it, where encoding/json replaces it silently, so
-// the report is dropped.
+// appendString appends s as a JSON string, replacing invalid UTF-8 with
+// U+FFFD. Ignoring the error accepts that replacement, matching
+// encoding/json, which makes the same replacement without an error.
 func appendString(dst []byte, s string) []byte {
 	out, _ := jsontext.AppendQuote(dst, s)
 	return out

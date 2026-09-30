@@ -2,22 +2,22 @@
 
 package tree
 
-// MarshalHTML returns the tree's markup, built in one allocation of its
-// length.
+// MarshalHTML builds the tree's markup in one allocation sized to its
+// exact byte length.
 func (t *Tree) MarshalHTML() []byte {
 	s := newStitcher(make([]byte, 0, t.HTMLLen()))
 	s.VisitTree(t)
 	return s.b
 }
 
-// HTMLLen returns the length of the tree's markup.
+// HTMLLen returns the byte length of the tree's markup.
 func (t *Tree) HTMLLen() int {
 	var n htmlLen
 	n.VisitTree(t)
 	return int(n)
 }
 
-// stitcher is the visitor appending a tree's markup, nested trees inline.
+// stitcher appends markup in document order, including nested trees.
 type stitcher struct{ b []byte }
 
 func newStitcher(b []byte) *stitcher { return &stitcher{b: b} }
@@ -33,14 +33,14 @@ func (s *stitcher) VisitTree(t *Tree) {
 	}
 }
 
-// VisitList stitches the rows in order, each with the list's statics.
+// VisitList appends each row's markup in order, repeating the list's statics.
 func (s *stitcher) VisitList(l *List) {
 	for _, row := range l.Rows {
 		s.VisitTree(row)
 	}
 }
 
-// htmlLen is the visitor counting the bytes of a tree's markup.
+// htmlLen counts markup bytes using the same traversal as stitcher.
 type htmlLen int
 
 func (n *htmlLen) VisitMarkup(m Markup) { *n += htmlLen(len(m)) }
@@ -54,7 +54,7 @@ func (n *htmlLen) VisitTree(t *Tree) {
 	}
 }
 
-// VisitList counts the rows, each with the list's statics.
+// VisitList counts markup bytes for every row, including its statics.
 func (n *htmlLen) VisitList(l *List) {
 	for _, row := range l.Rows {
 		n.VisitTree(row)

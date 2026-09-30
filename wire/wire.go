@@ -15,7 +15,7 @@ import (
 // "s" and each slot under its index, a nested tree as its own map.
 func Rendered(t *tree.Tree) ([]byte, error) {
 	var b bytes.Buffer
-	b.Grow(t.HTMLLen()) // the JSON runs about as long as the markup
+	b.Grow(t.HTMLLen()) // payload JSON is roughly the length of the tree's markup
 	e := newEncoder(&b)
 	e.VisitTree(t)
 	e.writeTemplates()
@@ -25,7 +25,7 @@ func Rendered(t *tree.Tree) ([]byte, error) {
 // encoder is the visitor writing JSON, keeping the first error.
 type encoder struct {
 	b         *bytes.Buffer
-	json      *jsonWriter // writes the strings, one for the whole payload
+	json      *jsonWriter // shared by all strings in the payload
 	err       error
 	rows      int           // the rows around the value being written
 	templates *rowTemplates // the statics written inside rows, for the "p" table
@@ -52,7 +52,7 @@ func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteByte('}')
 }
 
-// raw writes v as JSON, keeping the first error.
+// raw writes v as JSON unless an earlier write failed.
 func (e *encoder) raw(v any) {
 	if e.err != nil {
 		return

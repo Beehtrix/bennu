@@ -89,7 +89,7 @@ func (id ID) Segments() []string {
 // String joins the id's segments by slashes.
 func (id ID) String() string {
 	if id.outer == nil {
-		return id.segment // "" for the empty id
+		return id.segment // an empty id has an empty segment
 	}
 	return id.outer.String() + "/" + id.segment
 }

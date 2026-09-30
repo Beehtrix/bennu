@@ -51,7 +51,7 @@ import (
 // "s" and each slot under its index, a nested tree as its own map.
 func Rendered(t *tree.Tree) ([]byte, error) {
 	var b bytes.Buffer
-	b.Grow(t.HTMLLen()) // the JSON runs about as long as the markup
+	b.Grow(t.HTMLLen()) // payload JSON is roughly the length of the tree's markup
 	e := newEncoder(&b)
 	e.VisitTree(t)
 	e.writeTemplates()
@@ -61,7 +61,7 @@ func Rendered(t *tree.Tree) ([]byte, error) {
 // encoder is the visitor writing JSON, keeping the first error.
 type encoder struct {
 	b         *bytes.Buffer
-	json      *jsonWriter // writes the strings, one for the whole payload
+	json      *jsonWriter // shared by all strings in the payload
 	err       error
 	rows      int           // the rows around the value being written
 	templates *rowTemplates // the statics written inside rows, for the "p" table
@@ -88,7 +88,7 @@ func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteByte('}')
 }
 
-// raw writes v as JSON, keeping the first error.
+// raw writes v as JSON unless an earlier write failed.
 func (e *encoder) raw(v any) {
 	if e.err != nil {
 		return
@@ -99,7 +99,28 @@ func (e *encoder) raw(v any) {
 }
 #+end_src
 
-# PROSE: the two JSON writers, by Go version
+The encoder shares one =jsonWriter= across every string in a payload.
+HTML escaping stays off, so markup keeps its bytes. Reusing the writer
+avoids creating a buffer and a =json.Encoder= for every string, as the
+encoder did before these optimizations.
+
+The build tags =go1.27= and =!go1.27= select the writer implementation;
+the rest of the package uses the same =write= and =text= methods.
+On Go 1.27 and later, =wire/json_go127.go= appends each string with
+=jsontext.AppendQuote=. It writes into the payload's buffer or a reused
+scratch slice for row statics. The JSON encoding of those statics serves
+as the key for the row template.
+
+On older Go versions, =wire/json_pre127.go= keeps two =json.Encoder=
+values with HTML escaping disabled. One writes to the payload buffer;
+the other writes to a scratch buffer for row statics. The writer removes
+the newline that =Encode= appends to each value.
+
+The implementations differ in their treatment of U+2028 and U+2029:
+=encoding/json= escapes them, while =jsontext= writes them unchanged.
+Both produce valid JSON for the same string. Both also replace invalid
+UTF-8 with U+FFFD. =jsontext= reports that replacement as an error, which
+the writer ignores to match =encoding/json='s silent replacement.
 
 #+name: wire-json-go127-imports
 #+begin_src go :tangle no :exports none
@@ -117,8 +138,8 @@ import (
 #+name: wire-json-go127
 #+caption: wire/json_go127.go
 #+begin_src go :tangle no
-// jsonWriter writes JSON with jsontext, which escapes no HTML, so markup
-// keeps its bytes.
+// jsonWriter uses jsontext to write strings without HTML escaping.
+// The payload and row statics share this writer.
 type jsonWriter struct {
 	b       *bytes.Buffer
 	scratch []byte
@@ -126,7 +147,7 @@ type jsonWriter struct {
 
 func newJSONWriter(b *bytes.Buffer) *jsonWriter { return &jsonWriter{b: b} }
 
-// write writes v, a string or a list of strings, as JSON to the payload.
+// write appends a string or string slice as JSON to the payload.
 func (w *jsonWriter) write(v any) error {
 	out, err := appendJSON(w.b.AvailableBuffer(), v)
 	if err != nil {
@@ -136,8 +157,8 @@ func (w *jsonWriter) write(v any) error {
 	return nil
 }
 
-// text returns v, a string or a list of strings, as JSON, valid until the
-// next call.
+// text encodes a string or string slice as JSON in reused scratch space.
+// The returned bytes remain valid until the next text call.
 func (w *jsonWriter) text(v any) ([]byte, error) {
 	out, err := appendJSON(w.scratch[:0], v)
 	if err != nil {
@@ -147,7 +168,7 @@ func (w *jsonWriter) text(v any) ([]byte, error) {
 	return out, nil
 }
 
-// appendJSON appends v, a string or a list of strings, as JSON.
+// appendJSON appends the JSON encoding of a string or string slice.
 func appendJSON(dst []byte, v any) ([]byte, error) {
 	switch v := v.(type) {
 	case string:
@@ -165,9 +186,9 @@ func appendJSON(dst []byte, v any) ([]byte, error) {
 	return nil, fmt.Errorf("wire: internal error: no JSON for a %T", v)
 }
 
-// appendString appends s as a JSON string. jsontext replaces invalid UTF-8
-// with U+FFFD and reports it, where encoding/json replaces it silently, so
-// the report is dropped.
+// appendString appends s as a JSON string, replacing invalid UTF-8 with
+// U+FFFD. Ignoring the error accepts that replacement, matching
+// encoding/json, which makes the same replacement without an error.
 func appendString(dst []byte, s string) []byte {
 	out, _ := jsontext.AppendQuote(dst, s)
 	return out
@@ -190,13 +211,13 @@ import (
 #+name: wire-json-pre127
 #+caption: wire/json_pre127.go
 #+begin_src go :tangle no
-// jsonWriter writes JSON with encoding/json's HTML escaping off, so markup
-// keeps its bytes. Its two encoders serve a whole payload.
+// jsonWriter reuses two JSON encoders for the entire payload.
+// Both leave HTML unescaped to preserve markup bytes.
 type jsonWriter struct {
 	b         *bytes.Buffer
-	out       *json.Encoder // writes to b
+	out       *json.Encoder // encodes payload values into b
 	scratch   *bytes.Buffer
-	toScratch *json.Encoder // writes to scratch
+	toScratch *json.Encoder // encodes row statics into scratch
 }
 
 func newJSONWriter(b *bytes.Buffer) *jsonWriter {
@@ -204,23 +225,23 @@ func newJSONWriter(b *bytes.Buffer) *jsonWriter {
 	return &jsonWriter{b: b, out: rawEncoder(b), scratch: scratch, toScratch: rawEncoder(scratch)}
 }
 
-// rawEncoder returns an encoder writing to w with HTML escaping off.
+// rawEncoder creates a JSON encoder for w that leaves HTML unescaped.
 func rawEncoder(w io.Writer) *json.Encoder {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc
 }
 
-// write writes v as JSON to the payload.
+// write appends v as JSON to the payload without a final newline.
 func (w *jsonWriter) write(v any) error {
 	if err := w.out.Encode(v); err != nil {
 		return err
 	}
-	w.b.Truncate(w.b.Len() - 1) // Encode ends each value with a newline
+	w.b.Truncate(w.b.Len() - 1) // discard Encode's final newline
 	return nil
 }
 
-// text returns v as JSON, valid until the next call.
+// text returns v as JSON; the bytes remain valid until the next text call.
 func (w *jsonWriter) text(v any) ([]byte, error) {
 	w.scratch.Reset()
 	if err := w.toScratch.Encode(v); err != nil {

@@ -37,8 +37,8 @@ func (l *List) add(key any, row *Tree) error {
 	return nil
 }
 
-// keyText is a key's text, as fmt.Sprint writes it, without fmt for the
-// usual string and int keys.
+// keyText formats a key like fmt.Sprint, with direct conversions for
+// string and int keys.
 func keyText(key any) string {
 	switch k := key.(type) {
 	case string:

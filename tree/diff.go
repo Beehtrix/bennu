@@ -41,8 +41,8 @@ func Compare(old, new *Tree) (Change, bool) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
 		return new, true
 	}
-	var d Diff     // made at the first change, since most trees have none
-	var c comparer // one for every slot
+	var d Diff     // allocate at the first change; most trees have none
+	var c comparer // reuse one comparer across all slots
 	for i, dyn := range new.Dyns {
 		c = newComparer(old.Dyns[i])
 		dyn.Accept(&c)

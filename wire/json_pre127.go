@@ -10,13 +10,13 @@ import (
 	"io"
 )
 
-// jsonWriter writes JSON with encoding/json's HTML escaping off, so markup
-// keeps its bytes. Its two encoders serve a whole payload.
+// jsonWriter reuses two JSON encoders for the entire payload.
+// Both leave HTML unescaped to preserve markup bytes.
 type jsonWriter struct {
 	b         *bytes.Buffer
-	out       *json.Encoder // writes to b
+	out       *json.Encoder // encodes payload values into b
 	scratch   *bytes.Buffer
-	toScratch *json.Encoder // writes to scratch
+	toScratch *json.Encoder // encodes row statics into scratch
 }
 
 func newJSONWriter(b *bytes.Buffer) *jsonWriter {
@@ -24,23 +24,23 @@ func newJSONWriter(b *bytes.Buffer) *jsonWriter {
 	return &jsonWriter{b: b, out: rawEncoder(b), scratch: scratch, toScratch: rawEncoder(scratch)}
 }
 
-// rawEncoder returns an encoder writing to w with HTML escaping off.
+// rawEncoder creates a JSON encoder for w that leaves HTML unescaped.
 func rawEncoder(w io.Writer) *json.Encoder {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc
 }
 
-// write writes v as JSON to the payload.
+// write appends v as JSON to the payload without a final newline.
 func (w *jsonWriter) write(v any) error {
 	if err := w.out.Encode(v); err != nil {
 		return err
 	}
-	w.b.Truncate(w.b.Len() - 1) // Encode ends each value with a newline
+	w.b.Truncate(w.b.Len() - 1) // discard Encode's final newline
 	return nil
 }
 
-// text returns v as JSON, valid until the next call.
+// text returns v as JSON; the bytes remain valid until the next text call.
 func (w *jsonWriter) text(v any) ([]byte, error) {
 	w.scratch.Reset()
 	if err := w.toScratch.Encode(v); err != nil {

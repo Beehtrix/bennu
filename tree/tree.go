@@ -36,7 +36,7 @@ func (Markup) dyn() {}
 // escapes one.
 func Text[T stringable](v T) Markup {
 	if s, ok := any(v).(string); ok {
-		return Markup(html.EscapeString(s)) // a string needs no fmt
+		return Markup(html.EscapeString(s)) // strings need escaping, not formatting
 	}
 	return Markup(html.EscapeString(fmt.Sprint(v)))
 }

@@ -1473,12 +1473,12 @@ import (
 
 #+caption: live/class.go
 #+begin_src go :tangle live/class.go
-// Classes joins a class attribute's values into class names, by templ's
-// rules.
+// Classes converts class attribute values to class names according to
+// templ's rules.
 func Classes(classes ...any) string {
 	if len(classes) == 1 {
-		// One class name, or one toggled class name, gives templ's result
-		// without templ's maps.
+		// A single plain or toggled class name needs no maps to produce
+		// the same result as templ.
 		switch c := classes[0].(type) {
 		case string:
 			return c
@@ -1492,7 +1492,7 @@ func Classes(classes ...any) string {
 	return templ.CSSClasses(classes).String()
 }
 
-// CSS renders the style elements of the CSS components in classes, through templ.
+// CSS uses templ to render style elements for CSS components in classes.
 func CSS(ctx context.Context, classes ...any) tree.Markup {
 	if plainClasses(classes) {
 		return ""
@@ -1504,8 +1504,8 @@ func CSS(ctx context.Context, classes ...any) tree.Markup {
 	return tree.Raw(b.String())
 }
 
-// plainClasses reports whether classes holds class names alone, for which
-// templ renders no style element.
+// plainClasses reports whether every value is a plain or toggled class
+// name, so templ has no style elements to render.
 func plainClasses(classes []any) bool {
 	for _, c := range classes {
 		switch c.(type) {
