@@ -32,7 +32,7 @@ func (e *encoder) statics(s []string) {
 		e.raw(s)
 		return
 	}
-	text, err := rawJSON(s)
+	text, err := e.json.text(s)
 	if err != nil {
 		e.err = err
 		return

@@ -37,6 +37,7 @@ package wire
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
 	"slices"
 	"strconv"
@@ -61,12 +62,15 @@ func Rendered(t *tree.Tree) ([]byte, error) {
 // encoder is the visitor writing JSON, keeping the first error.
 type encoder struct {
 	b         *bytes.Buffer
+	json      *jsonWriter // writes the strings, one for the whole payload
 	err       error
 	rows      int           // the rows around the value being written
 	templates *rowTemplates // the statics written inside rows, for the "p" table
 }
 
-func newEncoder(b *bytes.Buffer) *encoder { return &encoder{b: b, templates: newRowTemplates()} }
+func newEncoder(b *bytes.Buffer) *encoder {
+	return &encoder{b: b, json: newJSONWriter(b), templates: newRowTemplates()}
+}
 
 func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
 
@@ -90,24 +94,48 @@ func (e *encoder) raw(v any) {
 	if e.err != nil {
 		return
 	}
-	text, err := rawJSON(v)
-	if err != nil {
+	if err := e.json.write(v); err != nil {
 		e.err = err
-		return
 	}
-	e.b.Write(text)
 }
 
-// rawJSON encodes v with encoding/json's HTML escaping off, so markup keeps
-// its bytes.
-func rawJSON(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
+// jsonWriter writes JSON with encoding/json's HTML escaping off, so markup
+// keeps its bytes. Its two encoders serve a whole payload.
+type jsonWriter struct {
+	b         *bytes.Buffer
+	out       *json.Encoder // writes to b
+	scratch   *bytes.Buffer
+	toScratch *json.Encoder // writes to scratch
+}
+
+func newJSONWriter(b *bytes.Buffer) *jsonWriter {
+	scratch := new(bytes.Buffer)
+	return &jsonWriter{b: b, out: rawEncoder(b), scratch: scratch, toScratch: rawEncoder(scratch)}
+}
+
+// rawEncoder returns an encoder writing to w with HTML escaping off.
+func rawEncoder(w io.Writer) *json.Encoder {
+	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	return enc
+}
+
+// write writes v as JSON to the payload.
+func (w *jsonWriter) write(v any) error {
+	if err := w.out.Encode(v); err != nil {
+		return err
+	}
+	w.b.Truncate(w.b.Len() - 1) // Encode ends each value with a newline
+	return nil
+}
+
+// text returns v as JSON, valid until the next call.
+func (w *jsonWriter) text(v any) ([]byte, error) {
+	w.scratch.Reset()
+	if err := w.toScratch.Encode(v); err != nil {
 		return nil, err
 	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+	return bytes.TrimSuffix(w.scratch.Bytes(), []byte("\n")), nil
 }
 #+end_src
 
@@ -518,7 +546,7 @@ func (e *encoder) statics(s []string) {
 		e.raw(s)
 		return
 	}
-	text, err := rawJSON(s)
+	text, err := e.json.text(s)
 	if err != nil {
 		e.err = err
 		return
