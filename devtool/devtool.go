@@ -29,6 +29,8 @@ type devtools struct {
 	Open     bool
 	// Crash contains the latest report, or is empty. The template loops
 	// over this slice because live templates do not yet support if.
+	// TODO(bilus): make Crash a *interpreter.CrashReport and show the crash
+	// panel under an if, once live templates support if.
 	Crash []interpreter.CrashReport
 	URL   string
 }
