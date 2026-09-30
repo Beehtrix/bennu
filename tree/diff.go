@@ -41,15 +41,20 @@ func Compare(old, new *Tree) (Change, bool) {
 	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
 		return new, true
 	}
-	d := Diff{}
+	var d Diff     // made at the first change, since most trees have none
+	var c comparer // one for every slot
 	for i, dyn := range new.Dyns {
-		c := newComparer(old.Dyns[i])
-		dyn.Accept(c)
-		if c.change != nil {
-			d[i] = c.change
+		c = newComparer(old.Dyns[i])
+		dyn.Accept(&c)
+		if c.change == nil {
+			continue
 		}
+		if d == nil {
+			d = Diff{}
+		}
+		d[i] = c.change
 	}
-	return d, len(d) > 0
+	return d, d != nil
 }
 
 // comparer is the visitor finding a new value's change since old.
@@ -58,7 +63,7 @@ type comparer struct {
 	change Change
 }
 
-func newComparer(old Dyn) *comparer { return &comparer{old: old} }
+func newComparer(old Dyn) comparer { return comparer{old: old} }
 
 func (c *comparer) VisitMarkup(m Markup) {
 	if c.old != m {
