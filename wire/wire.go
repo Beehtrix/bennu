@@ -15,6 +15,7 @@ import (
 // "s" and each slot under its index, a nested tree as its own map.
 func Rendered(t *tree.Tree) ([]byte, error) {
 	var b bytes.Buffer
+	b.Grow(t.HTMLLen()) // the JSON runs about as long as the markup
 	e := newEncoder(&b)
 	e.VisitTree(t)
 	e.writeTemplates()
