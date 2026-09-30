@@ -14,17 +14,17 @@ import (
 var _ = livegen_grid
 
 func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"grid-page\"><table id=\"grid\"><tbody>", "</tbody></table><button id=\"add-row\" phx-click=\"", "\">add row</button> <button id=\"add-col\" phx-click=\"", "\">add column</button> <button id=\"bump\" phx-click=\"", "\">bump</button> <button id=\"reverse-rows\" phx-click=\"", "\">reverse rows</button></div>"})
-	rows_qd3 := tree.NewList([]string{"", ""})
+	t_qd1 := tree.New(gridPageTreeStatics[0])
+	rows_qd3 := tree.NewList(gridPageTreeStatics[1])
 	for/*line e2e/support/grid.templ:15:9*/_, row := range g.Rows/*line e2e/support/grid_live.go:19:103*/{
 		row_qd2 := rows_qd3.Row()
 		/*line e2e/support/grid.templ:16:16*/_key14_8 := row.ID/*line e2e/support/grid_live.go:21:97*/
-		root_qd4 := tree.NewRoot([]string{"<tr>", "</tr>"})
-		rows_qd6 := tree.NewList([]string{"", ""})
+		root_qd4 := tree.NewRoot(gridPageTreeStatics[2])
+		rows_qd6 := tree.NewList(gridPageTreeStatics[3])
 		for/*line e2e/support/grid.templ:17:11*/_, c := range row.Cells/*line e2e/support/grid_live.go:24:106*/{
 			row_qd5 := rows_qd6.Row()
 			/*line e2e/support/grid.templ:18:18*/_key16_10 := c.ID/*line e2e/support/grid_live.go:26:97*/
-			root_qd7 := tree.NewRoot([]string{"<td>", "</td>"})
+			root_qd7 := tree.NewRoot(gridPageTreeStatics[4])
 			child_qd8, err_qd9 := gridCellTree(/*line e2e/support/grid.templ:18:35*/lv.WithID(live.RowID("Rows", _key14_8, _key16_10)), c/*line e2e/support/grid_live.go:28:169*/)
 			if err_qd9 != nil {
 				return nil, err_qd9
@@ -47,6 +47,16 @@ func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 	t_qd1.Set(3, tree.Text(/*line e2e/support/grid.templ:26:33*/live.On(lv, g.Bump)/*line e2e/support/grid_live.go:47:121*/))
 	t_qd1.Set(4, tree.Text(/*line e2e/support/grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line e2e/support/grid_live.go:48:128*/))
 	return t_qd1, nil
+}
+
+// gridPageTreeStatics holds the statics of the trees that gridPageTree builds. Every render
+// shares them, and none changes them.
+var gridPageTreeStatics = [][]string{
+	{"<div id=\"grid-page\"><table id=\"grid\"><tbody>", "</tbody></table><button id=\"add-row\" phx-click=\"", "\">add row</button> <button id=\"add-col\" phx-click=\"", "\">add column</button> <button id=\"bump\" phx-click=\"", "\">bump</button> <button id=\"reverse-rows\" phx-click=\"", "\">reverse rows</button></div>"},
+	{"", ""},
+	{"<tr>", "</tr>"},
+	{"", ""},
+	{"<td>", "</td>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -96,10 +106,16 @@ func (g *grid) DispatchTarget(id string) (any, bool) {
 }
 
 func gridCellTree(lv live.Ctx, c *gcell) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<span class=\"n\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/grid.templ:32:20*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:100:120*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:33:34*/live.On(lv, c.Inc)/*line e2e/support/grid_live.go:101:121*/))
+	t_qd1 := tree.New(gridCellTreeStatics[0])
+	t_qd1.Set(0, tree.Text(/*line e2e/support/grid.templ:32:20*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:110:120*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:33:34*/live.On(lv, c.Inc)/*line e2e/support/grid_live.go:111:121*/))
 	return t_qd1, nil
+}
+
+// gridCellTreeStatics holds the statics of the trees that gridCellTree builds. Every render
+// shares them, and none changes them.
+var gridCellTreeStatics = [][]string{
+	{"<span class=\"n\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

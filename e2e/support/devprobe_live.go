@@ -12,10 +12,16 @@ import (
 var _ = livegen_devprobe
 
 func devProbePageTree(lv live.Ctx, p *devProbe) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<button id=\"probe-warn\" phx-click=\"", "\">warn</button> <button id=\"probe-boom\" phx-click=\"", "\">boom</button>"})
+	t_qd1 := tree.New(devProbePageTreeStatics[0])
 	t_qd1.Set(0, tree.Text(/*line e2e/support/devprobe.templ:8:38*/live.On(lv, p.Warn)/*line e2e/support/devprobe_live.go:16:128*/))
 	t_qd1.Set(1, tree.Text(/*line e2e/support/devprobe.templ:9:38*/live.On(lv, p.Boom)/*line e2e/support/devprobe_live.go:17:128*/))
 	return t_qd1, nil
+}
+
+// devProbePageTreeStatics holds the statics of the trees that devProbePageTree builds. Every render
+// shares them, and none changes them.
+var devProbePageTreeStatics = [][]string{
+	{"<button id=\"probe-warn\" phx-click=\"", "\">warn</button> <button id=\"probe-boom\" phx-click=\"", "\">boom</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

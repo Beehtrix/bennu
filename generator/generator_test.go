@@ -29,14 +29,15 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			fmt.Fprintf(&want, "\tt_qd1 := tree.New([]string{%s})\n", c.Statics)
+			want.WriteString("\tt_qd1 := tree.New(pTreeStatics[0])\n")
 			if c.Slots != "" {
 				for i, expr := range strings.Split(c.Slots, ", ") {
 					fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
 				}
 			}
-			if !strings.Contains(withoutDirectives(out), want.String()) {
-				t.Fatalf("livegen wrote\n%s\nwant\n%s", out, want.String())
+			statics := fmt.Sprintf("var pTreeStatics = [][]string{\n\t{%s},\n", c.Statics)
+			if out := withoutDirectives(out); !strings.Contains(out, want.String()) || !strings.Contains(out, statics) {
+				t.Fatalf("livegen wrote\n%s\nwant\n%s\nand\n%s", out, want.String(), statics)
 			}
 		})
 	}

@@ -86,14 +86,15 @@ func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	row, rows := qudyGensym("row"), qudyGensym("rows")
 	header := g.marked(s.excerpt)
+	statics := g.statics.ref(s.statics)
 	if s.stream != "" {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
 		//`~batch := ~{s.stream}.Consume(~{s.lv})
-		//`~rows := tree.NewList([]string{~@"s.statics})
+		//`~rows := tree.NewList(~statics)
 		//`~{rows}.Stream = ~{batch}.Stream()
 	} else {
-		//`~rows := tree.NewList([]string{~@"s.statics})
+		//`~rows := tree.NewList(~statics)
 	}
 	//`for ~header {
 	//`	~row := ~{rows}.Row()
@@ -111,7 +112,8 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	root := qudyGensym("root")
-	//`~root := tree.NewRoot([]string{~@"s.statics})
+	statics := g.statics.ref(s.statics)
+	//`~root := tree.NewRoot(~statics)
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, root, j)

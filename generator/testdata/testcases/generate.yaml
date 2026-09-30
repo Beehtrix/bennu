@@ -35,7 +35,8 @@
   template: |-
     templ p(lv live.Ctx) { <h1>{ s }</h1> }
   want: |-
-    []string{"<h1>", "</h1>"}
+    [][]string{
+    	{"<h1>", "</h1>"},
 - name: |-
     parameters reach the signature
   template: |-
@@ -59,7 +60,8 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
   want: |-
-    tree.New([]string{"<b phx-click=\"", "\">hi</b>"})
+    var pTreeStatics = [][]string{
+    	{"<b phx-click=\"", "\">hi</b>"},
 - name: |-
     the event name slot calls On with the template's lv
   template: |-
@@ -105,7 +107,8 @@
   template: |-
     templ p(lv live.Ctx, s string) { <p title={ s }>x</p> }
   want: |-
-    tree.New([]string{"<p title=\"", "\">x</p>"})
+    var pTreeStatics = [][]string{
+    	{"<p title=\"", "\">x</p>"},
 - name: |-
     a URL attribute goes through the sanitizer
   template: |-
@@ -141,7 +144,8 @@
   template: |-
     templ p(lv live.Ctx) { <p class={ card() }>x</p> }
   want: |-
-    tree.New([]string{"", "<p class=\"", "\">x</p>"})
+    var pTreeStatics = [][]string{
+    	{"", "<p class=\"", "\">x</p>"},
 - name: |-
     the style slot renders the CSS components
   template: |-
@@ -178,31 +182,36 @@
   template: |-
     templ p(lv live.Ctx) { <!DOCTYPE html> }
   want: |-
-    []string{"<!doctype html>"}
+    [][]string{
+    	{"<!doctype html>"},
 - name: |-
     a style element is static
   template: |-
     templ p(lv live.Ctx) { <style>.a { color: red; }</style> }
   want: |-
-    []string{"<style>.a { color: red; }</style>"}
+    [][]string{
+    	{"<style>.a { color: red; }</style>"},
 - name: |-
     a script element is static
   template: |-
     templ p(lv live.Ctx) { <script>let a = 1;</script> }
   want: |-
-    []string{"<script>let a = 1;</script>"}
+    [][]string{
+    	{"<script>let a = 1;</script>"},
 - name: |-
     a returning marker's text in an attribute value is static
   template: |-
     templ p(lv live.Ctx) { <p title="/*@back@*/">x</p> }
   want: |-
-    []string{"<p title=\"/*@back@*/\">x</p>"}
+    [][]string{
+    	{"<p title=\"/*@back@*/\">x</p>"},
 - name: |-
     an opening marker's text in an attribute value is static
   template: |-
     templ p(lv live.Ctx) { <p title="/*@at ">x</p> }
   want: |-
-    []string{"<p title=\"/*@at \">x</p>"}
+    [][]string{
+    	{"<p title=\"/*@at \">x</p>"},
 - name: |-
     a marker's text in an expression's string literal
   template: |-
@@ -214,19 +223,22 @@
   template: |-
     templ p(lv live.Ctx, u string) { <script src={ u }></script> }
   want: |-
-    []string{"<script src=\"", "\"></script>"}
+    [][]string{
+    	{"<script src=\"", "\"></script>"},
 - name: |-
     a style element attribute from an expression opens a slot
   template: |-
     templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }
   want: |-
-    []string{"<style media=\"", "\">.a{}</style>"}
+    [][]string{
+    	{"<style media=\"", "\">.a{}</style>"},
 - name: |-
     a class expression on a script is plain text
   template: |-
     templ p(lv live.Ctx, c string) { <script class={ c }></script> }
   want: |-
-    []string{"<script class=\"", "\"></script>"}
+    [][]string{
+    	{"<script class=\"", "\"></script>"},
 - name: |-
     a script attribute runs its expression once, into a temporary
   template: |-

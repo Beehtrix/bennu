@@ -13,14 +13,14 @@ import (
 var _ = livegen_list
 
 func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"list\"><ul id=\"items\">", "</ul><dl id=\"pairs\">", "</dl><ul id=\"tags\">", "</ul><p>tagged <span id=\"tagged\">", "</span></p><button id=\"add\" phx-click=\"", "\">add</button> <button id=\"add-first\" phx-click=\"", "\">add first</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"clear\" phx-click=\"", "\">clear</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"rotate\" phx-click=\"", "\">rotate</button> <button id=\"rename\" phx-click=\"", "\">rename</button> <button id=\"rotate-rename\" phx-click=\"", "\">rotate and rename</button></div>"})
-	rows_qd3 := tree.NewList([]string{"", ""})
+	t_qd1 := tree.New(listPageTreeStatics[0])
+	rows_qd3 := tree.NewList(listPageTreeStatics[1])
 	for/*line e2e/support/list.templ:14:8*/_, it := range l.Items/*line e2e/support/list_live.go:18:103*/{
 		row_qd2 := rows_qd3.Row()
 		/*line e2e/support/list.templ:15:8*/n := len(it.Title)/*line e2e/support/list_live.go:20:96*/
 		/*line e2e/support/list.templ:16:8*/twice := it.ID * 2/*line e2e/support/list_live.go:21:96*/
 		/*line e2e/support/list.templ:17:15*/_key13_7 := it.ID/*line e2e/support/list_live.go:22:96*/
-		root_qd4 := tree.NewRoot([]string{"<li><span class=\"title\">", "</span> <span class=\"len\">", "</span> <input class=\"note\" phx-keyup=\"", "\"> <button class=\"shout\" phx-click=\"", "\" phx-value-id=\"", "\">^</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">x</button> <button class=\"tag\" phx-click=\"", "\" phx-value-n=\"", "\">#</button></li>"})
+		root_qd4 := tree.NewRoot(listPageTreeStatics[2])
 		root_qd4.Set(0, tree.Text(/*line e2e/support/list.templ:18:28*/it.Title/*line e2e/support/list_live.go:24:114*/))
 		root_qd4.Set(1, tree.Text(/*line e2e/support/list.templ:19:26*/strconv.Itoa(n)/*line e2e/support/list_live.go:25:121*/))
 		root_qd4.Set(2, tree.Text(/*line e2e/support/list.templ:20:38*/live.On(lv, l.Churn)/*line e2e/support/list_live.go:26:126*/))
@@ -36,7 +36,7 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	rows_qd7 := tree.NewList([]string{"<dt>", "</dt><dd><input class=\"pair-note\" id=\"", "\" phx-keyup=\"", "\"></dd>"})
+	rows_qd7 := tree.NewList(listPageTreeStatics[3])
 	for/*line e2e/support/list.templ:28:8*/_, it := range l.Items/*line e2e/support/list_live.go:40:103*/{
 		row_qd6 := rows_qd7.Row()
 		/*line e2e/support/list.templ:29:15*/_key27_7 := it.ID/*line e2e/support/list_live.go:42:96*/
@@ -48,11 +48,11 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(1, rows_qd7)
-	rows_qd10 := tree.NewList([]string{"", ""})
+	rows_qd10 := tree.NewList(listPageTreeStatics[4])
 	for/*line e2e/support/list.templ:34:8*/_, tag := range l.Tags/*line e2e/support/list_live.go:52:103*/{
 		row_qd9 := rows_qd10.Row()
 		/*line e2e/support/list.templ:35:15*/_key33_7 := tag/*line e2e/support/list_live.go:54:94*/
-		root_qd11 := tree.NewRoot([]string{"<li>", "</li>"})
+		root_qd11 := tree.NewRoot(listPageTreeStatics[5])
 		root_qd11.Set(0, tree.Text(/*line e2e/support/list.templ:35:23*/tag/*line e2e/support/list_live.go:56:110*/))
 		row_qd9.Set(0, root_qd11)
 		if err_qd12 := row_qd9.Add(_key33_7); err_qd12 != nil {
@@ -70,6 +70,17 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 	t_qd1.Set(10, tree.Text(/*line e2e/support/list.templ:45:35*/live.On(lv, l.Rename)/*line e2e/support/list_live.go:70:124*/))
 	t_qd1.Set(11, tree.Text(/*line e2e/support/list.templ:46:42*/live.On(lv, l.RotateRename)/*line e2e/support/list_live.go:71:130*/))
 	return t_qd1, nil
+}
+
+// listPageTreeStatics holds the statics of the trees that listPageTree builds. Every render
+// shares them, and none changes them.
+var listPageTreeStatics = [][]string{
+	{"<div id=\"list\"><ul id=\"items\">", "</ul><dl id=\"pairs\">", "</dl><ul id=\"tags\">", "</ul><p>tagged <span id=\"tagged\">", "</span></p><button id=\"add\" phx-click=\"", "\">add</button> <button id=\"add-first\" phx-click=\"", "\">add first</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"clear\" phx-click=\"", "\">clear</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"rotate\" phx-click=\"", "\">rotate</button> <button id=\"rename\" phx-click=\"", "\">rename</button> <button id=\"rotate-rename\" phx-click=\"", "\">rotate and rename</button></div>"},
+	{"", ""},
+	{"<li><span class=\"title\">", "</span> <span class=\"len\">", "</span> <input class=\"note\" phx-keyup=\"", "\"> <button class=\"shout\" phx-click=\"", "\" phx-value-id=\"", "\">^</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">x</button> <button class=\"tag\" phx-click=\"", "\" phx-value-n=\"", "\">#</button></li>"},
+	{"<dt>", "</dt><dd><input class=\"pair-note\" id=\"", "\" phx-keyup=\"", "\"></dd>"},
+	{"", ""},
+	{"<li>", "</li>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

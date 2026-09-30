@@ -45,8 +45,10 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	defer qudyScope()()
 	local := qudyGensym("t")
 	name := renderTreeFuncName(t.Name)
+	g.statics = newStaticsTable(name)
+	statics := g.statics.ref(t.statics)
 	//`func ~name(~@t.Params) (*tree.Tree, error) {
-	//`	~local := tree.New([]string{~@"t.statics})
+	//`	~local := tree.New(~statics)
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
@@ -55,7 +57,21 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	//`	return ~local, nil
 	//`}
 	//`
+	g.writeStatics()
 	return nil
+}
+
+// writeStatics writes the shared statics variable after the tree function.
+func (g *liveGenerator) writeStatics() {
+	name, fn := g.statics.name(), g.statics.fn
+	//`// ~name holds the statics of the trees that ~fn builds. Every render
+	//`// shares them, and none changes them.
+	//`var ~name = [][]string{
+	for _, s := range g.statics.lists {
+		//`	{~@"s},
+	}
+	//`}
+	//`
 }
 
 // writeCodeBlocks writes the template's Go code blocks before the slot at index i.

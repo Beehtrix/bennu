@@ -63,7 +63,7 @@ func If(cond bool, s string) Markup {
 }
 
 type Tree struct {
-	Statics []string
+	Statics []string // shared statics; a tree never changes them
 	Dyns    []Dyn
 	Root    bool // the tree is a row's one element, tracked by the client
 }

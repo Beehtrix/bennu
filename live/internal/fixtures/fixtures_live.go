@@ -12,9 +12,15 @@ import (
 var _ = livegen_fixtures
 
 func probePageTree(lv live.Ctx, p *CtxProbe) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">probe</button>"})
+	t_qd1 := tree.New(probePageTreeStatics[0])
 	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:8:22*/live.On(lv, p.Right)/*line live/internal/fixtures/fixtures_live.go:16:151*/))
 	return t_qd1, nil
+}
+
+// probePageTreeStatics holds the statics of the trees that probePageTree builds. Every render
+// shares them, and none changes them.
+var probePageTreeStatics = [][]string{
+	{"<button phx-click=\"", "\">probe</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -29,10 +35,16 @@ func (p *CtxProbe) DispatchTable() live.DispatchTable {
 }
 
 func setterPageTree(lv live.Ctx, s *Setter) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<button phx-click=\"", "\" phx-value-n=\"", "\">set</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:12:22*/live.On(lv, s.Set)/*line live/internal/fixtures/fixtures_live.go:33:150*/))
-	t_qd1.Set(1, tree.Text(live.Arg[int](/*line live/internal/fixtures/fixtures.templ:12:57*/s.N/*line live/internal/fixtures/fixtures_live.go:34:149*/)))
+	t_qd1 := tree.New(setterPageTreeStatics[0])
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:12:22*/live.On(lv, s.Set)/*line live/internal/fixtures/fixtures_live.go:39:150*/))
+	t_qd1.Set(1, tree.Text(live.Arg[int](/*line live/internal/fixtures/fixtures.templ:12:57*/s.N/*line live/internal/fixtures/fixtures_live.go:40:149*/)))
 	return t_qd1, nil
+}
+
+// setterPageTreeStatics holds the statics of the trees that setterPageTree builds. Every render
+// shares them, and none changes them.
+var setterPageTreeStatics = [][]string{
+	{"<button phx-click=\"", "\" phx-value-n=\"", "\">set</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -51,10 +63,16 @@ func (s *Setter) DispatchTable() live.DispatchTable {
 }
 
 func clickerPageTree(lv live.Ctx, c *Clicker) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">", "</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:22*/live.On(lv, c.Ping)/*line live/internal/fixtures/fixtures_live.go:55:151*/))
-	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:46*/c.Pings/*line live/internal/fixtures/fixtures_live.go:56:139*/))
+	t_qd1 := tree.New(clickerPageTreeStatics[0])
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:22*/live.On(lv, c.Ping)/*line live/internal/fixtures/fixtures_live.go:67:151*/))
+	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:16:46*/c.Pings/*line live/internal/fixtures/fixtures_live.go:68:139*/))
 	return t_qd1, nil
+}
+
+// clickerPageTreeStatics holds the statics of the trees that clickerPageTree builds. Every render
+// shares them, and none changes them.
+var clickerPageTreeStatics = [][]string{
+	{"<button phx-click=\"", "\">", "</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -69,10 +87,16 @@ func (c *Clicker) DispatchTable() live.DispatchTable {
 }
 
 func devProbePageTree(lv live.Ctx, p *DevProbe) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<button phx-click=\"", "\">warn</button> <button phx-click=\"", "\">boom</button>"})
-	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:20:22*/live.On(lv, p.Warn)/*line live/internal/fixtures/fixtures_live.go:73:151*/))
-	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:21:22*/live.On(lv, p.Boom)/*line live/internal/fixtures/fixtures_live.go:74:151*/))
+	t_qd1 := tree.New(devProbePageTreeStatics[0])
+	t_qd1.Set(0, tree.Text(/*line live/internal/fixtures/fixtures.templ:20:22*/live.On(lv, p.Warn)/*line live/internal/fixtures/fixtures_live.go:91:151*/))
+	t_qd1.Set(1, tree.Text(/*line live/internal/fixtures/fixtures.templ:21:22*/live.On(lv, p.Boom)/*line live/internal/fixtures/fixtures_live.go:92:151*/))
 	return t_qd1, nil
+}
+
+// devProbePageTreeStatics holds the statics of the trees that devProbePageTree builds. Every render
+// shares them, and none changes them.
+var devProbePageTreeStatics = [][]string{
+	{"<button phx-click=\"", "\">warn</button> <button phx-click=\"", "\">boom</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

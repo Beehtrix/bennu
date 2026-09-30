@@ -12,13 +12,19 @@ import (
 var _ = livegen_walk
 
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"walk\">", "</div>"})
+	t_qd1 := tree.New(walkPageTreeStatics[0])
 	child_qd2, err_qd3 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:16:140*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
 	return t_qd1, nil
+}
+
+// walkPageTreeStatics holds the statics of the trees that walkPageTree builds. Every render
+// shares them, and none changes them.
+var walkPageTreeStatics = [][]string{
+	{"<div id=\"walk\">", "</div>"},
 }
 
 // DispatchTarget is the nested component an id names, for the dispatch walk.

@@ -15,4 +15,4 @@
 - fixture: |-
     mismatch
   want: |-
-    p_live.go:27:6: t.Missing undefined
+    p_live.go:33:6: t.Missing undefined

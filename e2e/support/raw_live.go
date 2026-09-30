@@ -13,7 +13,7 @@ import (
 var _ = livegen_raw
 
 func rawPageTree(lv live.Ctx, r *raw) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"raw\"><style media=\"", "\">#raw .styled { color: rgb(255, 0, 0); }</style><!-- data for scripts --><script type=\"application/json\" class=\"", "\" data-count=\"", "\">{\"static\": true}</script><p class=\"styled\">styled</p><p class=\"doubled\">", "</p><button phx-click=\"", "\">toggle</button></div>"})
+	t_qd1 := tree.New(rawPageTreeStatics[0])
 	t_qd1.Set(0, tree.Text(/*line e2e/support/raw.templ:14:18*/r.Media/*line e2e/support/raw_live.go:17:107*/))
 	/*line e2e/support/raw.templ:16:6*/doubled := strconv.Itoa(r.Count * 2)/*line e2e/support/raw_live.go:18:112*/
 	t_qd1.Set(1, tree.Text(/*line e2e/support/raw.templ:17:43*/"data"/*line e2e/support/raw_live.go:19:106*/))
@@ -21,6 +21,12 @@ func rawPageTree(lv live.Ctx, r *raw) (*tree.Tree, error) {
 	t_qd1.Set(3, tree.Text(/*line e2e/support/raw.templ:19:24*/doubled/*line e2e/support/raw_live.go:21:107*/))
 	t_qd1.Set(4, tree.Text(/*line e2e/support/raw.templ:20:23*/live.On(lv, r.Toggle)/*line e2e/support/raw_live.go:22:121*/))
 	return t_qd1, nil
+}
+
+// rawPageTreeStatics holds the statics of the trees that rawPageTree builds. Every render
+// shares them, and none changes them.
+var rawPageTreeStatics = [][]string{
+	{"<div id=\"raw\"><style media=\"", "\">#raw .styled { color: rgb(255, 0, 0); }</style><!-- data for scripts --><script type=\"application/json\" class=\"", "\" data-count=\"", "\">{\"static\": true}</script><p class=\"styled\">styled</p><p class=\"doubled\">", "</p><button phx-click=\"", "\">toggle</button></div>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -35,6 +41,12 @@ func (r *raw) DispatchTable() live.DispatchTable {
 }
 
 func doctypePageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<!doctype html><p>after</p>"})
+	t_qd1 := tree.New(doctypePageTreeStatics[0])
 	return t_qd1, nil
+}
+
+// doctypePageTreeStatics holds the statics of the trees that doctypePageTree builds. Every render
+// shares them, and none changes them.
+var doctypePageTreeStatics = [][]string{
+	{"<!doctype html><p>after</p>"},
 }

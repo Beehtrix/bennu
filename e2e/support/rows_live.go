@@ -13,15 +13,15 @@ import (
 var _ = livegen_rows
 
 func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"rows\"><ul id=\"first\">", "</ul><ul id=\"second\">", "</ul><ul id=\"owned\">", "</ul><ul id=\"visible\">", "</ul><ul id=\"first-n\">", "</ul>", "<button id=\"limit\" phx-click=\"", "\">more</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"filter\" phx-click=\"", "\">filter</button> <button id=\"stale\" phx-click=\"Items[999]/counter:Inc\">stale</button></div>"})
-	rows_qd3 := tree.NewList([]string{"", ""})
+	t_qd1 := tree.New(rowsPageTreeStatics[0])
+	rows_qd3 := tree.NewList(rowsPageTreeStatics[1])
 	for/*line e2e/support/rows.templ:14:8*/_, it := range r.Items/*line e2e/support/rows_live.go:18:103*/{
 		row_qd2 := rows_qd3.Row()
 		/*line e2e/support/rows.templ:15:8*/if r.Filter && it.Hidden {
 			continue
 		}/*line e2e/support/rows_live.go:22:43*/
 		/*line e2e/support/rows.templ:16:15*/_key13_7 := it.ID/*line e2e/support/rows_live.go:23:96*/
-		root_qd4 := tree.NewRoot([]string{"<li><span class=\"title\">", "</span>", "", "</li>"})
+		root_qd4 := tree.NewRoot(rowsPageTreeStatics[2])
 		root_qd4.Set(0, tree.Text(/*line e2e/support/rows.templ:16:45*/it.Title/*line e2e/support/rows_live.go:25:114*/))
 		child_qd5, err_qd6 := rowCounterTree(/*line e2e/support/rows.templ:16:75*/lv.WithID(live.RowID("Items", _key13_7)), &it.Counter/*line e2e/support/rows_live.go:26:170*/)
 		if err_qd6 != nil {
@@ -39,11 +39,11 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	rows_qd11 := tree.NewList([]string{"", ""})
+	rows_qd11 := tree.NewList(rowsPageTreeStatics[3])
 	for/*line e2e/support/rows.templ:20:8*/_, it := range r.Items/*line e2e/support/rows_live.go:43:103*/{
 		row_qd10 := rows_qd11.Row()
 		/*line e2e/support/rows.templ:21:15*/_key19_7 := it.ID/*line e2e/support/rows_live.go:45:96*/
-		root_qd12 := tree.NewRoot([]string{"<li>", "</li>"})
+		root_qd12 := tree.NewRoot(rowsPageTreeStatics[4])
 		child_qd13, err_qd14 := rowCounterTree(/*line e2e/support/rows.templ:21:35*/lv.WithID(live.RowID("Items~2", _key19_7)), &it.Counter/*line e2e/support/rows_live.go:47:174*/)
 		if err_qd14 != nil {
 			return nil, err_qd14
@@ -55,14 +55,14 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(1, rows_qd11)
-	rows_qd17 := tree.NewList([]string{"", ""})
+	rows_qd17 := tree.NewList(rowsPageTreeStatics[5])
 	for/*line e2e/support/rows.templ:25:8*/_, it := range r.Items/*line e2e/support/rows_live.go:59:103*/{
 		row_qd16 := rows_qd17.Row()
 		/*line e2e/support/rows.templ:26:8*/if it.Owner == nil {
 			continue
 		}/*line e2e/support/rows_live.go:63:43*/
 		/*line e2e/support/rows.templ:27:15*/_key24_7 := it.Owner.Name/*line e2e/support/rows_live.go:64:105*/
-		root_qd18 := tree.NewRoot([]string{"<li>", "</li>"})
+		root_qd18 := tree.NewRoot(rowsPageTreeStatics[6])
 		child_qd19, err_qd20 := rowCounterTree(/*line e2e/support/rows.templ:27:43*/lv.WithID(live.RowID("Items~3", _key24_7)), &it.Counter/*line e2e/support/rows_live.go:66:174*/)
 		if err_qd20 != nil {
 			return nil, err_qd20
@@ -74,11 +74,11 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(2, rows_qd17)
-	rows_qd23 := tree.NewList([]string{"", ""})
+	rows_qd23 := tree.NewList(rowsPageTreeStatics[7])
 	for/*line e2e/support/rows.templ:31:8*/_, it := range r.Visible()/*line e2e/support/rows_live.go:78:107*/{
 		row_qd22 := rows_qd23.Row()
 		/*line e2e/support/rows.templ:32:15*/_key30_7 := it.ID/*line e2e/support/rows_live.go:80:96*/
-		root_qd24 := tree.NewRoot([]string{"<li>", "</li>"})
+		root_qd24 := tree.NewRoot(rowsPageTreeStatics[8])
 		child_qd25, err_qd26 := rowCounterTree(/*line e2e/support/rows.templ:32:35*/lv.WithID(live.RowID("Visible()", _key30_7)), &it.Counter/*line e2e/support/rows_live.go:82:176*/)
 		if err_qd26 != nil {
 			return nil, err_qd26
@@ -90,14 +90,14 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(3, rows_qd23)
-	rows_qd29 := tree.NewList([]string{"", ""})
+	rows_qd29 := tree.NewList(rowsPageTreeStatics[9])
 	for/*line e2e/support/rows.templ:36:8*/i, it := range r.Items/*line e2e/support/rows_live.go:94:103*/{
 		row_qd28 := rows_qd29.Row()
 		/*line e2e/support/rows.templ:37:8*/if i >= r.Limit {
 			break
 		}/*line e2e/support/rows_live.go:98:43*/
 		/*line e2e/support/rows.templ:38:15*/_key35_7 := it.ID/*line e2e/support/rows_live.go:99:96*/
-		root_qd30 := tree.NewRoot([]string{"<li>", "</li>"})
+		root_qd30 := tree.NewRoot(rowsPageTreeStatics[10])
 		root_qd30.Set(0, tree.Text(/*line e2e/support/rows.templ:38:25*/it.Title/*line e2e/support/rows_live.go:101:116*/))
 		row_qd28.Set(0, root_qd30)
 		if err_qd31 := row_qd28.Add(_key35_7); err_qd31 != nil {
@@ -115,6 +115,22 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 	t_qd1.Set(8, tree.Text(/*line e2e/support/rows.templ:44:40*/live.On(lv, r.RemoveLast)/*line e2e/support/rows_live.go:115:128*/))
 	t_qd1.Set(9, tree.Text(/*line e2e/support/rows.templ:45:35*/live.On(lv, r.ToggleFilter)/*line e2e/support/rows_live.go:116:130*/))
 	return t_qd1, nil
+}
+
+// rowsPageTreeStatics holds the statics of the trees that rowsPageTree builds. Every render
+// shares them, and none changes them.
+var rowsPageTreeStatics = [][]string{
+	{"<div id=\"rows\"><ul id=\"first\">", "</ul><ul id=\"second\">", "</ul><ul id=\"owned\">", "</ul><ul id=\"visible\">", "</ul><ul id=\"first-n\">", "</ul>", "<button id=\"limit\" phx-click=\"", "\">more</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"filter\" phx-click=\"", "\">filter</button> <button id=\"stale\" phx-click=\"Items[999]/counter:Inc\">stale</button></div>"},
+	{"", ""},
+	{"<li><span class=\"title\">", "</span>", "", "</li>"},
+	{"", ""},
+	{"<li>", "</li>"},
+	{"", ""},
+	{"<li>", "</li>"},
+	{"", ""},
+	{"<li>", "</li>"},
+	{"", ""},
+	{"<li>", "</li>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -199,13 +215,13 @@ func (r *rows) DispatchTarget(id string) (any, bool) {
 }
 
 func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<ul id=\"panel\">", "</ul>"})
-	rows_qd3 := tree.NewList([]string{"", ""})
-	for/*line e2e/support/rows.templ:52:7*/_, it := range p.Items/*line e2e/support/rows_live.go:204:104*/{
+	t_qd1 := tree.New(rowsPanelTreeStatics[0])
+	rows_qd3 := tree.NewList(rowsPanelTreeStatics[1])
+	for/*line e2e/support/rows.templ:52:7*/_, it := range p.Items/*line e2e/support/rows_live.go:220:104*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/rows.templ:53:14*/_key51_6 := it.ID/*line e2e/support/rows_live.go:206:97*/
-		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
-		child_qd5, err_qd6 := rowCounterTree(/*line e2e/support/rows.templ:53:34*/lv.WithID(live.RowID("Items", _key51_6)), &it.Counter/*line e2e/support/rows_live.go:208:171*/)
+		/*line e2e/support/rows.templ:53:14*/_key51_6 := it.ID/*line e2e/support/rows_live.go:222:97*/
+		root_qd4 := tree.NewRoot(rowsPanelTreeStatics[2])
+		child_qd5, err_qd6 := rowCounterTree(/*line e2e/support/rows.templ:53:34*/lv.WithID(live.RowID("Items", _key51_6)), &it.Counter/*line e2e/support/rows_live.go:224:171*/)
 		if err_qd6 != nil {
 			return nil, err_qd6
 		}
@@ -217,6 +233,14 @@ func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
 	}
 	t_qd1.Set(0, rows_qd3)
 	return t_qd1, nil
+}
+
+// rowsPanelTreeStatics holds the statics of the trees that rowsPanelTree builds. Every render
+// shares them, and none changes them.
+var rowsPanelTreeStatics = [][]string{
+	{"<ul id=\"panel\">", "</ul>"},
+	{"", ""},
+	{"<li>", "</li>"},
 }
 
 // DispatchTarget is the nested component an id names, for the dispatch walk.
@@ -238,8 +262,14 @@ func (p *panel) DispatchTarget(id string) (any, bool) {
 }
 
 func rowCounterTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<span class=\"count\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"})
-	t_qd1.Set(0, tree.Text(/*line e2e/support/rows.templ:59:24*/c.Count/*line e2e/support/rows_live.go:242:110*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:60:34*/live.On(lv, c.Inc)/*line e2e/support/rows_live.go:243:121*/))
+	t_qd1 := tree.New(rowCounterTreeStatics[0])
+	t_qd1.Set(0, tree.Text(/*line e2e/support/rows.templ:59:24*/c.Count/*line e2e/support/rows_live.go:266:110*/))
+	t_qd1.Set(1, tree.Text(/*line e2e/support/rows.templ:60:34*/live.On(lv, c.Inc)/*line e2e/support/rows_live.go:267:121*/))
 	return t_qd1, nil
+}
+
+// rowCounterTreeStatics holds the statics of the trees that rowCounterTree builds. Every render
+// shares them, and none changes them.
+var rowCounterTreeStatics = [][]string{
+	{"<span class=\"count\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"},
 }

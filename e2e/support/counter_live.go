@@ -12,11 +12,17 @@ import (
 var _ = livegen_counter
 
 func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"})
+	t_qd1 := tree.New(counterPageTreeStatics[0])
 	t_qd1.Set(0, tree.Text(/*line e2e/support/counter.templ:11:25*/c.Count/*line e2e/support/counter_live.go:16:115*/))
 	t_qd1.Set(1, tree.Text(/*line e2e/support/counter.templ:12:23*/live.On(lv, c.Dec)/*line e2e/support/counter_live.go:17:126*/))
 	t_qd1.Set(2, tree.Text(/*line e2e/support/counter.templ:13:23*/live.On(lv, c.Inc)/*line e2e/support/counter_live.go:18:126*/))
 	return t_qd1, nil
+}
+
+// counterPageTreeStatics holds the statics of the trees that counterPageTree builds. Every render
+// shares them, and none changes them.
+var counterPageTreeStatics = [][]string{
+	{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

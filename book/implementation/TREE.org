@@ -13,7 +13,8 @@ needs a page state, an event handler or a socket.
 The template =<div>Hello {name}!</div>= has two constant strings and a slot
 between them (@@latex:Figure~\ref{fig:tree-split}@@). The slot holds the
 escaped value of =name=. A template call can put another tree in a slot,
-so the same representation describes nested content.
+so the same representation describes nested content. Generated code shares a
+template's statics among its trees, so a tree never changes them.
 
 #+name: fig:tree-split
 #+caption: A rendered value between two constant strings.
@@ -104,7 +105,7 @@ func If(cond bool, s string) Markup {
 }
 
 type Tree struct {
-	Statics []string
+	Statics []string // shared statics; a tree never changes them
 	Dyns    []Dyn
 	Root    bool // the tree is a row's one element, tracked by the client
 }

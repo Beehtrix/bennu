@@ -12,10 +12,16 @@ import (
 var _ = livegen_board
 
 func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
+	t_qd1 := tree.New(cellPanelTreeStatics[0])
 	t_qd1.Set(0, tree.Text(/*line e2e/support/board.templ:8:24*/c.Count/*line e2e/support/board_live.go:16:110*/))
 	t_qd1.Set(1, tree.Text(/*line e2e/support/board.templ:9:22*/live.On(lv, c.Inc)/*line e2e/support/board_live.go:17:121*/))
 	return t_qd1, nil
+}
+
+// cellPanelTreeStatics holds the statics of the trees that cellPanelTree builds. Every render
+// shares them, and none changes them.
+var cellPanelTreeStatics = [][]string{
+	{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -30,18 +36,24 @@ func (c *cell) DispatchTable() live.DispatchTable {
 }
 
 func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"})
-	child_qd2, err_qd3 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:34:143*/)
+	t_qd1 := tree.New(boardPageTreeStatics[0])
+	child_qd2, err_qd3 := cellPanelTree(/*line e2e/support/board.templ:15:15*/lv.WithID("Left"), &b.Left/*line e2e/support/board_live.go:40:143*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
-	child_qd4, err_qd5 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:39:145*/)
+	child_qd4, err_qd5 := cellPanelTree(/*line e2e/support/board.templ:18:15*/lv.WithID("Right"), &b.Right/*line e2e/support/board_live.go:45:145*/)
 	if err_qd5 != nil {
 		return nil, err_qd5
 	}
 	t_qd1.Set(1, child_qd4)
 	return t_qd1, nil
+}
+
+// boardPageTreeStatics holds the statics of the trees that boardPageTree builds. Every render
+// shares them, and none changes them.
+var boardPageTreeStatics = [][]string{
+	{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

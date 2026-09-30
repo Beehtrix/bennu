@@ -13,7 +13,7 @@ import (
 var _ = livegen_attrs
 
 func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next func() string, style func() (string, error)) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i> ", "<b class=\"", "\">n</b> <span style=\"", "\">s</span>"})
+	t_qd1 := tree.New(attrsPageTreeStatics[0])
 	classes_qd2 := []any{/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:17:107*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
@@ -34,4 +34,10 @@ func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next fu
 	}
 	t_qd1.Set(10, tree.Text(style_qd6))
 	return t_qd1, nil
+}
+
+// attrsPageTreeStatics holds the statics of the trees that attrsPageTree builds. Every render
+// shares them, and none changes them.
+var attrsPageTreeStatics = [][]string{
+	{"", "<a class=\"", "\" href=\"", "\">x</a> <input", " disabled>", "<p class=\"", "\">y</p>", "<i class=\"", "\">z</i> ", "<b class=\"", "\">n</b> <span style=\"", "\">s</span>"},
 }

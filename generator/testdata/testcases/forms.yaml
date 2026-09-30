@@ -65,7 +65,8 @@
   template: |-
     templ p(lv live.Ctx, s *S, id string) { <label for={ id }>x</label> }
   want: |-
-    tree.New([]string{"<label for=\"", "\">x</label>"})
+    var pTreeStatics = [][]string{
+    	{"<label for=\"", "\">x</label>"},
 - name: |-
     a click on a form field's handler fills nothing
   template: |-

@@ -27,13 +27,32 @@ type liveGenerator struct {
 	pkg       gosrc.Package
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
-	err       error // the first error of an emitter
+	err       error        // the first error of an emitter
+	statics   staticsTable // statics slices for the current tree function
 }
 
 // newLiveGenerator returns the generator for a template and its _live.go,
 // over the package scan.
 func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
 	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
+}
+
+// staticsTable collects one tree function's statics slices in emission order.
+// Generated trees share these slices through a package variable.
+type staticsTable struct {
+	fn    string     // the tree function
+	lists [][]string // the statics, by index
+}
+
+func newStaticsTable(fn string) staticsTable { return staticsTable{fn: fn} }
+
+// name appends Statics to the tree function's name.
+func (s staticsTable) name() string { return s.fn + "Statics" }
+
+// ref appends a statics slice and returns its package-variable index expression.
+func (s *staticsTable) ref(statics []string) string {
+	s.lists = append(s.lists, statics)
+	return s.name() + "[" + strconv.Itoa(len(s.lists)-1) + "]"
 }
 
 // generate writes formatted text to the file.

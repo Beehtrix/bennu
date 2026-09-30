@@ -88,7 +88,8 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }
   want: |-
-    tree.New([]string{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"})
+    var pTreeStatics = [][]string{
+    	{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"},
 - name: |-
     an expression gets a witness for the parameter's type
   state: |-

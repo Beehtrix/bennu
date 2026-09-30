@@ -13,7 +13,7 @@ import (
 var _ = livegen_greet
 
 func greetPageTree(lv live.Ctx, g *greeter) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"greet\">", "<button id=\"hello\" onclick=\"", "\">hello</button> ", "<button id=\"other\" onclick=\"", "\" onmouseover=\"", "\">other</button><p id=\"out\"></p>", "<button id=\"rename\" phx-click=\"", "\">rename</button></div>"})
+	t_qd1 := tree.New(greetPageTreeStatics[0])
 	script_qd2 := templ.ComponentScript(/*line e2e/support/greet.templ:13:32*/greet(g.Name)/*line e2e/support/greet_live.go:17:130*/)
 	t_qd1.Set(0, live.Scripts(lv, script_qd2))
 	t_qd1.Set(1, tree.Raw(script_qd2.Call))
@@ -29,6 +29,12 @@ func greetPageTree(lv live.Ctx, g *greeter) (*tree.Tree, error) {
 	t_qd1.Set(5, markup_qd5)
 	t_qd1.Set(6, tree.Text(/*line e2e/support/greet.templ:17:35*/live.On(lv, g.Rename)/*line e2e/support/greet_live.go:30:125*/))
 	return t_qd1, nil
+}
+
+// greetPageTreeStatics holds the statics of the trees that greetPageTree builds. Every render
+// shares them, and none changes them.
+var greetPageTreeStatics = [][]string{
+	{"<div id=\"greet\">", "<button id=\"hello\" onclick=\"", "\">hello</button> ", "<button id=\"other\" onclick=\"", "\" onmouseover=\"", "\">other</button><p id=\"out\"></p>", "<button id=\"rename\" phx-click=\"", "\">rename</button></div>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

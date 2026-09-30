@@ -12,6 +12,12 @@ import (
 var _ = livegen_hello
 
 func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<h1>Hello, world!</h1>"})
+	t_qd1 := tree.New(helloPageTreeStatics[0])
 	return t_qd1, nil
+}
+
+// helloPageTreeStatics holds the statics of the trees that helloPageTree builds. Every render
+// shares them, and none changes them.
+var helloPageTreeStatics = [][]string{
+	{"<h1>Hello, world!</h1>"},
 }

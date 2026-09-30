@@ -15,7 +15,7 @@
   want: |-
     row_qd2 := rows_qd3.Row()
     		_key6_6 := s
-    		root_qd4 := tree.NewRoot([]string{"<li>", "</li>"})
+    		root_qd4 := tree.NewRoot(pTreeStatics[2])
     		root_qd4.Set(0, tree.Text(s))
     		row_qd2.Set(0, root_qd4)
 - name: |-
@@ -62,7 +62,7 @@
   want: |-
     n := len(s)
     		_key5_5 := s
-    		root_qd4 := tree.NewRoot([]string{"<b>", "</b>"})
+    		root_qd4 := tree.NewRoot(pTreeStatics[2])
     		root_qd4.Set(0, tree.Text(strconv.Itoa(n)))
 - name: |-
     a nested loop fills a row's slot
