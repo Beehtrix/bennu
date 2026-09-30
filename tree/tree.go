@@ -34,7 +34,12 @@ func (Markup) dyn() {}
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
-func Text(v any) Markup { return Markup(html.EscapeString(fmt.Sprint(v))) }
+func Text(v any) Markup {
+	if s, ok := v.(string); ok {
+		return Markup(html.EscapeString(s)) // a string needs no fmt
+	}
+	return Markup(html.EscapeString(fmt.Sprint(v)))
+}
 
 // Raw is the slot for markup a caller escaped itself.
 func Raw(s string) Markup { return Markup(s) }

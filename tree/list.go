@@ -5,6 +5,7 @@ package tree
 import (
 	"errors"
 	"fmt"
+	"strconv"
 )
 
 // List is a loop's slot value: keyed rows over one set of statics.
@@ -27,13 +28,25 @@ func (l *List) add(key any, row *Tree) error {
 	if l.set == nil {
 		l.set = NewKeys()
 	}
-	k := fmt.Sprint(key)
+	k := keyText(key)
 	if err := l.set.add(k); err != nil {
 		return err
 	}
 	l.Rows = append(l.Rows, row)
 	l.Keys = append(l.Keys, k)
 	return nil
+}
+
+// keyText is a key's text, as fmt.Sprint writes it, without fmt for the
+// usual string and int keys.
+func keyText(key any) string {
+	switch k := key.(type) {
+	case string:
+		return k
+	case int:
+		return strconv.Itoa(k)
+	}
+	return fmt.Sprint(key)
 }
 
 // Row is a row of one list, a tree over the list's statics.
