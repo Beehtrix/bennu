@@ -1,0 +1,154 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ dashboardPage(lv live.Ctx, d *Dashboard) {
+	<style>
+		body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #1f2937; background: #f3f4f6; }
+		.app { display: grid; grid-template: "top top top" 56px "nav main team" 1fr / 220px 1fr 240px; min-height: 100vh; }
+		.topbar { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #111827; color: #f9fafb; }
+		.brand { color: inherit; font-weight: 700; text-decoration: none; }
+		#search { flex: 1; }
+		#search input { width: 100%; max-width: 420px; padding: 6px 10px; border: 0; border-radius: 6px; }
+		.inbox { position: relative; }
+		#inbox { min-width: 28px; border: 0; border-radius: 14px; background: #374151; color: #f9fafb; cursor: pointer; }
+		#inbox.unread { background: #dc2626; }
+		#notifications { display: none; position: absolute; right: 0; top: 36px; width: 280px; margin: 0; padding: 8px; list-style: none; background: #fff; color: #1f2937; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+		#notifications.open { display: block; }
+		#notifications li { padding: 6px; border-bottom: 1px solid #e5e7eb; }
+		#notifications li.read { color: #9ca3af; }
+		.avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }
+		.avatar.c0 { background: #2563eb; } .avatar.c1 { background: #16a34a; } .avatar.c2 { background: #d97706; } .avatar.c3 { background: #9333ea; } .avatar.c4 { background: #db2777; }
+		.sidebar { grid-area: nav; padding: 12px; background: #fff; border-right: 1px solid #e5e7eb; }
+		.sidebar ul { margin: 0; padding: 0; list-style: none; }
+		.sidebar li { display: flex; justify-content: space-between; padding: 6px 8px; border-radius: 6px; }
+		.sidebar li.active { background: #e0e7ff; font-weight: 600; }
+		.sidebar a { color: inherit; text-decoration: none; }
+		.badge { padding: 0 6px; border-radius: 8px; background: #e5e7eb; font-size: 12px; }
+		.content { grid-area: main; padding: 16px 24px; overflow: auto; }
+		.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+		.card { padding: 12px; background: #fff; border-radius: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+		.card .value { display: block; font-size: 22px; font-weight: 700; }
+		.card.up .delta { color: #16a34a; } .card.down .delta { color: #dc2626; }
+		.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+		.tabs button { padding: 4px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; }
+		.tabs button.active { background: #111827; color: #fff; }
+		.issues { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; }
+		.issues th, .issues td { padding: 6px 8px; border-bottom: 1px solid #f3f4f6; text-align: left; }
+		.issues tr.selected { background: #eef2ff; }
+		.status { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #e5e7eb; }
+		.status.in-progress { background: #dbeafe; } .status.in-review { background: #fef3c7; } .status.done { background: #dcfce7; }
+		.priority { font-weight: 700; } .priority.p1 { color: #dc2626; } .priority.p2 { color: #d97706; }
+		.label { margin-right: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #fff; }
+		.label.red { background: #ef4444; } .label.green { background: #22c55e; } .label.blue { background: #3b82f6; } .label.amber { background: #f59e0b; } .label.violet { background: #8b5cf6; }
+		#activity { margin-top: 16px; }
+		.event { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #e5e7eb; }
+		.event p { flex: 1; margin: 0; }
+		.event time { color: #6b7280; font-size: 12px; }
+		.team { grid-area: team; padding: 12px; background: #fff; border-left: 1px solid #e5e7eb; }
+		.member { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+		.member .role { margin-left: auto; color: #6b7280; font-size: 12px; }
+		.member.online .name::after { content: " ●"; color: #16a34a; }
+		footer { grid-column: 1 / -1; padding: 8px 16px; color: #6b7280; font-size: 12px; }
+	</style>
+	<div id="app" class="app">
+		<header class="topbar">
+			<a class="brand" href="/dashboard">{ d.Org }</a>
+			<form id="search" for={ live.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
+			</form>
+			<div class="inbox">
+				<button id="inbox" class={ templ.KV("unread", d.Unread() > 0) } phx-click={ d.ToggleInbox }>{ strconv.Itoa(d.Unread()) }</button>
+				<ul id="notifications" class={ templ.KV("open", d.InboxOpen) }>
+					for _, n := range d.Notifications {
+						<li key={ n.ID } class={ templ.KV("read", n.Read) }>{ n.Text }</li>
+					}
+				</ul>
+			</div>
+			<span class={ "avatar " + d.Me.Color }>{ d.Me.Initials }</span>
+		</header>
+		<nav class="sidebar">
+			<ul id="projects">
+				for _, p := range d.Projects {
+					<li key={ p.ID } class={ templ.KV("active", p.ID == d.Current) }>
+						<a href={ "/dashboard?project=" + p.Slug }>{ p.Name }</a>
+						<span class="badge">{ strconv.Itoa(p.Open) }</span>
+					</li>
+				}
+			</ul>
+		</nav>
+		<main class="content">
+			<h1>{ d.Title }</h1>
+			<section id="stats" class="stats">
+				for _, s := range d.Stats {
+					<div key={ s.Label } class={ "card " + s.Trend }>
+						<span class="label-text">{ s.Label }</span>
+						<span class="value">{ s.Value }</span>
+						<span class="delta">{ s.Delta }</span>
+					</div>
+				}
+			</section>
+			<div id="tabs" class="tabs">
+				for _, t := range d.Tabs() {
+					<button key={ t.Status } class={ templ.KV("active", t.Active) } phx-click={ d.ShowStatus(t.Status) }>{ t.Label } { strconv.Itoa(t.Count) }</button>
+				}
+			</div>
+			<table id="issues" class="issues">
+				<thead>
+					<tr><th>ID</th><th>Title</th><th>Status</th><th>Priority</th><th>Assignee</th><th>Labels</th><th>Due</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, it := range d.Visible() {
+						<tr key={ it.ID } class={ templ.KV("selected", it.Selected) }>@issueRow(lv, it)</tr>
+					}
+				</tbody>
+			</table>
+			<section id="activity">
+				for _, e := range d.Activity {
+					<article key={ e.ID } class="event">@activityItem(lv, e)</article>
+				}
+			</section>
+		</main>
+		<aside id="team" class="team">
+			for _, m := range d.Team {
+				<div key={ m.ID } class={ m.Class() }>
+					<span class={ "avatar " + m.Person.Color }>{ m.Person.Initials }</span>
+					<span class="name">{ m.Person.Name }</span>
+					<span class="role">{ m.Role }</span>
+				</div>
+			}
+		</aside>
+		<footer>{ d.Footer }</footer>
+	</div>
+}
+
+templ issueRow(lv live.Ctx, it *issue) {
+	<td class="id">{ it.Key }</td>
+	<td class="title"><a href={ "/dashboard?issue=" + it.Key }>{ it.Title }</a></td>
+	<td><span class={ "status " + it.Status }>{ it.Status }</span></td>
+	<td class={ "priority p" + strconv.Itoa(it.Priority) }>{ "P" + strconv.Itoa(it.Priority) }</td>
+	<td class="assignee"><span class={ "avatar " + it.Assignee.Color }>{ it.Assignee.Initials }</span> { it.Assignee.Name }</td>
+	<td class="labels">
+		for _, l := range it.Labels {
+			<span key={ l.Name } class={ "label " + l.Color }>{ l.Name }</span>
+		}
+	</td>
+	<td class="due">{ it.Due }</td>
+	<td>
+		<button class="select" phx-click={ it.Select }>select</button>
+		<button class="archive" phx-click={ it.Archive }>archive</button>
+	</td>
+}
+
+templ activityItem(lv live.Ctx, e *event) {
+	<span class={ "avatar " + e.Actor.Color }>{ e.Actor.Initials }</span>
+	<p><b>{ e.Actor.Name }</b> { e.Verb } <a href={ "/dashboard?issue=" + e.Target }>{ e.Target }</a></p>
+	<time>{ e.Ago }</time>
+	<button class="react" phx-click={ e.React }>{ "+" + strconv.Itoa(e.Reactions) }</button>
+}
