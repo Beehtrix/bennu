@@ -55,7 +55,7 @@ func (m Method) At(id ID) Method {
 
 // String returns the event name.
 func (m Method) String() string {
-	return fmt.Sprintf("%s:%s", m.Receiver, m.Name)
+	return m.Receiver.String() + ":" + m.Name
 }
 
 // ParseMethod returns the method that an event name names.
