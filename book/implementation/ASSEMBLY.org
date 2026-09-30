@@ -301,6 +301,18 @@ package tree
 <<wire-diff>>
 #+end_src
 
+#+begin_src go :tangle wire/json_go127.go :noweb yes :exports none
+<<wire-json-go127-imports>>
+
+<<wire-json-go127>>
+#+end_src
+
+#+begin_src go :tangle wire/json_pre127.go :noweb yes :exports none
+<<wire-json-pre127-imports>>
+
+<<wire-json-pre127>>
+#+end_src
+
 #+begin_src go :tangle wire/stream.go :noweb yes :exports none
 <<source-wire-stream-go>>
 
