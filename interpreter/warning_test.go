@@ -11,7 +11,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// warningPage warns in its mount.
+// warningPage records a warning during mount.
 type warningPage struct{}
 
 func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
@@ -31,7 +31,7 @@ func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter
 	return state, nil
 }
 
-// TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
+// TestWarnReachesTheEffects checks the destination and contents of the mount's warning Cast.
 func TestWarnReachesTheEffects(t *testing.T) {
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {

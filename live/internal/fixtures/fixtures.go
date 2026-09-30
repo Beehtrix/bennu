@@ -68,19 +68,19 @@ func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
 	}))
 }
 
-// DevProbe is a page state that warns and panics on request.
+// DevProbe supplies warning and panic handlers for development tests.
 type DevProbe struct{ Left int }
 
-// NewDevProbe returns a probe with two items left.
+// NewDevProbe creates a probe whose remaining item count is two.
 func NewDevProbe() *DevProbe { return &DevProbe{Left: 2} }
 
-// Warn warns about the items left.
+// Warn records a low-stock warning with the remaining item count.
 func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
-// Boom panics.
+// Boom panics with the test value "boom".
 func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
-// DevProbePage returns the probe's component.
+// DevProbePage builds the probe's live component.
 func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
 	return component.Must(component.New(devProbePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
 		return devProbePageTree(lv, p)

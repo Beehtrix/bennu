@@ -4,6 +4,7 @@ package native_test
 
 import (
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,9 +17,9 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// page is a scripted interpreter.View: it records its joins and the Ctx
-// of the last one, and it can block, panic, fail, return a chosen tree,
-// or hold a handler until its Ctx ends.
+// page is a configurable test view that records mounts and their context.
+// It can block or fail a mount, return a supplied tree, or wait for
+// context cancellation in a client event handler.
 type page struct {
 	mu      sync.Mutex
 	urls    []string
@@ -28,8 +29,9 @@ type page struct {
 	panics  bool
 	err     error
 	tree    *tree.Tree
-	wait    bool          // HandleClientEvent blocks until the Ctx ends
-	entered chan struct{} // HandleClientEvent sends on it when it starts
+	wait    bool                         // wait for context cancellation in HandleClientEvent
+	entered chan struct{}                // signal entry to HandleClientEvent
+	infos   chan interpreter.ServerEvent // receive forwarded server events
 }
 
 func (p *page) Mount(lv interpreter.Ctx) (any, error) {
@@ -72,7 +74,10 @@ func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ component.Even
 	return state, nil
 }
 
-func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
+	if p.infos != nil {
+		p.infos <- e
+	}
 	return state, nil
 }
 
@@ -143,8 +148,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
-// has no locks.
+// TestOneProcessRepliesInDeliveryOrder checks ordered replies from one
+// process, with the join reply before every event reply.
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -167,8 +172,8 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	}
 }
 
-// TestDeliverDoesNotWaitForHandle checks a slow mount cannot stall the
-// connection.
+// TestDeliverDoesNotWaitForHandle checks that message delivery returns
+// while the mount callback is blocked.
 func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	c, _ := newConn(t)
@@ -190,7 +195,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	close(p.gate)
 }
 
-// TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
+// TestDeliverAfterCloseSessionDrops checks that delivery after leave produces no reply.
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -206,7 +211,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	}
 }
 
-// TestCloseIsIdempotent checks calling Close multiple time is acceptable.
+// TestCloseIsIdempotent checks that repeated Close calls complete safely.
 func TestCloseIsIdempotent(t *testing.T) {
 	c, _ := newConn(t)
 
@@ -214,8 +219,8 @@ func TestCloseIsIdempotent(t *testing.T) {
 	c.Close()
 }
 
-// TestCloseEndsTheReplies checks Close closes the outbox once the processes
-// have stopped, so the socket's side sees the end of the replies.
+// TestCloseEndsTheReplies checks that closing a connection eventually
+// closes the reply channel after its workers stop.
 func TestCloseEndsTheReplies(t *testing.T) {
 	c := native.NewConn()
 	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
@@ -234,8 +239,8 @@ func TestCloseEndsTheReplies(t *testing.T) {
 	}
 }
 
-// TestCrashedMountRepliesWithACrashAndGoesDead checks a crash tells the client
-// to rejoin, and nothing replies after it.
+// TestCrashedMountRepliesWithACrashAndGoesDead checks that a mount panic
+// returns a Crash effect and prevents replies to later events.
 func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -254,8 +259,8 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	}
 }
 
-// TestJoinRepliesWithTheRenderedTree checks the join's reply carries the
-// page's tree with the join's ids.
+// TestJoinRepliesWithTheRenderedTree checks the rendered tree and the
+// join's topic and reference values in the reply.
 func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
 	c, in := newConn(t)
@@ -276,9 +281,9 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	}
 }
 
-// TestLeaveUnblocksAHandler checks a leave reaches a handler still running:
-// the handler waits on its Ctx, the leave ends the Ctx, and the handler's
-// reply comes out.
+// TestLeaveUnblocksAHandler checks that leave cancels the process context.
+// A handler waiting on that context then returns, allowing the worker
+// to produce its reply.
 func TestLeaveUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
@@ -295,7 +300,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
 }
 
-// TestCloseUnblocksAHandler checks connection teardown does the same.
+// TestCloseUnblocksAHandler checks that connection closure releases a waiting handler.
 func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
@@ -308,7 +313,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
 }
 
-// TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.
+// TestSpawnReplacesTheProcessOnRejoin checks that a rejoin mounts a fresh process.
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	p1, p2 := &page{}, &page{}
 	c, in := newConn(t)
@@ -325,7 +330,7 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	waitFor(t, "both replies", func() bool { return len(in.got()) == 2 })
 }
 
-// TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
+// TestDeliverToUnknownTopicDrops checks that an unregistered topic needs no receiver.
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
@@ -333,8 +338,28 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c.Deliver(eventOf("nowhere"))
 }
 
-// TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
-// connection.
+// TestMonitorGetsTheCrashReport checks that a monitor receives a Down
+// payload containing the crashed process's report and source topic.
+func TestMonitorGetsTheCrashReport(t *testing.T) {
+	c, _ := newConn(t)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		d, ok := e.Payload.(interpreter.Down)
+		if !ok || e.From != "t" || d.Crash == nil || !strings.Contains(d.Crash.Message, "scripted page panic") {
+			t.Fatalf("the monitor got %+v, want a down message with t's crash report", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no down message")
+	}
+}
+
+// TestFullMailboxDropsRatherThanBlocks checks that excess messages are
+// dropped without blocking delivery to a stalled process.
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	c, in := newConn(t)

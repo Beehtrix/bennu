@@ -1,11 +1,14 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package devtool is development mode's page: devtools, which the dead
-// render puts beside every page, shows the page's warnings and crash reports.
+// Package devtool provides a development view alongside each page.
+// It displays warnings and crash reports from the page's processes.
 package devtool
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,31 +18,46 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// Enable turns on development mode: devtools goes beside every page.
+// Enable adds the devtools view to each page.
 func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount) }
 
-// devtools is the state of the devtools view: the warnings that the
-// page's views sent, and whether their panel is open.
+// devtools holds the warnings and crash report displayed for a page.
+// Open controls the warnings panel; URL supplies the destination for
+// its crash panel's Refresh link.
 type devtools struct {
 	Warnings []interpreter.Warning
 	Open     bool
+	// Crash contains the latest report, or is empty. The template loops
+	// over this slice because live templates do not yet support if.
+	Crash []interpreter.CrashReport
+	URL   string
 }
 
-// mount starts devtools without warnings, with the panel closed.
-func mount(live.Ctx) (*devtools, error) { return &devtools{}, nil }
+// newDevtools creates the initial devtools state for url, with no
+// warnings or crash report.
+func newDevtools(url string) *devtools { return &devtools{URL: url} }
 
-// HandleServerEvent keeps the warnings that a view sends.
+// mount creates devtools state using the request URL.
+func mount(lv live.Ctx) (*devtools, error) { return newDevtools(lv.URL.String()), nil }
+
+// HandleServerEvent appends warnings from a view or replaces the latest
+// crash report when a Down event includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
-	if w, ok := e.Payload.(interpreter.Warnings); ok {
-		d.Warnings = append(d.Warnings, w.List...)
+	switch p := e.Payload.(type) {
+	case interpreter.Warnings:
+		d.Warnings = append(d.Warnings, p.List...)
+	case interpreter.Down:
+		if p.Crash != nil {
+			d.Crash = []interpreter.CrashReport{*p.Crash}
+		}
 	}
 }
 
-// Toggle opens the warnings panel, or closes it.
+// Toggle switches the warnings panel between open and closed.
 func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
 
-// count returns the badge's text: the number of warnings, or nothing
-// without warnings.
+// count formats the warning count for the badge, returning an empty
+// string when there are no warnings.
 func (d *devtools) count() string {
 	if len(d.Warnings) == 0 {
 		return ""
@@ -47,7 +65,7 @@ func (d *devtools) count() string {
 	return strconv.Itoa(len(d.Warnings))
 }
 
-// attrsText writes a warning's attributes as key=value pairs.
+// attrsText joins warning attributes as space-separated key=value pairs.
 func attrsText(attrs [][2]string) string {
 	pairs := make([]string, 0, len(attrs))
 	for _, a := range attrs {
@@ -56,7 +74,39 @@ func attrsText(attrs [][2]string) string {
 	return strings.Join(pairs, " ")
 }
 
-// devtoolsComponent returns the devtools page's component.
+// valuesText formats event values as key=value pairs in key order.
+func valuesText(values map[string]string) string {
+	keys := slices.Sorted(maps.Keys(values))
+	pairs := make([]string, 0, len(keys))
+	for _, k := range keys {
+		pairs = append(pairs, k+"="+values[k])
+	}
+	return strings.Join(pairs, " ")
+}
+
+// appFrames selects the application frames from a crash report.
+func appFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, false) }
+
+// libraryFrames selects the library frames from a crash report.
+func libraryFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, true) }
+
+// framesWhere selects frames whose Library field equals library.
+func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFrame {
+	var frames []interpreter.StackFrame
+	for _, f := range r.Frames {
+		if f.Library == library {
+			frames = append(frames, f)
+		}
+	}
+	return frames
+}
+
+// frameText formats a stack frame as function file:line.
+func frameText(f interpreter.StackFrame) string {
+	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
+}
+
+// devtoolsComponent builds the component for the devtools view.
 func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
 	return component.Must(component.New(devtoolsPage(lv, d).Render, func(context.Context) (*tree.Tree, error) {
 		return devtoolsPageTree(lv, d)

@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package engine owns a node's view registry and boots the interpreter
-// behind every joined view.
+// Package engine registers views by name and creates interpreters
+// for joined views.
 package engine
 
 import (
@@ -12,20 +12,20 @@ import (
 	"github.com/bilus/live-templ/native"
 )
 
-// Engine holds this node's view registry.
+// Engine stores the views registered on this node.
 type Engine struct {
 	mu    sync.Mutex
 	views map[string]interpreter.View
 }
 
-// New returns an engine with an empty registry.
+// New creates an engine with no registered views.
 func New() *Engine {
 	return &Engine{views: map[string]interpreter.View{}}
 }
 
-// Register adds a view under its name. It panics on an empty or a
-// duplicate name: both produce two views that cannot be told apart, and
-// registration is the last moment at which that is visible.
+// Register associates name with v. The name must be nonempty and unique
+// within this engine. An empty name or a second registration under the
+// same name causes a panic.
 func (e *Engine) Register(name string, v interpreter.View) {
 	if name == "" {
 		panic("engine: a view's name must not be empty")
@@ -38,13 +38,13 @@ func (e *Engine) Register(name string, v interpreter.View) {
 	e.views[name] = v
 }
 
-// NewConn binds one client connection to this engine's processes.
+// NewConn creates a connection to manage client processes.
 func (e *Engine) NewConn() *native.Conn {
 	return native.NewConn()
 }
 
-// BootView resolves a verified view name into a fresh interpreter over the
-// registered view, with the options.
+// BootView creates an interpreter for a registered view and applies opts.
+// It returns an error if name is absent from the registry.
 func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
 	v, ok := e.views[name]

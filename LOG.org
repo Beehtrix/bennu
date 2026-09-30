@@ -271,3 +271,6 @@
 - Devtools shows warnings: a badge with the count, and a panel on a click.
 - Views handle server events, and their changes go out as diff pushes.
 - lv.Warn logs through slog and records the attributes and the caller.
+- Devtools shows crashes: the report, the stack and a Refresh link.
+- A crashed join gets "join crashed", as in Phoenix.
+- A process tells its monitors when it ends, with the crash report after a crash.

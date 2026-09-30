@@ -8,17 +8,17 @@ import (
 	"fmt"
 )
 
-// container wraps a view's markup in a div, with the view's own attributes
-// after the id, such as data-phx-main for a page, and the session token and
-// the static token.
+// container encloses a view's markup in a div with its ID and tokens.
+// It inserts attrs immediately after the ID attribute, allowing callers
+// to mark the main page with data-phx-main.
 func container(id, attrs, session, static, inner string) string {
 	return fmt.Sprintf(
 		`<div id="%s"%s data-phx-session="%s" data-phx-static="%s">%s</div>`,
 		id, attrs, session, static, inner)
 }
 
-// viewID is the DOM id and channel topic for a view, derived from its
-// name so it is stable across builds and holds no slashes.
+// viewID hashes the view name into a stable DOM ID without slashes.
+// The client uses this ID to construct the view's channel topic.
 func viewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])

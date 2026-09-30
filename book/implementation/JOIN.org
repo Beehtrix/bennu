@@ -142,12 +142,14 @@ own. A =Morph= that answers a client event becomes the event's =phx_reply=,
 with the changed slots under "diff". A server event's =Morph= answers no
 request, so its reply has no ref. It becomes a =diff= push with the changed
 slots as its payload, as Phoenix pushes the render after =handle_info=.
-A =Crash= becomes =phx_error= on the
-topic with the join ref and a null ref, and the client rejoins when it reads
-one. A =Cast= adds no frame;
-[[#development-mode][Development mode]] describes it. {{{missing(A crash
-during the join becomes the join error reply "join crashed" instead of
-=phx_error=.)}}}
+A =Crash= whose report has phase =PhaseJoin= becomes Phoenix's error reply
+with the reason "join crashed". Any other crash becomes =phx_error= on the
+topic with the join ref and a null ref. The stock client,
+=phoenix_live_view= 1.2.8, responds to a failed join of the main view by
+marking it with the error classes and reloading the page after 5 to 10
+seconds. A =Cast= adds no frame;
+[[#development-mode][Development mode]] describes it.
+
 The version constant is declared here, next to the reply format that uses it.
 
 #+name: live-frames-of
@@ -198,15 +200,19 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 		return
 	}
 	if t.request.Ref == "" {
-		// a server event's change answers no request: Phoenix pushes it as a diff
+		// Without a request ref, send the change as a diff push.
 		t.add(wire.Push(t.request.Topic, t.request.JoinRef, "diff", diff))
 		return
 	}
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 
-func (t *translator) VisitCrash(interpreter.Crash) {
-	// HOLE(5): reply "join crashed" to a crash during the join
+func (t *translator) VisitCrash(c interpreter.Crash) {
+	if c.Report.Phase == interpreter.PhaseJoin {
+		// A failed join receives an error reply with the reason.
+		t.add(wire.ErrorReply(t.request, "join crashed"))
+		return
+	}
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
@@ -241,8 +247,8 @@ that token; the token contains only the view's name.
 #+name: join-claims
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// joinClaims verifies a join payload's tokens and returns the session's
-// claims beside the client's own URL, which nothing has verified.
+// joinClaims verifies the session and optional static tokens in a join.
+// It returns their claims and the client's still-unverified URL.
 func joinClaims(
 	signer token.Signer,
 	payload []byte,
@@ -285,14 +291,14 @@ the token's view name in =Join.View=, its URL and session and the client's URL.
 #+name: spawn-join
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// spawnJoin starts the process of a verified join's view, whose topic must
-// name the token's view.
+// spawnJoin checks that the topic matches the verified view name,
+// then starts an interpreter and delivers the join.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
-	// The client takes the id from the container <div> and prefixes it with
-	// "lv:".
+	// The topic must use the container ID from the signed view name,
+	// with the client's "lv:" prefix.
 	if f.Topic != "lv:"+viewID(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
@@ -353,14 +359,14 @@ its topic.
 // upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
 
-// Socket returns the WebSocket handler and the pattern to mount it under:
-// mux.Handle(app.Socket()).
+// Socket returns the live WebSocket route and its handler.
+// Register both with mux.Handle(app.Socket()).
 func (app App) Socket() (string, http.Handler) {
 	return "GET /live/websocket", http.HandlerFunc(app.serveSocket)
 }
 
-// serveSocket upgrades the request to a WebSocket and routes each frame by
-// its topic.
+// serveSocket accepts a WebSocket connection and dispatches incoming
+// frames to the appropriate process or protocol reply.
 func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
 	<<app-socket>>
 }
@@ -429,7 +435,7 @@ if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 default:
 	m, err := messageOf(f)
 	if err != nil {
-		// a payload the process could not use crashes it, as a handler error would
+		// An invalid event payload ends the process, like a handler error.
 		log.Printf("event on %s: %v", f.Topic, err)
 		procs.CloseSession(f.Topic)
 		if err := sock.WriteFrame(wire.Crashed(f.Topic, f.JoinRef)); err != nil {
@@ -459,8 +465,8 @@ sock := &wsWriter{conn: conn}
 			err = app.spawnJoin(procs, f, claims, clientURL)
 		}
 		if err != nil {
-			// an unanswerable join is the client's problem; the socket stays up
-			// and the reply says nothing
+			// Reject this join without closing the connection.
+			// The empty reply does not expose the verification error.
 			log.Println("join:", err)
 			if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 				return
@@ -634,8 +640,8 @@ payload.
 #+name: source-live-join-test-go-21
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// deadRender fetches the page and returns the container id and the session
-// token the client echoes back.
+// deadRender fetches a page and extracts its main container's ID and
+// session token for a subsequent join.
 func deadRender(t *testing.T, url string) (id, session string) {
 	t.Helper()
 	resp, err := http.Get(url)
@@ -807,7 +813,8 @@ func TestSessionReachesTheJoin(t *testing.T) {
 The following tests cover a forged session token, another topic, a forged
 static token, a static token from another view and a different URL. The socket
 handler answers token and topic failures with an empty reply. A URL mismatch
-causes the view process to send =phx_error=.
+causes the view process to crash. =TestJoinURLMismatchCrashes= expects the
+"join crashed" reply.
 
 #+name: TestForgedTokenJoinRepliesEmpty
 #+caption: live/join_test.go
@@ -1033,9 +1040,9 @@ func staticOf(t *testing.T, url string) string {
 #+name: TestJoinURLMismatchCrashes
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
-// gets phx_error, so a client cannot run one page's process under another
-// page's path.
+// TestJoinURLMismatchCrashes checks that a URL mismatch rejects the join
+// with a "join crashed" reply. A view cannot mount at a client URL that
+// differs from the URL in its signed token.
 func TestJoinURLMismatchCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -1064,8 +1071,8 @@ func TestJoinURLMismatchCrashes(t *testing.T) {
 	if err := json.Unmarshal(data, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if string(frame[3]) != `"phx_error"` {
-		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
+	if want := `{"status":"error","response":{"reason":"join crashed"}}`; string(frame[3]) != `"phx_reply"` || string(frame[4]) != want {
+		t.Fatalf("a join from another URL answered %s %s, want phx_reply %s", frame[3], frame[4], want)
 	}
 }
 #+end_src

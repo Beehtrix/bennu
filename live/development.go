@@ -8,8 +8,8 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// viewOptions returns the options of a view's interpreter: in development
-// mode, every view but devtools sends its warnings to devtools.
+// viewOptions configures warning delivery to devtools in development mode.
+// The devtools view itself receives no forwarding option.
 func (app App) viewOptions(name string) []interpreter.Option {
 	if app.devtools == nil || name == app.devtools.name {
 		return nil
@@ -17,16 +17,18 @@ func (app App) viewOptions(name string) []interpreter.Option {
 	return []interpreter.Option{interpreter.WithWarningsTo("lv:" + viewID(app.devtools.name))}
 }
 
-// viewMonitors returns a view process's monitors: in development mode,
-// devtools, for every view but devtools itself.
+// viewMonitors returns the devtools topic as a monitor in development mode.
+// It returns no monitors for devtools itself or when development is off.
 func (app App) viewMonitors(name string) []string {
-	// HOLE(5): devtools' topic, in development mode, for every page but devtools
-	return nil
+	if app.devtools == nil || name == app.devtools.name {
+		return nil
+	}
+	return []string{"lv:" + viewID(app.devtools.name)}
 }
 
-// renderDevtools dead-renders the devtools view for the page request r, in a
-// container of its own, which the client joins beside the page's. The
-// container stays in the page's bottom right corner.
+// renderDevtools renders the development view for r in its own container.
+// The client joins that container separately from the main page.
+// Inline styles fix it to the bottom right of the viewport.
 func (app App) renderDevtools(r *http.Request) (string, error) {
 	v := app.devtools
 	inner, err := deadRender(v, interpreter.NewCtx(r.Context(), v.name, r.URL, nil, false))

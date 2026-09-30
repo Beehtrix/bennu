@@ -11,10 +11,10 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// newPageHandler is the actual handler implementation shared by the
-// generic (go1.27) and reflective (earlier) forms of App.Handler. The
-// path identifies the page in its session tokens, and its hash roots
-// the ids it renders.
+// newPageHandler implements both forms of App.Handler: the generic method
+// on Go 1.27 and the reflective method on earlier versions. It registers
+// and serves the page at path. The path identifies the view in session
+// tokens and supplies the input for its container ID.
 func newPageHandler(
 	app App,
 	path string,
@@ -57,10 +57,10 @@ func newPageHandler(
 	})
 }
 
-// containerOf wraps a view's dead-rendered markup in the view's container,
-// with the tokens the client sends back at the join. The session token is
-// the session: it names the view to boot and the URL mount saw, and no
-// record of this render stays on the server.
+// containerOf wraps rendered markup with a view ID and signed tokens.
+// The client returns these tokens when joining. The session token holds
+// the view name, mount URL and session map, so this function leaves no
+// record of the render on the server.
 func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
 	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
 	if err != nil {
@@ -73,10 +73,10 @@ func (app App) containerOf(v *view, attrs, url string, session map[string]string
 	return container(viewID(v.name), attrs, tok, static, inner), nil
 }
 
-// mountPage mounts the page and returns the component for this run.
-// Mount runs on the GET, on the join, and on every reconnect, so it
-// must be safe to call twice. Use lv.Connected, which returns true if
-// the WebSocket connection is open, to tell a dead render from join.
+// mountPage mounts a view and builds its component from the returned state.
+// Mount runs for the initial GET, the join and each reconnect, so callers
+// must allow repeated mounts. lv.Connected reports whether the mount
+// belongs to a connected process rather than the initial HTTP render.
 func mountPage(v *view, lv Ctx) (Component, error) {
 	state, err := v.mount(lv)
 	if err != nil {
@@ -85,7 +85,7 @@ func mountPage(v *view, lv Ctx) (Component, error) {
 	return v.render(lv, state), nil
 }
 
-// deadRender mounts the view and renders its markup for the dead render.
+// deadRender mounts a view and renders its component to HTML.
 func deadRender(v *view, lv Ctx) (string, error) {
 	c, err := mountPage(v, lv)
 	if err != nil {

@@ -37,9 +37,9 @@ import (
 #+name: live-container
 #+caption: live/container.go
 #+begin_src go :tangle no :noweb yes
-// container wraps a view's markup in a div, with the view's own attributes
-// after the id, such as data-phx-main for a page, and the session token and
-// the static token.
+// container encloses a view's markup in a div with its ID and tokens.
+// It inserts attrs immediately after the ID attribute, allowing callers
+// to mark the main page with data-phx-main.
 func container(id, attrs, session, static, inner string) string {
 	return fmt.Sprintf(
 		`<div id="%s"%s data-phx-session="%s" data-phx-static="%s">%s</div>`,
@@ -56,8 +56,8 @@ join, the events, the leave.
 #+name: page-id
 #+caption: live/container.go
 #+begin_src go :tangle no
-// viewID is the DOM id and channel topic for a view, derived from its
-// name so it is stable across builds and holds no slashes.
+// viewID hashes the view name into a stable DOM ID without slashes.
+// The client uses this ID to construct the view's channel topic.
 func viewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
@@ -241,10 +241,10 @@ import (
 #+name: new-page-handler
 #+caption: live/handler.go
 #+begin_src go :tangle no :noweb yes
-// newPageHandler is the actual handler implementation shared by the
-// generic (go1.27) and reflective (earlier) forms of App.Handler. The
-// path identifies the page in its session tokens, and its hash roots
-// the ids it renders.
+// newPageHandler implements both forms of App.Handler: the generic method
+// on Go 1.27 and the reflective method on earlier versions. It registers
+// and serves the page at path. The path identifies the view in session
+// tokens and supplies the input for its container ID.
 func newPageHandler(
 	app App,
 	path string,
@@ -302,10 +302,10 @@ if err != nil {
 #+name: mount-page-helper
 #+caption: Mounting live page to obtain its initial state.
 #+begin_src go :tangle no
-// mountPage mounts the page and returns the component for this run.
-// Mount runs on the GET, on the join, and on every reconnect, so it
-// must be safe to call twice. Use lv.Connected, which returns true if
-// the WebSocket connection is open, to tell a dead render from join.
+// mountPage mounts a view and builds its component from the returned state.
+// Mount runs for the initial GET, the join and each reconnect, so callers
+// must allow repeated mounts. lv.Connected reports whether the mount
+// belongs to a connected process rather than the initial HTTP render.
 func mountPage(v *view, lv Ctx) (Component, error) {
 	state, err := v.mount(lv)
 	if err != nil {
@@ -318,7 +318,7 @@ func mountPage(v *view, lv Ctx) (Component, error) {
 #+name: render-helper
 #+caption: Rendering live page's HTML markup.
 #+begin_src go :tangle no :noweb yes
-// deadRender mounts the view and renders its markup for the dead render.
+// deadRender mounts a view and renders its component to HTML.
 func deadRender(v *view, lv Ctx) (string, error) {
 	<<dead-render-mount-and-html>>
 }
@@ -375,10 +375,10 @@ written by hand.
 #+name: container-of
 #+caption: live/handler.go
 #+begin_src go :tangle no
-// containerOf wraps a view's dead-rendered markup in the view's container,
-// with the tokens the client sends back at the join. The session token is
-// the session: it names the view to boot and the URL mount saw, and no
-// record of this render stays on the server.
+// containerOf wraps rendered markup with a view ID and signed tokens.
+// The client returns these tokens when joining. The session token holds
+// the view name, mount URL and session map, so this function leaves no
+// record of the render on the server.
 func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
 	tok, err := app.signer.Sign(sessionToken{View: v.name, URL: url, Session: session})
 	if err != nil {

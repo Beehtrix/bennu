@@ -24,14 +24,14 @@ import (
 // upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
 
-// Socket returns the WebSocket handler and the pattern to mount it under:
-// mux.Handle(app.Socket()).
+// Socket returns the live WebSocket route and its handler.
+// Register both with mux.Handle(app.Socket()).
 func (app App) Socket() (string, http.Handler) {
 	return "GET /live/websocket", http.HandlerFunc(app.serveSocket)
 }
 
-// serveSocket upgrades the request to a WebSocket and routes each frame by
-// its topic.
+// serveSocket accepts a WebSocket connection and dispatches incoming
+// frames to the appropriate process or protocol reply.
 func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("vsn") != "2.0.0" {
 		http.Error(w, "unsupported vsn", http.StatusBadRequest)
@@ -64,8 +64,8 @@ func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
 				err = app.spawnJoin(procs, f, claims, clientURL)
 			}
 			if err != nil {
-				// an unanswerable join is the client's problem; the socket stays up
-				// and the reply says nothing
+				// Reject this join without closing the connection.
+				// The empty reply does not expose the verification error.
 				log.Println("join:", err)
 				if err := sock.WriteFrame(wire.Reply(f, empty)); err != nil {
 					return
@@ -84,7 +84,7 @@ func (app App) serveSocket(w http.ResponseWriter, r *http.Request) {
 	    default:
 	    	m, err := messageOf(f)
 	    	if err != nil {
-	    		// a payload the process could not use crashes it, as a handler error would
+	    		// An invalid event payload ends the process, like a handler error.
 	    		log.Printf("event on %s: %v", f.Topic, err)
 	    		procs.CloseSession(f.Topic)
 	    		if err := sock.WriteFrame(wire.Crashed(f.Topic, f.JoinRef)); err != nil {
@@ -132,7 +132,7 @@ func writeReplies(sock *wsWriter, replies <-chan message.Reply) {
 	}
 }
 
-// Mount builds the view's state over the interpreter's connected Ctx.
+// Mount calls the view's mount function with the connected context.
 func (v *view) Mount(lv Ctx) (any, error) {
 	state, err := v.mount(lv)
 	if err != nil {
@@ -141,14 +141,14 @@ func (v *view) Mount(lv Ctx) (any, error) {
 	return state, nil
 }
 
-// Render renders the state's tree through the view's markup, in a fresh templ context.
+// Render builds the state's tree with a newly initialized templ context.
 func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 	lv = lv.WithContext(templ.InitializeContext(lv))
 	return v.render(lv, state).RenderTree(lv)
 }
 
-// joinClaims verifies a join payload's tokens and returns the session's
-// claims beside the client's own URL, which nothing has verified.
+// joinClaims verifies the session and optional static tokens in a join.
+// It returns their claims and the client's still-unverified URL.
 func joinClaims(
 	signer token.Signer,
 	payload []byte,
@@ -181,14 +181,14 @@ func joinClaims(
 	return claims, body.URL, nil
 }
 
-// spawnJoin starts the process of a verified join's view, whose topic must
-// name the token's view.
+// spawnJoin checks that the topic matches the verified view name,
+// then starts an interpreter and delivers the join.
 func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
-	// The client takes the id from the container <div> and prefixes it with
-	// "lv:".
+	// The topic must use the container ID from the signed view name,
+	// with the client's "lv:" prefix.
 	if f.Topic != "lv:"+viewID(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
@@ -200,23 +200,23 @@ func (app App) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, 
 	return nil
 }
 
-// HandleClientEvent runs the handler the event names over the state and
-// returns the state for the next render.
+// HandleClientEvent dispatches the event to a handler on state and
+// returns that state for rendering.
 func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }
 
-// ServerEvent is a message from another view's process of the connection.
+// ServerEvent is a message from another view process on this connection.
 type ServerEvent = interpreter.ServerEvent
 
-// ServerEventHandler is a view's state that handles server events, as Phoenix's
-// handle_info does.
+// ServerEventHandler lets a view's state receive messages from other
+// processes through HandleServerEvent.
 type ServerEventHandler interface {
 	HandleServerEvent(lv Ctx, e ServerEvent)
 }
 
-// HandleServerEvent runs the state's HandleServerEvent on a server event and returns the
-// state for the next render. A state without one ignores the event.
+// HandleServerEvent invokes the state's server event handler, if present,
+// and returns the state for rendering.
 func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) {
 	if h, ok := state.(ServerEventHandler); ok {
 		h.HandleServerEvent(lv, e)

@@ -11,6 +11,10 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
 			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
 			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
+			#live-templ-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#live-templ-devtools-crash .live-templ-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
+			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
+			#live-templ-devtools-crash pre { white-space: pre-wrap; }
 		</style>
 		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
 		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
@@ -18,5 +22,24 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
+		for i, c := range d.Crash {
+			<div key={ i } id="live-templ-devtools-crash">
+				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
+				<div class="live-templ-devtools-crash-body">
+					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
+					for j, f := range appFrames(c) {
+						<div key={ j }>{ frameText(f) }</div>
+					}
+					<details>
+						<summary>library frames</summary>
+						for j, f := range libraryFrames(c) {
+							<div key={ j }>{ frameText(f) }</div>
+						}
+					</details>
+					<pre>{ c.State }</pre>
+					<a href={ d.URL }>Refresh</a>
+				</div>
+			</div>
+		}
 	</div>
 }

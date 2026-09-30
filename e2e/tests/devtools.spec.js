@@ -32,8 +32,7 @@ test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await expect(warnings).toContainText('left=2');
 });
 
-// Skipped until stage 5: crashes reach devtools.
-test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
+test('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');
@@ -43,8 +42,7 @@ test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
   await expect(crash).toContainText('devprobe.go');
 });
 
-// Skipped until stage 5: crashes reach devtools.
-test.skip('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
+test('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');

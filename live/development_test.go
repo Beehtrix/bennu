@@ -21,7 +21,7 @@ import (
 	"github.com/bilus/live-templ/wire"
 )
 
-// devServer serves the probe at /probe, whose mount warns when warn is set.
+// devServer serves /probe with optional mount warnings and application options.
 func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server {
 	t.Helper()
 	app := live.NewApp(opts...)
@@ -39,7 +39,7 @@ func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server
 	return srv
 }
 
-// fetch returns the body of a GET of url.
+// fetch GETs url and returns its body, failing the test on a non-200 response.
 func fetch(t *testing.T, url string) string {
 	t.Helper()
 	res, err := http.Get(url)
@@ -57,7 +57,7 @@ func fetch(t *testing.T, url string) string {
 	return string(body)
 }
 
-// dial opens the server's socket.
+// dial connects to the test server's live WebSocket endpoint.
 func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(
@@ -69,7 +69,7 @@ func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	return conn
 }
 
-// send writes a frame as JSON text.
+// send writes a JSON frame as a WebSocket text message.
 func send(t *testing.T, conn *websocket.Conn, frame string) {
 	t.Helper()
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
@@ -77,7 +77,7 @@ func send(t *testing.T, conn *websocket.Conn, frame string) {
 	}
 }
 
-// next reads frames until one on the topic, within two seconds.
+// next waits up to two seconds for a frame on topic, skipping other topics.
 func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
@@ -98,7 +98,7 @@ func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	}
 }
 
-// joinProbe dead-renders the probe, joins it and returns its topic.
+// joinProbe fetches the probe page, sends its join and returns its topic.
 func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	id, session := deadRender(t, srv.URL+"/probe")
@@ -106,8 +106,14 @@ func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string 
 	return "lv:" + id
 }
 
-// joinDevtools dead-renders the probe, joins its devtools container and
-// returns the devtools topic.
+// click sends a click event to the probe's topic.
+func click(t *testing.T, conn *websocket.Conn, topic, event string) {
+	t.Helper()
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
+}
+
+// joinDevtools fetches the probe page and sends a join for its devtools
+// container, returning that container's topic.
 func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	body := fetch(t, srv.URL+"/probe")
@@ -117,8 +123,8 @@ func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) stri
 	return "lv:" + id
 }
 
-// TestDevelopmentModeSmoke checks that devtools renders before the page,
-// joins beside it, and shows the page's warning.
+// TestDevelopmentModeSmoke checks devtools placement, independent joins
+// and delivery of a mount warning as a diff.
 func TestDevelopmentModeSmoke(t *testing.T) {
 	srv := devServer(t, true, devtool.Enable())
 	body := fetch(t, srv.URL+"/probe")
@@ -141,8 +147,8 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 	}
 }
 
-// TestNoDevtoolsWithoutDevelopmentMode checks that a page renders alone
-// without development mode.
+// TestNoDevtoolsWithoutDevelopmentMode checks that the default application
+// renders a single page container without devtools.
 func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	srv := devServer(t, true)
 	if body := fetch(t, srv.URL+"/probe"); strings.Contains(body, "live-templ-devtools") || strings.Count(body, "data-phx-session") != 1 {
@@ -150,9 +156,28 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	}
 }
 
-// TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
+// TestDevtoolsShowsACrash checks that a handler panic produces phx_error
+// for the page and a crash report diff for devtools.
+func TestDevtoolsShowsACrash(t *testing.T) {
+	srv := devServer(t, false, devtool.Enable())
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn)
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	click(t, conn, topic, "DevProbe:Boom")
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the crash answered %s, want phx_error", f.Event)
+	}
+	f := next(t, conn, devTopic)
+	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
+		!strings.Contains(p, "DevProbe:Boom") || !strings.Contains(p, "fixtures.go") {
+		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
+	}
+}
+
+// TestJoinCrashRepliesJoinCrashed checks the error reply for a failed connected mount.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	t.Skip(`HOLE(5): reply "join crashed" to a crash during the join`)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {

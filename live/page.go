@@ -4,10 +4,10 @@ package live
 
 import "net/http"
 
-// view is a view as Handler or WithDevTools registered it.
+// view stores the callbacks and settings for a registered view.
 type view struct {
-	// name identifies the view in its tokens. A page's is its route's
-	// pattern, and the join re-derives path values against it.
+	// name identifies the view in signed tokens. For pages, it is the route
+	// pattern used to reconstruct path values during a join.
 	name   string
 	mount  func(Ctx) (any, error)
 	render func(lv Ctx, state any) Component
@@ -15,13 +15,13 @@ type view struct {
 	session func(*http.Request) (map[string]string, error)
 }
 
-// newView returns the view with the name, its render and its mount.
+// newView creates a named view with render and mount callbacks.
 func newView(name string, render func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *view {
 	return &view{name: name, mount: mount, render: render}
 }
 
-// readSession runs the WithSession read over the dead render's request.
-// A page without one has an empty session.
+// readSession calls the configured session reader for the HTTP request.
+// It returns an empty map when the view has no reader.
 func (v *view) readSession(r *http.Request) (map[string]string, error) {
 	if v.session == nil {
 		return map[string]string{}, nil

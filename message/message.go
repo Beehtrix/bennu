@@ -1,8 +1,8 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package message addresses what a connection and its processes
-// exchange. They are plain data, with no closures and no interfaces to live
-// types.
+// Package message defines the messages exchanged between a connection
+// and its processes. These values contain data rather than closures or
+// interfaces to live types.
 package message
 
 import "github.com/bilus/live-templ/interpreter"

@@ -10,32 +10,32 @@ import (
 	"time"
 )
 
-// Warning is a message that page code or the library records through Warn.
+// Warning records a Warn message with its attributes and call site.
 type Warning struct {
 	Message   string
-	Attrs     [][2]string // key and value, as text
-	Component string      // the id of lv
-	Source    string      // the caller's file and line
+	Attrs     [][2]string // attribute keys and values formatted as text
+	Component string      // component ID from the calling Ctx
+	Source    string      // Warn caller's file and line
 }
 
-// newWarning returns a warning with its attributes, component and source.
+// newWarning assembles a warning from its message and source details.
 func newWarning(message string, attrs [][2]string, component, source string) Warning {
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
-// Warnings is the payload of a Cast: a page process's warnings from one message.
+// Warnings groups the warnings from one message for delivery in a Cast.
 type Warnings struct{ List []Warning }
 
-// NewWarnings wraps the warnings of one message.
+// NewWarnings creates a warning payload from list.
 func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
 
-// warnings holds a page process's warnings until the end of its message.
+// warnings collects a process's warnings between resets.
 type warnings struct {
 	mu   sync.Mutex
 	list []Warning
 }
 
-// newWarnings returns a page process's holder, and nil for the dead render.
+// newWarnings allocates a collection for a connected process, or returns nil.
 func newWarnings(connected bool) *warnings {
 	if !connected {
 		return nil
@@ -43,9 +43,9 @@ func newWarnings(connected bool) *warnings {
 	return &warnings{}
 }
 
-// Warn logs msg through slog with args as its attributes and, in a view's
-// process, records it with the attributes as text, the component and the
-// caller, for the message's effects.
+// Warn logs msg and args through slog. In a connected process, it also
+// records the attributes as text, the component ID and the call site
+// for delivery with the current message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
 	slog.Warn(msg, args...)
 	if c.warnings == nil {
@@ -60,7 +60,7 @@ func (c Ctx) Warn(msg string, args ...any) {
 	c.warnings.list = append(c.warnings.list, newWarning(msg, attrsOf(args), c.id.String(), source))
 }
 
-// attrsOf reads slog's key and value arguments into pairs of text.
+// attrsOf converts slog arguments to textual key-value pairs.
 func attrsOf(args []any) [][2]string {
 	r := slog.NewRecord(time.Time{}, slog.LevelWarn, "", 0)
 	r.Add(args...)
@@ -72,16 +72,16 @@ func attrsOf(args []any) [][2]string {
 	return attrs
 }
 
-// Option configures an Interpreter.
+// Option applies a setting to an Interpreter.
 type Option func(*Interpreter)
 
-// WithWarningsTo sends the page's warnings to the process at the topic.
+// WithWarningsTo sets the topic that receives the process's warnings.
 func WithWarningsTo(topic string) Option {
 	return func(s *Interpreter) { s.warnTo = topic }
 }
 
-// resetWarnings returns the warnings recorded since the last reset and
-// clears them, or none for the dead render.
+// resetWarnings takes the accumulated warnings and empties the collection.
+// It returns nil for a dead render.
 func (c Ctx) resetWarnings() []Warning {
 	if c.warnings == nil {
 		return nil
@@ -93,9 +93,9 @@ func (c Ctx) resetWarnings() []Warning {
 	return list
 }
 
-// withWarnings sends the warnings recorded during the message to their
-// destination, as one Cast after the message's own effects. Without a
-// destination, it drops them, since Warn has logged them.
+// withWarnings appends one Cast containing the message's warnings after
+// its other effects. It clears the collected warnings even if there is
+// no destination; Warn has already written them to the log.
 func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 	list := s.lv.resetWarnings()
 	if len(list) == 0 || s.warnTo == "" {

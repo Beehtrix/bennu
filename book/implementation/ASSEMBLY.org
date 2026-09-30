@@ -407,6 +407,8 @@ package tree
 <<wire-crashed>>
 
 <<wire-push>>
+
+<<wire-error-reply>>
 #+end_src
 
 #+begin_src go :tangle wire/frame_test.go :noweb yes :exports none
@@ -625,6 +627,8 @@ package tree
 <<TestSpawnReplacesTheProcessOnRejoin>>
 
 <<TestDeliverToUnknownTopicDrops>>
+
+<<TestMonitorGetsTheCrashReport>>
 
 <<TestFullMailboxDropsRatherThanBlocks>>
 #+end_src

@@ -10,13 +10,13 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// devProbe is a page state that warns and panics on request.
+// devProbe provides warning and panic handlers for the test page.
 type devProbe struct{ Left int }
 
-// Warn warns about the items left.
+// Warn records a low-stock warning with the remaining item count.
 func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
-// Boom panics.
+// Boom panics with the test value "boom".
 func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
 func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
@@ -26,7 +26,7 @@ func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
 	))
 }
 
-// mountDevProbe warns on every mount, so a page starts with one warning.
+// mountDevProbe records a mount warning and creates a probe with two items.
 func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 	lv.Warn("mounted")
 	return &devProbe{Left: 2}, nil

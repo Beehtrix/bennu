@@ -13,28 +13,69 @@ import (
 var _ = livegen_devtool
 
 func devtoolsPageTree(lv live.Ctx, d *devtools) (*tree.Tree, error) {
-	t_qd1 := tree.New([]string{"<div id=\"live-templ-devtools\"><style>\n\t\t\t#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }\n\t\t\t#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }\n\t\t\t#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }\n\t\t\t#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }\n\t\t</style>", "<button id=\"live-templ-devtools-badge\" type=\"button\" class=\"", "\" phx-click=\"", "\">", "</button>", "<div id=\"live-templ-devtools-warnings\" class=\"", "\">", "</div></div>"})
-	classes_qd2 := []any{/*line devtool/devtool.templ:15:64*/templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0)/*line devtool/devtool_live.go:17:157*/}
+	t_qd1 := tree.New([]string{"<div id=\"live-templ-devtools\"><style>\n\t\t\t#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }\n\t\t\t#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }\n\t\t\t#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }\n\t\t\t#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }\n\t\t\t#live-templ-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }\n\t\t\t#live-templ-devtools-crash .live-templ-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }\n\t\t\t#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }\n\t\t\t#live-templ-devtools-crash pre { white-space: pre-wrap; }\n\t\t</style>", "<button id=\"live-templ-devtools-badge\" type=\"button\" class=\"", "\" phx-click=\"", "\">", "</button>", "<div id=\"live-templ-devtools-warnings\" class=\"", "\">", "</div>", "</div>"})
+	classes_qd2 := []any{/*line devtool/devtool.templ:19:64*/templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0)/*line devtool/devtool_live.go:17:157*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(/*line devtool/devtool.templ:15:138*/live.On(lv, d.Toggle)/*line devtool/devtool_live.go:20:122*/))
-	t_qd1.Set(3, tree.Text(/*line devtool/devtool.templ:15:164*/d.count()/*line devtool/devtool_live.go:21:110*/))
-	classes_qd3 := []any{/*line devtool/devtool.templ:16:50*/templ.KV("live-templ-devtools-open", d.Open)/*line devtool/devtool_live.go:22:142*/}
+	t_qd1.Set(2, tree.Text(/*line devtool/devtool.templ:19:138*/live.On(lv, d.Toggle)/*line devtool/devtool_live.go:20:122*/))
+	t_qd1.Set(3, tree.Text(/*line devtool/devtool.templ:19:164*/d.count()/*line devtool/devtool_live.go:21:110*/))
+	classes_qd3 := []any{/*line devtool/devtool.templ:20:50*/templ.KV("live-templ-devtools-open", d.Open)/*line devtool/devtool_live.go:22:142*/}
 	t_qd1.Set(4, live.CSS(lv, classes_qd3...))
 	t_qd1.Set(5, tree.Text(live.Classes(classes_qd3...)))
 	rows_qd5 := tree.NewList([]string{"", ""})
-	for/*line devtool/devtool.templ:17:8*/i, w := range d.Warnings/*line devtool/devtool_live.go:26:103*/{
+	for/*line devtool/devtool.templ:21:8*/i, w := range d.Warnings/*line devtool/devtool_live.go:26:103*/{
 		row_qd4 := rows_qd5.Row()
-		/*line devtool/devtool.templ:18:16*/_key16_7 := i/*line devtool/devtool_live.go:28:90*/
+		/*line devtool/devtool.templ:22:16*/_key20_7 := i/*line devtool/devtool_live.go:28:90*/
 		root_qd6 := tree.NewRoot([]string{"<div>", " ", "</div>"})
-		root_qd6.Set(0, tree.Text(/*line devtool/devtool.templ:18:22*/w.Message/*line devtool/devtool_live.go:30:113*/))
-		root_qd6.Set(1, tree.Text(/*line devtool/devtool.templ:18:36*/attrsText(w.Attrs)/*line devtool/devtool_live.go:31:122*/))
+		root_qd6.Set(0, tree.Text(/*line devtool/devtool.templ:22:22*/w.Message/*line devtool/devtool_live.go:30:113*/))
+		root_qd6.Set(1, tree.Text(/*line devtool/devtool.templ:22:36*/attrsText(w.Attrs)/*line devtool/devtool_live.go:31:122*/))
 		row_qd4.Set(0, root_qd6)
-		if err_qd7 := row_qd4.Add(_key16_7); err_qd7 != nil {
+		if err_qd7 := row_qd4.Add(_key20_7); err_qd7 != nil {
 			return nil, err_qd7
 		}
 	}
 	t_qd1.Set(6, rows_qd5)
+	rows_qd9 := tree.NewList([]string{"", ""})
+	for/*line devtool/devtool.templ:25:7*/i, c := range d.Crash/*line devtool/devtool_live.go:39:99*/{
+		row_qd8 := rows_qd9.Row()
+		/*line devtool/devtool.templ:26:15*/_key24_6 := i/*line devtool/devtool_live.go:41:90*/
+		root_qd10 := tree.NewRoot([]string{"<div id=\"live-templ-devtools-crash\"><div class=\"live-templ-devtools-crash-header\">", "</div><div class=\"live-templ-devtools-crash-body\"><div>", " ", " ", "</div>", "<details><summary>library frames</summary> ", "</details><pre>", "</pre><a href=\"", "\">Refresh</a></div></div>"})
+		root_qd10.Set(0, tree.Text(/*line devtool/devtool.templ:27:53*/c.Message/*line devtool/devtool_live.go:43:114*/))
+		root_qd10.Set(1, tree.Text(/*line devtool/devtool.templ:29:13*/c.Phase/*line devtool/devtool_live.go:44:112*/))
+		root_qd10.Set(2, tree.Text(/*line devtool/devtool.templ:29:25*/c.Event/*line devtool/devtool_live.go:45:112*/))
+		root_qd10.Set(3, tree.Text(/*line devtool/devtool.templ:29:37*/valuesText(c.Values)/*line devtool/devtool_live.go:46:125*/))
+		rows_qd12 := tree.NewList([]string{"", ""})
+		for/*line devtool/devtool.templ:30:10*/j, f := range appFrames(c)/*line devtool/devtool_live.go:48:107*/{
+			row_qd11 := rows_qd12.Row()
+			/*line devtool/devtool.templ:31:18*/_key29_9 := j/*line devtool/devtool_live.go:50:91*/
+			root_qd13 := tree.NewRoot([]string{"<div>", "</div>"})
+			root_qd13.Set(0, tree.Text(/*line devtool/devtool.templ:31:24*/frameText(f)/*line devtool/devtool_live.go:52:118*/))
+			row_qd11.Set(0, root_qd13)
+			if err_qd14 := row_qd11.Add(_key29_9); err_qd14 != nil {
+				return nil, err_qd14
+			}
+		}
+		root_qd10.Set(4, rows_qd12)
+		rows_qd16 := tree.NewList([]string{"", ""})
+		for/*line devtool/devtool.templ:35:11*/j, f := range libraryFrames(c)/*line devtool/devtool_live.go:60:111*/{
+			row_qd15 := rows_qd16.Row()
+			/*line devtool/devtool.templ:36:19*/_key34_10 := j/*line devtool/devtool_live.go:62:92*/
+			root_qd17 := tree.NewRoot([]string{"<div>", "</div>"})
+			root_qd17.Set(0, tree.Text(/*line devtool/devtool.templ:36:25*/frameText(f)/*line devtool/devtool_live.go:64:118*/))
+			row_qd15.Set(0, root_qd17)
+			if err_qd18 := row_qd15.Add(_key34_10); err_qd18 != nil {
+				return nil, err_qd18
+			}
+		}
+		root_qd10.Set(5, rows_qd16)
+		root_qd10.Set(6, tree.Text(/*line devtool/devtool.templ:39:13*/c.State/*line devtool/devtool_live.go:71:112*/))
+		root_qd10.Set(7, tree.Text(live.URL(/*line devtool/devtool.templ:40:16*/d.URL/*line devtool/devtool_live.go:72:119*/)))
+		row_qd8.Set(0, root_qd10)
+		if err_qd19 := row_qd8.Add(_key24_6); err_qd19 != nil {
+			return nil, err_qd19
+		}
+	}
+	t_qd1.Set(7, rows_qd9)
 	return t_qd1, nil
 }
 

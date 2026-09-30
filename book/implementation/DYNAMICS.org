@@ -465,6 +465,8 @@ A =component.Event= is an event as a handler's entry gets it: the method the
 client named, and the values the client sent. =NewEvent= copies the values, so
 a handler cannot write into the map of the socket's read loop.
 
+=Values= returns a copy of every value the client sent.
+
 #+name: component-event
 #+caption: component/event.go
 #+begin_src go :tangle no
@@ -488,6 +490,9 @@ func (e Event) Value(key string) (string, bool) {
 	v, ok := e.values[key]
 	return v, ok
 }
+
+// Values returns a copy of the event's values.
+func (e Event) Values() map[string]string { return maps.Clone(e.values) }
 #+end_src
 
 #+name: TestNewEventCopiesTheValues

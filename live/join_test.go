@@ -92,8 +92,8 @@ func TestJoinRepliesWithStatics(t *testing.T) {
 	}
 }
 
-// deadRender fetches the page and returns the container id and the session
-// token the client echoes back.
+// deadRender fetches a page and extracts its main container's ID and
+// session token for a subsequent join.
 func deadRender(t *testing.T, url string) (id, session string) {
 	t.Helper()
 	resp, err := http.Get(url)
@@ -438,9 +438,9 @@ func staticOf(t *testing.T, url string) string {
 	return string(m[1])
 }
 
-// TestJoinURLMismatchCrashes checks a join from a URL other than the token's
-// gets phx_error, so a client cannot run one page's process under another
-// page's path.
+// TestJoinURLMismatchCrashes checks that a URL mismatch rejects the join
+// with a "join crashed" reply. A view cannot mount at a client URL that
+// differs from the URL in its signed token.
 func TestJoinURLMismatchCrashes(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -469,8 +469,8 @@ func TestJoinURLMismatchCrashes(t *testing.T) {
 	if err := json.Unmarshal(data, &frame); err != nil {
 		t.Fatal(err)
 	}
-	if string(frame[3]) != `"phx_error"` {
-		t.Fatalf("a join from another URL answered %s, want phx_error", frame[3])
+	if want := `{"status":"error","response":{"reason":"join crashed"}}`; string(frame[3]) != `"phx_reply"` || string(frame[4]) != want {
+		t.Fatalf("a join from another URL answered %s %s, want phx_reply %s", frame[3], frame[4], want)
 	}
 }
 

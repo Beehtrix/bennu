@@ -14,7 +14,7 @@ import (
 	"github.com/bilus/live-templ/token"
 )
 
-// App is shared by a group of live pages.
+// App holds the shared configuration and view registry for live pages.
 type App struct {
 	//
 	// TODO(bilus): persist it. A secret generated per App dies with the
@@ -22,10 +22,10 @@ type App struct {
 	// two machines behind a load balancer reject each other's tokens.
 	signer token.Signer // signs and verifies the session and static tokens
 	engine *engine.Engine
-	devtools *view // the devtools view in development mode, or nil
+	devtools *view // devtools view, or nil when development mode is disabled
 }
 
-// NewApp creates an [App] with the options.
+// NewApp creates an [App] and applies opts.
 func NewApp(opts ...AppOption) App {
 	secret := make([]byte, 32)
 	// crypto/rand.Read is documented never to fail.
@@ -45,17 +45,17 @@ func NewApp(opts ...AppOption) App {
 	return app
 }
 
-// appOptions holds the settings of NewApp's options.
+// appOptions collects settings before NewApp constructs the application.
 type appOptions struct{ devtools *view }
 
-// AppOption configures an App.
+// AppOption applies an application setting.
 type AppOption func(*appOptions)
 
-// devtoolsName names the devtools view in its tokens.
+// devtoolsName identifies the devtools view in signed tokens.
 const devtoolsName = "devtools"
 
-// WithDevTools turns on development mode with a devtools view: the dead
-// render puts it beside every page, and every page sends it its warnings.
+// WithDevTools installs a development view alongside every page.
+// Page processes forward their warnings to this view.
 func WithDevTools[T any](render func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
 	return func(o *appOptions) {
 		o.devtools = newView(devtoolsName,

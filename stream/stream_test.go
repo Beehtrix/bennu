@@ -22,7 +22,7 @@ func names(inserted ...string) *stream.Stream[string] {
 	return s
 }
 
-// counter counts a page's refs for a test, and keeps its warnings.
+// counter supplies test stream references and collects warning messages.
 type counter struct {
 	next   int
 	warned []string
@@ -36,7 +36,7 @@ func (c *counter) NextStreamRef() string {
 	return strconv.Itoa(c.next - 1)
 }
 
-// Warn keeps the warning's message.
+// Warn appends the message to the test's warning list.
 func (c *counter) Warn(msg string, _ ...any) { c.warned = append(c.warned, msg) }
 
 // ids joins the DOM ids of a sequence.
@@ -232,7 +232,7 @@ func TestInsertOptionsReachTheOperations(t *testing.T) {
 	}
 }
 
-// TestAtKeepsAPositionBelowTheEnd finds the position -5 in the batch.
+// TestAtKeepsAPositionBelowTheEnd checks that a batch preserves an index of -5.
 func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 	s := names()
 	s.Insert("ada", stream.At(-5))
@@ -241,7 +241,7 @@ func TestAtKeepsAPositionBelowTheEnd(t *testing.T) {
 	}
 }
 
-// TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
+// TestConsumeWarnsBelowMinusOne checks that an insert below -1 produces a warning.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))

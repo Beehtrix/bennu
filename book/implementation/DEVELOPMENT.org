@@ -11,16 +11,17 @@ so devtools joins first and its process runs before the page sends it
 anything.
 
 Devtools' container sits fixed in the page's bottom right corner. Its badge
-shows the warning count, and a click opens the warnings panel. {{{missing(After a crash\,
-devtools shows a panel with the error's text\, the stack\, the event's
-values\, the state and a Refresh link that reloads the page.)}}}
+shows the warning count, and a click opens the warnings panel. After a crash,
+devtools shows a panel with the error's text, the phase, the event's name
+and values, the stack frames, the state and a Refresh link that reloads
+the page.
 
 Every view but devtools sends its warnings to devtools' topic as a =Cast=
 effect. The native engine delivers it to devtools as a server event.
 Devtools handles the server event with the page's warnings and renders
 again. The client applies the change, which arrives as a =diff= push.
-{{{missing(Every view but devtools has devtools' topic as its monitor\, so
-devtools gets a down message with the crash report when a view crashes.)}}}
+Every view but devtools has devtools' topic as its monitor, so
+devtools gets a down message with the crash report when a view crashes.
 
 Without development mode, the dead render puts no devtools container on
 the page, and the pages and their frames stay as they are.
@@ -31,8 +32,8 @@ stock client marks the page with error classes and rejoins with a fresh
 mount. For development, =phoenix_live_reload= opens its own socket in a
 hidden iframe and streams server log lines to the browser's console.
 =Plug.Debugger= shows an exception of the dead render as a page with the
-stack. {{{missing(livetempl shows warnings and crash reports on the page
-itself\, in a view of its own beside the page.)}}}
+stack. livetempl shows warnings and crash reports on the page
+itself, in a view of its own beside the page.
 #+end_aside
 
 ** Switching it on
@@ -50,17 +51,17 @@ keeps =live= free of devtools' code.
 #+name: app-options
 #+caption: live/app.go
 #+begin_src go :tangle no
-// appOptions holds the settings of NewApp's options.
+// appOptions collects settings before NewApp constructs the application.
 type appOptions struct{ devtools *view }
 
-// AppOption configures an App.
+// AppOption applies an application setting.
 type AppOption func(*appOptions)
 
-// devtoolsName names the devtools view in its tokens.
+// devtoolsName identifies the devtools view in signed tokens.
 const devtoolsName = "devtools"
 
-// WithDevTools turns on development mode with a devtools view: the dead
-// render puts it beside every page, and every page sends it its warnings.
+// WithDevTools installs a development view alongside every page.
+// Page processes forward their warnings to this view.
 func WithDevTools[T any](render func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
 	return func(o *appOptions) {
 		o.devtools = newView(devtoolsName,
@@ -117,32 +118,32 @@ import (
 #+name: interp-warning
 #+caption: interpreter/warning.go
 #+begin_src go :tangle no
-// Warning is a message that page code or the library records through Warn.
+// Warning records a Warn message with its attributes and call site.
 type Warning struct {
 	Message   string
-	Attrs     [][2]string // key and value, as text
-	Component string      // the id of lv
-	Source    string      // the caller's file and line
+	Attrs     [][2]string // attribute keys and values formatted as text
+	Component string      // component ID from the calling Ctx
+	Source    string      // Warn caller's file and line
 }
 
-// newWarning returns a warning with its attributes, component and source.
+// newWarning assembles a warning from its message and source details.
 func newWarning(message string, attrs [][2]string, component, source string) Warning {
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
-// Warnings is the payload of a Cast: a page process's warnings from one message.
+// Warnings groups the warnings from one message for delivery in a Cast.
 type Warnings struct{ List []Warning }
 
-// NewWarnings wraps the warnings of one message.
+// NewWarnings creates a warning payload from list.
 func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
 
-// warnings holds a page process's warnings until the end of its message.
+// warnings collects a process's warnings between resets.
 type warnings struct {
 	mu   sync.Mutex
 	list []Warning
 }
 
-// newWarnings returns a page process's holder, and nil for the dead render.
+// newWarnings allocates a collection for a connected process, or returns nil.
 func newWarnings(connected bool) *warnings {
 	if !connected {
 		return nil
@@ -150,9 +151,9 @@ func newWarnings(connected bool) *warnings {
 	return &warnings{}
 }
 
-// Warn logs msg through slog with args as its attributes and, in a view's
-// process, records it with the attributes as text, the component and the
-// caller, for the message's effects.
+// Warn logs msg and args through slog. In a connected process, it also
+// records the attributes as text, the component ID and the call site
+// for delivery with the current message's effects.
 func (c Ctx) Warn(msg string, args ...any) {
 	slog.Warn(msg, args...)
 	if c.warnings == nil {
@@ -167,7 +168,7 @@ func (c Ctx) Warn(msg string, args ...any) {
 	c.warnings.list = append(c.warnings.list, newWarning(msg, attrsOf(args), c.id.String(), source))
 }
 
-// attrsOf reads slog's key and value arguments into pairs of text.
+// attrsOf converts slog arguments to textual key-value pairs.
 func attrsOf(args []any) [][2]string {
 	r := slog.NewRecord(time.Time{}, slog.LevelWarn, "", 0)
 	r.Add(args...)
@@ -179,16 +180,16 @@ func attrsOf(args []any) [][2]string {
 	return attrs
 }
 
-// Option configures an Interpreter.
+// Option applies a setting to an Interpreter.
 type Option func(*Interpreter)
 
-// WithWarningsTo sends the page's warnings to the process at the topic.
+// WithWarningsTo sets the topic that receives the process's warnings.
 func WithWarningsTo(topic string) Option {
 	return func(s *Interpreter) { s.warnTo = topic }
 }
 
-// resetWarnings returns the warnings recorded since the last reset and
-// clears them, or none for the dead render.
+// resetWarnings takes the accumulated warnings and empties the collection.
+// It returns nil for a dead render.
 func (c Ctx) resetWarnings() []Warning {
 	if c.warnings == nil {
 		return nil
@@ -200,9 +201,9 @@ func (c Ctx) resetWarnings() []Warning {
 	return list
 }
 
-// withWarnings sends the warnings recorded during the message to their
-// destination, as one Cast after the message's own effects. Without a
-// destination, it drops them, since Warn has logged them.
+// withWarnings appends one Cast containing the message's warnings after
+// its other effects. It clears the collected warnings even if there is
+// no destination; Warn has already written them to the log.
 func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 	list := s.lv.resetWarnings()
 	if len(list) == 0 || s.warnTo == "" {
@@ -214,25 +215,41 @@ func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 
 ** Crash reports
 
-A =Crash= effect carries a =CrashReport=. The report has fields for the phase
-(join, client event or server event), the event's name and values, the error's text, the stack
-frames of a panic and the state. Today, =crash= returns an empty report.
+A =Crash= effect holds a =CrashReport= built by =newCrashReport=. Its phase
+is one of four constants: =PhaseJoin= ("join"), =PhaseClientEvent= ("client
+event"), =PhaseServerEvent= ("server event") or =PhaseMessage= ("message").
+=PhaseMessage= describes a panic outside the handlers, recovered by =Handle=
+itself.
 
-{{{missing(The =crash= function records the phase as join for a crash during
-a join\, client event for one during a client event and server event for one
-during a server event. It records the event's name and values\, the
-error's text and the state printed with =%+v= and cut at 8 KB. A panic adds
-stack frames; a returned error has none.)}}}
+=guard= turns a panic into a =panicked= error. It keeps the panic's value,
+the stack as text for the log and the program counters for the report. Its
+text is "panic: " followed by the value. =crash= logs the phase and error,
+with a panic's stack, cancels the process's context and replies with a
+=Crash=.
 
-A =StackFrame= holds the function, the file and the line, and a flag that
-marks a library frame. {{{missing(A frame of the main module\, which
-=debug.ReadBuildInfo= names\, is an app frame. Any other frame is a library
-frame\, including live-templ's own and templ's. In live-templ's own tests\,
-the main module is live-templ\, so a test fixture's frames are app
-frames.)}}}
+The report holds the phase and the error's text. For a client event, it
+includes the event's name as the client sent it and its values, which
+=component.Event.Values= returns as a copy. It prints the state with =%+v=
+and cuts it at 8 KB on a valid UTF-8 boundary. A panic adds stack frames;
+a returned error has none.
+
+A =StackFrame= holds the function, file and line, and a flag marking a
+library frame. A function outside the main module named by
+=debug.ReadBuildInfo= belongs to a library frame; package =main= always
+belongs to the app. In a test binary, the main module is the tested module.
+Live-templ's own tests therefore see live-templ's frames, fixtures included,
+as app frames.
 
 #+begin_src go :tangle interpreter/report.go :noweb yes :exports none
 package interpreter
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"runtime/debug"
+	"strings"
+)
 
 <<interp-report>>
 #+end_src
@@ -240,22 +257,118 @@ package interpreter
 #+name: interp-report
 #+caption: interpreter/report.go
 #+begin_src go :tangle no
-// CrashReport describes a page process's crash for devtools.
+// CrashReport records a process failure for display in devtools.
 type CrashReport struct {
-	Phase   string // join, client event or server event
+	Phase   string // operation during which the failure occurred
 	Event   string
 	Values  map[string]string
 	Message string
 	Frames  []StackFrame
-	State   string // the state printed with %+v, cut at 8 KB
+	State   string // state formatted with %+v, limited to 8 KiB
 }
 
-// StackFrame is a call of a crash report's stack.
+// StackFrame identifies a function call in a crash report's stack.
 type StackFrame struct {
 	Function string
 	File     string
 	Line     int
-	Library  bool // a frame outside the main module
+	Library  bool // function outside the main module
+}
+
+// stateLimit caps the formatted state in bytes.
+const stateLimit = 8 << 10
+
+// newCrashReport records the phase, error and state of a failure,
+// including client event values and recovered panic frames when available.
+func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
+	var event string
+	var values map[string]string
+	if e, ok := m.(ClientEvent); ok {
+		event, values = e.Event.Method.String(), e.Event.Values()
+	}
+	var frames []StackFrame
+	var p panicked
+	if errors.As(err, &p) {
+		frames = framesOf(p.pcs)
+	}
+	return CrashReport{Phase: phase, Event: event, Values: values, Message: err.Error(), Frames: frames, State: stateText(state)}
+}
+
+// stateText formats state with %+v and truncates it to stateLimit bytes.
+func stateText(state any) string {
+	text := fmt.Sprintf("%+v", state)
+	if len(text) > stateLimit {
+		text = strings.ToValidUTF8(text[:stateLimit], "")
+	}
+	return text
+}
+
+// panicked stores a recovered panic value, its printable stack and the
+// program counters used to build report frames.
+type panicked struct {
+	value any
+	stack []byte
+	pcs   []uintptr
+}
+
+// newPanicked captures a recovered value and the current stack,
+// starting the report's program counters at its caller.
+func newPanicked(value any) panicked {
+	pcs := make([]uintptr, 64)
+	return panicked{value: value, stack: debug.Stack(), pcs: pcs[:runtime.Callers(2, pcs)]}
+}
+
+// Error formats the recovered value with a panic prefix.
+func (p panicked) Error() string { return fmt.Sprintf("panic: %v", p.value) }
+
+// stackText returns a recovered panic's stack with a leading newline.
+// For other errors, it returns an empty string.
+func stackText(err error) string {
+	var p panicked
+	if errors.As(err, &p) {
+		return "\n" + string(p.stack)
+	}
+	return ""
+}
+
+// framesOf resolves program counters into report frames.
+func framesOf(pcs []uintptr) []StackFrame {
+	var frames []StackFrame
+	it := runtime.CallersFrames(pcs)
+	for {
+		f, more := it.Next()
+		frames = append(frames, newStackFrame(f.Function, f.File, f.Line))
+		if !more {
+			return frames
+		}
+	}
+}
+
+// newStackFrame records a function's source location and classifies it
+// as application or library code.
+func newStackFrame(function, file string, line int) StackFrame {
+	return StackFrame{Function: function, File: file, Line: line, Library: isLibrary(function)}
+}
+
+// mainModule holds the module path used to identify application functions.
+var mainModule = mainModulePath()
+
+// mainModulePath returns the main module path from build information.
+func mainModulePath() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Path
+	}
+	return ""
+}
+
+// isLibrary classifies functions outside the main module as library code.
+// Functions in package main always count as application code.
+func isLibrary(function string) bool {
+	if strings.HasPrefix(function, "main.") {
+		return false
+	}
+	inside := mainModule != "" && (strings.HasPrefix(function, mainModule+"/") || strings.HasPrefix(function, mainModule+"."))
+	return !inside
 }
 #+end_src
 
@@ -266,6 +379,12 @@ is open. =mount= returns this state. =HandleServerEvent= appends the warnings fr
 a server event with a =Warnings= payload. =Toggle= opens or closes the panel.
 =Enable= switches devtools on by returning the app option with this view
 and mount.
+
+The state also holds the latest crash as zero or one reports. Live templates
+have no =if= yet, so the crash panel loops over that collection. =mount=
+reads the page's URL from =lv= and keeps it in the state. =HandleServerEvent=
+keeps the report from a =Down= payload that holds one; a =Down= without a
+crash report changes nothing.
 
 =devtoolsComponent= wraps the templ markup: a div with the id
 =live-templ-devtools= holds the badge, a button with the id
@@ -279,13 +398,21 @@ since warnings are only appended. A =<style>= element in the markup holds
 the look. The badge and panel switch classes because live templates have
 no =if= yet.
 
+The crash panel starts with a red header containing the error's text. Below
+it are the phase, the event's name and values, the app frames, the library
+frames folded in a =<details>= element, and the state. A Refresh link to
+the page's URL loads the page again.
+
 #+begin_src go :tangle devtool/devtool.go :noweb yes :exports none
-// Package devtool is development mode's page: devtools, which the dead
-// render puts beside every page, shows the page's warnings and crash reports.
+// Package devtool provides a development view alongside each page.
+// It displays warnings and crash reports from the page's processes.
 package devtool
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -301,31 +428,46 @@ import (
 #+name: devtool-page
 #+caption: devtool/devtool.go
 #+begin_src go :tangle no
-// Enable turns on development mode: devtools goes beside every page.
+// Enable adds the devtools view to each page.
 func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount) }
 
-// devtools is the state of the devtools view: the warnings that the
-// page's views sent, and whether their panel is open.
+// devtools holds the warnings and crash report displayed for a page.
+// Open controls the warnings panel; URL supplies the destination for
+// its crash panel's Refresh link.
 type devtools struct {
 	Warnings []interpreter.Warning
 	Open     bool
+	// Crash contains the latest report, or is empty. The template loops
+	// over this slice because live templates do not yet support if.
+	Crash []interpreter.CrashReport
+	URL   string
 }
 
-// mount starts devtools without warnings, with the panel closed.
-func mount(live.Ctx) (*devtools, error) { return &devtools{}, nil }
+// newDevtools creates the initial devtools state for url, with no
+// warnings or crash report.
+func newDevtools(url string) *devtools { return &devtools{URL: url} }
 
-// HandleServerEvent keeps the warnings that a view sends.
+// mount creates devtools state using the request URL.
+func mount(lv live.Ctx) (*devtools, error) { return newDevtools(lv.URL.String()), nil }
+
+// HandleServerEvent appends warnings from a view or replaces the latest
+// crash report when a Down event includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
-	if w, ok := e.Payload.(interpreter.Warnings); ok {
-		d.Warnings = append(d.Warnings, w.List...)
+	switch p := e.Payload.(type) {
+	case interpreter.Warnings:
+		d.Warnings = append(d.Warnings, p.List...)
+	case interpreter.Down:
+		if p.Crash != nil {
+			d.Crash = []interpreter.CrashReport{*p.Crash}
+		}
 	}
 }
 
-// Toggle opens the warnings panel, or closes it.
+// Toggle switches the warnings panel between open and closed.
 func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
 
-// count returns the badge's text: the number of warnings, or nothing
-// without warnings.
+// count formats the warning count for the badge, returning an empty
+// string when there are no warnings.
 func (d *devtools) count() string {
 	if len(d.Warnings) == 0 {
 		return ""
@@ -333,7 +475,7 @@ func (d *devtools) count() string {
 	return strconv.Itoa(len(d.Warnings))
 }
 
-// attrsText writes a warning's attributes as key=value pairs.
+// attrsText joins warning attributes as space-separated key=value pairs.
 func attrsText(attrs [][2]string) string {
 	pairs := make([]string, 0, len(attrs))
 	for _, a := range attrs {
@@ -342,7 +484,39 @@ func attrsText(attrs [][2]string) string {
 	return strings.Join(pairs, " ")
 }
 
-// devtoolsComponent returns the devtools page's component.
+// valuesText formats event values as key=value pairs in key order.
+func valuesText(values map[string]string) string {
+	keys := slices.Sorted(maps.Keys(values))
+	pairs := make([]string, 0, len(keys))
+	for _, k := range keys {
+		pairs = append(pairs, k+"="+values[k])
+	}
+	return strings.Join(pairs, " ")
+}
+
+// appFrames selects the application frames from a crash report.
+func appFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, false) }
+
+// libraryFrames selects the library frames from a crash report.
+func libraryFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, true) }
+
+// framesWhere selects frames whose Library field equals library.
+func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFrame {
+	var frames []interpreter.StackFrame
+	for _, f := range r.Frames {
+		if f.Library == library {
+			frames = append(frames, f)
+		}
+	}
+	return frames
+}
+
+// frameText formats a stack frame as function file:line.
+func frameText(f interpreter.StackFrame) string {
+	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
+}
+
+// devtoolsComponent builds the component for the devtools view.
 func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
 	return component.Must(component.New(devtoolsPage(lv, d).Render, func(context.Context) (*tree.Tree, error) {
 		return devtoolsPageTree(lv, d)
@@ -364,6 +538,10 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
 			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
 			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
+			#live-templ-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#live-templ-devtools-crash .live-templ-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
+			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
+			#live-templ-devtools-crash pre { white-space: pre-wrap; }
 		</style>
 		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
 		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
@@ -371,6 +549,25 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
+		for i, c := range d.Crash {
+			<div key={ i } id="live-templ-devtools-crash">
+				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
+				<div class="live-templ-devtools-crash-body">
+					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
+					for j, f := range appFrames(c) {
+						<div key={ j }>{ frameText(f) }</div>
+					}
+					<details>
+						<summary>library frames</summary>
+						for j, f := range libraryFrames(c) {
+							<div key={ j }>{ frameText(f) }</div>
+						}
+					</details>
+					<pre>{ c.State }</pre>
+					<a href={ d.URL }>Refresh</a>
+				</div>
+			</div>
+		}
 	</div>
 }
 #+end_src
@@ -383,9 +580,8 @@ devtools' topic: =lv:= followed by the id derived from devtools' name.
 Devtools gets none, or its own warnings would come back to it. Without development mode,
 no view gets options.
 
-=viewMonitors(name)= returns a view process's monitors. Today it returns
-none. {{{missing(In development mode\, every view but devtools gets
-devtools' topic as its monitor.)}}}
+=viewMonitors(name)= returns a view process's monitors. In development
+mode, every view but devtools gets devtools' topic as its monitor.
 
 =renderDevtools(r)= dead-renders devtools for a page request. It mounts
 devtools with a disconnected =lv= over the request's URL, renders it, and
@@ -411,8 +607,8 @@ import (
 #+name: app-development
 #+caption: live/development.go
 #+begin_src go :tangle no
-// viewOptions returns the options of a view's interpreter: in development
-// mode, every view but devtools sends its warnings to devtools.
+// viewOptions configures warning delivery to devtools in development mode.
+// The devtools view itself receives no forwarding option.
 func (app App) viewOptions(name string) []interpreter.Option {
 	if app.devtools == nil || name == app.devtools.name {
 		return nil
@@ -420,16 +616,18 @@ func (app App) viewOptions(name string) []interpreter.Option {
 	return []interpreter.Option{interpreter.WithWarningsTo("lv:" + viewID(app.devtools.name))}
 }
 
-// viewMonitors returns a view process's monitors: in development mode,
-// devtools, for every view but devtools itself.
+// viewMonitors returns the devtools topic as a monitor in development mode.
+// It returns no monitors for devtools itself or when development is off.
 func (app App) viewMonitors(name string) []string {
-	// HOLE(5): devtools' topic, in development mode, for every page but devtools
-	return nil
+	if app.devtools == nil || name == app.devtools.name {
+		return nil
+	}
+	return []string{"lv:" + viewID(app.devtools.name)}
 }
 
-// renderDevtools dead-renders the devtools view for the page request r, in a
-// container of its own, which the client joins beside the page's. The
-// container stays in the page's bottom right corner.
+// renderDevtools renders the development view for r in its own container.
+// The client joins that container separately from the main page.
+// Inline styles fix it to the bottom right of the viewport.
 func (app App) renderDevtools(r *http.Request) (string, error) {
 	v := app.devtools
 	inner, err := deadRender(v, interpreter.NewCtx(r.Context(), v.name, r.URL, nil, false))
@@ -446,7 +644,7 @@ message's effects before the reply, so none reaches the translation.
 #+name: live-frames-of-development
 #+caption: live/translate.go
 #+begin_src go :tangle no
-// VisitCast adds no frame: the native engine delivers a Cast to its process.
+// VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(interpreter.Cast) {}
 #+end_src
 
@@ -465,19 +663,19 @@ templ devProbePage(lv live.Ctx, p *DevProbe) {
 
 #+name: dev-probe-fixture-go
 #+begin_src go :tangle no
-// DevProbe is a page state that warns and panics on request.
+// DevProbe supplies warning and panic handlers for development tests.
 type DevProbe struct{ Left int }
 
-// NewDevProbe returns a probe with two items left.
+// NewDevProbe creates a probe whose remaining item count is two.
 func NewDevProbe() *DevProbe { return &DevProbe{Left: 2} }
 
-// Warn warns about the items left.
+// Warn records a low-stock warning with the remaining item count.
 func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
-// Boom panics.
+// Boom panics with the test value "boom".
 func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
-// DevProbePage returns the probe's component.
+// DevProbePage builds the probe's live component.
 func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
 	return component.Must(component.New(devProbePage(lv, p).Render, func(context.Context) (*tree.Tree, error) {
 		return devProbePageTree(lv, p)
@@ -488,7 +686,7 @@ func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
 The socket-level tests use =devServer=, =fetch= for the body of a GET,
 =dial=, =send= and =next=, which reads frames until one arrives on the given
 topic. =joinProbe= joins the probe; =joinDevtools= joins devtools' container
-with its session token.
+with its session token. The =click= helper sends the probe's click event again.
 
 =TestDevelopmentModeSmoke= checks that the dead render puts devtools'
 container before the page's, with =data-phx-main= on the page's alone. It
@@ -497,10 +695,13 @@ join answers. After the page's join, it checks that devtools gets a =diff=
 push with the mount's warning. =TestNoDevtoolsWithoutDevelopmentMode=
 checks that a page renders alone without development mode.
 
-=TestJoinCrashRepliesJoinCrashed= guards against endless rejoins after a
-failed connected mount. It is skipped until stage 5. {{{missing(A failed
-connected mount gets the "join crashed" reply\, which makes the stock client
-reload the page.)}}}
+=TestDevtoolsShowsACrash= checks both topics after a handler's panic. The
+page's topic gets =phx_error=; devtools gets a =diff= push with the error's
+text, the event's name and a frame in the fixture's file.
+
+=TestJoinCrashRepliesJoinCrashed= runs without a skip. It checks that a
+failed connected mount gets the "join crashed" reply, which makes the
+stock client reload the page.
 
 #+begin_src go :tangle live/development_test.go
 package live_test
@@ -524,7 +725,7 @@ import (
 	"github.com/bilus/live-templ/wire"
 )
 
-// devServer serves the probe at /probe, whose mount warns when warn is set.
+// devServer serves /probe with optional mount warnings and application options.
 func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server {
 	t.Helper()
 	app := live.NewApp(opts...)
@@ -542,7 +743,7 @@ func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server
 	return srv
 }
 
-// fetch returns the body of a GET of url.
+// fetch GETs url and returns its body, failing the test on a non-200 response.
 func fetch(t *testing.T, url string) string {
 	t.Helper()
 	res, err := http.Get(url)
@@ -560,7 +761,7 @@ func fetch(t *testing.T, url string) string {
 	return string(body)
 }
 
-// dial opens the server's socket.
+// dial connects to the test server's live WebSocket endpoint.
 func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(
@@ -572,7 +773,7 @@ func dial(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	return conn
 }
 
-// send writes a frame as JSON text.
+// send writes a JSON frame as a WebSocket text message.
 func send(t *testing.T, conn *websocket.Conn, frame string) {
 	t.Helper()
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
@@ -580,7 +781,7 @@ func send(t *testing.T, conn *websocket.Conn, frame string) {
 	}
 }
 
-// next reads frames until one on the topic, within two seconds.
+// next waits up to two seconds for a frame on topic, skipping other topics.
 func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
@@ -601,7 +802,7 @@ func next(t *testing.T, conn *websocket.Conn, topic string) wire.Frame {
 	}
 }
 
-// joinProbe dead-renders the probe, joins it and returns its topic.
+// joinProbe fetches the probe page, sends its join and returns its topic.
 func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	id, session := deadRender(t, srv.URL+"/probe")
@@ -609,8 +810,14 @@ func joinProbe(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string 
 	return "lv:" + id
 }
 
-// joinDevtools dead-renders the probe, joins its devtools container and
-// returns the devtools topic.
+// click sends a click event to the probe's topic.
+func click(t *testing.T, conn *websocket.Conn, topic, event string) {
+	t.Helper()
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
+}
+
+// joinDevtools fetches the probe page and sends a join for its devtools
+// container, returning that container's topic.
 func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
 	t.Helper()
 	body := fetch(t, srv.URL+"/probe")
@@ -620,8 +827,8 @@ func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) stri
 	return "lv:" + id
 }
 
-// TestDevelopmentModeSmoke checks that devtools renders before the page,
-// joins beside it, and shows the page's warning.
+// TestDevelopmentModeSmoke checks devtools placement, independent joins
+// and delivery of a mount warning as a diff.
 func TestDevelopmentModeSmoke(t *testing.T) {
 	srv := devServer(t, true, devtool.Enable())
 	body := fetch(t, srv.URL+"/probe")
@@ -644,8 +851,8 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 	}
 }
 
-// TestNoDevtoolsWithoutDevelopmentMode checks that a page renders alone
-// without development mode.
+// TestNoDevtoolsWithoutDevelopmentMode checks that the default application
+// renders a single page container without devtools.
 func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	srv := devServer(t, true)
 	if body := fetch(t, srv.URL+"/probe"); strings.Contains(body, "live-templ-devtools") || strings.Count(body, "data-phx-session") != 1 {
@@ -653,9 +860,28 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	}
 }
 
-// TestJoinCrashRepliesJoinCrashed checks that a crashed join makes the client reload.
+// TestDevtoolsShowsACrash checks that a handler panic produces phx_error
+// for the page and a crash report diff for devtools.
+func TestDevtoolsShowsACrash(t *testing.T) {
+	srv := devServer(t, false, devtool.Enable())
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn)
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	click(t, conn, topic, "DevProbe:Boom")
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the crash answered %s, want phx_error", f.Event)
+	}
+	f := next(t, conn, devTopic)
+	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
+		!strings.Contains(p, "DevProbe:Boom") || !strings.Contains(p, "fixtures.go") {
+		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
+	}
+}
+
+// TestJoinCrashRepliesJoinCrashed checks the error reply for a failed connected mount.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	t.Skip(`HOLE(5): reply "join crashed" to a crash during the join`)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
@@ -694,7 +920,7 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// warningPage warns in its mount.
+// warningPage records a warning during mount.
 type warningPage struct{}
 
 func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
@@ -714,7 +940,7 @@ func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter
 	return state, nil
 }
 
-// TestWarnReachesTheEffects checks that the join's effects send the mount's warning to the destination.
+// TestWarnReachesTheEffects checks the destination and contents of the mount's warning Cast.
 func TestWarnReachesTheEffects(t *testing.T) {
 	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
@@ -731,13 +957,74 @@ func TestWarnReachesTheEffects(t *testing.T) {
 }
 #+end_src
 
+=TestCrashReportDescribesAPanic= checks that a handler's panic produces a
+report with phase "client event", the event's name and values, the error's
+text, the state and an app frame in the test's own file.
+
 =TestConsumeWarnsBelowMinusOne= counts the warnings of consuming a stream,
 so a missing or a repeated warning fails it. The test runs without a skip.
 Consuming a stream warns once per insert at a position below =-1=.
 
+#+begin_src go :tangle interpreter/report_test.go
+package interpreter_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/tree"
+)
+
+// panicPage supplies a client event handler that panics for the test.
+type panicPage struct{ Left int }
+
+func (p *panicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+
+func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	return tree.New([]string{"<p>x</p>"}), nil
+}
+
+func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, component.Event) (any, error) {
+	panic("boom")
+}
+
+func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// TestCrashReportDescribesAPanic checks the event, state, error and application stack frame.
+func TestCrashReportDescribesAPanic(t *testing.T) {
+	s := interpreter.New(&panicPage{Left: 2})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	method, err := component.ParseMethod("panicPage:Boom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, map[string]string{"id": "7"})))
+	c, ok := effects[0].(interpreter.Crash)
+	if !ok {
+		t.Fatalf("the event replied %#v, want a crash", effects)
+	}
+	r := c.Report
+	if r.Phase != interpreter.PhaseClientEvent || r.Event != "panicPage:Boom" || r.Values["id"] != "7" ||
+		r.Message != "panic: boom" || !strings.Contains(r.State, "Left:2") {
+		t.Fatalf("the report is %+v", r)
+	}
+	var app bool
+	for _, f := range r.Frames {
+		app = app || (!f.Library && strings.HasSuffix(f.File, "report_test.go"))
+	}
+	if !app {
+		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+#+end_src
+
 #+name: TestConsumeWarnsBelowMinusOne
 #+begin_src go :tangle no
-// TestConsumeWarnsBelowMinusOne checks one warning per insert at a position below -1.
+// TestConsumeWarnsBelowMinusOne checks that an insert below -1 produces a warning.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))
@@ -777,13 +1064,13 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-// devProbe is a page state that warns and panics on request.
+// devProbe provides warning and panic handlers for the test page.
 type devProbe struct{ Left int }
 
-// Warn warns about the items left.
+// Warn records a low-stock warning with the remaining item count.
 func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
-// Boom panics.
+// Boom panics with the test value "boom".
 func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
 func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
@@ -793,7 +1080,7 @@ func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
 	))
 }
 
-// mountDevProbe warns on every mount, so a page starts with one warning.
+// mountDevProbe records a mount warning and creates a probe with two items.
 func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 	lv.Warn("mounted")
 	return &devProbe{Left: 2}, nil
@@ -806,13 +1093,12 @@ is on the page and both live containers connect. Another runs against the
 server without development mode on port 4004 and checks that the probe page
 has no devtools container.
 
-The two warning specs run without a skip. A mount's warning shows the badge
+Every spec runs without a skip. A mount's warning shows the badge
 with its count. Clicking the badge lists the warnings with their text and
 their attributes written as =key=value=.
-The two crash specs are skipped until stage 5. {{{missing(A panic opens
-the crash panel with the error's text\, the event's name and a frame in the
-probe's file. The Refresh link reloads the page\, and the new page has no
-crash panel.)}}}
+A panic opens the crash panel with the error's text, the event's name and a
+frame in the probe's file. The Refresh link reloads the page, and the new page has no
+crash panel.
 
 #+begin_src js :tangle e2e/tests/devtools.spec.js
 const { test, expect } = require('../test-fixtures');
@@ -847,8 +1133,7 @@ test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await expect(warnings).toContainText('left=2');
 });
 
-// Skipped until stage 5: crashes reach devtools.
-test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
+test('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');
@@ -858,8 +1143,7 @@ test.skip('devtools: a panic opens the crash panel', async ({ page }) => {
   await expect(crash).toContainText('devprobe.go');
 });
 
-// Skipped until stage 5: crashes reach devtools.
-test.skip('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
+test('devtools: Refresh reloads the page and clears the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');

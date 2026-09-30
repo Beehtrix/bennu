@@ -25,10 +25,10 @@ import "net/http"
 #+name: live-page
 #+caption: live/page.go
 #+begin_src go :tangle no
-// view is a view as Handler or WithDevTools registered it.
+// view stores the callbacks and settings for a registered view.
 type view struct {
-	// name identifies the view in its tokens. A page's is its route's
-	// pattern, and the join re-derives path values against it.
+	// name identifies the view in signed tokens. For pages, it is the route
+	// pattern used to reconstruct path values during a join.
 	name   string
 	mount  func(Ctx) (any, error)
 	render func(lv Ctx, state any) Component
@@ -36,7 +36,7 @@ type view struct {
 	session func(*http.Request) (map[string]string, error)
 }
 
-// newView returns the view with the name, its render and its mount.
+// newView creates a named view with render and mount callbacks.
 func newView(name string, render func(lv Ctx, state any) Component, mount func(Ctx) (any, error)) *view {
 	return &view{name: name, mount: mount, render: render}
 }
@@ -64,7 +64,7 @@ error ends the evaluation before rendering, with the mount named in the error.
 #+name: live-page-mount
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// Mount builds the view's state over the interpreter's connected Ctx.
+// Mount calls the view's mount function with the connected context.
 func (v *view) Mount(lv Ctx) (any, error) {
 	state, err := v.mount(lv)
 	if err != nil {
@@ -88,7 +88,7 @@ outlive the first render, and the next render would drop every style.
 #+name: live-page-view
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// Render renders the state's tree through the view's markup, in a fresh templ context.
+// Render builds the state's tree with a newly initialized templ context.
 func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 	lv = lv.WithContext(templ.InitializeContext(lv))
 	return v.render(lv, state).RenderTree(lv)
@@ -103,8 +103,8 @@ state, which the interpreter then passes to =Render= for the next render.
 #+name: live-page-handle-event
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// HandleClientEvent runs the handler the event names over the state and
-// returns the state for the next render.
+// HandleClientEvent dispatches the event to a handler on state and
+// returns that state for rendering.
 func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
 	return state, dispatch(lv, state, e)
 }
@@ -119,17 +119,17 @@ the next render. A state without =ServerEventHandler= ignores the event.
 #+name: live-view-handle-info
 #+caption: live/socket.go
 #+begin_src go :tangle no
-// ServerEvent is a message from another view's process of the connection.
+// ServerEvent is a message from another view process on this connection.
 type ServerEvent = interpreter.ServerEvent
 
-// ServerEventHandler is a view's state that handles server events, as Phoenix's
-// handle_info does.
+// ServerEventHandler lets a view's state receive messages from other
+// processes through HandleServerEvent.
 type ServerEventHandler interface {
 	HandleServerEvent(lv Ctx, e ServerEvent)
 }
 
-// HandleServerEvent runs the state's HandleServerEvent on a server event and returns the
-// state for the next render. A state without one ignores the event.
+// HandleServerEvent invokes the state's server event handler, if present,
+// and returns the state for rendering.
 func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) {
 	if h, ok := state.(ServerEventHandler); ok {
 		h.HandleServerEvent(lv, e)
@@ -147,7 +147,7 @@ tokens that connect the initial HTTP response to the later join.
 #+name: app-type
 #+caption: live/app.go
 #+begin_src go :noweb yes
-// App is shared by a group of live pages.
+// App holds the shared configuration and view registry for live pages.
 type App struct {
 	<<app-fields>>
 }
@@ -167,7 +167,7 @@ the engine. The third field, =devtools=, holds the devtools view in
 // two machines behind a load balancer reject each other's tokens.
 signer token.Signer // signs and verifies the session and static tokens
 engine *engine.Engine
-devtools *view // the devtools view in development mode, or nil
+devtools *view // devtools view, or nil when development mode is disabled
 #+end_src
 
 Each =NewApp= call creates a signing secret and an engine. Views registered
@@ -177,7 +177,7 @@ is the only one, and =NewApp= registers the devtools view in the engine.
 #+name: app-new
 #+caption: live/app.go
 #+begin_src go :noweb yes
-// NewApp creates an [App] with the options.
+// NewApp creates an [App] and applies opts.
 func NewApp(opts ...AppOption) App {
 	<<new-app-generate-secret>>
 	var o appOptions

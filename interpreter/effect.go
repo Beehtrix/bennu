@@ -11,7 +11,7 @@ type Effect interface {
 	isEffect()
 }
 
-// effectVisitor has a method per kind of effect.
+// effectVisitor handles each concrete effect type.
 type effectVisitor interface {
 	VisitRender(r Render)
 	VisitMorph(m Morph)
@@ -25,10 +25,10 @@ type Render struct{ Tree *tree.Tree }
 // Morph is what an event changed: the slots, or the whole tree.
 type Morph struct{ Change tree.Change }
 
-// Crash is the process's end, with its crash report.
+// Crash ends a process and reports the failure.
 type Crash struct{ Report CrashReport }
 
-// Cast is a message to the process at a topic of the same connection.
+// Cast sends a payload to another topic on the same connection.
 type Cast struct {
 	To      string
 	Payload any

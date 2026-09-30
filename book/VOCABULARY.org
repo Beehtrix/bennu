@@ -94,8 +94,8 @@ definition links to its own entry.
   [[term-message][message]] at a time, so its state needs no lock. A view
   process holds one [[term-view][view]]'s state.
   [[term-devtools][Devtools]] runs in a view process of its own. A process
-  ends when its channel leaves or its connection closes. {{{missing(It also
-  ends when it crashes.)}}}
+  ends when its channel leaves or its connection closes. It also
+  ends when it crashes.
 - <<term-interpreter>> interpreter :: a [[term-process][process]]'s
   behaviour, which handles one [[term-message][message]] and returns its
   [[term-effect][effects]]. The view interpreter is the only interpreter;
@@ -115,8 +115,8 @@ definition links to its own entry.
 - <<term-effect>> effect :: what a [[term-message][message]] produced in the
   [[term-process][process]]. There are four kinds: [[term-render][render]],
   [[term-morph][morph]], crash and cast. A crash ends the process; a crashed
-  event makes the client rejoin. {{{missing(A crashed join makes the client
-  reload.)}}} A cast goes to another process of the connection and never
+  event makes the client rejoin. A crashed join makes the client
+  reload. A cast goes to another process of the connection and never
   reaches the client.
 - <<term-render>> render :: the effect carrying the whole
   [[term-render-tree][render tree]], which the [[term-join][join]] replies
@@ -135,17 +135,17 @@ definition links to its own entry.
   happens where the socket is, and nowhere else.
 - <<term-development-mode>> development mode :: enabled by
   =live.NewApp(devtool.Enable())=, off by default. It puts
-  [[term-devtools][devtools]] beside every page. {{{missing(Devtools shows
-  the page's warnings and crash reports.)}}}
+  [[term-devtools][devtools]] beside every page. Devtools shows
+  the page's warnings and crash reports.
 - <<term-devtools>> devtools :: the [[term-view][view]] of
   [[term-development-mode][development mode]], named =devtools= and without
   a route. The [[term-dead-render][dead render]] puts it in a second
   [[term-live-container][live container]] beside every page, fixed in its
   bottom right corner. Every other view sends it its [[term-warning][warnings]]
   as [[term-server-event][server events]]. It shows a badge with the warning
-  count and, on a click, a panel with the warnings. {{{missing(It is
+  count and, on a click, a panel with the warnings. It is
   every other view's [[term-monitor][monitor]] and shows a
-  [[term-crash-report][crash report]] with a Refresh link.)}}}
+  [[term-crash-report][crash report]] with a Refresh link.
 - <<term-warning>> warning :: text with attributes, recorded through
   =lv.Warn=. After a message, a view process sends the message's warnings to
   the destination of its warnings, in [[term-development-mode][development
@@ -156,17 +156,20 @@ definition links to its own entry.
   slog attributes, including during the [[term-dead-render][dead render]],
   which has no warning list.
 - <<term-crash-report>> crash report :: the =CrashReport= in a crash
-  [[term-effect][effect]], empty today. {{{missing(It records the phase as
-  join\, client event or server event\, the event's name and values\, the error's text\, the stack
-  frames of a panic and the state printed with =%+v= and cut at 8 KB. A
-  returned error has no stack frames. An app frame belongs to the main
-  module\, and any other frame is a library frame.)}}}
+  [[term-effect][effect]]. It records the phase as join, client event, server
+  event or message, and the error's text. For a client event it includes the
+  name as the client sent it and a copy of its values. It also holds a panic's
+  stack frames and the state printed with =%+v= and cut at 8 KB on a valid
+  UTF-8 boundary. A returned error has no stack frames. An app frame belongs
+  to the main module, including package =main=; any other frame is a library
+  frame.
 - <<term-monitor>> monitor :: a [[term-topic][topic]] that a
-  [[term-process][process]] tells when it ends. {{{missing(The native engine sends
-  each monitor a [[term-server-event][server event]] with a down message\,
-  which holds the [[term-crash-report][crash report]] after a crash. In
-  [[term-development-mode][development mode]]\, each view process other than devtools has
-  [[term-devtools][devtools]] as its monitor.)}}}
+  [[term-process][process]] tells when it ends. The native engine sends
+  each monitor a [[term-server-event][server event]] with a down message,
+  which holds the [[term-crash-report][crash report]] after a crash and nil
+  otherwise. In [[term-development-mode][development mode]], each view process
+  other than devtools has
+  [[term-devtools][devtools]] as its monitor.
 - <<term-push>> push :: a [[term-frame][frame]] from the server on a
   [[term-topic][topic]] that answers no request, sent under the channel's
   [[term-join-ref][join ref]] with a null ref.

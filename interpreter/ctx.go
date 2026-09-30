@@ -11,8 +11,8 @@ import (
 	"github.com/bilus/live-templ/component"
 )
 
-// Ctx is what a page's callbacks know about the live page's process, in
-// addition to its state struct.
+// Ctx supplies callbacks with the process context and page information
+// alongside their state.
 type Ctx struct {
 	context.Context
 
@@ -34,7 +34,7 @@ type Ctx struct {
 	// refs counts the refs of the page's streams.
 	refs *int
 
-	// warnings holds what Warn recorded since the last reply.
+	// warnings collects Warn calls until the next reset.
 	warnings *warnings
 }
 
@@ -49,9 +49,9 @@ func (c Ctx) PathValue(name string) string { return c.pathValues[name] }
 // no such key. A page has a session once WithSession registers its read.
 func (c Ctx) Session(key string) string { return c.session[key] }
 
-// NewCtx builds the Ctx for a live page's process, or for the dead render:
-// the dead render passes its request's URL and the session it read, and the
-// interpreter passes the same URL it gets through the join message.
+// NewCtx creates a context for a dead render or a connected process.
+// A dead render supplies the request URL and session; a connected
+// process uses the URL and session from its join message.
 func NewCtx(
 	ctx context.Context,
 	pattern string,

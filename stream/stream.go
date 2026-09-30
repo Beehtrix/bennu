@@ -51,7 +51,7 @@ func newPlacement(opts []Option) placement {
 // Option places an insert's row on the client.
 type Option func(*placement)
 
-// At puts the row at the index, or last for -1.
+// At selects an insertion index; -1 appends the row.
 func At(i int) Option {
 	return func(p *placement) { p.at = i }
 }
@@ -94,13 +94,13 @@ func (s *Stream[T]) Reset(items []T, opts ...Option) {
 // Items yields a row per pending id, the DOM id first, and consumes nothing.
 func (s *Stream[T]) Items() iter.Seq2[string, T] { return rows(s.inserts) }
 
-// Refs counts the refs of a page's streams and takes their warnings.
+// Refs supplies stream reference IDs and records stream warnings.
 type Refs interface {
 	NextStreamRef() string
 	Warn(msg string, args ...any)
 }
 
-// Consume moves the pending operations into a batch, for one render.
+// Consume takes the pending operations as a batch and clears them.
 func (s *Stream[T]) Consume(refs Refs) *Batch[T] {
 	if s.ref == "" && refs != nil {
 		s.ref = refs.NextStreamRef()

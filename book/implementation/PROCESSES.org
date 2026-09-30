@@ -31,9 +31,9 @@ the interpreter does not import.
 #+name: message-vocabulary
 #+caption: message/message.go
 #+begin_src go :tangle no
-// Package message addresses what a connection and its processes
-// exchange. They are plain data, with no closures and no interfaces to live
-// types.
+// Package message defines the messages exchanged between a connection
+// and its processes. These values contain data rather than closures or
+// interfaces to live types.
 package message
 
 import "github.com/bilus/live-templ/interpreter"
@@ -78,8 +78,8 @@ and adds an addressed reply to the outbox, which the caller reads through
 
 #+name: native-package
 #+begin_src go :tangle no :exports none
-// Package native runs each process's interpreter in a goroutine, replying
-// through an outbox.
+// Package native runs an interpreter goroutine for each process and
+// collects their replies in a shared outbox.
 package native
 
 import (
@@ -113,7 +113,7 @@ const mailboxSize = 64
 // outboxSize bounds the replies waiting for the connection to write them.
 const outboxSize = 64
 
-// NewConn returns a client connection without processes.
+// NewConn creates an empty connection ready to spawn processes.
 func NewConn() *Conn {
 	return &Conn{
 		replies: make(chan message.Reply, outboxSize),
@@ -122,8 +122,8 @@ func NewConn() *Conn {
 	}
 }
 
-// Conn is a client connection's set of processes, replying through one
-// outbox.
+// Conn manages the processes attached to a client connection and their
+// shared reply channel.
 type Conn struct {
 	replies chan message.Reply
 	done    chan struct{} // closed by Close
@@ -134,18 +134,18 @@ type Conn struct {
 	topics map[string]*topicWorker
 }
 
-// Replies is the connection's outbox, what its processes sent.
+// Replies returns the shared channel of process replies.
 func (c *Conn) Replies() <-chan message.Reply { return c.replies }
 
-// topicWorker is a topic's process, a goroutine draining a mailbox.
+// topicWorker holds a topic's interpreter, mailbox and lifecycle channels.
 type topicWorker struct {
 	interp  *interpreter.Interpreter
 	topic   string
-	joinRef string // the join's, which addresses the process's server events
+	joinRef string // join reference used for server events to this process
 	mbox    chan message.Message
-	stop    chan struct{} // closed by deleteTopic
-	done    chan struct{} // closed when run returns
-	// monitors are the topics that get a down message when the process ends.
+	stop    chan struct{} // deleteTopic closes this channel to stop the worker
+	done    chan struct{} // run closes this channel when the worker exits
+	// monitors lists the topics to notify when this process ends.
 	monitors []string
 }
 #+end_src
@@ -165,21 +165,20 @@ reply reaches the outbox before devtools receives the view's
 warnings.
 
 The loop ends when =deleteTopic= closes the worker's stop channel or when
-the outbox refuses a reply after =Close=. At its end, the loop closes the
-interpreter and calls =down=, which sends nothing today. {{{missing(The loop
-also ends after a crash\, keeping the crash report.)}}}
+the outbox refuses a reply after =Close=. It also ends when =Handle= reports
+the process's end. Before returning, =run= uses =crashOf= to keep the report
+of the =Crash= among the effects. At every end, the loop closes the
+interpreter and calls =down=.
 
-{{{missing(The =down= function sends a server event with a =Down= payload
-to each monitor that still runs. The payload holds the report after a crash
-and nil otherwise. Delivery waits for room in the monitor's mailbox\, for the
-monitor's end\, or for the connection's close. Monitors are resolved by
-topic at the end\, so the order in which processes start does not
-matter.)}}}
+=down= sends a server event from the ended process to each monitor whose
+process is running. The event has a =Down= payload. The payload holds the crash report after a
+crash and nil otherwise. Delivery waits for room in the monitor's mailbox,
+for the monitor's end, or for the connection's close.
 
 #+name: native-spawn
 #+caption: native/native.go
 #+begin_src go :tangle no
-// startTopic starts the process of the join's topic, a goroutine draining its mailbox.
+// startTopic creates a worker for the join's topic and starts its goroutine.
 func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
@@ -195,7 +194,7 @@ func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message,
 	return w
 }
 
-// run runs a process's messages until it ends, and then tells its monitors.
+// run processes queued messages and notifies monitors when the worker exits.
 func (c *Conn) run(w *topicWorker) {
 	defer c.workers.Done()
 	defer close(w.done)
@@ -207,18 +206,21 @@ func (c *Conn) run(w *topicWorker) {
 		case <-w.stop:
 			return
 		case m := <-w.mbox:
-			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(5): end after a crash, keeping its report for the monitors
+			effects, ended := w.interp.Handle(m.Msg)
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
 			}
 			c.route(w.topic, casts)
+			if ended {
+				crash = crashOf(effects)
+				return
+			}
 		}
 	}
 }
 
-// splitCasts separates the Casts from a message's other effects.
+// splitCasts partitions effects into Casts and all remaining effects.
 func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts []interpreter.Cast) {
 	for _, e := range effects {
 		if c, ok := e.(interpreter.Cast); ok {
@@ -230,8 +232,8 @@ func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts 
 	return rest, casts
 }
 
-// route delivers each Cast to the process at its topic, as a server event
-// from the sender. A Cast to a topic without a process is dropped.
+// route sends each Cast as a server event identifying its source topic.
+// It discards Casts whose destination has no registered worker.
 func (c *Conn) route(from string, casts []interpreter.Cast) {
 	for _, cast := range casts {
 		if w, ok := c.worker(cast.To); ok {
@@ -240,19 +242,39 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 	}
 }
 
-// down sends each monitor a down message, with the crash report after a
-// crash. It waits for room in the monitor's mailbox, the monitor's end or
-// the connection's close.
+// down sends termination notices and an optional crash report to monitors.
+// For each monitor, it waits for mailbox space, the monitor's exit or
+// the connection's closure.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(5): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	for _, topic := range w.monitors {
+		mon, ok := c.worker(topic)
+		if !ok {
+			continue
+		}
+		select {
+		case mon.mbox <- mon.serverEvent(w.topic, interpreter.NewDown(crash)):
+		case <-mon.done:
+		case <-c.done:
+		}
+	}
 }
 
-// serverEvent addresses a payload from the process at a topic to w's process.
+// crashOf returns the first Crash report in effects, or nil if none exists.
+func crashOf(effects []interpreter.Effect) *interpreter.CrashReport {
+	for _, e := range effects {
+		if c, ok := e.(interpreter.Crash); ok {
+			return &c.Report
+		}
+	}
+	return nil
+}
+
+// serverEvent wraps a payload for this worker with the sender's topic.
 func (w *topicWorker) serverEvent(from string, payload any) message.Message {
 	return message.NewMessage(w.topic, w.joinRef, "", interpreter.NewServerEvent(from, payload))
 }
 
-// offer enqueues m without waiting, and logs the drop when the mailbox is full.
+// offer queues a message immediately or logs a drop if the mailbox is full.
 func (w *topicWorker) offer(m message.Message) {
 	select {
 	case w.mbox <- m:
@@ -276,10 +298,10 @@ func (c *Conn) reply(r message.Reply) bool {
 	}
 }
 
-// Spawn starts the topic's process over the interpreter and delivers the
-// join to it. The monitors are the topics that get a down message when the
-// process ends. A message that is not a join is a wiring bug: Spawn logs it
-// and closes the interpreter.
+// Spawn starts interp for m's topic and delivers m as its join message.
+// The monitor topics receive a Down event when the process ends.
+// If m is not a Join, Spawn logs the invalid message and closes interp
+// without starting a worker.
 func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
 	if _, ok := m.Msg.(interpreter.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
@@ -302,15 +324,15 @@ because blocking would let one busy topic stall the whole connection.
 #+name: native-deliver
 #+caption: native/native.go
 #+begin_src go :tangle no
-// Deliver enqueues m for its topic's process, or drops it: unknown topic,
-// a closed process, or a full mailbox.
+// Deliver queues m for its topic without waiting for mailbox space.
+// It drops messages for unknown topics or full mailboxes.
 func (c *Conn) Deliver(m message.Message) {
 	if w, ok := c.worker(m.Topic); ok {
 		w.offer(m)
 	}
 }
 
-// worker returns the process at the topic.
+// worker looks up the registered worker for topic.
 func (c *Conn) worker(topic string) (*topicWorker, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -334,8 +356,8 @@ the socket's side reads a closed channel.
 #+name: native-close
 #+caption: native/native.go
 #+begin_src go :tangle no
-// deleteTopic ends the topic's process, stops its loop, and forgets it.
-// Callers hold c.mu.
+// deleteTopic cancels the interpreter, signals its worker and removes it.
+// The caller must hold c.mu.
 func (c *Conn) deleteTopic(topic string) {
 	if w, ok := c.topics[topic]; ok {
 		w.interp.Close()
@@ -368,10 +390,8 @@ func (c *Conn) Close() {
 #+end_src
 
 The interpreter recovers its own panics, so the worker replies with the
-effects from =Handle=. {{{missing(A crashed process ends. At every end\, the
-loop sends each monitor a down message\, waiting for room in the monitor's
-mailbox\, so no down message is lost while the monitor runs.)}}}
-
+effects from =Handle=. A crashed process ends, and =down= delivers its
+report to the monitors.
 
 ** The engine
 
@@ -384,8 +404,8 @@ any node answer a join.
 #+name: engine-registry
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// Package engine owns a node's view registry and boots the interpreter
-// behind every joined view.
+// Package engine registers views by name and creates interpreters
+// for joined views.
 package engine
 
 import (
@@ -396,20 +416,20 @@ import (
 	"github.com/bilus/live-templ/native"
 )
 
-// Engine holds this node's view registry.
+// Engine stores the views registered on this node.
 type Engine struct {
 	mu    sync.Mutex
 	views map[string]interpreter.View
 }
 
-// New returns an engine with an empty registry.
+// New creates an engine with no registered views.
 func New() *Engine {
 	return &Engine{views: map[string]interpreter.View{}}
 }
 
-// Register adds a view under its name. It panics on an empty or a
-// duplicate name: both produce two views that cannot be told apart, and
-// registration is the last moment at which that is visible.
+// Register associates name with v. The name must be nonempty and unique
+// within this engine. An empty name or a second registration under the
+// same name causes a panic.
 func (e *Engine) Register(name string, v interpreter.View) {
 	if name == "" {
 		panic("engine: a view's name must not be empty")
@@ -430,13 +450,13 @@ passes it to =Spawn=. The connection therefore never holds the registry.
 #+name: engine-conn
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// NewConn binds one client connection to this engine's processes.
+// NewConn creates a connection to manage client processes.
 func (e *Engine) NewConn() *native.Conn {
 	return native.NewConn()
 }
 
-// BootView resolves a verified view name into a fresh interpreter over the
-// registered view, with the options.
+// BootView creates an interpreter for a registered view and applies opts.
+// It returns an error if name is absent from the registry.
 func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
 	v, ok := e.views[name]
@@ -457,6 +477,7 @@ package native_test
 
 import (
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -473,9 +494,9 @@ import (
 #+name: native-test-page
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// page is a scripted interpreter.View: it records its joins and the Ctx
-// of the last one, and it can block, panic, fail, return a chosen tree,
-// or hold a handler until its Ctx ends.
+// page is a configurable test view that records mounts and their context.
+// It can block or fail a mount, return a supplied tree, or wait for
+// context cancellation in a client event handler.
 type page struct {
 	mu      sync.Mutex
 	urls    []string
@@ -485,8 +506,9 @@ type page struct {
 	panics  bool
 	err     error
 	tree    *tree.Tree
-	wait    bool          // HandleClientEvent blocks until the Ctx ends
-	entered chan struct{} // HandleClientEvent sends on it when it starts
+	wait    bool                         // wait for context cancellation in HandleClientEvent
+	entered chan struct{}                // signal entry to HandleClientEvent
+	infos   chan interpreter.ServerEvent // receive forwarded server events
 }
 
 func (p *page) Mount(lv interpreter.Ctx) (any, error) {
@@ -529,7 +551,10 @@ func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ component.Even
 	return state, nil
 }
 
-func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
+	if p.infos != nil {
+		p.infos <- e
+	}
 	return state, nil
 }
 
@@ -611,8 +636,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 #+name: TestOneProcessRepliesInDeliveryOrder
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestOneProcessRepliesInDeliveryOrder checks replies keep delivery order; state
-// has no locks.
+// TestOneProcessRepliesInDeliveryOrder checks ordered replies from one
+// process, with the join reply before every event reply.
 func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -639,8 +664,8 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 #+name: TestDeliverDoesNotWaitForHandle
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestDeliverDoesNotWaitForHandle checks a slow mount cannot stall the
-// connection.
+// TestDeliverDoesNotWaitForHandle checks that message delivery returns
+// while the mount callback is blocked.
 func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	c, _ := newConn(t)
@@ -666,7 +691,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 #+name: TestDeliverAfterCloseSessionDrops
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestDeliverAfterCloseSessionDrops checks a leave needs no drain step.
+// TestDeliverAfterCloseSessionDrops checks that delivery after leave produces no reply.
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -686,7 +711,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 #+name: TestCloseIsIdempotent
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestCloseIsIdempotent checks calling Close multiple time is acceptable.
+// TestCloseIsIdempotent checks that repeated Close calls complete safely.
 func TestCloseIsIdempotent(t *testing.T) {
 	c, _ := newConn(t)
 
@@ -698,8 +723,8 @@ func TestCloseIsIdempotent(t *testing.T) {
 #+name: TestCloseEndsTheReplies
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestCloseEndsTheReplies checks Close closes the outbox once the processes
-// have stopped, so the socket's side sees the end of the replies.
+// TestCloseEndsTheReplies checks that closing a connection eventually
+// closes the reply channel after its workers stop.
 func TestCloseEndsTheReplies(t *testing.T) {
 	c := native.NewConn()
 	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
@@ -722,8 +747,8 @@ func TestCloseEndsTheReplies(t *testing.T) {
 #+name: TestCrashedMountRepliesWithACrashAndGoesDead
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestCrashedMountRepliesWithACrashAndGoesDead checks a crash tells the client
-// to rejoin, and nothing replies after it.
+// TestCrashedMountRepliesWithACrashAndGoesDead checks that a mount panic
+// returns a Crash effect and prevents replies to later events.
 func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
@@ -746,8 +771,8 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 #+name: TestJoinRepliesWithTheRenderedTree
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestJoinRepliesWithTheRenderedTree checks the join's reply carries the
-// page's tree with the join's ids.
+// TestJoinRepliesWithTheRenderedTree checks the rendered tree and the
+// join's topic and reference values in the reply.
 func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	p := &page{tree: tree.New([]string{"<h1>hi</h1>"})}
 	c, in := newConn(t)
@@ -772,9 +797,9 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 #+name: TestLeaveUnblocksAHandler
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestLeaveUnblocksAHandler checks a leave reaches a handler still running:
-// the handler waits on its Ctx, the leave ends the Ctx, and the handler's
-// reply comes out.
+// TestLeaveUnblocksAHandler checks that leave cancels the process context.
+// A handler waiting on that context then returns, allowing the worker
+// to produce its reply.
 func TestLeaveUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
@@ -795,7 +820,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 #+name: TestCloseUnblocksAHandler
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestCloseUnblocksAHandler checks connection teardown does the same.
+// TestCloseUnblocksAHandler checks that connection closure releases a waiting handler.
 func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
@@ -812,7 +837,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 #+name: TestSpawnReplacesTheProcessOnRejoin
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestSpawnReplacesTheProcessOnRejoin checks a rejoin gets a fresh process.
+// TestSpawnReplacesTheProcessOnRejoin checks that a rejoin mounts a fresh process.
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	p1, p2 := &page{}, &page{}
 	c, in := newConn(t)
@@ -833,7 +858,7 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 #+name: TestDeliverToUnknownTopicDrops
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestDeliverToUnknownTopicDrops checks events racing a leave just drop.
+// TestDeliverToUnknownTopicDrops checks that an unregistered topic needs no receiver.
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
@@ -842,11 +867,39 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 }
 #+end_src
 
+=TestMonitorGetsTheCrashReport= spawns a monitor and a view whose mount
+panics, with the monitor's topic. It checks that the monitor gets a down
+message from the view's topic with the crash report.
+
+#+name: TestMonitorGetsTheCrashReport
+#+caption: native/native_test.go
+#+begin_src go :tangle no
+// TestMonitorGetsTheCrashReport checks that a monitor receives a Down
+// payload containing the crashed process's report and source topic.
+func TestMonitorGetsTheCrashReport(t *testing.T) {
+	c, _ := newConn(t)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		d, ok := e.Payload.(interpreter.Down)
+		if !ok || e.From != "t" || d.Crash == nil || !strings.Contains(d.Crash.Message, "scripted page panic") {
+			t.Fatalf("the monitor got %+v, want a down message with t's crash report", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no down message")
+	}
+}
+#+end_src
+
 #+name: TestFullMailboxDropsRatherThanBlocks
 #+caption: native/native_test.go
 #+begin_src go :tangle no
-// TestFullMailboxDropsRatherThanBlocks checks a flooded process cannot block the
-// connection.
+// TestFullMailboxDropsRatherThanBlocks checks that excess messages are
+// dropped without blocking delivery to a stalled process.
 func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	p := &page{gate: make(chan struct{})}
 	c, in := newConn(t)

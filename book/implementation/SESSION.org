@@ -50,16 +50,16 @@ import "time"
 #+name: session-token
 #+caption: live/session.go
 #+begin_src go :tangle no
-// sessionToken is the token data-phx-session carries and the client
-// echoes back at the join. It holds no view state.
+// sessionToken holds the claims signed into data-phx-session and returned
+// by the client on join. It does not contain the view's state.
 type sessionToken struct {
 	View    string            `json:"v"`
 	URL     string            `json:"u"`
 	Session map[string]string `json:"s,omitempty"`
 }
 
-// staticToken is the token data-phx-static carries, echoed at the join
-// the same way. The view's name binds it to its session token.
+// staticToken holds the claims signed into data-phx-static for a join.
+// Its view name must match the name in the session token.
 type staticToken struct {
 	View string `json:"v"`
 }
@@ -82,14 +82,14 @@ package live
 
 import "net/http"
 
-// Option configures how a page is served. Handler applies each one to
-// the page it registers.
+// Option applies a page setting when Handler registers the view.
+// Each option receives that view before the handler serves requests.
 type Option func(*view)
 
-// WithSession registers the read that fills the session at the dead
-// render: what it returns goes into the signed token and comes back as
-// lv.Session on every later mount. The map goes to the unencrypted (but
-// signed) token the client holds, so keep it small and free of secrets.
+// WithSession supplies the session map during the initial HTTP render.
+// The signed token preserves this map as lv.Session for later mounts.
+// Signing does not encrypt the map: the client can read its contents.
+// Keep the map small and do not include secrets.
 func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 	return func(v *view) { v.session = read }
 }
@@ -98,8 +98,8 @@ func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 #+name: live-page-read-session
 #+caption: live/page.go
 #+begin_src go :tangle no
-// readSession runs the WithSession read over the dead render's request.
-// A page without one has an empty session.
+// readSession calls the configured session reader for the HTTP request.
+// It returns an empty map when the view has no reader.
 func (v *view) readSession(r *http.Request) (map[string]string, error) {
 	if v.session == nil {
 		return map[string]string{}, nil

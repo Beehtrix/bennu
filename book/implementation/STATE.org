@@ -47,8 +47,8 @@ import (
 #+name: interp-ctx
 #+caption: interpreter/ctx.go
 #+begin_src go :tangle no
-// Ctx is what a page's callbacks know about the live page's process, in
-// addition to its state struct.
+// Ctx supplies callbacks with the process context and page information
+// alongside their state.
 type Ctx struct {
 	context.Context
 
@@ -70,7 +70,7 @@ type Ctx struct {
 	// refs counts the refs of the page's streams.
 	refs *int
 
-	// warnings holds what Warn recorded since the last reply.
+	// warnings collects Warn calls until the next reset.
 	warnings *warnings
 }
 
@@ -85,9 +85,9 @@ func (c Ctx) PathValue(name string) string { return c.pathValues[name] }
 // no such key. A page has a session once WithSession registers its read.
 func (c Ctx) Session(key string) string { return c.session[key] }
 
-// NewCtx builds the Ctx for a live page's process, or for the dead render:
-// the dead render passes its request's URL and the session it read, and the
-// interpreter passes the same URL it gets through the join message.
+// NewCtx creates a context for a dead render or a connected process.
+// A dead render supplies the request URL and session; a connected
+// process uses the URL and session from its join message.
 func NewCtx(
 	ctx context.Context,
 	pattern string,
@@ -743,16 +743,16 @@ package interpreter
 
 import "github.com/bilus/live-templ/component"
 
-// Msg represents what a process acts on. The set below defines the whole
-// protocol.
+// Msg is an interpreter input. Its implementations define the process
+// message protocol.
 type Msg interface{ isMsg() }
 
-// Join asks the interpreter to run its connected mount and reply with the
-// rendered tree. View names the view in the node-local registry; it came
-// out of the verified session token, so the server trusts it. URL is the
-// dead render's URL, out of the same token. ClientURL is the join payload's
-// own, unsigned, and the interpreter checks it against URL before anything
-// runs. Session is the dead render's session map, out of the same token.
+// Join requests a connected mount and the resulting tree.
+// View names a registered view. View, URL and Session come from the
+// verified session token: URL is the dead render's URL, and Session
+// is its session map. ClientURL comes from the unsigned join payload.
+// The interpreter checks ClientURL against URL before mounting the
+// view, so callers must supply the verified token fields separately.
 type Join struct {
 	View      string
 	URL       string
@@ -760,29 +760,29 @@ type Join struct {
 	Session   map[string]string
 }
 
-// ClientEvent is a component's event from the browser, as a message to a process.
+// ClientEvent delivers a browser event to a view process.
 type ClientEvent struct{ component.Event }
 
 // NewClientEvent wraps a component's event.
 func NewClientEvent(e component.Event) ClientEvent { return ClientEvent{Event: e} }
 
-// ServerEvent is a message from another process of the connection, with the
-// sender's topic.
+// ServerEvent delivers a payload from another process on the same
+// connection and identifies the sender by topic.
 type ServerEvent struct {
 	From    string
 	Payload any
 }
 
-// NewServerEvent wraps a payload from the process at the topic.
+// NewServerEvent pairs a payload with its sender's topic.
 func NewServerEvent(from string, payload any) ServerEvent {
 	return ServerEvent{From: from, Payload: payload}
 }
 
-// Down is the payload of a server event that tells a monitor that a process
-// ended. Crash is the crash report after a crash, and nil after any other end.
+// Down notifies a monitor that a process has ended. Crash contains the
+// report if the process crashed; otherwise it is nil.
 type Down struct{ Crash *CrashReport }
 
-// NewDown describes the end of a process.
+// NewDown creates a process termination notice with an optional crash report.
 func NewDown(crash *CrashReport) Down { return Down{Crash: crash} }
 
 func (Join) isMsg()        {}
@@ -815,7 +815,7 @@ type Effect interface {
 	isEffect()
 }
 
-// effectVisitor has a method per kind of effect.
+// effectVisitor handles each concrete effect type.
 type effectVisitor interface {
 	VisitRender(r Render)
 	VisitMorph(m Morph)
@@ -829,10 +829,10 @@ type Render struct{ Tree *tree.Tree }
 // Morph is what an event changed: the slots, or the whole tree.
 type Morph struct{ Change tree.Change }
 
-// Crash is the process's end, with its crash report.
+// Crash ends a process and reports the failure.
 type Crash struct{ Report CrashReport }
 
-// Cast is a message to the process at a topic of the same connection.
+// Cast sends a payload to another topic on the same connection.
 type Cast struct {
 	To      string
 	Payload any
@@ -888,16 +888,15 @@ import (
 	"fmt"
 	"log"
 	"net/url"
-	"runtime/debug"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
 )
 
-// View is a view's definition, stateless and shared by every process of
-// the view. Mount builds a fresh state over the process's Ctx; Render
-// renders a state's tree; HandleClientEvent and HandleServerEvent return the state for
-// the next render, after a client event and after a server event.
+// View defines the callbacks shared by a view's processes.
+// Mount creates each process's state, and Render builds its tree.
+// HandleClientEvent and HandleServerEvent return the state to render
+// after handling a browser event or a server event, respectively.
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
@@ -921,11 +920,11 @@ warnings. The option =WithWarningsTo= sets that topic; =New= takes options.
 #+name: interp-type
 #+caption: interpreter/interpreter.go
 #+begin_src go :tangle no
-// Interpreter evaluates a live page process's messages. Handle runs serially,
-// one message at a time; a dead interpreter ignores everything.
+// Interpreter handles messages for one live view process. Calls to Handle
+// must be serial; once the process ends, it ignores further messages.
 type Interpreter struct {
 	view View
-	// warnTo is the topic of the process that gets the page's warnings, or "".
+	// warnTo names the warning recipient's topic; empty disables forwarding.
 	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
 	// handler can stop its I/O when the process ends.
@@ -937,7 +936,7 @@ type Interpreter struct {
 	tree  *tree.Tree
 }
 
-// New creates a new [Interpreter] with the options.
+// New creates an [Interpreter] for v and applies opts.
 func New(v View, opts ...Option) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Interpreter{view: v, ctx: ctx, cancel: cancel}
@@ -947,26 +946,26 @@ func New(v View, opts ...Option) *Interpreter {
 	return s
 }
 
-// Handle runs one message and returns its effects and whether the process
-// has ended.
+// Handle processes m and returns its effects, along with a flag indicating
+// whether the process has ended.
 func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			effects, ended = s.withWarnings(s.crash("message", m, fmt.Errorf("panic: %v\n%s", r, debug.Stack()))), true
+			effects, ended = s.withWarnings(s.crash(PhaseMessage, m, newPanicked(r))), true
 		}
 	}()
 	switch m := m.(type) {
 	case Join:
 		return s.withWarnings(s.join(m)), s.dead()
 	case ClientEvent:
-		return s.withWarnings(s.handle("client event", m, func(state any) (any, error) {
+		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
 			return s.view.HandleClientEvent(s.lv, state, m.Event)
 		})), s.dead()
 	case ServerEvent:
-		return s.withWarnings(s.handle("server event", m, func(state any) (any, error) {
+		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
 	default:
@@ -990,7 +989,7 @@ client's last tree, and that tree lives here.
 #+name: interp-join
 #+caption: interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
-// join runs the connected mount and replies with the rendered tree.
+// join mounts the connected view and returns its rendered tree.
 func (s *Interpreter) join(j Join) []Effect {
 	var effects []Effect
 	err := guard(func() error {
@@ -1005,7 +1004,7 @@ func (s *Interpreter) join(j Join) []Effect {
 		return nil
 	})
 	if err != nil {
-		return s.crash("join", j, err)
+		return s.crash(PhaseJoin, j, err)
 	}
 	return effects
 }
@@ -1119,37 +1118,48 @@ func TestJoinRejectsTheClientURL(t *testing.T) {
 }
 #+end_src
 
-Errors and panics converge on one crash path. The guard turns a panic into an
-error with its stack, and =crash= handles it: logs the reason, replies with a
-=Crash=, which the socket's side writes as =phx_error= on the topic, and
-cancels the process's context, which is what dead means. The client rejoins
-with backoff, a fresh mount, and a full reload if crashes persist. The =Crash=
-carries a crash report, empty today. =crash= receives the message that crashed
-the process, so the report can name the phase and the event.
-{{{missing(The report records the phase as join for a crash during a join\,
-client event for one during a client event and server event for one during
-a server event.)}}}
-{{{missing(The report also records the event's name and values\, the error's
-text\, the stack frames of a panic and the state printed with =%+v= and cut at
-8 KB. A returned error has no stack frames.)}}}
+Errors and panics converge on one crash path. =guard= turns a panic into a
+=panicked= error, keeping its value, its stack as text for the log and its
+program counters for the report. The error's text is "panic: " followed by
+the value. =crash= logs the phase and the error, including a panic's stack,
+cancels the process's context and replies with a =Crash= whose report comes
+from =newCrashReport=.
+
+The phase constants are =PhaseJoin= for "join", =PhaseClientEvent= for
+"client event", =PhaseServerEvent= for "server event" and =PhaseMessage=
+for "message". The last describes a panic outside the handlers, which
+=Handle= recovers itself.
+
+The report holds the phase and the error's text. For a client event, it also
+holds the name as the client sent it and the values, copied by
+=component.Event.Values=. A panic adds stack frames; a returned error has
+none. The state is printed with =%+v= and cut at 8 KB on a valid UTF-8
+boundary.
 
 #+name: interp-crash
 #+caption: interpreter/interpreter.go
 #+begin_src go :tangle no
-// crash logs the reason, cancels the process's context, and replies with
-// a Crash.
+// Crash phases identify the operation that failed.
+const (
+	PhaseJoin        = "join"
+	PhaseClientEvent = "client event"
+	PhaseServerEvent = "server event"
+	PhaseMessage     = "message" // panic outside a guarded handler
+)
+
+// crash logs the error and any panic stack, cancels the process context,
+// and returns a Crash effect containing the report.
 func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
-	log.Printf("interpreter: %s crashed the process: %v", during, err)
+	log.Printf("interpreter: %s crashed the process: %v%s", during, err, stackText(err))
 	s.cancel()
-	// HOLE(5): record the phase, the event's name and values, the error's text, the stack frames of a panic and the state
-	return []Effect{NewCrash(CrashReport{})}
+	return []Effect{NewCrash(newCrashReport(during, m, err, s.state))}
 }
 
-// guard runs f and converts a panic into an error with its stack.
+// guard calls f and turns a recovered panic into an error with a stack.
 func guard(f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+			err = newPanicked(r)
 		}
 	}()
 	return f()
@@ -1277,10 +1287,10 @@ reaches no handler, and the client rejoins. livetempl does the same.
 #+name: interp-handle
 #+caption: interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
-// handle runs one of the view's handlers over the state, HandleClientEvent for a
-// client event or HandleServerEvent for a server event, and replies with the
-// changed slots. An error or a panic crashes the process during the named
-// phase.
+// handle runs an event handler and renders its returned state.
+// It compares the new tree with the previous tree and returns a Morph
+// effect. A handler or render error, including a recovered panic,
+// ends the process with a crash report for the given phase.
 func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any, error)) []Effect {
 	var effects []Effect
 	err := guard(func() error {

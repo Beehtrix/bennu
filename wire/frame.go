@@ -70,7 +70,20 @@ func Crashed(topic, joinRef string) Frame {
 	return Frame{JoinRef: joinRef, Topic: topic, Event: "phx_error"}
 }
 
-// Push returns a server push of an event on a topic, with a null ref.
+// Push builds an unsolicited event frame with no request reference.
 func Push(topic, joinRef, event string, payload json.RawMessage) Frame {
 	return Frame{JoinRef: joinRef, Topic: topic, Event: event, Payload: payload}
+}
+
+// ErrorReply builds a phx_reply error response containing reason.
+func ErrorReply(f Frame, reason string) Frame {
+	// Marshaling a string cannot fail, so the error is safe to ignore.
+	text, _ := json.Marshal(reason)
+	return Frame{
+		JoinRef: f.JoinRef,
+		Ref:     f.Ref,
+		Topic:   f.Topic,
+		Event:   "phx_reply",
+		Payload: fmt.Appendf(nil, `{"status":"error","response":{"reason":%s}}`, text),
+	}
 }

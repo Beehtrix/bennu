@@ -114,17 +114,21 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 		return
 	}
 	if t.request.Ref == "" {
-		// a server event's change answers no request: Phoenix pushes it as a diff
+		// Without a request ref, send the change as a diff push.
 		t.add(wire.Push(t.request.Topic, t.request.JoinRef, "diff", diff))
 		return
 	}
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 
-func (t *translator) VisitCrash(interpreter.Crash) {
-	// HOLE(5): reply "join crashed" to a crash during the join
+func (t *translator) VisitCrash(c interpreter.Crash) {
+	if c.Report.Phase == interpreter.PhaseJoin {
+		// A failed join receives an error reply with the reason.
+		t.add(wire.ErrorReply(t.request, "join crashed"))
+		return
+	}
 	t.add(wire.Crashed(t.request.Topic, t.request.JoinRef))
 }
 
-// VisitCast adds no frame: the native engine delivers a Cast to its process.
+// VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(interpreter.Cast) {}

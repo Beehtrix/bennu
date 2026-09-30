@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package native runs each process's interpreter in a goroutine, replying
-// through an outbox.
+// Package native runs an interpreter goroutine for each process and
+// collects their replies in a shared outbox.
 package native
 
 import (
@@ -18,7 +18,7 @@ const mailboxSize = 64
 // outboxSize bounds the replies waiting for the connection to write them.
 const outboxSize = 64
 
-// NewConn returns a client connection without processes.
+// NewConn creates an empty connection ready to spawn processes.
 func NewConn() *Conn {
 	return &Conn{
 		replies: make(chan message.Reply, outboxSize),
@@ -27,8 +27,8 @@ func NewConn() *Conn {
 	}
 }
 
-// Conn is a client connection's set of processes, replying through one
-// outbox.
+// Conn manages the processes attached to a client connection and their
+// shared reply channel.
 type Conn struct {
 	replies chan message.Reply
 	done    chan struct{} // closed by Close
@@ -39,22 +39,22 @@ type Conn struct {
 	topics map[string]*topicWorker
 }
 
-// Replies is the connection's outbox, what its processes sent.
+// Replies returns the shared channel of process replies.
 func (c *Conn) Replies() <-chan message.Reply { return c.replies }
 
-// topicWorker is a topic's process, a goroutine draining a mailbox.
+// topicWorker holds a topic's interpreter, mailbox and lifecycle channels.
 type topicWorker struct {
 	interp  *interpreter.Interpreter
 	topic   string
-	joinRef string // the join's, which addresses the process's server events
+	joinRef string // join reference used for server events to this process
 	mbox    chan message.Message
-	stop    chan struct{} // closed by deleteTopic
-	done    chan struct{} // closed when run returns
-	// monitors are the topics that get a down message when the process ends.
+	stop    chan struct{} // deleteTopic closes this channel to stop the worker
+	done    chan struct{} // run closes this channel when the worker exits
+	// monitors lists the topics to notify when this process ends.
 	monitors []string
 }
 
-// startTopic starts the process of the join's topic, a goroutine draining its mailbox.
+// startTopic creates a worker for the join's topic and starts its goroutine.
 func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
@@ -70,7 +70,7 @@ func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message,
 	return w
 }
 
-// run runs a process's messages until it ends, and then tells its monitors.
+// run processes queued messages and notifies monitors when the worker exits.
 func (c *Conn) run(w *topicWorker) {
 	defer c.workers.Done()
 	defer close(w.done)
@@ -82,18 +82,21 @@ func (c *Conn) run(w *topicWorker) {
 		case <-w.stop:
 			return
 		case m := <-w.mbox:
-			effects, _ := w.interp.Handle(m.Msg)
-			// HOLE(5): end after a crash, keeping its report for the monitors
+			effects, ended := w.interp.Handle(m.Msg)
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
 				return
 			}
 			c.route(w.topic, casts)
+			if ended {
+				crash = crashOf(effects)
+				return
+			}
 		}
 	}
 }
 
-// splitCasts separates the Casts from a message's other effects.
+// splitCasts partitions effects into Casts and all remaining effects.
 func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts []interpreter.Cast) {
 	for _, e := range effects {
 		if c, ok := e.(interpreter.Cast); ok {
@@ -105,8 +108,8 @@ func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts 
 	return rest, casts
 }
 
-// route delivers each Cast to the process at its topic, as a server event
-// from the sender. A Cast to a topic without a process is dropped.
+// route sends each Cast as a server event identifying its source topic.
+// It discards Casts whose destination has no registered worker.
 func (c *Conn) route(from string, casts []interpreter.Cast) {
 	for _, cast := range casts {
 		if w, ok := c.worker(cast.To); ok {
@@ -115,19 +118,39 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 	}
 }
 
-// down sends each monitor a down message, with the crash report after a
-// crash. It waits for room in the monitor's mailbox, the monitor's end or
-// the connection's close.
+// down sends termination notices and an optional crash report to monitors.
+// For each monitor, it waits for mailbox space, the monitor's exit or
+// the connection's closure.
 func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
-	// HOLE(5): send each running monitor a server event with a down message, waiting for room, the monitor's end or the close
+	for _, topic := range w.monitors {
+		mon, ok := c.worker(topic)
+		if !ok {
+			continue
+		}
+		select {
+		case mon.mbox <- mon.serverEvent(w.topic, interpreter.NewDown(crash)):
+		case <-mon.done:
+		case <-c.done:
+		}
+	}
 }
 
-// serverEvent addresses a payload from the process at a topic to w's process.
+// crashOf returns the first Crash report in effects, or nil if none exists.
+func crashOf(effects []interpreter.Effect) *interpreter.CrashReport {
+	for _, e := range effects {
+		if c, ok := e.(interpreter.Crash); ok {
+			return &c.Report
+		}
+	}
+	return nil
+}
+
+// serverEvent wraps a payload for this worker with the sender's topic.
 func (w *topicWorker) serverEvent(from string, payload any) message.Message {
 	return message.NewMessage(w.topic, w.joinRef, "", interpreter.NewServerEvent(from, payload))
 }
 
-// offer enqueues m without waiting, and logs the drop when the mailbox is full.
+// offer queues a message immediately or logs a drop if the mailbox is full.
 func (w *topicWorker) offer(m message.Message) {
 	select {
 	case w.mbox <- m:
@@ -151,10 +174,10 @@ func (c *Conn) reply(r message.Reply) bool {
 	}
 }
 
-// Spawn starts the topic's process over the interpreter and delivers the
-// join to it. The monitors are the topics that get a down message when the
-// process ends. A message that is not a join is a wiring bug: Spawn logs it
-// and closes the interpreter.
+// Spawn starts interp for m's topic and delivers m as its join message.
+// The monitor topics receive a Down event when the process ends.
+// If m is not a Join, Spawn logs the invalid message and closes interp
+// without starting a worker.
 func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
 	if _, ok := m.Msg.(interpreter.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
@@ -170,15 +193,15 @@ func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitor
 	w.mbox <- m
 }
 
-// Deliver enqueues m for its topic's process, or drops it: unknown topic,
-// a closed process, or a full mailbox.
+// Deliver queues m for its topic without waiting for mailbox space.
+// It drops messages for unknown topics or full mailboxes.
 func (c *Conn) Deliver(m message.Message) {
 	if w, ok := c.worker(m.Topic); ok {
 		w.offer(m)
 	}
 }
 
-// worker returns the process at the topic.
+// worker looks up the registered worker for topic.
 func (c *Conn) worker(topic string) (*topicWorker, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -186,8 +209,8 @@ func (c *Conn) worker(topic string) (*topicWorker, bool) {
 	return w, ok
 }
 
-// deleteTopic ends the topic's process, stops its loop, and forgets it.
-// Callers hold c.mu.
+// deleteTopic cancels the interpreter, signals its worker and removes it.
+// The caller must hold c.mu.
 func (c *Conn) deleteTopic(topic string) {
 	if w, ok := c.topics[topic]; ok {
 		w.interp.Close()

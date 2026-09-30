@@ -20,3 +20,6 @@ func (e Event) Value(key string) (string, bool) {
 	v, ok := e.values[key]
 	return v, ok
 }
+
+// Values returns a copy of the event's values.
+func (e Event) Values() map[string]string { return maps.Clone(e.values) }
