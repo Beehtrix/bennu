@@ -3,7 +3,6 @@
 package live
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -31,12 +30,13 @@ func Classes(classes ...any) string {
 }
 
 // CSS uses templ to render style elements for CSS components in classes.
-func CSS(ctx context.Context, classes ...any) tree.Markup {
+// It takes lv as a Ctx, not as a context.Context, so a call copies no lv to the heap.
+func CSS(lv Ctx, classes ...any) tree.Markup {
 	if plainClasses(classes) {
 		return ""
 	}
 	var b strings.Builder
-	if err := templ.RenderCSSItems(ctx, &b, classes...); err != nil {
+	if err := templ.RenderCSSItems(lv, &b, classes...); err != nil {
 		panic(fmt.Sprintf("live: internal error: RenderCSSItems fails only on a write, a strings.Builder fails no write, and it returned %v", err))
 	}
 	return tree.Raw(b.String())
