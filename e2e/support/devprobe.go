@@ -33,3 +33,12 @@ func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 
 // mountDevCrash crashes the page's dead render with a "mount boom" panic.
 func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }
+
+// mountDevJoinCrash panics with "connected mount boom" once connected, so
+// only the page's join crashes.
+func mountDevJoinCrash(lv live.Ctx) (*devProbe, error) {
+	if lv.Connected() {
+		panic("connected mount boom")
+	}
+	return &devProbe{Left: 2}, nil
+}

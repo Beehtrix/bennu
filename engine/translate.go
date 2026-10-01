@@ -11,6 +11,7 @@ import (
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
 
@@ -73,8 +74,9 @@ func valueText(v any) string {
 const liveviewVersion = "1.2.8"
 
 // framesOf turns a process's reply into the frames to write, in order.
-func framesOf(r message.Reply) ([]wire.Frame, error) {
-	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic})
+// With suppressJoinCrash, a failed join gets an empty page instead of an error.
+func framesOf(r message.Reply, suppressJoinCrash bool) ([]wire.Frame, error) {
+	t := newTranslator(wire.Frame{JoinRef: r.JoinRef, Ref: r.Ref, Topic: r.Topic}, suppressJoinCrash)
 	for _, e := range r.Effects {
 		e.Accept(t)
 	}
@@ -85,11 +87,15 @@ func framesOf(r message.Reply) ([]wire.Frame, error) {
 // first error.
 type translator struct {
 	request wire.Frame
-	frames  []wire.Frame
-	err     error
+	// suppressJoinCrash answers a failed join with an empty page.
+	suppressJoinCrash bool
+	frames            []wire.Frame
+	err               error
 }
 
-func newTranslator(request wire.Frame) *translator { return &translator{request: request} }
+func newTranslator(request wire.Frame, suppressJoinCrash bool) *translator {
+	return &translator{request: request, suppressJoinCrash: suppressJoinCrash}
+}
 
 // add appends a frame, unless an earlier output failed.
 func (t *translator) add(f wire.Frame) {
@@ -123,6 +129,12 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 
 func (t *translator) VisitCrash(c interpreter.Crash) {
 	if c.Report.Phase == interpreter.PhaseJoin {
+		if t.suppressJoinCrash {
+			// An error reply would make the client reload the page and drop
+			// devtools, which shows this crash.
+			t.VisitRender(interpreter.NewRender(tree.New([]string{""})))
+			return
+		}
 		// A failed join receives an error reply with the reason.
 		t.add(wire.ErrorReply(t.request, "join crashed"))
 		return

@@ -42,7 +42,7 @@ func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 	defer cancel()
 	procs := native.NewConn()
 	defer procs.Close()
-	written := safe.Go(func() error { return writeReplies(out, procs.Replies()) })
+	written := safe.Go(func() error { return writeReplies(out, procs.Replies(), e.suppressJoinCrash) })
 	reads := make(chan []byte)
 	readDone := safe.Go(func() error { return readAll(in, reads, ctx.Done()) })
 	for {
@@ -129,10 +129,12 @@ func writeFrame(out io.Writer, f wire.Frame) error {
 }
 
 // writeReplies translates replies and calls writeFrame to write them to out.
-// It stops when replies closes or returns the first translation or write error.
-func writeReplies(out io.Writer, replies <-chan message.Reply) error {
+// suppressJoinCrash tells for a reply's topic whether a failed join gets an
+// empty page. It stops when replies closes or returns the first translation
+// or write error.
+func writeReplies(out io.Writer, replies <-chan message.Reply, suppressJoinCrash func(topic string) bool) error {
 	for r := range replies {
-		frames, err := framesOf(r)
+		frames, err := framesOf(r, suppressJoinCrash(r.Topic))
 		if err != nil {
 			return fmt.Errorf("reply on %s: %w", r.Topic, err)
 		}

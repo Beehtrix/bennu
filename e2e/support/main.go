@@ -39,6 +39,7 @@ func main() {
 	mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))
 	mux.Handle(app.Handler("/dev/probe", devProbeComponent, mountDevProbe))
 	mux.Handle(app.Handler("/dev/crash", devProbeComponent, mountDevCrash))
+	mux.Handle(app.Handler("/dev/join-crash", devProbeComponent, mountDevJoinCrash))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
 	log.Printf("fixture server on http://%s", *addr)

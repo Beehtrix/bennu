@@ -207,3 +207,54 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 		t.Fatalf("a crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
 	}
 }
+
+// TestDevtoolsShowsAJoinCrash checks that in development mode a page's
+// failed join gets an empty page and devtools gets the crash.
+func TestDevtoolsShowsAJoinCrash(t *testing.T) {
+	app := live.NewApp(devtool.Enable())
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if lv.Connected() {
+			return nil, errors.New("no database")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	f := next(t, conn, topic)
+	if want := `{"status":"ok","response":{"rendered":{"s":[""]},"liveview_version":"1.2.8"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
+		t.Fatalf("the crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mount: no database") {
+		t.Fatalf("devtools got %s %s, want a diff with the join's crash", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsJoinCrashStaysAnError checks that devtools' own failed join
+// still gets the error reply, so the client rejoins it.
+func TestDevtoolsJoinCrashStaysAnError(t *testing.T) {
+	app := live.NewApp(live.WithDevTools(fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if lv.Connected() {
+			return nil, errors.New("devtools down")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(live.Ctx) (*fixtures.DevProbe, error) {
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	f := next(t, conn, devTopic)
+	if want := `{"status":"error","response":{"reason":"join crashed"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
+		t.Fatalf("devtools' crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
+	}
+}

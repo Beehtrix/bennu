@@ -93,6 +93,15 @@ func (e *Engine) viewMonitors(name string) []string {
 	return []string{topic}
 }
 
+// suppressJoinCrash reports whether a failed join on topic gets an empty
+// page instead of an error: in development mode, on every topic but
+// devtools' own.
+func (e *Engine) suppressJoinCrash(topic string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.devtools != "" && topic != "lv:"+ViewID(e.devtools)
+}
+
 // devtoolsTopic derives the registered devtools topic from ViewID.
 // It returns false if devtools is absent or name identifies devtools.
 func (e *Engine) devtoolsTopic(name string) (string, bool) {

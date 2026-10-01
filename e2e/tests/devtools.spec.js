@@ -64,6 +64,16 @@ test('devtools: a crashed dead render keeps its crash panel after the join', asy
   await expect(page.locator('[data-phx-main]')).toHaveCount(0);
 });
 
+test('devtools: a crashed join shows its crash and keeps the page connected', async ({ page }) => {
+  await page.goto('/dev/join-crash');
+  await syncLV(page);
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('panic: connected mount boom');
+  await expect(crash.locator('.live-templ-devtools-crash-body > div').first()).toContainText('join');
+  await expect(crash).toContainText('devprobe.go');
+  await expect(page.locator('[data-phx-main]')).toHaveClass(/phx-connected/);
+});
+
 test('devtools: without development mode the page has no devtools', async ({ page }) => {
   await page.goto('http://127.0.0.1:4004/dev/probe');
   await syncLV(page);

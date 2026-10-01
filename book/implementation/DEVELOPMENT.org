@@ -600,6 +600,11 @@ no view gets options.
 The engine's =viewMonitors(name)= returns a view process's monitors. In development
 mode, every view but devtools gets devtools' topic as its monitor.
 
+The engine's =suppressJoinCrash(topic)= tells the reply pump whether a
+failed join on =topic= gets an empty page instead of an error. In
+development mode it does for every topic but devtools' own, so devtools
+shows the page's crash and still restarts after its own.
+
 =RegisterDevTools(name, v)= registers =v= as a view and records =name= as
 devtools' name. A later call replaces the recorded name. Both =viewOptions=
 and =viewMonitors= find the topic through =devtoolsTopic(name)=, which
@@ -637,6 +642,15 @@ func (e *Engine) viewMonitors(name string) []string {
 		return nil
 	}
 	return []string{topic}
+}
+
+// suppressJoinCrash reports whether a failed join on topic gets an empty
+// page instead of an error: in development mode, on every topic but
+// devtools' own.
+func (e *Engine) suppressJoinCrash(topic string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.devtools != "" && topic != "lv:"+ViewID(e.devtools)
 }
 
 // devtoolsTopic derives the registered devtools topic from ViewID.
@@ -825,6 +839,13 @@ devtools' connected mount.
 =TestJoinCrashRepliesJoinCrashed= runs without a skip. It checks that a
 failed connected mount gets the "join crashed" reply, which makes the
 stock client reload the page.
+
+=TestDevtoolsShowsAJoinCrash= runs a page whose mount fails only when
+connected, in development mode. The page's join gets an ok reply with an
+empty render, and devtools gets a =diff= with the mount's error.
+=TestDevtoolsJoinCrashStaysAnError= gives the app a devtools view whose
+mount fails when connected, and checks that devtools' join still gets the
+"join crashed" reply.
 
 #+begin_src go :tangle live/development_test.go
 package live_test
@@ -1034,6 +1055,57 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 		t.Fatalf("a crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
 	}
 }
+
+// TestDevtoolsShowsAJoinCrash checks that in development mode a page's
+// failed join gets an empty page and devtools gets the crash.
+func TestDevtoolsShowsAJoinCrash(t *testing.T) {
+	app := live.NewApp(devtool.Enable())
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if lv.Connected() {
+			return nil, errors.New("no database")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	f := next(t, conn, topic)
+	if want := `{"status":"ok","response":{"rendered":{"s":[""]},"liveview_version":"1.2.8"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
+		t.Fatalf("the crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mount: no database") {
+		t.Fatalf("devtools got %s %s, want a diff with the join's crash", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsJoinCrashStaysAnError checks that devtools' own failed join
+// still gets the error reply, so the client rejoins it.
+func TestDevtoolsJoinCrashStaysAnError(t *testing.T) {
+	app := live.NewApp(live.WithDevTools(fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+		if lv.Connected() {
+			return nil, errors.New("devtools down")
+		}
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(live.Ctx) (*fixtures.DevProbe, error) {
+		return fixtures.NewDevProbe(), nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	f := next(t, conn, devTopic)
+	if want := `{"status":"error","response":{"reason":"join crashed"}}`; f.Event != "phx_reply" || string(f.Payload) != want {
+		t.Fatalf("devtools' crashed join answered %s %s, want phx_reply %s", f.Event, f.Payload, want)
+	}
+}
 #+end_src
 
 =TestWarnReachesTheEffects= checks the interpreter's warning output before
@@ -1208,7 +1280,10 @@ The probe page at =/dev/probe= is an e2e fixture on both fixture servers.
 Its mount warns "mounted", its "warn" button warns "low stock" with the
 items left, and its "boom" button panics. The specs find the buttons by
 their ids. The =/dev/crash= page uses the probe's template with
-=mountDevCrash=, whose "mount boom" panic crashes the dead render.
+=mountDevCrash=, whose "mount boom" panic crashes the dead render. The page
+at =/dev/join-crash= uses it too, and its mount, =mountDevJoinCrash=, panics
+with "connected mount boom" only when connected, so its dead render
+succeeds and its join crashes.
 
 #+begin_src go :tangle e2e/support/devprobe.templ
 package main
@@ -1255,6 +1330,15 @@ func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 
 // mountDevCrash crashes the page's dead render with a "mount boom" panic.
 func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }
+
+// mountDevJoinCrash panics with "connected mount boom" once connected, so
+// only the page's join crashes.
+func mountDevJoinCrash(lv live.Ctx) (*devProbe, error) {
+	if lv.Connected() {
+		panic("connected mount boom")
+	}
+	return &devProbe{Left: 2}, nil
+}
 #+end_src
 
 =devtools.spec.js= checks what a developer sees against the fixture server
@@ -1274,6 +1358,10 @@ join" loads =/dev/crash= on the development server. It requires status 500
 and waits for devtools to connect before checking for the crash panel
 with "panic: mount boom", the phase "dead render" and a frame in
 =devprobe.go=. It also requires no element with =data-phx-main=.
+The spec "devtools: a crashed join shows its crash and keeps the page
+connected" loads =/dev/join-crash=. Once devtools has connected, it requires
+the crash panel with "panic: connected mount boom", the phase "join" and a
+frame in =devprobe.go=, and the main container with =phx-connected=.
 
 #+begin_src js :tangle e2e/tests/devtools.spec.js
 const { test, expect } = require('../test-fixtures');
@@ -1338,6 +1426,16 @@ test('devtools: a crashed dead render keeps its crash panel after the join', asy
   await expect(crash).toContainText('dead render');
   await expect(crash).toContainText('devprobe.go');
   await expect(page.locator('[data-phx-main]')).toHaveCount(0);
+});
+
+test('devtools: a crashed join shows its crash and keeps the page connected', async ({ page }) => {
+  await page.goto('/dev/join-crash');
+  await syncLV(page);
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('panic: connected mount boom');
+  await expect(crash.locator('.live-templ-devtools-crash-body > div').first()).toContainText('join');
+  await expect(crash).toContainText('devprobe.go');
+  await expect(page.locator('[data-phx-main]')).toHaveClass(/phx-connected/);
 });
 
 test('devtools: without development mode the page has no devtools', async ({ page }) => {
