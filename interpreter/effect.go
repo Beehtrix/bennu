@@ -40,6 +40,12 @@ func NewMorph(c tree.Change) Morph { return Morph{Change: c} }
 
 func NewCrash(r CrashReport) Crash { return Crash{Report: r} }
 
+// NewInternalCrash builds a Crash with PhaseInternal and err's text.
+// The phase identifies a library panic outside the view's code.
+func NewInternalCrash(err error) Crash {
+	return NewCrash(CrashReport{Phase: PhaseInternal, Message: err.Error()})
+}
+
 func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload} }
 
 func (r Render) Accept(v effectVisitor) { v.VisitRender(r) }

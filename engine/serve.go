@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -23,59 +24,55 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs the views on one client connection, reading frames from in
-// and writing one frame per Write to out. Its loop and reply pump write
-// concurrently without an engine lock; out must be safe for concurrent use.
-// It returns on cancellation, a read or write error, a translation error,
-// or malformed frame JSON. Returning closes the native connection and ends
-// its processes. The caller must close the client connection afterward
-// to release any pending read.
+// Serve runs one connection's views, reads frames from in and writes each
+// frame to out in one Write. The loop and reply pump write concurrently,
+// and the engine takes no lock, so out must be safe for concurrent use.
+// Serve returns on cancellation, malformed frame JSON, or a read, write or
+// translation error. A panic in the loop, reads or writes returns an internal
+// error. Returning ends the native connection's processes. The caller must
+// close the client connection afterward to release any pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
+	return safe.Run(func() error { return e.serve(ctx, in, out) })
+}
+
+// serve handles incoming frames and waits for cancellation or an error.
+// It starts the reader and reply pump through safe.Go.
+func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	procs := native.NewConn()
 	defer procs.Close()
-	written := make(chan error, 1)
-	go func() { written <- writeReplies(out, procs.Replies()) }()
-	reads := make(chan read)
-	go readAll(in, reads, ctx.Done())
+	written := safe.Go(func() error { return writeReplies(out, procs.Replies()) })
+	reads := make(chan []byte)
+	readDone := safe.Go(func() error { return readAll(in, reads, ctx.Done()) })
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-written:
 			return err
-		case r := <-reads:
-			if r.err != nil {
-				return r.err
-			}
-			if err := e.handleFrame(procs, out, r.data); err != nil {
+		case err := <-readDone:
+			return err
+		case data := <-reads:
+			if err := e.handleFrame(procs, out, data); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-// read pairs a message's bytes with the read error.
-type read struct {
-	data []byte
-	err  error
-}
-
-func newRead(data []byte, err error) read { return read{data: data, err: err} }
-
-// readAll forwards each read result, including errors, to reads.
-// It stops after a failed read or when done closes.
-func readAll(in socket, reads chan<- read, done <-chan struct{}) {
+// readAll sends message data to reads and returns the first read error.
+// Closing done stops a pending send. It does not interrupt a read.
+func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 	for {
 		_, data, err := in.ReadMessage()
-		select {
-		case reads <- newRead(data, err):
-		case <-done:
-			return
-		}
 		if err != nil {
-			return
+			return err
+		}
+		select {
+		case reads <- data:
+		case <-done:
+			return nil
 		}
 	}
 }

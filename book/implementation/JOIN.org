@@ -451,6 +451,7 @@ import (
 	"io"
 	"log"
 
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -468,59 +469,55 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs the views on one client connection, reading frames from in
-// and writing one frame per Write to out. Its loop and reply pump write
-// concurrently without an engine lock; out must be safe for concurrent use.
-// It returns on cancellation, a read or write error, a translation error,
-// or malformed frame JSON. Returning closes the native connection and ends
-// its processes. The caller must close the client connection afterward
-// to release any pending read.
+// Serve runs one connection's views, reads frames from in and writes each
+// frame to out in one Write. The loop and reply pump write concurrently,
+// and the engine takes no lock, so out must be safe for concurrent use.
+// Serve returns on cancellation, malformed frame JSON, or a read, write or
+// translation error. A panic in the loop, reads or writes returns an internal
+// error. Returning ends the native connection's processes. The caller must
+// close the client connection afterward to release any pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
+	return safe.Run(func() error { return e.serve(ctx, in, out) })
+}
+
+// serve handles incoming frames and waits for cancellation or an error.
+// It starts the reader and reply pump through safe.Go.
+func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	procs := native.NewConn()
 	defer procs.Close()
-	written := make(chan error, 1)
-	go func() { written <- writeReplies(out, procs.Replies()) }()
-	reads := make(chan read)
-	go readAll(in, reads, ctx.Done())
+	written := safe.Go(func() error { return writeReplies(out, procs.Replies()) })
+	reads := make(chan []byte)
+	readDone := safe.Go(func() error { return readAll(in, reads, ctx.Done()) })
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-written:
 			return err
-		case r := <-reads:
-			if r.err != nil {
-				return r.err
-			}
-			if err := e.handleFrame(procs, out, r.data); err != nil {
+		case err := <-readDone:
+			return err
+		case data := <-reads:
+			if err := e.handleFrame(procs, out, data); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-// read pairs a message's bytes with the read error.
-type read struct {
-	data []byte
-	err  error
-}
-
-func newRead(data []byte, err error) read { return read{data: data, err: err} }
-
-// readAll forwards each read result, including errors, to reads.
-// It stops after a failed read or when done closes.
-func readAll(in socket, reads chan<- read, done <-chan struct{}) {
+// readAll sends message data to reads and returns the first read error.
+// Closing done stops a pending send. It does not interrupt a read.
+func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 	for {
 		_, data, err := in.ReadMessage()
-		select {
-		case reads <- newRead(data, err):
-		case <-done:
-			return
-		}
 		if err != nil {
-			return
+			return err
+		}
+		select {
+		case reads <- data:
+		case <-done:
+			return nil
 		}
 	}
 }
@@ -573,11 +570,19 @@ both write to =out=, so that writer must be safe for concurrent use. The
 engine takes no lock. =writeFrame(out, f)= encodes a frame and writes it to
 =out= in one =Write= call; =live='s =wsWriter= locks around each text message.
 
-=writeReplies(out, replies)= calls =writeFrame= to write each reply's
-frames to =out= until the replies end,
+=writeReplies(out, replies)= writes each reply's frames through
+=writeFrame= until the reply channel closes,
 [[file:implementation/JOIN.org::#translation][translation]] fails or a write fails. A translation error starts with
 =reply on= followed by the topic. =Serve= receives the pump's error and
 returns it to the caller.
+
+=Serve= starts both =writeReplies= and =readAll= through =safe.Go=. Each
+result channel reports the function's error or a recovered panic.
+=readAll= returns read errors through this route, leaving the =reads=
+channel for data alone. =Serve= also calls its own loop, =serve=, through
+=safe.Run=, so a panic in =handleFrame= becomes an internal error with the
+stack. A panic in any of these paths makes =Serve= return an internal
+error and ends that connection's processes. Other connections keep running.
 
 #+name: frame-writer
 #+caption: engine/serve.go
@@ -798,6 +803,107 @@ func TestServeReturnsWhenCtxEnds(t *testing.T) {
 	if err := <-served; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Serve = %v, want context.Canceled", err)
 	}
+}
+#+end_src
+
+=TestServeEndsOnAPanicWhileEncoding= checks that an encoding panic returns
+an error from =Serve= without ending the test process. It joins =broken=,
+whose =Render= sets the tree's first slot to nil through the exported
+=Tree.Dyns= field. =Tree.Set= rejects nil, but assigning it through =Dyns=
+bypasses that check, so the encoder calls a method on nil. The test requires
+=Serve= to return an error containing =internal error= within one second.
+
+#+name: TestServeEndsOnAPanicWhileEncoding
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// broken sets a slot to nil through Dyns to make the encoder panic.
+type broken struct{ hello }
+
+func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	t := tree.New([]string{"<p>", "</p>"})
+	t.Dyns[0] = nil
+	return t, nil
+}
+
+func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
+	e := newEngine()
+	e.RegisterView("/broken", broken{})
+	sock := newFakeSocket()
+	defer close(sock.in) // releases the pending read after Serve returns
+	served := make(chan error, 1)
+	go func() { served <- e.Serve(t.Context(), sock, newFrameSink()) }()
+
+	const url = "http://example.com/broken"
+	session, static, err := e.SignView("/broken", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
+
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "internal error") {
+			t.Fatalf("Serve = %v, want an internal error", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Serve did not return")
+	}
+}
+#+end_src
+
+The two tests check recovery in separate execution paths.
+=TestServeEndsOnAPanicWhileReading= uses a socket whose read panics in the
+reader goroutine. =TestServeEndsOnAPanicInItsLoop= sends a heartbeat and
+makes the writer panic while =Serve='s loop writes the reply. Both require
+=Serve= to return an internal error.
+
+#+name: TestServeEndsOnAPanicWhileReading
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// panicSocket makes every ReadMessage call panic.
+type panicSocket struct{}
+
+func (panicSocket) ReadMessage() (int, []byte, error) { panic("read failed") }
+
+func TestServeEndsOnAPanicWhileReading(t *testing.T) {
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), panicSocket{}, newFrameSink()) }()
+	wantInternalError(t, served)
+}
+
+// wantInternalError checks that Serve returns an internal error within a second.
+func wantInternalError(t *testing.T, served <-chan error) {
+	t.Helper()
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "internal error") {
+			t.Fatalf("Serve = %v, want an internal error", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Serve did not return")
+	}
+}
+#+end_src
+
+#+name: TestServeEndsOnAPanicInItsLoop
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// panicWriter makes every Write call panic.
+type panicWriter struct{}
+
+func (panicWriter) Write([]byte) (int, error) { panic("write failed") }
+
+func TestServeEndsOnAPanicInItsLoop(t *testing.T) {
+	sock := newFakeSocket()
+	defer close(sock.in) // let the pending read finish after Serve returns
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), sock, panicWriter{}) }()
+	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
+	wantInternalError(t, served)
 }
 #+end_src
 

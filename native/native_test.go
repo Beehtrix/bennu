@@ -259,6 +259,21 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	}
 }
 
+// TestAPanicInTheLoopCrashesTheProcess checks the topic and join ref of an
+// internal crash. A nil interpreter makes Handle panic outside its recover.
+// The connection stays open because closing it would close the nil
+// interpreter.
+func TestAPanicInTheLoopCrashesTheProcess(t *testing.T) {
+	c, in := newConn(t)
+	c.Spawn(nil, joinOf("t", "7", "7", interpreter.Join{View: "p"}))
+	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
+	r := in.got()[0]
+	crash, ok := r.Effects[0].(interpreter.Crash)
+	if !ok || crash.Report.Phase != interpreter.PhaseInternal || r.Topic != "t" || r.JoinRef != "7" {
+		t.Fatalf("replied %+v, want an internal crash on t with join ref 7", r)
+	}
+}
+
 // TestJoinRepliesWithTheRenderedTree checks the rendered tree and the
 // join's topic and reference values in the reply.
 func TestJoinRepliesWithTheRenderedTree(t *testing.T) {

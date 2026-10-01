@@ -8,6 +8,7 @@ import (
 	"log"
 	"sync"
 
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 )
@@ -49,12 +50,12 @@ type topicWorker struct {
 	joinRef string // join reference used for server events to this process
 	mbox    chan message.Message
 	stop    chan struct{} // deleteTopic closes this channel to stop the worker
-	done    chan struct{} // run closes this channel when the worker exits
+	done    <-chan error  // safe.Go sends run's result here, then closes the channel
 	// monitors lists the topics to notify when this process ends.
 	monitors []string
 }
 
-// startTopic creates a worker for the join's topic and starts its goroutine.
+// startTopic starts the join's worker through safe.Go.
 func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
@@ -62,38 +63,59 @@ func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message,
 		joinRef:  join.JoinRef,
 		mbox:     make(chan message.Message, mailboxSize),
 		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
 		monitors: monitors,
 	}
 	c.workers.Add(1)
-	go c.run(w)
+	w.done = safe.Go(func() error { return c.run(w) })
 	return w
 }
 
-// run processes queued messages and notifies monitors when the worker exits.
-func (c *Conn) run(w *topicWorker) {
+// run recovers loop panics as internal crashes and closes the interpreter.
+// It notifies the monitors when the worker ends.
+func (c *Conn) run(w *topicWorker) error {
 	defer c.workers.Done()
-	defer close(w.done)
-	defer w.interp.Close()
 	var crash *interpreter.CrashReport
-	defer func() { c.down(w, crash) }()
+	err := safe.Run(func() error {
+		defer w.interp.Close()
+		crash = c.loop(w)
+		return nil
+	})
+	if err != nil {
+		crash = c.crashed(w, err)
+	}
+	c.down(w, crash)
+	return err
+}
+
+// loop handles messages until the worker stops, a reply is refused or the
+// process ends. It returns the crash report, or nil if there is no crash.
+func (c *Conn) loop(w *topicWorker) *interpreter.CrashReport {
 	for {
 		select {
 		case <-w.stop:
-			return
+			return nil
 		case m := <-w.mbox:
 			effects, ended := w.interp.Handle(m.Msg)
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
-				return
+				return nil
 			}
 			c.route(w.topic, casts)
 			if ended {
-				crash = crashOf(effects)
-				return
+				return crashOf(effects)
 			}
 		}
 	}
+}
+
+// crashed logs the worker's panic and replies on its topic with an internal
+// crash. It returns the report for down to deliver to the monitors.
+func (c *Conn) crashed(w *topicWorker, err error) *interpreter.CrashReport {
+	log.Printf("native: %s crashed: %v", w.topic, err)
+	crash := interpreter.NewInternalCrash(err)
+	// After Close the outbox refuses this reply, and nobody reads it.
+	c.reply(message.NewReply(w.topic, w.joinRef, "", []interpreter.Effect{crash}))
+	return &crash.Report
 }
 
 // splitCasts partitions effects into Casts and all remaining effects.

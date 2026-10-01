@@ -600,6 +600,12 @@ package tree
 <<TestServeRepliesToAJoin>>
 
 <<TestServeReturnsWhenCtxEnds>>
+
+<<TestServeEndsOnAPanicWhileEncoding>>
+
+<<TestServeEndsOnAPanicWhileReading>>
+
+<<TestServeEndsOnAPanicInItsLoop>>
 #+end_src
 
 #+begin_src go :tangle native/native.go :noweb yes :exports none
@@ -652,6 +658,8 @@ package tree
 <<TestCloseEndsTheReplies>>
 
 <<TestCrashedMountRepliesWithACrashAndGoesDead>>
+
+<<TestAPanicInTheLoopCrashesTheProcess>>
 
 <<TestJoinRepliesWithTheRenderedTree>>
 

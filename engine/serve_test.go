@@ -126,3 +126,79 @@ func TestServeReturnsWhenCtxEnds(t *testing.T) {
 		t.Fatalf("Serve = %v, want context.Canceled", err)
 	}
 }
+
+// broken sets a slot to nil through Dyns to make the encoder panic.
+type broken struct{ hello }
+
+func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	t := tree.New([]string{"<p>", "</p>"})
+	t.Dyns[0] = nil
+	return t, nil
+}
+
+func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
+	e := newEngine()
+	e.RegisterView("/broken", broken{})
+	sock := newFakeSocket()
+	defer close(sock.in) // releases the pending read after Serve returns
+	served := make(chan error, 1)
+	go func() { served <- e.Serve(t.Context(), sock, newFrameSink()) }()
+
+	const url = "http://example.com/broken"
+	session, static, err := e.SignView("/broken", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
+
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "internal error") {
+			t.Fatalf("Serve = %v, want an internal error", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Serve did not return")
+	}
+}
+
+// panicSocket makes every ReadMessage call panic.
+type panicSocket struct{}
+
+func (panicSocket) ReadMessage() (int, []byte, error) { panic("read failed") }
+
+func TestServeEndsOnAPanicWhileReading(t *testing.T) {
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), panicSocket{}, newFrameSink()) }()
+	wantInternalError(t, served)
+}
+
+// wantInternalError checks that Serve returns an internal error within a second.
+func wantInternalError(t *testing.T, served <-chan error) {
+	t.Helper()
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "internal error") {
+			t.Fatalf("Serve = %v, want an internal error", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Serve did not return")
+	}
+}
+
+// panicWriter makes every Write call panic.
+type panicWriter struct{}
+
+func (panicWriter) Write([]byte) (int, error) { panic("write failed") }
+
+func TestServeEndsOnAPanicInItsLoop(t *testing.T) {
+	sock := newFakeSocket()
+	defer close(sock.in) // let the pending read finish after Serve returns
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), sock, panicWriter{}) }()
+	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
+	wantInternalError(t, served)
+}

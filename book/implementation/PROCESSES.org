@@ -53,7 +53,7 @@ func NewMessage(topic, joinRef, ref string, m interpreter.Msg) Message {
 
 // Reply pairs the process's effects with this message's ids.
 func (m Message) Reply(effects []interpreter.Effect) Reply {
-	return newReply(m.Topic, m.JoinRef, m.Ref, effects)
+	return NewReply(m.Topic, m.JoinRef, m.Ref, effects)
 }
 
 // Reply is a process's effects under the ids of the message they answer.
@@ -64,8 +64,172 @@ type Reply struct {
 	Effects []interpreter.Effect
 }
 
-func newReply(topic, joinRef, ref string, effects []interpreter.Effect) Reply {
+// NewReply addresses effects with a frame's ids without requiring a Message.
+func NewReply(topic, joinRef, ref string, effects []interpreter.Effect) Reply {
 	return Reply{Topic: topic, JoinRef: joinRef, Ref: ref, Effects: effects}
+}
+#+end_src
+
+** Goroutines that recover
+
+An unrecovered panic ends the whole Go program, regardless of which
+goroutine panics. Without recovery, a bug in one connection would stop the
+server and every connection on it.
+
+The =internal/safe= package turns panics into errors. =Run(f)= calls =f=
+and returns its error, or a =*PanicError= if =f= panics. The panic error
+holds the value and stack. Its text starts with =internal error:= and a
+space, followed by the value and then the stack. =Go(f)= calls =f= through =Run=
+in a new goroutine. Its channel receives the result once and then closes.
+
+Every library goroutine starts through =safe.Go=: =Serve='s reply pump,
+=writeReplies=, its reader, =readAll=, and each native process's worker,
+=run=. Recovery limits a failure to the affected view or connection. A
+panic in view code ends that view through =Handle='s own recover. A panic
+in the native worker around =Handle= also ends that view. A panic in
+=Serve=, =handleFrame=, the reads or the writes ends the connection.
+
+#+name: safe-package
+#+begin_src go :tangle internal/safe/safe.go
+// Package safe recovers panics and returns them as errors.
+package safe
+
+import (
+	"fmt"
+	"runtime/debug"
+)
+
+// PanicError holds a recovered panic's value and stack.
+type PanicError struct {
+	Value any
+	Stack []byte
+}
+
+func newPanicError(value any, stack []byte) *PanicError {
+	return &PanicError{Value: value, Stack: stack}
+}
+
+// Error formats the value and stack as an internal error.
+func (e *PanicError) Error() string { return fmt.Sprintf("internal error: %v\n%s", e.Value, e.Stack) }
+
+// Run returns f's error or recovers its panic as a *PanicError.
+func Run(f func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = newPanicError(v, debug.Stack())
+		}
+	}()
+	return f()
+}
+
+// Go calls Run(f) in a new goroutine and returns a channel for the result.
+// The channel receives exactly one result, including nil, then closes.
+func Go(f func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(f)
+		close(done)
+	}()
+	return done
+}
+#+end_src
+
+=TestRunReturnsTheError= checks that =Run= preserves the function's error.
+=TestRunTurnsAPanicIntoAnError= checks the recovered value and stack, and
+=TestGoDeliversTheResultOnce= checks delivery and closure of =Go='s channel.
+To enforce the rule for library goroutines,
+=TestEveryGoroutineStartsThroughSafe= loads the module's packages with
+=golang.org/x/tools/go/packages= and parses their non-test files. Any =go=
+statement outside =safe= fails the test.
+
+#+name: safe-tests
+#+begin_src go :tangle internal/safe/safe_test.go
+package safe_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/internal/safe"
+)
+
+// TestRunReturnsTheError checks that Run preserves the function's error.
+func TestRunReturnsTheError(t *testing.T) {
+	want := errors.New("failed")
+	if err := safe.Run(func() error { return want }); !errors.Is(err, want) {
+		t.Fatalf("Run = %v, want %v", err, want)
+	}
+}
+
+// TestRunTurnsAPanicIntoAnError checks the recovered panic's value and stack.
+func TestRunTurnsAPanicIntoAnError(t *testing.T) {
+	err := safe.Run(func() error { panic("boom") })
+	var p *safe.PanicError
+	if !errors.As(err, &p) || p.Value != "boom" || !strings.Contains(string(p.Stack), "TestRunTurnsAPanicIntoAnError") {
+		t.Fatalf("Run = %v, want a PanicError for boom with this test in its stack", err)
+	}
+}
+
+// TestGoDeliversTheResultOnce checks that Go sends one result and closes the channel.
+func TestGoDeliversTheResultOnce(t *testing.T) {
+	done := safe.Go(func() error { panic("boom") })
+	if err := <-done; err == nil {
+		t.Fatal("Go delivered no error for a panic")
+	}
+	if _, open := <-done; open {
+		t.Fatal("Go's channel stayed open")
+	}
+}
+#+end_src
+
+The rule's test lives in =internal/conformance=, a package that nothing
+imports, since =go mod tidy= in a module that uses the library would
+otherwise record the test's dependencies.
+
+#+name: conformance-package
+#+begin_src go :tangle internal/conformance/doc.go
+// Package conformance holds tests of rules that cover the whole module.
+package conformance
+#+end_src
+
+#+name: conformance-goroutines
+#+begin_src go :tangle internal/conformance/goroutines_test.go
+package conformance_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// TestEveryGoroutineStartsThroughSafe rejects go statements outside safe in non-test files.
+func TestEveryGoroutineStartsThroughSafe(t *testing.T) {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedFiles, Dir: "../.."}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, pkg := range pkgs {
+		if pkg.PkgPath == "github.com/bilus/live-templ/internal/safe" {
+			continue
+		}
+		for _, name := range pkg.GoFiles {
+			f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if g, ok := n.(*ast.GoStmt); ok {
+					t.Errorf("%s: a go statement outside safe.Go", fset.Position(g.Pos()))
+				}
+				return true
+			})
+		}
+	}
 }
 #+end_src
 
@@ -86,6 +250,7 @@ import (
 	"log"
 	"sync"
 
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 )
@@ -144,7 +309,7 @@ type topicWorker struct {
 	joinRef string // join reference used for server events to this process
 	mbox    chan message.Message
 	stop    chan struct{} // deleteTopic closes this channel to stop the worker
-	done    chan struct{} // run closes this channel when the worker exits
+	done    <-chan error  // safe.Go sends run's result here, then closes the channel
 	// monitors lists the topics to notify when this process ends.
 	monitors []string
 }
@@ -155,20 +320,26 @@ names. It starts a worker, replaces any worker already at the topic, and
 delivers the join. A message other than a join is a wiring bug: =Spawn= logs
 it and closes the interpreter.
 
-The worker's loop, =run=, handles one message at a time. It calls =Handle=
-and replies with the effects other than the Casts, paired with the message's
-ids. It then routes each =Cast= to the process at its topic as a server
-event from the sender, addressed with the receiving process's topic and join
-ref, without waiting. A full mailbox drops the =Cast= with a log line; a
-topic without a process drops it. Because the reply goes first, a view's
-reply reaches the outbox before devtools receives the view's
-warnings.
+The worker's loop, =loop=, handles one message at a time through =Handle=.
+It replies with the effects other than =Cast=, using the message's ids,
+then routes each =Cast= as a server event from the sending process. Each
+event uses the receiving process's topic and join ref. Delivery does not
+wait for mailbox space: a full mailbox drops the =Cast= and logs the drop;
+a topic with no process also drops it. Sending the reply first puts the
+view's reply in the outbox before devtools receives its warnings.
 
-The loop ends when =deleteTopic= closes the worker's stop channel or when
-the outbox refuses a reply after =Close=. It also ends when =Handle= reports
-the process's end. Before returning, =run= uses =crashOf= to keep the report
-of the =Crash= among the effects. At every end, the loop closes the
-interpreter and calls =down=.
+The loop ends when =deleteTopic= closes the worker's stop channel, when
+the outbox refuses a reply after =Close=, or when =Handle= reports that the
+process has ended. In the last case, =crashOf= finds any =Crash= among the
+effects, and =loop= returns its report.
+
+=run= calls =loop= through =safe.Run= and defers closing the interpreter.
+This recover covers panics in the worker's code around =Handle=. On a
+panic, =crashed= logs the error and replies on the worker's topic with an
+internal crash, which the client receives as =phx_error=. It returns the
+crash report to =run=, which calls =down= to notify the monitors. =Spawn=
+starts the worker through =startTopic=, using =safe.Go=. Its result channel
+becomes the worker's done channel.
 
 =down= sends a server event from the ended process to each monitor whose
 process is running. The event has a =Down= payload. The payload holds the crash report after a
@@ -178,7 +349,7 @@ for the monitor's end, or for the connection's close.
 #+name: native-spawn
 #+caption: native/native.go
 #+begin_src go :tangle no
-// startTopic creates a worker for the join's topic and starts its goroutine.
+// startTopic starts the join's worker through safe.Go.
 func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
@@ -186,38 +357,59 @@ func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message,
 		joinRef:  join.JoinRef,
 		mbox:     make(chan message.Message, mailboxSize),
 		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
 		monitors: monitors,
 	}
 	c.workers.Add(1)
-	go c.run(w)
+	w.done = safe.Go(func() error { return c.run(w) })
 	return w
 }
 
-// run processes queued messages and notifies monitors when the worker exits.
-func (c *Conn) run(w *topicWorker) {
+// run recovers loop panics as internal crashes and closes the interpreter.
+// It notifies the monitors when the worker ends.
+func (c *Conn) run(w *topicWorker) error {
 	defer c.workers.Done()
-	defer close(w.done)
-	defer w.interp.Close()
 	var crash *interpreter.CrashReport
-	defer func() { c.down(w, crash) }()
+	err := safe.Run(func() error {
+		defer w.interp.Close()
+		crash = c.loop(w)
+		return nil
+	})
+	if err != nil {
+		crash = c.crashed(w, err)
+	}
+	c.down(w, crash)
+	return err
+}
+
+// loop handles messages until the worker stops, a reply is refused or the
+// process ends. It returns the crash report, or nil if there is no crash.
+func (c *Conn) loop(w *topicWorker) *interpreter.CrashReport {
 	for {
 		select {
 		case <-w.stop:
-			return
+			return nil
 		case m := <-w.mbox:
 			effects, ended := w.interp.Handle(m.Msg)
 			effects, casts := splitCasts(effects)
 			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
-				return
+				return nil
 			}
 			c.route(w.topic, casts)
 			if ended {
-				crash = crashOf(effects)
-				return
+				return crashOf(effects)
 			}
 		}
 	}
+}
+
+// crashed logs the worker's panic and replies on its topic with an internal
+// crash. It returns the report for down to deliver to the monitors.
+func (c *Conn) crashed(w *topicWorker, err error) *interpreter.CrashReport {
+	log.Printf("native: %s crashed: %v", w.topic, err)
+	crash := interpreter.NewInternalCrash(err)
+	// After Close the outbox refuses this reply, and nobody reads it.
+	c.reply(message.NewReply(w.topic, w.joinRef, "", []interpreter.Effect{crash}))
+	return &crash.Report
 }
 
 // splitCasts partitions effects into Casts and all remaining effects.
@@ -767,6 +959,25 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if got := len(in.got()); got != 1 {
 		t.Fatalf("a dead process replied: %d replies", got)
+	}
+}
+#+end_src
+
+#+name: TestAPanicInTheLoopCrashesTheProcess
+#+caption: native/native_test.go
+#+begin_src go :tangle no
+// TestAPanicInTheLoopCrashesTheProcess checks the topic and join ref of an
+// internal crash. A nil interpreter makes Handle panic outside its recover.
+// The connection stays open because closing it would close the nil
+// interpreter.
+func TestAPanicInTheLoopCrashesTheProcess(t *testing.T) {
+	c, in := newConn(t)
+	c.Spawn(nil, joinOf("t", "7", "7", interpreter.Join{View: "p"}))
+	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
+	r := in.got()[0]
+	crash, ok := r.Effects[0].(interpreter.Crash)
+	if !ok || crash.Report.Phase != interpreter.PhaseInternal || r.Topic != "t" || r.JoinRef != "7" {
+		t.Fatalf("replied %+v, want an internal crash on t with join ref 7", r)
 	}
 }
 #+end_src

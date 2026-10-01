@@ -129,7 +129,8 @@ const (
 	PhaseJoin        = "join"
 	PhaseClientEvent = "client event"
 	PhaseServerEvent = "server event"
-	PhaseMessage     = "message" // panic outside a guarded handler
+	PhaseMessage     = "message"  // panic outside a guarded handler
+	PhaseInternal    = "internal" // library panic outside the view's code
 )
 
 // crash logs the error and any panic stack, cancels the process context,

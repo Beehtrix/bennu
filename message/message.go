@@ -22,7 +22,7 @@ func NewMessage(topic, joinRef, ref string, m interpreter.Msg) Message {
 
 // Reply pairs the process's effects with this message's ids.
 func (m Message) Reply(effects []interpreter.Effect) Reply {
-	return newReply(m.Topic, m.JoinRef, m.Ref, effects)
+	return NewReply(m.Topic, m.JoinRef, m.Ref, effects)
 }
 
 // Reply is a process's effects under the ids of the message they answer.
@@ -33,6 +33,7 @@ type Reply struct {
 	Effects []interpreter.Effect
 }
 
-func newReply(topic, joinRef, ref string, effects []interpreter.Effect) Reply {
+// NewReply addresses effects with a frame's ids without requiring a Message.
+func NewReply(topic, joinRef, ref string, effects []interpreter.Effect) Reply {
 	return Reply{Topic: topic, JoinRef: joinRef, Ref: ref, Effects: effects}
 }
