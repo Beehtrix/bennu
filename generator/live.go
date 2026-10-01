@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -88,7 +89,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := usedImports(tf, body)
+	paths, err := usedImports(filepath.Dir(g.templPath), tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -103,29 +104,33 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 }
 
 // usedImports is the template file's imports that are in use by the
-// generated code.
-func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
+// generated code, with names as the module at dir loads them.
+func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
+	var imports []gosrc.Import
 	for _, n := range tf.Nodes {
 		g, ok := n.(*parser.TemplateFileGoExpression)
 		if !ok {
 			continue
 		}
-		src := "package p\n" + g.Expression.Value
-		imports, err := gosrc.ParseImports(src)
+		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
 		if err != nil {
 			return nil, err
 		}
-
-		for _, imp := range imports {
-			if imp.Path == treePkgPath {
-				continue
-			}
-			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name()) + `\.`)
-			if named.MatchString(body) {
-				paths = append(paths, imp.Path)
-			}
+		imports = append(imports, found...)
+	}
+	names, err := gosrc.LoadNames(dir, imports)
+	if err != nil {
+		return nil, err
+	}
+	for _, imp := range imports {
+		if imp.Path == treePkgPath {
+			continue
+		}
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(imp)) + `\.`)
+		if named.MatchString(body) {
+			paths = append(paths, imp.Path)
 		}
 	}
 	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {

@@ -50,6 +50,14 @@
   want: |-
     "github.com/bilus/live-templ/live"
 - name: |-
+    an import at a major version
+  template: |-
+    import "example.com/money/v2"
+
+    templ p(lv live.Ctx, n int) { <b>{ money.Format(n) }</b> }
+  want: |-
+    "example.com/money/v2"
+- name: |-
     the reference to livegen's guard
   template: |-
     templ p(lv live.Ctx) { <h1>hi</h1> }

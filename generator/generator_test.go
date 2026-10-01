@@ -270,6 +270,15 @@ func TestPromotedHandlerCompiles(t *testing.T) {
 	}
 }
 
+// TestDeclaredNameCompiles compiles the names fixture. Its template calls
+// =helpers.Shout= from =fixture/lib=, whose package declares a name other than
+// the last element of its path, so the generated file needs that import.
+func TestDeclaredNameCompiles(t *testing.T) {
+	if out := compileFixture(t, "names"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
+}
+
 // TestAStockRegenerationFailsToCompile generates the forms fixture, writes its
 // =_templ.go= again the way the templ command does, and checks that the build
 // fails on livegen's guard. Without it the guard could vanish from one file, or

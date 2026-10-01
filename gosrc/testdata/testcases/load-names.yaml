@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a declared name
+  import: |-
+    "fixture/lib"
+  name: |-
+    helpers
+- description: |-
+    an alias
+  import: |-
+    h "fixture/lib"
+  name: |-
+    h
+- description: |-
+    a standard package
+  import: |-
+    "math/rand/v2"
+  name: |-
+    rand
+- description: |-
+    a package that fails to load
+  import: |-
+    "example.com/missing/v2"
+  name: |-
+    missing

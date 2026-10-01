@@ -3,6 +3,9 @@
 package gosrc_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -356,8 +359,59 @@ func TestParseStringLiteral(t *testing.T) {
 	}
 }
 
-// TestParseImports reads a block with a plain path and two aliased ones, checks
-// the name each import goes by, and rejects a source without a package clause.
+// TestAssumedName checks the name each import goes by when its package is not loaded.
+func TestAssumedName(t *testing.T) {
+	type testCase struct{ Description, Import, Name string }
+	var names gosrc.Names
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/assumed-name.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			imports, err := gosrc.ParseImports("package p\n\nimport " + c.Import + "\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := names.Name(imports[0]); got != c.Name {
+				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
+			}
+		})
+	}
+}
+
+// TestLoadNames checks the name each import goes by after LoadNames loads it.
+func TestLoadNames(t *testing.T) {
+	type testCase struct{ Description, Import, Name string }
+	cases := testcases.Read[testCase](t, "testdata/testcases/load-names.yaml")
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "lib/lib.go": "package helpers\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var src strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&src, "import %s\n", c.Import)
+	}
+	imports, err := gosrc.ParseImports("package p\n\n" + src.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := gosrc.LoadNames(dir, imports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		t.Run(c.Description, func(t *testing.T) {
+			if got := names.Name(imports[i]); got != c.Name {
+				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
+			}
+		})
+	}
+}
+
+// TestParseImports reads a block with a plain path and two aliased ones, and
+// rejects a source without a package clause.
 func TestParseImports(t *testing.T) {
 	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
 	imports, err := gosrc.ParseImports(src)
@@ -372,12 +426,6 @@ func TestParseImports(t *testing.T) {
 		if imports[i] != want[i] {
 			t.Fatalf("ParseImports = %v, want %v", imports, want)
 		}
-	}
-	if got := imports[0].Name(); got != "fmt" {
-		t.Fatalf("Name of fmt = %q", got)
-	}
-	if got := imports[1].Name(); got != "templgen" {
-		t.Fatalf("Name of the aliased import = %q, want the alias", got)
 	}
 	if _, err := gosrc.ParseImports("import \"fmt\""); err == nil {
 		t.Fatal("a source without a package clause was accepted")

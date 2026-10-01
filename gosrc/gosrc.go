@@ -10,13 +10,17 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	goast "go/ast"
 	goparser "go/parser"
+
+	"golang.org/x/tools/go/packages"
 )
 
 // TypeRef is a type expression.
@@ -219,16 +223,28 @@ func Parse(dir string) (Package, error) {
 	if err != nil {
 		return Package{}, fmt.Errorf("gosrc: %w", err)
 	}
-	found := newPackage(dir)
+	imports := map[*goast.File][]Import{}
+	var all []Import
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
-			imports, err := importsOf(file)
+			fileImports, err := importsOf(file)
 			if err != nil {
 				return Package{}, fmt.Errorf("gosrc: %w", err)
 			}
+			imports[file] = fileImports
+			all = append(all, fileImports...)
+		}
+	}
+	names, err := LoadNames(dir, all)
+	if err != nil {
+		return Package{}, err
+	}
+	found := newPackage(dir)
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
 			for _, decl := range file.Decls {
 				if gen, ok := decl.(*goast.GenDecl); ok {
-					found.addTypes(gen, imports)
+					found.addTypes(gen, imports[file], names)
 					continue
 				}
 				fn, ok := decl.(*goast.FuncDecl)
@@ -252,7 +268,7 @@ func Parse(dir string) (Package, error) {
 }
 
 // addTypes records the declaration's types, with a struct's fields and an interface's methods.
-func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
+func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
@@ -274,7 +290,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
-				path := importPath(typ.Pkg, imports)
+				path := importPath(typ.Pkg, imports, names)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
@@ -291,13 +307,13 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import) {
 	}
 }
 
-// importPath finds the path of the import with the given name.
-func importPath(name string, imports []Import) string {
+// importPath finds the path of the import that goes by the given name.
+func importPath(name string, imports []Import, names Names) string {
 	if name == "" {
 		return ""
 	}
 	for _, imp := range imports {
-		if imp.Name() == name {
+		if names.Name(imp) == name {
 			return imp.Path
 		}
 	}
@@ -655,13 +671,73 @@ type Import struct {
 
 func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
 
-// Name is the identifier the importing file uses for the package: the
-// alias when there is one, else the last element of the path.
-func (i Import) Name() string {
-	if i.Alias != "" {
-		return i.Alias
+// Names holds the names that imported packages declare, by import path.
+type Names struct {
+	declared map[string]string
+}
+
+func newNames(declared map[string]string) Names { return Names{declared: declared} }
+
+// LoadNames loads the packages of the imports without an alias, as the module
+// at dir sees them, in one call, and returns the names they declare. A package
+// that fails to load, such as one the module does not require yet, gets no
+// name, and the import keeps the name =Name= assumes for its path.
+func LoadNames(dir string, imports []Import) (Names, error) {
+	var paths []string
+	for _, imp := range imports {
+		if imp.Alias == "" {
+			paths = append(paths, imp.Path)
+		}
 	}
-	return i.Path[strings.LastIndex(i.Path, "/")+1:]
+	declared := map[string]string{}
+	if len(paths) == 0 {
+		return newNames(declared), nil
+	}
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
+	if err != nil {
+		return Names{}, fmt.Errorf("gosrc: load package names: %w", err)
+	}
+	for _, pkg := range pkgs {
+		if pkg.Name != "" {
+			declared[pkg.PkgPath] = pkg.Name
+		}
+	}
+	return newNames(declared), nil
+}
+
+// Name returns the identifier a file uses for imp: its alias, else the name its
+// package declares, else, for a package that did not load, the name goimports
+// assumes for the path.
+func (n Names) Name(imp Import) string {
+	if imp.Alias != "" {
+		return imp.Alias
+	}
+	if name, ok := n.declared[imp.Path]; ok {
+		return name
+	}
+	return assumedName(imp.Path)
+}
+
+// assumedName returns the name goimports assumes for an import path, without
+// reading the package. It takes the last path element, skipping a final major
+// version (=v= followed by digits), so =github.com/a-h/templ/parser/v2= gives
+// =parser=. It then removes a =go-= prefix and stops at the first character
+// other than a letter, digit or =_=: =github.com/dustin/go-humanize= gives
+// =humanize=, and =gopkg.in/yaml.v3= gives =yaml=.
+func assumedName(importPath string) string {
+	name := path.Base(importPath)
+	if v, ok := strings.CutPrefix(name, "v"); ok {
+		if _, err := strconv.Atoi(v); err == nil && path.Dir(importPath) != "." {
+			name = path.Base(path.Dir(importPath)) // Use the element before the version.
+		}
+	}
+	name = strings.TrimPrefix(name, "go-")
+	if end := strings.IndexFunc(name, func(r rune) bool {
+		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}); end >= 0 {
+		name = name[:end]
+	}
+	return name
 }
 
 // ParseImports parses the import declarations of a Go source, which needs

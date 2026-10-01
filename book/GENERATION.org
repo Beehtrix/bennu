@@ -374,6 +374,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -533,7 +534,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := usedImports(tf, body)
+	paths, err := usedImports(filepath.Dir(g.templPath), tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +576,8 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 #+end_src
 
 The =_live.go= file needs an import for each package in use by the generated
-code, and =usedImports= returns their paths. A template file can name =templ=,
+code, and =usedImports= returns their paths. It reads the name each import
+goes by from its package, through =gosrc.LoadNames=. A template file can name =templ=,
 as in =templ.KV=, without an import, since templ's generated file always has
 one. So =usedImports= adds templ's path whenever the body names it, and the
 =component= package's path the same way, for a =DispatchTarget= that replays
@@ -584,29 +586,33 @@ a loop.
 #+name: livegen-kept-imports
 #+begin_src go :tangle generator/live.go
 // usedImports is the template file's imports that are in use by the
-// generated code.
-func usedImports(tf *parser.TemplateFile, body string) ([]string, error) {
+// generated code, with names as the module at dir loads them.
+func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
+	var imports []gosrc.Import
 	for _, n := range tf.Nodes {
 		g, ok := n.(*parser.TemplateFileGoExpression)
 		if !ok {
 			continue
 		}
-		src := "package p\n" + g.Expression.Value
-		imports, err := gosrc.ParseImports(src)
+		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
 		if err != nil {
 			return nil, err
 		}
-
-		for _, imp := range imports {
-			if imp.Path == treePkgPath {
-				continue
-			}
-			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name()) + `\.`)
-			if named.MatchString(body) {
-				paths = append(paths, imp.Path)
-			}
+		imports = append(imports, found...)
+	}
+	names, err := gosrc.LoadNames(dir, imports)
+	if err != nil {
+		return nil, err
+	}
+	for _, imp := range imports {
+		if imp.Path == treePkgPath {
+			continue
+		}
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(imp)) + `\.`)
+		if named.MatchString(body) {
+			paths = append(paths, imp.Path)
 		}
 	}
 	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {
@@ -2595,6 +2601,7 @@ generated file of each test case below.
 | slot splits the statics                                | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~[][]string{\n\t{"<h1>", "</h1>"},~                                                                                                                                                             |
 | parameters reach the signature                         | ~templ p(lv live.Ctx, n int) { <h1>{ n }</h1> }~                                                                                                             | ~func pTree(lv live.Ctx, n int)~                                                                                                                                                        |
 | the imports the signature names                        | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"github.com/bilus/live-templ/live"~                                                                                                                                                    |
+| an import at a major version                           | ~import "example.com/money/v2"\n\ntempl p(lv live.Ctx, n int) { <b>{ money.Format(n) }</b> }~                                                                | ~"example.com/money/v2"~                                                                                                                                                                |
 | the reference to livegen's guard                      | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                       | ~var _ = livegen_p~
 | live.On opens a slot for the event name                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~var pTreeStatics = [][]string{\n\t{"<b phx-click=\"", "\">hi</b>"},~                                                                                                                                    |
 | the event name slot calls On with the template's lv    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
@@ -9460,6 +9467,39 @@ func (b *base) Reset() {}
 type T struct{ base }
 #+end_src
 
+#+caption: generator/testdata/names/p.templ
+#+begin_src go :tangle generator/testdata/names/p.templ
+package fixture
+
+import (
+	"fixture/lib"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ p(lv live.Ctx, s *S) {
+	<b>{ helpers.Shout(s.Name) }</b>
+}
+#+end_src
+
+#+caption: generator/testdata/names/state.go
+#+begin_src go :tangle generator/testdata/names/state.go
+package fixture
+
+type S struct{ Name string }
+#+end_src
+
+#+caption: generator/testdata/names/lib/lib.go
+#+begin_src go :tangle generator/testdata/names/lib/lib.go
+// Package helpers lives in the directory lib.
+package helpers
+
+import "strings"
+
+// Shout returns s in capitals.
+func Shout(s string) string { return strings.ToUpper(s) }
+#+end_src
+
 #+caption: generator/testdata/missing/p.templ
 #+begin_src go :tangle generator/testdata/missing/p.templ
 package fixture
@@ -9695,6 +9735,19 @@ name =live.On= renders.
 #+begin_src go :tangle generator/generator_test.go :comments org
 func TestPromotedHandlerCompiles(t *testing.T) {
 	if out := compileFixture(t, "promoted"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
+}
+#+end_src
+
+TestDeclaredNameCompiles compiles the names fixture. Its template calls
+=helpers.Shout= from =fixture/lib=, whose package declares a name other than
+the last element of its path, so the generated file needs that import.
+
+#+name: TestDeclaredNameCompiles
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestDeclaredNameCompiles(t *testing.T) {
+	if out := compileFixture(t, "names"); out != "" {
 		t.Fatalf("the compiler said %q", out)
 	}
 }

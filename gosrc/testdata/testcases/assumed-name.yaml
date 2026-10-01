@@ -1,0 +1,38 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a standard package
+  import: |-
+    "strconv"
+  name: |-
+    strconv
+- description: |-
+    a nested path
+  import: |-
+    "github.com/a-h/templ"
+  name: |-
+    templ
+- description: |-
+    an alias
+  import: |-
+    tr "github.com/a-h/templ/runtime"
+  name: |-
+    tr
+- description: |-
+    a major version
+  import: |-
+    "github.com/a-h/templ/parser/v2"
+  name: |-
+    parser
+- description: |-
+    a gopkg.in version
+  import: |-
+    "gopkg.in/yaml.v3"
+  name: |-
+    yaml
+- description: |-
+    a go- prefix
+  import: |-
+    "github.com/dustin/go-humanize"
+  name: |-
+    humanize
