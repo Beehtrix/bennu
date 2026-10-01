@@ -44,7 +44,7 @@ func TestParamString(t *testing.T) {
 // TestFieldType resolves each path of fields through the scan of the fixture package.
 func TestFieldType(t *testing.T) {
 	type testCase struct{ Description, Root, Path, Expected string }
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestFieldType(t *testing.T) {
 // test file, the generic receiver, the plain function and a reference into
 // another package find nothing.
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 
 // TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 func TestParseRecordsStructFields(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestParseRecordsStructFields(t *testing.T) {
 
 // TestParseRecordsATypeWithoutMethods finds a type declared without methods or fields.
 func TestParseRecordsATypeWithoutMethods(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,27 +359,53 @@ func TestParseStringLiteral(t *testing.T) {
 	}
 }
 
-// TestAssumedName checks the name each import goes by when its package is not loaded.
+// TestAssumedName checks aliases and names inferred from unloaded import paths.
 func TestAssumedName(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
-	var names gosrc.Names
+	names := gosrc.NewNames()
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/assumed-name.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			imports, err := gosrc.ParseImports("package p\n\nimport " + c.Import + "\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := names.Name(imports[0]); got != c.Name {
+			if got := names.Name("", imports[0]); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
 	}
 }
 
-// TestLoadNames checks the name each import goes by after LoadNames loads it.
+// TestLoadNames checks declared names, aliases and fallback names after loading.
 func TestLoadNames(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/load-names.yaml")
+	var src strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&src, "import %s\n", c.Import)
+	}
+	imports, err := gosrc.ParseImports("package p\n\n" + src.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := libModule(t)
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		t.Run(c.Description, func(t *testing.T) {
+			if got := names.Name(dir, imports[i]); got != c.Name {
+				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
+			}
+		})
+	}
+}
+
+// libModule returns the directory of a new fixture module.
+// Its fixture/lib package declares the name helpers.
+func libModule(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
 		t.Fatal(err)
@@ -389,29 +415,53 @@ func TestLoadNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var src strings.Builder
-	for _, c := range cases {
-		fmt.Fprintf(&src, "import %s\n", c.Import)
-	}
-	imports, err := gosrc.ParseImports("package p\n\n" + src.String())
+	return dir
+}
+
+// TestNamesLoadEachPathOnce checks that a second Load reuses the recorded
+// name for fixture/lib in the same directory. It empties PATH before that
+// call, so go list cannot run, and checks that the name remains helpers.
+func TestNamesLoadEachPathOnce(t *testing.T) {
+	dir := libModule(t)
+	imports, err := gosrc.ParseImports("package p\n\nimport \"fixture/lib\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := gosrc.LoadNames(dir, imports)
-	if err != nil {
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
 		t.Fatal(err)
 	}
-	for i, c := range cases {
-		t.Run(c.Description, func(t *testing.T) {
-			if got := names.Name(imports[i]); got != c.Name {
-				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
-			}
-		})
+	t.Setenv("PATH", "")
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatalf("the second Load ran go list: %v", err)
+	}
+	if got := names.Name(dir, imports[0]); got != "helpers" {
+		t.Fatalf("Name of fixture/lib = %q, want helpers", got)
 	}
 }
 
-// TestParseImports reads a block with a plain path and two aliased ones, and
-// rejects a source without a package clause.
+// TestNamesLoadOutsideAModule checks that Load needs no go list outside a
+// module. With PATH empty, it loads imports for a standard package and a
+// missing package, then checks their assumed names.
+func TestNamesLoadOutsideAModule(t *testing.T) {
+	dir := t.TempDir()
+	imports, err := gosrc.ParseImports("package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatalf("Load outside a module ran go list: %v", err)
+	}
+	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
+		t.Fatalf("the names are %q, want rand missing", got)
+	}
+}
+
+// TestParseImports checks the paths and aliases from an import block with
+// one plain import and two aliased imports. It also checks that a missing
+// package clause causes an error.
 func TestParseImports(t *testing.T) {
 	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
 	imports, err := gosrc.ParseImports(src)

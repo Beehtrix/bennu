@@ -270,9 +270,10 @@ func TestPromotedHandlerCompiles(t *testing.T) {
 	}
 }
 
-// TestDeclaredNameCompiles compiles the names fixture. Its template calls
-// =helpers.Shout= from =fixture/lib=, whose package declares a name other than
-// the last element of its path, so the generated file needs that import.
+// TestDeclaredNameCompiles checks that the names fixture compiles with its
+// call to helpers.Shout. The function belongs to fixture/lib, which declares
+// package helpers, so the generated file must retain that import under its
+// declared name.
 func TestDeclaredNameCompiles(t *testing.T) {
 	if out := compileFixture(t, "names"); out != "" {
 		t.Fatalf("the compiler said %q", out)

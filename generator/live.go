@@ -26,16 +26,17 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
+	names     *gosrc.Names    // import names shared across the run
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 	err       error        // the first error of an emitter
 	statics   staticsTable // statics slices for the current tree function
 }
 
-// newLiveGenerator returns the generator for a template and its _live.go,
-// over the package scan.
-func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
+// newLiveGenerator creates a generator for a template's _live.go file.
+// It uses the parsed package and the run's shared import names.
+func newLiveGenerator(templPath, livePath string, pkg gosrc.Package, names *gosrc.Names) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, names: names}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -89,7 +90,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := usedImports(filepath.Dir(g.templPath), tf, body)
+	paths, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +104,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 	return gosrc.PlaceDirectives(src, g.livePath), nil
 }
 
-// usedImports is the template file's imports that are in use by the
-// generated code, with names as the module at dir loads them.
-func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, error) {
+// usedImports returns import paths needed by body, using names loaded for dir.
+// It checks the template's imports and includes the required runtime packages.
+func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
 	var imports []gosrc.Import
@@ -120,15 +121,14 @@ func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, er
 		}
 		imports = append(imports, found...)
 	}
-	names, err := gosrc.LoadNames(dir, imports)
-	if err != nil {
+	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
 	for _, imp := range imports {
 		if imp.Path == treePkgPath {
 			continue
 		}
-		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(imp)) + `\.`)
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(dir, imp)) + `\.`)
 		if named.MatchString(body) {
 			paths = append(paths, imp.Path)
 		}

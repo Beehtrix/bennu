@@ -167,13 +167,13 @@ example.
 #+name: livegen-generate
 #+begin_src go :tangle generator/generator.go
 // generateFile writes the Go files beside one template, and names it in an error.
-func generateFile(templatePath string) (err error) {
+func generateFile(templatePath string, names *gosrc.Names) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", templatePath, err)
 		}
 	}()
-	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
+	pkg, err := gosrc.Parse(filepath.Dir(templatePath), names)
 	if err != nil {
 		return err
 	}
@@ -190,7 +190,7 @@ func generateFile(templatePath string) (err error) {
 	}
 
 	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg, names).run(tf)
 	if err != nil {
 		return err
 	}
@@ -233,9 +233,12 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-=Generate= is the package's entry, for the CLI and the tests. It calls
-=generateFile= for a file, and for a directory on every =.templ= file in the
-tree, except in the directories listed in [[#cli][The CLI]].
+=Generate= is the entry point for the CLI and the tests. Given a file, it
+calls =generateFile= once. Given a directory, it processes every =.templ=
+file below it, except in the directories listed in [[#cli][The CLI]]. It creates
+one =gosrc.Names= for the run and passes it to every file's generator.
+=Parse= and =usedImports= share that instance, so templates in the same
+directory ask =go list= about each import only once.
 
 #+name: generate-path
 #+begin_src go :tangle generator/generator.go
@@ -245,8 +248,9 @@ func Generate(path string) error {
 	if err != nil {
 		return err
 	}
+	names := gosrc.NewNames()
 	if !info.IsDir() {
-		return generateFile(path)
+		return generateFile(path, names)
 	}
 	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -258,7 +262,7 @@ func Generate(path string) error {
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
 			return nil
 		}
-		return generateFile(p)
+		return generateFile(p, names)
 	})
 }
 
@@ -396,16 +400,17 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
+	names     *gosrc.Names    // import names shared across the run
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
 	err       error        // the first error of an emitter
 	statics   staticsTable // statics slices for the current tree function
 }
 
-// newLiveGenerator returns the generator for a template and its _live.go,
-// over the package scan.
-func newLiveGenerator(templPath, livePath string, pkg gosrc.Package) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg}
+// newLiveGenerator creates a generator for a template's _live.go file.
+// It uses the parsed package and the run's shared import names.
+func newLiveGenerator(templPath, livePath string, pkg gosrc.Package, names *gosrc.Names) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, names: names}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -534,7 +539,7 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := usedImports(filepath.Dir(g.templPath), tf, body)
+	paths, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
 	if err != nil {
 		return nil, err
 	}
@@ -575,19 +580,25 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []string) {
 }
 #+end_src
 
-The =_live.go= file needs an import for each package in use by the generated
-code, and =usedImports= returns their paths. It reads the name each import
-goes by from its package, through =gosrc.LoadNames=. A template file can name =templ=,
-as in =templ.KV=, without an import, since templ's generated file always has
-one. So =usedImports= adds templ's path whenever the body names it, and the
-=component= package's path the same way, for a =DispatchTarget= that replays
-a loop.
+=usedImports= parses the template file's import blocks and loads their
+package names through the run's shared =gosrc.Names=. It keeps an import
+when the generated body contains its name followed by a dot. The returned
+paths always include =tree= because every tree function uses it. A template
+file can name =templ=, as in =templ.KV=, without importing it, since the Go
+file templ generates always imports templ. So =usedImports= adds templ's
+path whenever the generated body names =templ.=. It adds the =component=
+package's path the same way when the body names =component.=: a
+=DispatchTarget= that replays a loop uses it. When the body calls
+=form.Decode(=, it adds the form package's path. The dispatch entry livegen
+writes for a handler that fills a form field of the state uses =form.Decode=
+to decode the event into that field, and the template file need not import
+the package. These additions include only paths not already present.
 
 #+name: livegen-kept-imports
 #+begin_src go :tangle generator/live.go
-// usedImports is the template file's imports that are in use by the
-// generated code, with names as the module at dir loads them.
-func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, error) {
+// usedImports returns import paths needed by body, using names loaded for dir.
+// It checks the template's imports and includes the required runtime packages.
+func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]string, error) {
 	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
 	paths := []string{treePkgPath}
 	var imports []gosrc.Import
@@ -602,15 +613,14 @@ func usedImports(dir string, tf *parser.TemplateFile, body string) ([]string, er
 		}
 		imports = append(imports, found...)
 	}
-	names, err := gosrc.LoadNames(dir, imports)
-	if err != nil {
+	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
 	for _, imp := range imports {
 		if imp.Path == treePkgPath {
 			continue
 		}
-		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(imp)) + `\.`)
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(dir, imp)) + `\.`)
 		if named.MatchString(body) {
 			paths = append(paths, imp.Path)
 		}
@@ -9491,12 +9501,12 @@ type S struct{ Name string }
 
 #+caption: generator/testdata/names/lib/lib.go
 #+begin_src go :tangle generator/testdata/names/lib/lib.go
-// Package helpers lives in the directory lib.
+// Package helpers declares a different name from its directory, lib.
 package helpers
 
 import "strings"
 
-// Shout returns s in capitals.
+// Shout returns the uppercase form of s.
 func Shout(s string) string { return strings.ToUpper(s) }
 #+end_src
 
@@ -9740,9 +9750,10 @@ func TestPromotedHandlerCompiles(t *testing.T) {
 }
 #+end_src
 
-TestDeclaredNameCompiles compiles the names fixture. Its template calls
-=helpers.Shout= from =fixture/lib=, whose package declares a name other than
-the last element of its path, so the generated file needs that import.
+TestDeclaredNameCompiles checks that the names fixture compiles with its
+call to helpers.Shout. The function belongs to fixture/lib, which declares
+package helpers, so the generated file must retain that import under its
+declared name.
 
 #+name: TestDeclaredNameCompiles
 #+begin_src go :tangle generator/generator_test.go :comments org

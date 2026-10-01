@@ -21,13 +21,13 @@ import (
 )
 
 // generateFile writes the Go files beside one template, and names it in an error.
-func generateFile(templatePath string) (err error) {
+func generateFile(templatePath string, names *gosrc.Names) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", templatePath, err)
 		}
 	}()
-	pkg, err := gosrc.Parse(filepath.Dir(templatePath))
+	pkg, err := gosrc.Parse(filepath.Dir(templatePath), names)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func generateFile(templatePath string) (err error) {
 	}
 
 	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg).run(tf)
+	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg, names).run(tf)
 	if err != nil {
 		return err
 	}
@@ -77,8 +77,9 @@ func Generate(path string) error {
 	if err != nil {
 		return err
 	}
+	names := gosrc.NewNames()
 	if !info.IsDir() {
-		return generateFile(path)
+		return generateFile(path, names)
 	}
 	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -90,7 +91,7 @@ func Generate(path string) error {
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
 			return nil
 		}
-		return generateFile(p)
+		return generateFile(p, names)
 	})
 }
 

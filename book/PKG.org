@@ -26,10 +26,12 @@ import (
 	"go/types"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	goast "go/ast"
@@ -352,7 +354,7 @@ package below, or fails to.
 // TestFieldType resolves each path of fields through the scan of the fixture package.
 func TestFieldType(t *testing.T) {
 	type testCase struct{ Description, Root, Path, Expected string }
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +573,7 @@ keeps the selected type.
 #+begin_src go :tangle gosrc/declaring_test.go :exports none
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases")
+	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +637,7 @@ method, and a method without a declaration.
 #+begin_src go :tangle gosrc/declaring_test.go :exports none
 // TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases")
+	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,21 +656,22 @@ func TestDeclaringTypeRejects(t *testing.T) {
 }
 #+end_src
 
-=Parse= reads every non-test file in the directory and records each method
-under the bare name of its receiver's type, =T= for both =T= and =*T=. It also
-records every type declaration, with a struct's fields. It loads the names of
-all the files' imports first, in one call to =LoadNames=.
+=Parse= first collects the imports from every non-test Go file in the
+directory and loads their names into the run's shared =Names=. When it
+records a struct field, =importPath= matches the package name in the field's
+type to an import in that file. Methods are recorded under the receiver's
+bare type name: both =T= and =*T= contribute methods to =T=.
 
-=Parse= skips a generic type and its methods. It does not apply build
-constraints, so it also parses the methods in a file excluded from the build.
+=Parse= skips generic types and their methods. It ignores build constraints,
+so declarations from files excluded from the build can appear in the result.
 
-Parse extracts information about a Go package from the source files in a
-directory. It skips test files. It ignores build tags, so it may include
-methods from files that are not built. It returns a [Package].
+Parse returns the types and methods declared in dir's non-test Go files.
+It loads their import names into names before recording declarations.
+It skips generic types and their methods, but does not apply build constraints.
 
 #+name: gosrc-parse
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func Parse(dir string) (Package, error) {
+func Parse(dir string, names *Names) (Package, error) {
 	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
@@ -687,8 +690,7 @@ func Parse(dir string) (Package, error) {
 			all = append(all, fileImports...)
 		}
 	}
-	names, err := LoadNames(dir, all)
-	if err != nil {
+	if err := names.Load(dir, all); err != nil {
 		return Package{}, err
 	}
 	found := newPackage(dir)
@@ -728,7 +730,7 @@ addTypes records the declaration's types, with a struct's fields and an interfac
 
 #+name: gosrc-add-types
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
+func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
@@ -750,7 +752,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
-				path := importPath(typ.Pkg, imports, names)
+				path := importPath(typ.Pkg, imports, names, p.Path)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
@@ -768,16 +770,16 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
 }
 #+end_src
 
-importPath finds the path of the import that goes by the given name.
+importPath returns the path of the import whose name matches name in dir.
 
 #+name: gosrc-import-path
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func importPath(name string, imports []Import, names Names) string {
+func importPath(name string, imports []Import, names *Names, dir string) string {
 	if name == "" {
 		return ""
 	}
 	for _, imp := range imports {
-		if names.Name(imp) == name {
+		if names.Name(dir, imp) == name {
 			return imp.Path
 		}
 	}
@@ -825,7 +827,7 @@ another package find nothing.
 #+name: TestParseRecordsMethodsByReceiverType
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -894,7 +896,7 @@ TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 #+name: TestParseRecordsStructFields
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
 func TestParseRecordsStructFields(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -934,7 +936,7 @@ TestParseRecordsATypeWithoutMethods finds a type declared without methods or fie
 #+name: TestParseRecordsATypeWithoutMethods
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org
 func TestParseRecordsATypeWithoutMethods(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg")
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1925,81 +1927,126 @@ type Import struct {
 func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
 #+end_src
 
-A file refers to an import without an alias by the name that the imported
-package declares in its package clause, which the path does not always show:
-the package at =k8s.io/api/core/v1= is =v1=, and the one at
-=github.com/a-h/templ/parser/v2= is =parser=. Two callers need that name.
-=usedImports= keeps an import in the generated =_live.go= when the generated
-code names it followed by a dot, and =importPath= finds the package of a
-field's type by it. =LoadNames= reads the declared names with
-=golang.org/x/tools/go/packages=, which runs =go list= in the given directory,
-so the module there decides which package each path means.
+An import without an alias takes its name from the imported package's
+package clause. The path alone cannot tell us that =k8s.io/api/core/v1= is
+named =v1= while =github.com/a-h/templ/parser/v2= is named =parser=.
+=gosrc.Names= reads these declarations through =golang.org/x/tools/go/packages=.
+That package runs =go list= in the supplied directory, where the module
+determines which package each import path means. Both =usedImports= and
+=importPath= need these names: one identifies imports used by generated code,
+and the other finds the import path for a field's type.
 
-Names holds the names that imported packages declare, by import path.
+Names stores declared package names by directory and import path, with an
+empty name for a package that failed to load. NewNames returns an empty
+Names, and the zero value is also ready to use. A mutex protects concurrent
+access.
 
 #+name: gosrc-names
 #+begin_src go :tangle gosrc/gosrc.go :comments org
 type Names struct {
-	declared map[string]string
+	mu       sync.Mutex
+	declared map[string]map[string]string // directory, then import path; empty means no loaded name
 }
 
-func newNames(declared map[string]string) Names { return Names{declared: declared} }
+func NewNames() *Names { return &Names{} }
 #+end_src
 
-LoadNames loads the packages of the imports without an alias, as the module
-at dir sees them, in one call, and returns the names they declare. A package
-that fails to load, such as one the module does not require yet, gets no
-name, and the import keeps the name =Name= assumes for its path.
+Load reads declared names for imports without aliases, skipping paths
+already recorded for dir. It loads the remaining packages in one go list
+call using dir's module. A package that fails to load gets an empty name,
+so Name falls back to assumedName. If neither dir nor any parent directory
+contains go.mod, Load skips go list: only standard packages could load
+there, and their names follow their paths.
 
 #+name: gosrc-load-names
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func LoadNames(dir string, imports []Import) (Names, error) {
+func (n *Names) Load(dir string, imports []Import) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	known := n.declared[dir]
 	var paths []string
 	for _, imp := range imports {
-		if imp.Alias == "" {
-			paths = append(paths, imp.Path)
+		if _, ok := known[imp.Path]; ok || imp.Alias != "" || slices.Contains(paths, imp.Path) {
+			continue
 		}
+		paths = append(paths, imp.Path)
 	}
-	declared := map[string]string{}
 	if len(paths) == 0 {
-		return newNames(declared), nil
+		return nil
 	}
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
-	if err != nil {
-		return Names{}, fmt.Errorf("gosrc: load package names: %w", err)
-	}
-	for _, pkg := range pkgs {
-		if pkg.Name != "" {
-			declared[pkg.PkgPath] = pkg.Name
+	loaded := map[string]string{}
+	if inModule(dir) {
+		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
+		if err != nil {
+			return fmt.Errorf("gosrc: load package names: %w", err)
+		}
+		for _, pkg := range pkgs {
+			loaded[pkg.PkgPath] = pkg.Name
 		}
 	}
-	return newNames(declared), nil
+	if n.declared == nil {
+		n.declared = map[string]map[string]string{}
+	}
+	if known == nil {
+		known = map[string]string{}
+		n.declared[dir] = known
+	}
+	for _, path := range paths {
+		known[path] = loaded[path]
+	}
+	return nil
 }
 #+end_src
 
-Name returns the identifier a file uses for imp: its alias, else the name its
-package declares, else, for a package that did not load, the name goimports
-assumes for the path.
+inModule checks for go.mod in dir and its parents, starting from dir's
+absolute path. If that path cannot be resolved, it returns true so go list
+can report the problem.
+
+#+name: gosrc-in-module
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func inModule(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return true // Let go list report the path error.
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(abs, "go.mod")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			return false
+		}
+		abs = parent
+	}
+}
+#+end_src
+
+Name returns imp's alias if present, then its loaded package name for dir.
+If neither is available, it returns assumedName for the import path.
 
 #+name: gosrc-import-name
 #+begin_src go :tangle gosrc/gosrc.go :comments org
-func (n Names) Name(imp Import) string {
+func (n *Names) Name(dir string, imp Import) string {
 	if imp.Alias != "" {
 		return imp.Alias
 	}
-	if name, ok := n.declared[imp.Path]; ok {
+	n.mu.Lock()
+	name := n.declared[dir][imp.Path]
+	n.mu.Unlock()
+	if name != "" {
 		return name
 	}
 	return assumedName(imp.Path)
 }
 #+end_src
 
-assumedName returns the name goimports assumes for an import path, without
-reading the package. It takes the last path element, skipping a final major
-version (=v= followed by digits), so =github.com/a-h/templ/parser/v2= gives
-=parser=. It then removes a =go-= prefix and stops at the first character
-other than a letter, digit or =_=: =github.com/dustin/go-humanize= gives
-=humanize=, and =gopkg.in/yaml.v3= gives =yaml=.
+assumedName derives a name from an import path using goimports' rules.
+It takes the last element, or the preceding one if the last is a major
+version such as v2. It removes a go- prefix, then stops at the first
+character other than a letter, a digit or _. Thus
+github.com/a-h/templ/parser/v2 gives parser, github.com/dustin/go-humanize
+gives humanize, and gopkg.in/yaml.v3 gives yaml.
 
 #+name: gosrc-assumed-name
 #+begin_src go :tangle gosrc/gosrc.go :comments org
@@ -2007,7 +2054,7 @@ func assumedName(importPath string) string {
 	name := path.Base(importPath)
 	if v, ok := strings.CutPrefix(name, "v"); ok {
 		if _, err := strconv.Atoi(v); err == nil && path.Dir(importPath) != "." {
-			name = path.Base(path.Dir(importPath)) // Use the element before the version.
+			name = path.Base(path.Dir(importPath)) // Skip the major-version suffix.
 		}
 	}
 	name = strings.TrimPrefix(name, "go-")
@@ -2020,8 +2067,8 @@ func assumedName(importPath string) string {
 }
 #+end_src
 
-Each test case of =TestAssumedName= parses one import and checks the name
-that a =Names= without loaded packages gives it.
+=TestAssumedName= checks import names without loading any packages. An alias
+supplies the name directly. Otherwise, =Names= derives it from the path.
 
 #+name: gosrc-assumed-name-cases
 #+header: :tangle gosrc/testdata/testcases/assumed-name.yaml
@@ -2037,17 +2084,17 @@ that a =Names= without loaded packages gives it.
 
 #+name: TestAssumedName
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
-// TestAssumedName checks the name each import goes by when its package is not loaded.
+// TestAssumedName checks aliases and names inferred from unloaded import paths.
 func TestAssumedName(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
-	var names gosrc.Names
+	names := gosrc.NewNames()
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/assumed-name.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			imports, err := gosrc.ParseImports("package p\n\nimport " + c.Import + "\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := names.Name(imports[0]); got != c.Name {
+			if got := names.Name("", imports[0]); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
@@ -2055,9 +2102,10 @@ func TestAssumedName(t *testing.T) {
 }
 #+end_src
 
-Each test case of =TestLoadNames= loads its import from a module whose
-package =fixture/lib= declares the name =helpers=, and checks the name the
-import goes by.
+=TestLoadNames= loads imports in a module where =fixture/lib= declares
+=package helpers=. The plain import must be named =helpers=, while an alias
+takes precedence. The other test cases check =rand= for =math/rand/v2= and the
+assumed name for a path whose module is missing.
 
 #+name: gosrc-load-names-cases
 #+header: :tangle gosrc/testdata/testcases/load-names.yaml
@@ -2071,10 +2119,36 @@ import goes by.
 
 #+name: TestLoadNames
 #+begin_src go :tangle gosrc/gosrc_test.go :exports none
-// TestLoadNames checks the name each import goes by after LoadNames loads it.
+// TestLoadNames checks declared names, aliases and fallback names after loading.
 func TestLoadNames(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/load-names.yaml")
+	var src strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&src, "import %s\n", c.Import)
+	}
+	imports, err := gosrc.ParseImports("package p\n\n" + src.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := libModule(t)
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		t.Run(c.Description, func(t *testing.T) {
+			if got := names.Name(dir, imports[i]); got != c.Name {
+				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
+			}
+		})
+	}
+}
+
+// libModule returns the directory of a new fixture module.
+// Its fixture/lib package declares the name helpers.
+func libModule(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
 		t.Fatal(err)
@@ -2084,24 +2158,55 @@ func TestLoadNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var src strings.Builder
-	for _, c := range cases {
-		fmt.Fprintf(&src, "import %s\n", c.Import)
-	}
-	imports, err := gosrc.ParseImports("package p\n\n" + src.String())
+	return dir
+}
+#+end_src
+
+TestNamesLoadEachPathOnce checks that a second Load reuses the recorded
+name for fixture/lib in the same directory. It empties PATH before that
+call, so go list cannot run, and checks that the name remains helpers.
+
+#+name: TestNamesLoadEachPathOnce
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestNamesLoadEachPathOnce(t *testing.T) {
+	dir := libModule(t)
+	imports, err := gosrc.ParseImports("package p\n\nimport \"fixture/lib\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := gosrc.LoadNames(dir, imports)
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatalf("the second Load ran go list: %v", err)
+	}
+	if got := names.Name(dir, imports[0]); got != "helpers" {
+		t.Fatalf("Name of fixture/lib = %q, want helpers", got)
+	}
+}
+#+end_src
+
+TestNamesLoadOutsideAModule checks that Load needs no go list outside a
+module. With PATH empty, it loads imports for a standard package and a
+missing package, then checks their assumed names.
+
+#+name: TestNamesLoadOutsideAModule
+#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+func TestNamesLoadOutsideAModule(t *testing.T) {
+	dir := t.TempDir()
+	imports, err := gosrc.ParseImports("package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, c := range cases {
-		t.Run(c.Description, func(t *testing.T) {
-			if got := names.Name(imports[i]); got != c.Name {
-				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
-			}
-		})
+	t.Setenv("PATH", "")
+	names := gosrc.NewNames()
+	if err := names.Load(dir, imports); err != nil {
+		t.Fatalf("Load outside a module ran go list: %v", err)
+	}
+	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
+		t.Fatalf("the names are %q, want rand missing", got)
 	}
 }
 #+end_src
@@ -2143,8 +2248,9 @@ func importsOf(f *goast.File) ([]Import, error) {
 }
 #+end_src
 
-TestParseImports reads a block with a plain path and two aliased ones, and
-rejects a source without a package clause.
+TestParseImports checks the paths and aliases from an import block with
+one plain import and two aliased imports. It also checks that a missing
+package clause causes an error.
 
 #+name: TestParseImports
 #+begin_src go :tangle gosrc/gosrc_test.go :comments org

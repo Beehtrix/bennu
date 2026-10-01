@@ -11,10 +11,12 @@ import (
 	"go/types"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	goast "go/ast"
@@ -213,10 +215,10 @@ func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
 	return TypeRef{}, false
 }
 
-// Parse extracts information about a Go package from the source files in a
-// directory. It skips test files. It ignores build tags, so it may include
-// methods from files that are not built. It returns a [Package].
-func Parse(dir string) (Package, error) {
+// Parse returns the types and methods declared in dir's non-test Go files.
+// It loads their import names into names before recording declarations.
+// It skips generic types and their methods, but does not apply build constraints.
+func Parse(dir string, names *Names) (Package, error) {
 	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
@@ -235,8 +237,7 @@ func Parse(dir string) (Package, error) {
 			all = append(all, fileImports...)
 		}
 	}
-	names, err := LoadNames(dir, all)
-	if err != nil {
+	if err := names.Load(dir, all); err != nil {
 		return Package{}, err
 	}
 	found := newPackage(dir)
@@ -268,7 +269,7 @@ func Parse(dir string) (Package, error) {
 }
 
 // addTypes records the declaration's types, with a struct's fields and an interface's methods.
-func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
+func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
@@ -290,7 +291,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
-				path := importPath(typ.Pkg, imports, names)
+				path := importPath(typ.Pkg, imports, names, p.Path)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
@@ -307,13 +308,13 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names Names) {
 	}
 }
 
-// importPath finds the path of the import that goes by the given name.
-func importPath(name string, imports []Import, names Names) string {
+// importPath returns the path of the import whose name matches name in dir.
+func importPath(name string, imports []Import, names *Names, dir string) string {
 	if name == "" {
 		return ""
 	}
 	for _, imp := range imports {
-		if names.Name(imp) == name {
+		if names.Name(dir, imp) == name {
 			return imp.Path
 		}
 	}
@@ -671,64 +672,106 @@ type Import struct {
 
 func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
 
-// Names holds the names that imported packages declare, by import path.
+// Names stores declared package names by directory and import path, with an
+// empty name for a package that failed to load. NewNames returns an empty
+// Names, and the zero value is also ready to use. A mutex protects concurrent
+// access.
 type Names struct {
-	declared map[string]string
+	mu       sync.Mutex
+	declared map[string]map[string]string // directory, then import path; empty means no loaded name
 }
 
-func newNames(declared map[string]string) Names { return Names{declared: declared} }
+func NewNames() *Names { return &Names{} }
 
-// LoadNames loads the packages of the imports without an alias, as the module
-// at dir sees them, in one call, and returns the names they declare. A package
-// that fails to load, such as one the module does not require yet, gets no
-// name, and the import keeps the name =Name= assumes for its path.
-func LoadNames(dir string, imports []Import) (Names, error) {
+// Load reads declared names for imports without aliases, skipping paths
+// already recorded for dir. It loads the remaining packages in one go list
+// call using dir's module. A package that fails to load gets an empty name,
+// so Name falls back to assumedName. If neither dir nor any parent directory
+// contains go.mod, Load skips go list: only standard packages could load
+// there, and their names follow their paths.
+func (n *Names) Load(dir string, imports []Import) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	known := n.declared[dir]
 	var paths []string
 	for _, imp := range imports {
-		if imp.Alias == "" {
-			paths = append(paths, imp.Path)
+		if _, ok := known[imp.Path]; ok || imp.Alias != "" || slices.Contains(paths, imp.Path) {
+			continue
 		}
+		paths = append(paths, imp.Path)
 	}
-	declared := map[string]string{}
 	if len(paths) == 0 {
-		return newNames(declared), nil
+		return nil
 	}
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
-	if err != nil {
-		return Names{}, fmt.Errorf("gosrc: load package names: %w", err)
-	}
-	for _, pkg := range pkgs {
-		if pkg.Name != "" {
-			declared[pkg.PkgPath] = pkg.Name
+	loaded := map[string]string{}
+	if inModule(dir) {
+		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
+		if err != nil {
+			return fmt.Errorf("gosrc: load package names: %w", err)
+		}
+		for _, pkg := range pkgs {
+			loaded[pkg.PkgPath] = pkg.Name
 		}
 	}
-	return newNames(declared), nil
+	if n.declared == nil {
+		n.declared = map[string]map[string]string{}
+	}
+	if known == nil {
+		known = map[string]string{}
+		n.declared[dir] = known
+	}
+	for _, path := range paths {
+		known[path] = loaded[path]
+	}
+	return nil
 }
 
-// Name returns the identifier a file uses for imp: its alias, else the name its
-// package declares, else, for a package that did not load, the name goimports
-// assumes for the path.
-func (n Names) Name(imp Import) string {
+// inModule checks for go.mod in dir and its parents, starting from dir's
+// absolute path. If that path cannot be resolved, it returns true so go list
+// can report the problem.
+func inModule(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return true // Let go list report the path error.
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(abs, "go.mod")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			return false
+		}
+		abs = parent
+	}
+}
+
+// Name returns imp's alias if present, then its loaded package name for dir.
+// If neither is available, it returns assumedName for the import path.
+func (n *Names) Name(dir string, imp Import) string {
 	if imp.Alias != "" {
 		return imp.Alias
 	}
-	if name, ok := n.declared[imp.Path]; ok {
+	n.mu.Lock()
+	name := n.declared[dir][imp.Path]
+	n.mu.Unlock()
+	if name != "" {
 		return name
 	}
 	return assumedName(imp.Path)
 }
 
-// assumedName returns the name goimports assumes for an import path, without
-// reading the package. It takes the last path element, skipping a final major
-// version (=v= followed by digits), so =github.com/a-h/templ/parser/v2= gives
-// =parser=. It then removes a =go-= prefix and stops at the first character
-// other than a letter, digit or =_=: =github.com/dustin/go-humanize= gives
-// =humanize=, and =gopkg.in/yaml.v3= gives =yaml=.
+// assumedName derives a name from an import path using goimports' rules.
+// It takes the last element, or the preceding one if the last is a major
+// version such as v2. It removes a go- prefix, then stops at the first
+// character other than a letter, a digit or _. Thus
+// github.com/a-h/templ/parser/v2 gives parser, github.com/dustin/go-humanize
+// gives humanize, and gopkg.in/yaml.v3 gives yaml.
 func assumedName(importPath string) string {
 	name := path.Base(importPath)
 	if v, ok := strings.CutPrefix(name, "v"); ok {
 		if _, err := strconv.Atoi(v); err == nil && path.Dir(importPath) != "." {
-			name = path.Base(path.Dir(importPath)) // Use the element before the version.
+			name = path.Base(path.Dir(importPath)) // Skip the major-version suffix.
 		}
 	}
 	name = strings.TrimPrefix(name, "go-")

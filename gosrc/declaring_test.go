@@ -15,7 +15,7 @@ import (
 
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases")
+	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 
 // TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases")
+	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
 	if err != nil {
 		t.Fatal(err)
 	}

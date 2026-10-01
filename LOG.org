@@ -279,4 +279,5 @@
 - Added a dashboard example.
 - Optimized the render tree, the diff and the wire encoding.
 * 2026-10-01
-- Fixed import aliases incorrect for /v2 etc. by reading actual package names.
+- Fixed livegen import aliases incorrect for /v2 etc. by reading actual package names.
+- Caching `go list` results.
