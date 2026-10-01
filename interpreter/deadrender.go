@@ -7,10 +7,10 @@ import (
 	"log"
 )
 
-// DeadRender mounts v over a disconnected lv and renders HTML.
-// It guards both steps with the handlers' panic recovery and logs any failure.
-// A crash returns no markup and a report with phase, error text and state after Mount.
-// A panic's report also includes its stack frames.
+// DeadRender mounts v with disconnected lv and renders HTML.
+// The handlers' panic recovery guards both steps. Any failure is logged.
+// Failure returns no markup and a report with phase, error text and state after Mount.
+// For a panic, the report also contains stack frames.
 func DeadRender(v View, lv Ctx) (string, *CrashReport) {
 	var state any
 	var html string

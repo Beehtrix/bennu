@@ -1205,7 +1205,7 @@ func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 #+end_src
 
 The probe page at =/dev/probe= is an e2e fixture on both fixture servers.
-Its mount warns "mounted"; its "warn" button warns "low stock" with the
+Its mount warns "mounted", its "warn" button warns "low stock" with the
 items left, and its "boom" button panics. The specs find the buttons by
 their ids. The =/dev/crash= page uses the probe's template with
 =mountDevCrash=, whose "mount boom" panic crashes the dead render.

@@ -11,10 +11,10 @@ import (
 	"github.com/bilus/live-templ/interpreter"
 )
 
-// DeadRender returns the first response's body for the registered name.
-// It signs the disconnected view's main container and prefixes devtools in development mode.
-// A view crash returns an error, with a body only when devtools can show the crash.
-// That body holds devtools' container alone, so the client never joins the crashed view.
+// DeadRender returns the initial body for the registered view name.
+// On success, it signs the main container and prepends devtools in development mode.
+// A view crash returns an error and, if devtools can show it, a body.
+// That body contains only devtools, preventing a join of the crashed view.
 func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, session map[string]string) (string, error) {
 	v, ok := e.view(name)
 	if !ok {
@@ -70,11 +70,11 @@ func container(id, attrs, session, static, inner string) string {
 		id, attrs, session, static, inner)
 }
 
-// renderDevtools returns devtools' container, or nothing outside development
-// mode. It renders a disconnected view at pageURL, with any page crash in
-// devtools' session for both its dead render and its join. The client joins
-// this container separately. Inline styles fix it at the bottom right. A
-// failure in devtools' dead render returns an error without a container.
+// renderDevtools returns an empty string outside development mode.
+// Otherwise it renders a disconnected view at pageURL, putting any page
+// crash in the session for both dead render and join. The returned container
+// joins separately and uses inline styles to stay at the bottom right.
+// If devtools' dead render fails, it returns an error and no container.
 func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {

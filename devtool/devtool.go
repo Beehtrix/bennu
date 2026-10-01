@@ -35,14 +35,14 @@ type devtools struct {
 	URL   string
 }
 
-// newDevtools creates the initial devtools state for url, with no
-// warnings and the crash reports in crash.
+// newDevtools initializes state for url with the supplied crash reports
+// and no warnings.
 func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
 	return &devtools{URL: url, Crash: crash}
 }
 
-// mount creates devtools state using the request URL, with the crash report
-// that the session carries after a failed dead render.
+// mount initializes devtools from the request URL and the session's crash
+// report, if present, through newDevtools.
 func mount(lv live.Ctx) (*devtools, error) {
 	crash, ok, err := interpreter.SessionCrash(lv)
 	if err != nil {

@@ -98,7 +98,7 @@ The rendering helper contains that sequence:
 
 The interpreter's =DeadRender= helper mounts a view with a disconnected
 context, calls =Render=, and assembles the tree's HTML with =MarshalHTML=.
-It takes no server events. These steps are guarded: a failure or panic is
+These steps are guarded: a failure or panic is
 logged and returns a crash report instead of markup. =Engine.DeadRender=
 wraps successful markup in a live container with signed data identifying
 the page for the later connection. In development mode, a crash returns

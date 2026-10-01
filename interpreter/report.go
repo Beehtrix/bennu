@@ -125,19 +125,19 @@ func isLibrary(function string) bool {
 	return !inside
 }
 
-// crashKey names the session entry that carries a crash report.
+// crashKey names the session's crash report entry.
 const crashKey = "crash"
 
-// CrashSession returns a session that carries report to devtools' mount.
+// CrashSession returns a session containing report as JSON for devtools' mount.
 func CrashSession(report CrashReport) map[string]string {
-	// A CrashReport holds only strings, ints, bools and string maps, which
-	// always marshal.
+	// Marshalling cannot fail: CrashReport contains only strings, ints,
+	// bools and string maps.
 	b, _ := json.Marshal(report)
 	return map[string]string{crashKey: string(b)}
 }
 
-// SessionCrash returns the crash report in lv's session. It returns false
-// when the session carries none, and an error when the entry is not a report.
+// SessionCrash reads the crash report from lv's session. It returns false
+// for an absent entry, and an error if the entry is not a report.
 func SessionCrash(lv Ctx) (CrashReport, bool, error) {
 	s := lv.Session(crashKey)
 	if s == "" {

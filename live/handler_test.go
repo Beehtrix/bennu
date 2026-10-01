@@ -15,8 +15,8 @@ import (
 	"github.com/bilus/live-templ/live/internal/fixtures"
 )
 
-// failingServer serves /probe, whose mount returns an error or panics, and
-// the socket.
+// failingServer serves the socket and /probe with a failing mount.
+// The mount panics when panics is true. Otherwise it returns an error.
 func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.Server {
 	t.Helper()
 	app := live.NewApp(opts...)
@@ -57,8 +57,8 @@ func TestAFailedDeadRenderHidesTheError(t *testing.T) {
 	}
 }
 
-// TestAFailedDeadRenderShowsDevtools checks that a development response has
-// status 500 and devtools' crash panel, with no main container.
+// TestAFailedDeadRenderShowsDevtools requires a development response with
+// status 500 and devtools' crash panel, and rejects a main container.
 func TestAFailedDeadRenderShowsDevtools(t *testing.T) {
 	status, body := get(t, failingServer(t, true, devtool.Enable()).URL+"/probe")
 	if status != http.StatusInternalServerError || !strings.Contains(body, "live-templ-devtools-crash") ||

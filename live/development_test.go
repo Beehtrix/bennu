@@ -112,8 +112,8 @@ func click(t *testing.T, conn *websocket.Conn, topic, event string) {
 	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
 }
 
-// joinDevtools sends a join for the devtools container in body, the probe
-// page's markup, and returns that container's topic.
+// joinDevtools joins the devtools container in the probe page's body with
+// its session token and returns the container's topic.
 func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn, body string) string {
 	t.Helper()
 	id := match(t, `<div id="(phx-[^"]+)" style=`, []byte(body))
@@ -175,8 +175,8 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 	}
 }
 
-// TestDevtoolsJoinKeepsADeadRenderCrash checks that devtools' join, after a
-// failed dead render, renders the crash its session carries.
+// TestDevtoolsJoinKeepsADeadRenderCrash requires the join reply to contain
+// the dead render's crash text from devtools' session.
 func TestDevtoolsJoinKeepsADeadRenderCrash(t *testing.T) {
 	srv := failingServer(t, true, devtool.Enable())
 	_, body := get(t, srv.URL+"/probe")

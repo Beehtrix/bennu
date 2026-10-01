@@ -80,10 +80,10 @@ The GET starts with the registered handler reading the session and
 calling =app.engine.DeadRender=. The engine looks up the registered view
 and constructs a disconnected =interpreter.Ctx= from the request's
 context, URL and session. =interpreter.DeadRender= takes that view and
-context, with no server events. It calls the view's =Mount=, which calls
+context. It calls the view's =Mount=, which calls
 =mountHello=, then =Render=, which builds the tree through =helloComponent=
 in a fresh templ context. The result is the tree's =MarshalHTML= output
-as a string. These steps run through =guard=; a failure or panic is logged
+as a string. These steps run through =guard=, so a failure or panic is logged
 and returns a crash report instead of markup:
 
 #+caption: The shared HTML rendering operation, used by hello.

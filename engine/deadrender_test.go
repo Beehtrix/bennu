@@ -39,7 +39,7 @@ type crasher struct{ hello }
 
 func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
 
-// crashPanel renders the crash message in its session, as devtools does.
+// crashPanel reads and renders a session's crash message like devtools.
 type crashPanel struct{ hello }
 
 func (crashPanel) Mount(lv interpreter.Ctx) (any, error) {

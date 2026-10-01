@@ -303,7 +303,7 @@ preceding container in development mode. The result is the page's body.
 
 If the view crashes in development mode, =Engine.DeadRender= returns
 an error and a body containing only devtools' container. =renderDevtools=
-puts the crash report in that container; the page's container, with
+puts the crash report in that container. The page's container, with
 =data-phx-main=, is absent. Outside development mode, a crash returns
 an error and no body.
 
@@ -396,8 +396,8 @@ import (
 #+name: render-helper
 #+caption: interpreter/deadrender.go
 #+begin_src go :tangle no :noweb yes
-// DeadRender mounts v with disconnected lv and renders HTML without server events.
-// The handlers' panic recovery guards both steps; any failure is logged.
+// DeadRender mounts v with disconnected lv and renders HTML.
+// The handlers' panic recovery guards both steps. Any failure is logged.
 // Failure returns no markup and a report with phase, error text and state after Mount.
 // For a panic, the report also contains stack frames.
 func DeadRender(v View, lv Ctx) (string, *CrashReport) {
@@ -416,8 +416,7 @@ func DeadRender(v View, lv Ctx) (string, *CrashReport) {
 #+end_src
 
 The =interpreter.DeadRender(v, lv)= helper mounts an =interpreter.View=
-with a disconnected =interpreter.Ctx= and renders it without taking server
-events. It calls =Mount=, then =Render= to build a tree in a fresh templ
+with a disconnected =interpreter.Ctx= and renders it. It calls =Mount=, then =Render= to build a tree in a fresh templ
 context, and returns the tree's =MarshalHTML= output as a string. The dead
 render and the join use one tree function so their markup agrees, just as
 Phoenix builds both from one rendered struct.
@@ -454,7 +453,7 @@ return nil
 The handler wraps the engine's body in the layout and writes an HTML
 response. A successful render includes the page's container, with devtools'
 container before it in development mode. A body returned with an error
-contains only devtools' container; the handler writes that document with
+contains only devtools' container. The handler writes that document with
 status 500 so the crash remains visible without reporting a successful
 request. [[#development-mode][Development mode]] describes devtools.
 
@@ -653,7 +652,7 @@ import (
 )
 
 // failingServer serves the socket and /probe with a failing mount.
-// The mount panics when panics is true; otherwise it returns an error.
+// The mount panics when panics is true. Otherwise it returns an error.
 func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.Server {
 	t.Helper()
 	app := live.NewApp(opts...)

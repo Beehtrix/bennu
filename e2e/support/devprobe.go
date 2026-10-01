@@ -31,5 +31,5 @@ func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 	return &devProbe{Left: 2}, nil
 }
 
-// mountDevCrash panics with "mount boom", so the page's dead render crashes.
+// mountDevCrash crashes the page's dead render with a "mount boom" panic.
 func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }
