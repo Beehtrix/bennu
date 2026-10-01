@@ -636,41 +636,48 @@ func (e *Engine) devtoolsTopic(name string) (string, bool) {
 }
 #+end_src
 
-=live/development.go= contains only =renderDevtools(r)=, which dead-renders
-devtools for a page request. It mounts
-devtools with a disconnected =lv= over the request's URL, renders it, and
+The engine's =renderDevtools(ctx, pageURL)= returns an empty string outside
+development mode, when no devtools view is registered. Otherwise it mounts
+devtools with a disconnected =interpreter.Ctx= over the page's URL and no
+session, renders it through =deadRender=, and
 calls =containerOf= to sign the tokens and wrap the markup. The session
 token holds devtools' name, the request's URL and no session. The container
 has no =data-phx-main=, which only the page's container has. Its attributes
 fix it in the page's bottom right corner. The token carries the request's
 URL because the client joins every container with
 the page's URL, and the join checks that URL against the token's.
-
-#+begin_src go :tangle live/development.go :noweb yes :exports none
-package live
-
-import (
-	"net/http"
-
-	"github.com/bilus/live-templ/interpreter"
-)
-
-<<app-development>>
-#+end_src
+=renderDevtools= and =devtoolsName= live in =engine/deadrender.go=.
+=devtoolsName= returns devtools' registered view name, or an empty string
+outside development mode.
 
 #+name: app-development
-#+caption: live/development.go
+#+caption: engine/deadrender.go
 #+begin_src go :tangle no
-// renderDevtools renders the development view for r in its own container.
-// The client joins that container separately from the main page.
-// Inline styles fix it to the bottom right of the viewport.
-func (app App) renderDevtools(r *http.Request) (string, error) {
-	v := app.devtools
-	inner, err := deadRender(v, interpreter.NewCtx(r.Context(), v.name, r.URL, nil, false))
+// renderDevtools returns devtools' container, or nothing outside development
+// mode. It renders a disconnected view at pageURL with no session. The
+// client joins this container separately. Inline styles fix its position
+// at the bottom right of the viewport.
+func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL) (string, error) {
+	name := e.devtoolsName()
+	if name == "" {
+		return "", nil
+	}
+	v, ok := e.view(name)
+	if !ok {
+		return "", fmt.Errorf("unknown view %q", name)
+	}
+	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false))
 	if err != nil {
 		return "", err
 	}
-	return app.containerOf(v, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, r.URL.String(), nil, inner)
+	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), nil, inner)
+}
+
+// devtoolsName returns devtools' view name, or "" outside development mode.
+func (e *Engine) devtoolsName() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.devtools
 }
 #+end_src
 

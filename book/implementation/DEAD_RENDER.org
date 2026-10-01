@@ -3,18 +3,19 @@
 :CUSTOM_ID: dead-render
 :END:
 
-The registered page can mount and render state, and the session adapter
-can obtain data from the request. The HTTP handler combines these operations
-into a complete document.
+The engine renders a registered page into the body of the first HTTP
+response. The handler in =live= reads the session from the request through
+the session adapter, passes it to =Engine.DeadRender=, and wraps the returned
+body in the layout to make a complete document.
 
 The container establishes the view's identity for the client. The layout
-loads the client code. The handler then supplies their content by mounting
-the page, rendering HTML and signing the session. Each part uses operations
-from the preceding chapters; none of them retains the mounted state.
+loads the client code. The engine mounts the page, renders its HTML and
+signs the tokens for its container. These operations use the preceding
+chapters' machinery; none retains the mounted state.
 
 ** The container
 
-Every view has its own container, a =div= wrapping its markup. The
+Every view has its own container, a =div= wrapping its markup. The engine's
 =container(id, attrs, session, static, inner)= function writes the view's
 own attributes after the id: =data-phx-main= for a page, which the client
 treats as the main view, and a fixed position in the bottom right corner
@@ -23,15 +24,8 @@ for devtools. It puts the signed tokens in =data-phx-session= and
 and session values.
 The container's separate =id= attribute gives the client its topic name.
 
-#+name: container-imports
-#+begin_src go :tangle no :exports none
-package live
-
-import "fmt"
-#+end_src
-
 #+name: live-container
-#+caption: live/container.go
+#+caption: engine/deadrender.go
 #+begin_src go :tangle no :noweb yes
 // container encloses a view's markup in a div with its ID and tokens.
 // It inserts attrs immediately after the ID attribute, allowing callers
@@ -43,12 +37,13 @@ func container(id, attrs, session, static, inner string) string {
 }
 #+end_src
 
-The =id= argument to =container= comes from =engine.ViewID=, which hashes the
-view's name. The client finds the container, takes its DOM id and opens its
-channel on the topic =lv:=
-plus that id. Every frame for the view carries that topic from then on: the
-join, the events, the leave. =ViewID= lives in =engine/engine.go=;
-=containerOf=, =spawnJoin= and =devtoolsTopic= use the same function.
+The engine's =containerOf= method supplies =container= with an =id= from
+=ViewID=, which hashes the view's name. The client finds the container,
+takes its DOM id and opens its channel on the topic =lv:= plus that id.
+Every frame for the view carries that topic from then on: the join, the
+events, the leave. =ViewID= lives in =engine/engine.go=; =containerOf=,
+=spawnJoin= and =devtoolsTopic= use the same function. Both =container=
+and =containerOf= live in =engine/deadrender.go=.
 
 #+name: page-id
 #+caption: engine/engine.go
@@ -226,12 +221,8 @@ mount. They share the same HTTP implementation.
 package live
 
 import (
-	"fmt"
 	"io"
 	"net/http"
-
-	"github.com/bilus/live-templ/engine"
-	"github.com/bilus/live-templ/interpreter"
 )
 #+end_src
 
@@ -272,14 +263,17 @@ return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Reque
 })
 #+end_src
 
-The handler mounts the state, renders the component, signs a session token, and
-wraps the container and the layout around the markup.
+The handler reads the session from the request and calls
+=app.engine.DeadRender= with the request's context, the registered page
+name, the URL and the session. The engine mounts and renders the page and
+wraps its markup in a container with signed tokens.
 
-The session read runs first, over the request. Then mount builds the initial
-state over a =Ctx= holding the URL, its path values, and that session. Then the
-handler renders the page's inner HTML from that state, then discards it. When
-mount returns an error, the handler answers with a 500, and the browser never
-sees a half-rendered page.
+Mount builds the initial state over a disconnected =Ctx= holding the URL,
+its path values and the session. The engine renders the page's inner HTML
+from that state and discards the state. If reading the session or rendering
+the body fails, the handler answers with a 500 containing the error's text.
+A mount error therefore prevents a half-rendered page from reaching the
+browser.
 
 #+name: dead-render-body
 #+begin_src go :tangle no :noweb yes inline
@@ -288,7 +282,7 @@ if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
 }
-inner, err := deadRender(page, interpreter.NewCtx(r.Context(), path, r.URL, session, false))
+body, err := app.engine.DeadRender(r.Context(), path, r.URL, session)
 if err != nil {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	return
@@ -296,17 +290,78 @@ if err != nil {
 <<dead-render-response>>
 #+end_src
 
+=Engine.DeadRender(ctx, name, pageURL, session)= looks up the registered
+view with =view(name)= and returns an error containing =unknown view= if
+no view has that name. It passes the view and a disconnected context from
+=interpreter.NewCtx(ctx, name, pageURL, session, false)= to =deadRender=.
+Then =containerOf= wraps the markup with =data-phx-main= and the signed
+tokens, and =renderDevtools= supplies a preceding container in development
+mode. The result is the page's body.
+
+The engine imports no =net/http=: it takes the request's context, URL and
+session, while =live= keeps the HTTP side. =DeadRender= and its helpers
+=view= and =deadRender= live in =engine/deadrender.go=.
+
+#+name: engine-dead-render-imports
+#+begin_src go :tangle no :exports none
+package engine
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+#+end_src
+
+#+name: engine-dead-render
+#+caption: engine/deadrender.go
+#+begin_src go :tangle no
+// DeadRender returns the first response's body for the registered name.
+// It mounts and renders a disconnected view, signs its main container,
+// and prefixes devtools' container in development mode.
+func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, session map[string]string) (string, error) {
+	v, ok := e.view(name)
+	if !ok {
+		return "", fmt.Errorf("unknown view %q", name)
+	}
+	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	if err != nil {
+		return "", err
+	}
+	body, err := e.containerOf(name, " data-phx-main", pageURL.String(), session, inner)
+	if err != nil {
+		return "", err
+	}
+	devtools, err := e.renderDevtools(ctx, pageURL)
+	if err != nil {
+		return "", err
+	}
+	return devtools + body, nil
+}
+
+// view looks up the view registered under name.
+func (e *Engine) view(name string) (interpreter.View, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	v, ok := e.views[name]
+	return v, ok
+}
+#+end_src
+
 #+name: render-helper
-#+caption: Rendering live page's HTML markup.
+#+caption: engine/deadrender.go
 #+begin_src go :tangle no :noweb yes
-// deadRender mounts a view and returns HTML assembled from its render tree.
-// It uses the same tree function as the join.
-func deadRender(v *view, lv Ctx) (string, error) {
+// deadRender calls Mount and Render with lv, then returns the tree's HTML.
+// The dead render and the join use the same tree function.
+func deadRender(v interpreter.View, lv interpreter.Ctx) (string, error) {
 	<<dead-render-mount-and-html>>
 }
 #+end_src
 
-The =deadRender= helper calls the view's =Mount=, then its =Render=, which
+The =deadRender(v, lv)= helper takes an =interpreter.View= and an
+=interpreter.Ctx=. It calls the view's =Mount=, then its =Render=, which
 builds the render tree in a fresh templ context. It returns the tree's
 =MarshalHTML= output as a string. The dead render and the join use the same
 tree function, so their markup cannot disagree. Phoenix likewise builds both
@@ -334,58 +389,93 @@ if err != nil {
 return string(t.MarshalHTML()), nil
 #+end_src
 
-Finally, the handler assembles the response: the inner page HTML, wrapped in the
-container, and the container wrapped in the layout, and writes it in a response.
-In development mode, the handler puts devtools' container before the page's;
+The handler wraps the engine's body in the layout and writes the HTML
+response. The body already contains the page's container, preceded by
+devtools' container in development mode;
 [[#development-mode][Development mode]] describes devtools.
 
 #+name: dead-render-response
 #+begin_src go :tangle no :noweb yes inline
-body, err := app.containerOf(page, " data-phx-main", r.URL.String(), session, inner)
-if err != nil {
-	http.Error(w, err.Error(), http.StatusInternalServerError)
-	return
-}
-if app.devtools != nil {
-	devtools, err := app.renderDevtools(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	body = devtools + body
-}
 w.Header().Set("Content-Type", "text/html; charset=utf-8")
 // write errors mean the client left
 _, _ = io.WriteString(w, layout(body))
 #+end_src
 
-=containerOf(v, attrs, url, session, inner)= gets both tokens from the
-engine's =SignView(name, url, session)=. The session token contains the
-view's name, URL and session; the static token contains the view's name.
-The engine holds the signer, and =App= holds none. =containerOf= then calls
-=container= with the ID from =engine.ViewID= and the supplied attributes. Both
-the page's handler and =renderDevtools= call it, so no view's container is
-written by hand.
+The engine's =containerOf(name, attrs, url, session, inner)= method gets
+both tokens from its =SignView(name, url, session)= method. The session
+token contains the view's name, URL and session; the static token contains
+the view's name. The engine holds the signer, and =App= holds none.
+=containerOf= calls =container= with the ID from =ViewID= and the supplied
+attributes. Both =DeadRender= and =renderDevtools= use this method, so no
+view's container is written by hand.
+
+The client returns the signed tokens on join. Their contents let the
+server recover the view's name, mount URL and session without keeping a
+record of the render.
 
 #+name: container-of
-#+caption: live/handler.go
+#+caption: engine/deadrender.go
 #+begin_src go :tangle no
-// containerOf wraps rendered markup with a view ID and signed tokens.
-// The client returns these tokens when joining. The session token holds
-// the view name, mount URL and session map, so this function leaves no
-// record of the render on the server.
-func (app App) containerOf(v *view, attrs, url string, session map[string]string, inner string) (string, error) {
-	tok, static, err := app.engine.SignView(v.name, url, session)
+// containerOf wraps inner with the view's ID, attrs and signed tokens.
+// SignView supplies both tokens for the client to return on join.
+// The session token holds the name, mount URL and session map, so the
+// server needs no record of the render.
+func (e *Engine) containerOf(name, attrs, url string, session map[string]string, inner string) (string, error) {
+	tok, static, err := e.SignView(name, url, session)
 	if err != nil {
 		return "", err
 	}
-	return container(engine.ViewID(v.name), attrs, tok, static, inner), nil
+	return container(ViewID(name), attrs, tok, static, inner), nil
 }
 #+end_src
 
 *Phoenix vs livetempl:* Phoenix's =live_render= takes a =:container= option
 with the tag and attributes of a LiveView's container. livetempl passes the
 attributes to =containerOf=.
+
+The engine tests check the body of a registered view and rejection of an
+unregistered name.
+
+#+begin_src go :tangle engine/deadrender_test.go :exports none
+package engine_test
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/engine"
+)
+#+end_src
+
+TestDeadRenderReturnsTheMainContainer checks that the engine dead-renders
+the hello view inside a container marked data-phx-main with the view's ID.
+
+#+name: TestDeadRenderReturnsTheMainContainer
+#+begin_src go :tangle engine/deadrender_test.go :comments org
+func TestDeadRenderReturnsTheMainContainer(t *testing.T) {
+	body, err := newEngine().DeadRender(t.Context(), "/hello", &url.URL{Path: "/hello"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<div id="` + engine.ViewID("/hello") + `" data-phx-main data-phx-session="`
+	if !strings.HasPrefix(body, want) || !strings.HasSuffix(body, `"><p>hello</p></div>`) {
+		t.Fatalf("DeadRender = %s, want the hello markup in its main container", body)
+	}
+}
+#+end_src
+
+TestDeadRenderRejectsAnUnknownView checks that an unregistered view name
+produces an error.
+
+#+name: TestDeadRenderRejectsAnUnknownView
+#+begin_src go :tangle engine/deadrender_test.go :comments org
+func TestDeadRenderRejectsAnUnknownView(t *testing.T) {
+	if _, err := newEngine().DeadRender(t.Context(), "/nowhere", &url.URL{Path: "/nowhere"}, nil); err == nil {
+		t.Fatal("DeadRender rendered a view that nobody registered")
+	}
+}
+#+end_src
 
 The next connection goes to a different URL, =/live/websocket=. The server
 therefore includes the page's name, original URL and session values in a

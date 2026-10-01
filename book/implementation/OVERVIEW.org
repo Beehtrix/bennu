@@ -96,11 +96,11 @@ The rendering helper contains that sequence:
 <<dead-render-mount-and-html>>
 #+end_src
 
-=deadRender= calls the view's =Mount= and =Render=, then assembles HTML from
-the render tree with =MarshalHTML=. The handler wraps this markup in a live
-container and a document containing the client scripts. The container includes
-signed data identifying the page for
-the later connection.
+The engine's =deadRender= helper calls the view's =Mount= and =Render=,
+then assembles HTML from the render tree with =MarshalHTML=.
+=Engine.DeadRender= wraps this markup in a live container with signed data
+identifying the page for the later connection. The handler in =live= wraps
+the returned body in a document containing the client scripts.
 
 This is the /dead render/. The browser can display it before script execution.
 The server retains the registered page definition, but discards the state

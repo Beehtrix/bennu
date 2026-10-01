@@ -77,7 +77,9 @@ Rendering the component produces the same markup you saw in the template.
 
 
 The GET crosses the layers in a short sequence. The registered handler
-reads the session and constructs a disconnected =Ctx=. =deadRender= calls
+reads the session and calls =app.engine.DeadRender=. The engine looks up
+the registered view and constructs a disconnected =interpreter.Ctx= with
+the request's context, URL and session. Its =deadRender= helper calls
 the view's =Mount=, which calls =mountHello=, then its =Render=, which uses
 =helloComponent= to build the tree in a fresh templ context. The helper
 returns the tree's =MarshalHTML= output as a string:
@@ -87,8 +89,8 @@ returns the tree's =MarshalHTML= output as a string:
 <<dead-render-mount-and-html>>
 #+end_src
 
-The handler signs the route, URL and session into a token, puts it beside the
-component markup in the container, and adds the root layout. The browser now
+The engine signs the route, URL and session into a token and puts it beside
+the component markup in the container, and the handler adds the root layout. The browser now
 has a complete page and the information for a later join. The server has no
 reason to retain the empty =hello= state from this request.
 

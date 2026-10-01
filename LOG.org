@@ -286,3 +286,4 @@
 - Fixed panics in the library's goroutines: a panic ends its connection or its view, not the server.
 - Test fixtures reach the walk through a template from another package, not a component written in Go.
 - Tree.Set stores empty markup for nil, a nil tree or a nil list, instead of panicking.
+- Moved the dead render into the engine.

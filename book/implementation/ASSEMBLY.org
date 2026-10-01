@@ -140,10 +140,20 @@
 <<source-live-handler-go-6>>
 
 <<new-page-handler>>
+#+end_src
+
+#+begin_src go :tangle engine/deadrender.go :noweb yes :exports none
+<<engine-dead-render-imports>>
+
+<<engine-dead-render>>
+
+<<render-helper>>
 
 <<container-of>>
 
-<<render-helper>>
+<<live-container>>
+
+<<app-development>>
 #+end_src
 
 #+begin_src go :tangle live/page.go :noweb yes :exports none
@@ -152,12 +162,6 @@
 <<live-page>>
 
 <<source-live-page-go-24>>
-#+end_src
-
-#+begin_src go :tangle live/container.go :noweb yes :exports none
-<<container-imports>>
-
-<<live-container>>
 #+end_src
 
 #+begin_src go :tangle live/handler_go127.go :noweb yes :exports none
