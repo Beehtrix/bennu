@@ -85,10 +85,20 @@ func NewRoot(statics []string) *Tree {
 	return t
 }
 
-// Set assigns dynamic slot i. A slot's value is never nil.
+// Set stores v in slot i, substituting empty markup when v is nil
+// or holds a nil *Tree or *List.
 func (t *Tree) Set(i int, v Dyn) {
-	if v == nil {
-		panic("tree: Set: a slot's value cannot be nil")
+	switch d := v.(type) {
+	case nil:
+		v = Markup("")
+	case *Tree:
+		if d == nil {
+			v = Markup("")
+		}
+	case *List:
+		if d == nil {
+			v = Markup("")
+		}
 	}
 	t.Dyns[i] = v
 }

@@ -279,7 +279,7 @@ package tree
 
 <<TestIfIsTheStringOrNothing>>
 
-<<TestSetRejectsNil>>
+<<TestSetStoresEmptyMarkupForNil>>
 #+end_src
 
 #+begin_src go :tangle tree/text_test.go :noweb yes :exports none

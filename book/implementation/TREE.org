@@ -127,10 +127,20 @@ func NewRoot(statics []string) *Tree {
 	return t
 }
 
-// Set assigns dynamic slot i. A slot's value is never nil.
+// Set stores v in slot i, substituting empty markup when v is nil
+// or holds a nil *Tree or *List.
 func (t *Tree) Set(i int, v Dyn) {
-	if v == nil {
-		panic("tree: Set: a slot's value cannot be nil")
+	switch d := v.(type) {
+	case nil:
+		v = Markup("")
+	case *Tree:
+		if d == nil {
+			v = Markup("")
+		}
+	case *List:
+		if d == nil {
+			v = Markup("")
+		}
 	}
 	t.Dyns[i] = v
 }
@@ -263,22 +273,28 @@ func TestIfIsTheStringOrNothing(t *testing.T) {
 }
 #+end_src
 
-=tree.New= opens a slot per gap in the statics, and each holds empty markup
-until a =Set= call fills it, so a slot nothing set renders as nothing. A
-slot's value is never nil, since =Set= panics on nil, and the visitors read a
-slot's value without a check.
+=tree.New= opens a slot per gap in the statics and fills each with empty
+markup. =Set= also stores empty markup when its argument is nil or holds
+a nil =*Tree= or =*List=. An interface holding a nil pointer is not equal
+to nil, so =v == nil= alone cannot catch all three cases. This keeps slot
+values non-nil: the HTML stitcher, diff and wire encoder read them without
+a nil check. A nil slot value would make a visitor call a method on nil
+and panic.
 
-#+name: TestSetRejectsNil
+#+name: TestSetStoresEmptyMarkupForNil
 #+caption: tree/tree_test.go
 #+begin_src go :tangle no
-// TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
-func TestSetRejectsNil(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Set accepted nil")
+// TestSetStoresEmptyMarkupForNil checks that all three nil cases render <p></p>.
+func TestSetStoresEmptyMarkupForNil(t *testing.T) {
+	var nilTree *tree.Tree
+	var nilList *tree.List
+	for _, v := range []tree.Dyn{nil, nilTree, nilList} {
+		p := tree.New([]string{"<p>", "</p>"})
+		p.Set(0, v)
+		if got := string(p.MarshalHTML()); got != "<p></p>" {
+			t.Errorf("after Set(0, %#v) the tree renders %q, want <p></p>", v, got)
 		}
-	}()
-	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
+	}
 }
 #+end_src
 

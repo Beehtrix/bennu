@@ -23,12 +23,15 @@ func TestIfIsTheStringOrNothing(t *testing.T) {
 	}
 }
 
-// TestSetRejectsNil checks =Set= panics on nil, so no slot ever holds nil.
-func TestSetRejectsNil(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Set accepted nil")
+// TestSetStoresEmptyMarkupForNil checks that all three nil cases render <p></p>.
+func TestSetStoresEmptyMarkupForNil(t *testing.T) {
+	var nilTree *tree.Tree
+	var nilList *tree.List
+	for _, v := range []tree.Dyn{nil, nilTree, nilList} {
+		p := tree.New([]string{"<p>", "</p>"})
+		p.Set(0, v)
+		if got := string(p.MarshalHTML()); got != "<p></p>" {
+			t.Errorf("after Set(0, %#v) the tree renders %q, want <p></p>", v, got)
 		}
-	}()
-	tree.New([]string{"<p>", "</p>"}).Set(0, nil)
+	}
 }
