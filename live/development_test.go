@@ -3,6 +3,7 @@
 package live_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +16,11 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
 
@@ -232,6 +235,37 @@ func TestDevtoolsShowsAJoinCrash(t *testing.T) {
 	}
 	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mount: no database") {
 		t.Fatalf("devtools got %s %s, want a diff with the join's crash", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsShowsAnEncodingCrash requires a page's join encoding panic
+// to leave devtools available: the page gets phx_error, and devtools gets
+// a diff containing the internal crash over the same connection.
+func TestDevtoolsShowsAnEncodingCrash(t *testing.T) {
+	app := live.NewApp(devtool.Enable())
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", func(lv live.Ctx, p *fixtures.DevProbe) live.Component {
+		if !lv.Connected() {
+			return fixtures.DevProbePage(lv, p)
+		}
+		return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
+			broken := tree.New([]string{"<p>", "</p>"})
+			broken.Dyns[0] = nil // Bypass Set, which stores empty markup for nil.
+			return broken, nil
+		}))
+	}, func(live.Ctx) (*fixtures.DevProbe, error) { return fixtures.NewDevProbe(), nil }))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the page's join answered %s %s, want phx_error", f.Event, f.Payload)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "internal error") {
+		t.Fatalf("devtools got %s %s, want a diff with the internal crash", f.Event, f.Payload)
 	}
 }
 

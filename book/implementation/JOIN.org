@@ -324,7 +324,7 @@ the token's view name in =Join.View=, its URL and session and the client's URL.
 #+begin_src go :tangle no
 // spawnJoin validates the topic against ViewID of the verified view,
 // then boots and spawns its interpreter with the view's options and monitors.
-func (e *Engine) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
+func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
@@ -437,12 +437,15 @@ process and gets the empty reply. For other frames, =messageOf= decodes a
 client event for the topic's process. An invalid event payload ends that
 process with =phx_error=.
 
-The processes communicate using messages, without knowing anything about the
-wire format. Their replies come back through the connection's outbox, and
-=writeReplies=, the engine's reply pump, translates each into frames and
-writes them. The interpreter supplies the effects; the process layer
-associates them with message identifiers. The engine combines those results
-with the frame encoders defined in the wire chapter.
+The processes communicate using messages without depending on the wire
+format. The interpreter supplies the effects, and the process layer adds
+the message identifiers. The engine supplies =encodeReply= to
+=native.NewConn=, combining those results with the frame encoders from the
+wire chapter. Each worker translates and marshals its own replies, then
+puts the encoded frames in the connection's outbox. This lets views encode
+in parallel under their own recovery. The shared reply pump, =writeReplies=,
+only writes the resulting frames, so a view's broken tree cannot cause an
+encoding panic in the pump and end the connection.
 
 =Serve(ctx context.Context, in socket, out io.Writer) error= accepts a
 reader with gorilla's =ReadMessage() (int, []byte, error)= method;
@@ -451,12 +454,19 @@ cancelable context and creates a native connection. It starts two
 goroutines: =writeReplies= pumps replies, and =readAll= sends each read
 result to the loop until a read fails or the context ends.
 
-=Serve= returns =ctx.Err()= when the context ends, the read error when a
-read fails, or the pump's error when translation or writing fails. Invalid
-frame JSON produces an error starting with =bad frame=, and a failed write
-of the loop's own reply also returns its error. A pump failure therefore
-ends =Serve= and the connection, rather than leaving the loop reading. A
-bad frame ends the connection with a log line starting =socket: bad frame:=.
+=Serve= returns =ctx.Err()= on cancellation, the read error when a read
+fails, or the pump's error when a write fails. A failed write of the loop's
+own reply also returns its error. These failures end the connection. A
+pump failure must end =Serve= so the loop does not keep reading after the
+writer has stopped. Invalid frame JSON returns an error starting with
+=bad frame= and ends the connection with a log line starting
+=socket: bad frame:=. A reply that fails to translate or encode instead
+crashes its view alone: its worker replies with =phx_error= and reports the
+crash to its monitors. =handleFrame= runs no view code. Its work is parsing,
+checking tokens, building the interpreter and delivering messages, so only
+a library bug can panic there. =Serve= turns that panic into an internal
+error. A panic in the loop, read or write ends this connection with an
+internal error while other connections keep running.
 
 On return, =Serve= closes the native connection, ending every process and
 the replies, then cancels its context. The caller must close the client
@@ -493,13 +503,14 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs one connection's views, reads frames from in and writes each
-// frame to out in one Write. The loop and reply pump write concurrently,
-// and the engine takes no lock, so out must be safe for concurrent use.
-// Serve returns on cancellation, malformed frame JSON, or a read, write or
-// translation error. A panic in the loop, reads or writes returns an internal
-// error. Returning ends the native connection's processes. The caller must
-// close the client connection afterward to release any pending read.
+// Serve runs one connection's views, reading frames from in and writing
+// each frame to out in one Write. The loop and reply pump write concurrently
+// without an engine lock, so the caller must supply a concurrency-safe out.
+// Cancellation, malformed frame JSON, and read or write errors end Serve.
+// A panic in the loop, read or write returns an internal error. An encoding
+// failure crashes only its view. Returning ends the native connection's
+// processes. The caller must then close the client connection to release
+// any pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 	return safe.Run(func() error { return e.serve(ctx, in, out) })
 }
@@ -509,9 +520,9 @@ func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	procs := native.NewConn()
+	procs := native.NewConn(e.encodeReply)
 	defer procs.Close()
-	written := safe.Go(func() error { return writeReplies(out, procs.Replies(), e.suppressJoinCrash) })
+	written := safe.Go(func() error { return writeReplies(out, procs.Replies()) })
 	reads := make(chan []byte)
 	readDone := safe.Go(func() error { return readAll(in, reads, ctx.Done()) })
 	for {
@@ -550,7 +561,7 @@ func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 // for replies to out. Heartbeats, leaves and rejected joins get empty replies.
 // An invalid event ends its process with phx_error. Malformed frame JSON
 // and failed writes return errors to Serve.
-func (e *Engine) handleFrame(procs *native.Conn, out io.Writer, data []byte) error {
+func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data []byte) error {
 	var f wire.Frame
 	if err := json.Unmarshal(data, &f); err != nil {
 		return fmt.Errorf("bad frame: %w", err)
@@ -594,11 +605,16 @@ both write to =out=, so that writer must be safe for concurrent use. The
 engine takes no lock. =writeFrame(out, f)= encodes a frame and writes it to
 =out= in one =Write= call; =live='s =wsWriter= locks around each text message.
 
-=writeReplies(out, replies)= writes each reply's frames through
-=writeFrame= until the reply channel closes,
-[[file:implementation/JOIN.org::#translation][translation]] fails or a write fails. A translation error starts with
-=reply on= followed by the topic. =Serve= receives the pump's error and
-returns it to the caller.
+=encodeReply(r)= runs in the reply's view worker so that a malformed tree
+fails under the same recovery as the view's code. It
+[[file:implementation/JOIN.org::#translation][translates]] the reply with
+=framesOf=, passing =suppressJoinCrash= for the reply's topic, then marshals
+each frame. It returns =[][]byte=, with each element ready for one =Write=.
+A translation error starts with =reply on= followed by the topic, identifying
+the reply that failed. =writeReplies(out, replies)= needs only to write each
+encoded frame to =out= in one =Write= until the reply channel closes or a
+write fails. =Serve= receives the pump's error and returns it to the caller.
+A write failure or panic ends the connection because the writer is shared.
 
 =Serve= starts both =writeReplies= and =readAll= through =safe.Go=. Each
 result channel reports the function's error or a recovered panic.
@@ -621,18 +637,30 @@ func writeFrame(out io.Writer, f wire.Frame) error {
 	return err
 }
 
-// writeReplies translates replies and calls writeFrame to write them to out.
-// suppressJoinCrash tells for a reply's topic whether a failed join gets an
-// empty page. It stops when replies closes or returns the first translation
-// or write error.
-func writeReplies(out io.Writer, replies <-chan message.Reply, suppressJoinCrash func(topic string) bool) error {
-	for r := range replies {
-		frames, err := framesOf(r, suppressJoinCrash(r.Topic))
+// encodeReply translates and marshals each frame for one Write. The view's
+// worker calls it under recovery so an encoding panic crashes only that view.
+func (e *Engine) encodeReply(r message.Reply) ([][]byte, error) {
+	frames, err := framesOf(r, e.suppressJoinCrash(r.Topic))
+	if err != nil {
+		return nil, fmt.Errorf("reply on %s: %w", r.Topic, err)
+	}
+	encoded := make([][]byte, 0, len(frames))
+	for _, f := range frames {
+		data, err := json.Marshal(f)
 		if err != nil {
-			return fmt.Errorf("reply on %s: %w", r.Topic, err)
+			return nil, err
 		}
-		for _, f := range frames {
-			if err := writeFrame(out, f); err != nil {
+		encoded = append(encoded, data)
+	}
+	return encoded, nil
+}
+
+// writeReplies writes frames already encoded by workers, one Write per
+// frame. It ends when replies closes or returns the first write error.
+func writeReplies(out io.Writer, replies <-chan [][]byte) error {
+	for frames := range replies {
+		for _, data := range frames {
+			if _, err := out.Write(data); err != nil {
 				return err
 			}
 		}
@@ -832,14 +860,16 @@ func TestServeReturnsWhenCtxEnds(t *testing.T) {
 }
 #+end_src
 
-=TestServeEndsOnAPanicWhileEncoding= checks that an encoding panic returns
-an error from =Serve= without ending the test process. It joins =broken=,
-whose =Render= sets the tree's first slot to nil through the exported
-=Tree.Dyns= field. =Tree.Set= rejects nil, but assigning it through =Dyns=
-bypasses that check, so the encoder calls a method on nil. The test requires
-=Serve= to return an error containing =internal error= within one second.
+=TestAPanicWhileEncodingCrashesItsView= checks isolation with a tree that
+fails during encoding. It joins =broken=, whose =Render= sets the first slot
+to nil through the exported =Tree.Dyns= field. =Tree.Set= stores empty markup
+for nil, but direct assignment through =Dyns= bypasses =Set=, leaving the
+encoder to call a method on nil. The test requires =phx_error= on the view's
+topic, then a heartbeat reply to show that the connection continues serving.
+Finally, closing the socket must make =Serve= return =io.EOF=: the socket's
+closure, rather than the view's encoding panic, ends the connection.
 
-#+name: TestServeEndsOnAPanicWhileEncoding
+#+name: TestAPanicWhileEncodingCrashesItsView
 #+caption: engine/serve_test.go
 #+begin_src go :tangle no
 // broken sets a slot to nil through Dyns to make the encoder panic.
@@ -851,13 +881,15 @@ func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
+// TestAPanicWhileEncodingCrashesItsView requires phx_error for the view
+// whose reply panics during encoding, then a heartbeat reply to prove the
+// connection continues serving until the socket closes.
+func TestAPanicWhileEncodingCrashesItsView(t *testing.T) {
 	e := newEngine()
 	e.RegisterView("/broken", broken{})
-	sock := newFakeSocket()
-	defer close(sock.in) // releases the pending read after Serve returns
+	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
-	go func() { served <- e.Serve(t.Context(), sock, newFrameSink()) }()
+	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
 	const url = "http://example.com/broken"
 	session, static, err := e.SignView("/broken", url, nil)
@@ -870,13 +902,16 @@ func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
 	}
 	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
 
-	select {
-	case err := <-served:
-		if err == nil || !strings.Contains(err.Error(), "internal error") {
-			t.Fatalf("Serve = %v, want an internal error", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Serve did not return")
+	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "lv:"+engine.ViewID("/broken") {
+		t.Fatalf("the join answered %s on %s, want phx_error on the view's topic", f.Event, f.Topic)
+	}
+	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_reply" || f.Topic != "phoenix" {
+		t.Fatalf("the heartbeat answered %s on %s, want its reply", f.Event, f.Topic)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
 	}
 }
 #+end_src

@@ -236,9 +236,9 @@ func TestEveryGoroutineStartsThroughSafe(t *testing.T) {
 ** Native processes
 
 The =native= package runs each process's interpreter in a goroutine. Its
-caller submits an addressed message to a mailbox; the worker evaluates it
-and adds an addressed reply to the outbox, which the caller reads through
-=Replies=. The package neither decodes frames nor writes sockets.
+caller submits an addressed message to a mailbox; the worker evaluates it,
+encodes the addressed reply with the caller's encoder and adds the result to
+the outbox, which the caller reads through =Replies=. The package neither decodes frames nor writes sockets.
 
 #+name: native-package
 #+begin_src go :tangle no :exports none
@@ -263,11 +263,20 @@ the process has ended, and its =Close= method, which ends the process from
 any goroutine. The interpreter does not depend on the package that runs
 the processes, so another engine could run the same interpreter.
 
-=NewConn= takes nothing. The caller passes each process's interpreter to
-=Spawn=, so native needs no construction service. A =Conn= keeps a worker
-per topic. Each worker owns its interpreter and keeps its topic, the join
-ref, its monitors, a stop channel and a done channel. Closing a topic can
-therefore end its evaluation without affecting the other topics.
+=NewConn= takes an =EncodeFn[T]=, a function from a =message.Reply= to a
+=T= or an error. =Conn[T]='s outbox holds the encoder's results. The engine
+passes =encodeReply= to produce =[][]byte=, with each frame marshalled for
+one =Write=. Native tests pass =keepReply= so they can inspect the reply's
+effects directly. Supplying the encoder lets the worker control where
+encoding runs without making the process package depend on a wire format.
+Each worker encodes its own replies, in parallel with other views, and an
+encoding error or panic crashes only that process.
+
+The caller passes the interpreter itself to =Spawn=, so native needs no
+construction service. A =Conn= keeps a worker per topic. Each worker owns
+its interpreter and keeps its topic, join ref, monitors, stop channel and
+done channel. Closing a topic can therefore end its evaluation without
+affecting the other topics.
 
 #+name: native-types
 #+caption: native/native.go
@@ -278,10 +287,16 @@ const mailboxSize = 64
 // outboxSize bounds the replies waiting for the connection to write them.
 const outboxSize = 64
 
-// NewConn creates an empty connection ready to spawn processes.
-func NewConn() *Conn {
-	return &Conn{
-		replies: make(chan message.Reply, outboxSize),
+// EncodeFn converts a reply to the outbox type, such as encoded frames.
+// Workers call it under recovery so failures belong to the replying process.
+type EncodeFn[T any] func(message.Reply) (T, error)
+
+// NewConn creates an empty connection ready to spawn processes. Its workers
+// call encode before queuing replies, keeping encoding failures per process.
+func NewConn[T any](encode EncodeFn[T]) *Conn[T] {
+	return &Conn[T]{
+		encode:  encode,
+		replies: make(chan T, outboxSize),
 		done:    make(chan struct{}),
 		topics:  map[string]*topicWorker{},
 	}
@@ -289,8 +304,9 @@ func NewConn() *Conn {
 
 // Conn manages the processes attached to a client connection and their
 // shared reply channel.
-type Conn struct {
-	replies chan message.Reply
+type Conn[T any] struct {
+	encode  EncodeFn[T]
+	replies chan T
 	done    chan struct{} // closed by Close
 	closing sync.Once
 	workers sync.WaitGroup
@@ -299,8 +315,8 @@ type Conn struct {
 	topics map[string]*topicWorker
 }
 
-// Replies returns the shared channel of process replies.
-func (c *Conn) Replies() <-chan message.Reply { return c.replies }
+// Replies returns the shared channel of process replies after encoding.
+func (c *Conn[T]) Replies() <-chan T { return c.replies }
 
 // topicWorker holds a topic's interpreter, mailbox and lifecycle channels.
 type topicWorker struct {
@@ -329,17 +345,27 @@ a topic with no process also drops it. Sending the reply first puts the
 view's reply in the outbox before devtools receives its warnings.
 
 The loop ends when =deleteTopic= closes the worker's stop channel, when
-the outbox refuses a reply after =Close=, or when =Handle= reports that the
-process has ended. In the last case, =crashOf= finds any =Crash= among the
-effects, and =loop= returns its report.
+the outbox refuses a reply after =Close=, when encoding a reply fails or
+panics, or when =Handle= reports that the process has ended. When =Handle=
+reports an end, =crashOf= finds any =Crash= among the effects and =loop=
+returns its report. Encoding happens in =reply= after =Handle=, before the
+worker routes the =Cast= effects, so the reply enters the outbox before
+those events reach their destinations.
 
 =run= calls =loop= through =safe.Run= and defers closing the interpreter.
-This recover covers panics in the worker's code around =Handle=. On a
-panic, =crashed= logs the error and replies on the worker's topic with an
-internal crash, which the client receives as =phx_error=. It returns the
-crash report to =run=, which calls =down= to notify the monitors. =Spawn=
-starts the worker through =startTopic=, using =safe.Go=. Its result channel
-becomes the worker's done channel.
+The view's mount, handlers and render already run in its worker under
+recovery. Encoding belongs there too: it uses the tree the view built,
+and a broken tree can make the encoder panic. For example, assigning nil
+to a slot through =Tree.Dyns= bypasses =Tree.Set='s handling of nil. Recovery
+around =loop= covers the worker's code around =Handle= and the encoding in
+=reply=. An encoder's error returns through =loop= to =run=. Either failure
+becomes an internal crash of that process. =crashed= logs the error and
+replies on the worker's topic with the crash, which the client receives as
+=phx_error=. It returns the crash report to =run=, and =down= sends the report
+to the monitors, including devtools. Keeping encoding under this recovery
+lets devtools receive the report over the same connection. =Spawn= starts
+the worker through =startTopic= using =safe.Go=, whose result channel becomes
+the worker's done channel.
 
 =down= sends a server event from the ended process to each monitor whose
 process is running. The event has a =Down= payload. The payload holds the crash report after a
@@ -350,7 +376,7 @@ for the monitor's end, or for the connection's close.
 #+caption: native/native.go
 #+begin_src go :tangle no
 // startTopic starts the join's worker through safe.Go.
-func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
+func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
 		topic:    join.Topic,
@@ -364,15 +390,17 @@ func (c *Conn) startTopic(interp *interpreter.Interpreter, join message.Message,
 	return w
 }
 
-// run recovers loop panics as internal crashes and closes the interpreter.
-// It notifies the monitors when the worker ends.
-func (c *Conn) run(w *topicWorker) error {
+// run closes the interpreter and notifies monitors when the worker ends.
+// It turns loop panics, including encoder panics, and encoding errors into
+// internal crashes of this process so other processes can keep running.
+func (c *Conn[T]) run(w *topicWorker) error {
 	defer c.workers.Done()
 	var crash *interpreter.CrashReport
 	err := safe.Run(func() error {
 		defer w.interp.Close()
-		crash = c.loop(w)
-		return nil
+		var err error
+		crash, err = c.loop(w)
+		return err
 	})
 	if err != nil {
 		crash = c.crashed(w, err)
@@ -381,34 +409,41 @@ func (c *Conn) run(w *topicWorker) error {
 	return err
 }
 
-// loop handles messages until the worker stops, a reply is refused or the
-// process ends. It returns the crash report, or nil if there is no crash.
-func (c *Conn) loop(w *topicWorker) *interpreter.CrashReport {
+// loop handles messages and encodes replies until the worker stops, a reply
+// is refused or fails to encode, or the process ends. It returns any crash
+// report and encoding error to run, with nil for each absent result.
+func (c *Conn[T]) loop(w *topicWorker) (*interpreter.CrashReport, error) {
 	for {
 		select {
 		case <-w.stop:
-			return nil
+			return nil, nil
 		case m := <-w.mbox:
 			effects, ended := w.interp.Handle(m.Msg)
 			effects, casts := splitCasts(effects)
-			if len(effects) > 0 && !c.reply(m.Reply(effects)) {
-				return nil
+			if len(effects) > 0 {
+				queued, err := c.reply(m.Reply(effects))
+				if err != nil || !queued {
+					return nil, err
+				}
 			}
 			c.route(w.topic, casts)
 			if ended {
-				return crashOf(effects)
+				return crashOf(effects), nil
 			}
 		}
 	}
 }
 
-// crashed logs the worker's panic and replies on its topic with an internal
-// crash. It returns the report for down to deliver to the monitors.
-func (c *Conn) crashed(w *topicWorker, err error) *interpreter.CrashReport {
+// crashed logs a worker panic or encoding failure and replies with an
+// internal crash on the worker's topic. It also returns the report for
+// down to deliver to monitors, so they can inspect the failure.
+func (c *Conn[T]) crashed(w *topicWorker, err error) *interpreter.CrashReport {
 	log.Printf("native: %s crashed: %v", w.topic, err)
 	crash := interpreter.NewInternalCrash(err)
 	// After Close the outbox refuses this reply, and nobody reads it.
-	c.reply(message.NewReply(w.topic, w.joinRef, "", []interpreter.Effect{crash}))
+	if _, err := c.reply(message.NewReply(w.topic, w.joinRef, "", []interpreter.Effect{crash})); err != nil {
+		log.Printf("native: %s: the crash reply failed to encode: %v", w.topic, err)
+	}
 	return &crash.Report
 }
 
@@ -426,7 +461,7 @@ func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts 
 
 // route sends each Cast as a server event identifying its source topic.
 // It discards Casts whose destination has no registered worker.
-func (c *Conn) route(from string, casts []interpreter.Cast) {
+func (c *Conn[T]) route(from string, casts []interpreter.Cast) {
 	for _, cast := range casts {
 		if w, ok := c.worker(cast.To); ok {
 			w.offer(w.serverEvent(from, cast.Payload))
@@ -437,7 +472,7 @@ func (c *Conn) route(from string, casts []interpreter.Cast) {
 // down sends termination notices and an optional crash report to monitors.
 // For each monitor, it waits for mailbox space, the monitor's exit or
 // the connection's closure.
-func (c *Conn) down(w *topicWorker, crash *interpreter.CrashReport) {
+func (c *Conn[T]) down(w *topicWorker, crash *interpreter.CrashReport) {
 	for _, topic := range w.monitors {
 		mon, ok := c.worker(topic)
 		if !ok {
@@ -475,18 +510,23 @@ func (w *topicWorker) offer(m message.Message) {
 	}
 }
 
-// reply queues a reply, false when the outbox is full and Close has run.
-func (c *Conn) reply(r message.Reply) bool {
+// reply encodes r in the calling worker and queues the result. It returns
+// the encoder's error, or false with no error when Close stops a blocked send.
+func (c *Conn[T]) reply(r message.Reply) (bool, error) {
+	out, err := c.encode(r)
+	if err != nil {
+		return false, err
+	}
 	select {
-	case c.replies <- r:
-		return true
+	case c.replies <- out:
+		return true, nil
 	default:
 	}
 	select {
-	case c.replies <- r:
-		return true
+	case c.replies <- out:
+		return true, nil
 	case <-c.done:
-		return false
+		return false, nil
 	}
 }
 
@@ -494,7 +534,7 @@ func (c *Conn) reply(r message.Reply) bool {
 // The monitor topics receive a Down event when the process ends.
 // If m is not a Join, Spawn logs the invalid message and closes interp
 // without starting a worker.
-func (c *Conn) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
+func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
 	if _, ok := m.Msg.(interpreter.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
 		interp.Close()
@@ -518,14 +558,14 @@ because blocking would let one busy topic stall the whole connection.
 #+begin_src go :tangle no
 // Deliver queues m for its topic without waiting for mailbox space.
 // It drops messages for unknown topics or full mailboxes.
-func (c *Conn) Deliver(m message.Message) {
+func (c *Conn[T]) Deliver(m message.Message) {
 	if w, ok := c.worker(m.Topic); ok {
 		w.offer(m)
 	}
 }
 
 // worker looks up the registered worker for topic.
-func (c *Conn) worker(topic string) (*topicWorker, bool) {
+func (c *Conn[T]) worker(topic string) (*topicWorker, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	w, ok := c.topics[topic]
@@ -550,7 +590,7 @@ the socket's side reads a closed channel.
 #+begin_src go :tangle no
 // deleteTopic cancels the interpreter, signals its worker and removes it.
 // The caller must hold c.mu.
-func (c *Conn) deleteTopic(topic string) {
+func (c *Conn[T]) deleteTopic(topic string) {
 	if w, ok := c.topics[topic]; ok {
 		w.interp.Close()
 		close(w.stop)
@@ -559,7 +599,7 @@ func (c *Conn) deleteTopic(topic string) {
 }
 
 // CloseSession discards topic's process, if any.
-func (c *Conn) CloseSession(topic string) {
+func (c *Conn[T]) CloseSession(topic string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.deleteTopic(topic)
@@ -567,7 +607,7 @@ func (c *Conn) CloseSession(topic string) {
 
 // Close discards every process of this connection and ends the replies.
 // Closing twice is harmless.
-func (c *Conn) Close() {
+func (c *Conn[T]) Close() {
 	c.closing.Do(func() {
 		c.mu.Lock()
 		for t := range c.topics {
@@ -791,7 +831,7 @@ type inbox struct {
 
 // collect drains the connection's replies into an inbox, as the socket's
 // side does.
-func collect(c *native.Conn) *inbox {
+func collect(c *native.Conn[message.Reply]) *inbox {
 	in := &inbox{}
 	go func() {
 		for r := range c.Replies() {
@@ -809,9 +849,12 @@ func (in *inbox) got() []message.Reply {
 	return append([]message.Reply(nil), in.replies...)
 }
 
-func newConn(t *testing.T) (*native.Conn, *inbox) {
+// keepReply preserves the reply so tests can inspect its effects.
+func keepReply(r message.Reply) (message.Reply, error) { return r, nil }
+
+func newConn(t *testing.T) (*native.Conn[message.Reply], *inbox) {
 	t.Helper()
-	c := native.NewConn()
+	c := native.NewConn(keepReply)
 	return c, collect(c)
 }
 
@@ -921,7 +964,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 // TestCloseEndsTheReplies checks that closing a connection eventually
 // closes the reply channel after its workers stop.
 func TestCloseEndsTheReplies(t *testing.T) {
-	c := native.NewConn()
+	c := native.NewConn(keepReply)
 	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	c.Close()
 
@@ -1106,6 +1149,53 @@ func TestMonitorGetsTheCrashReport(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the monitor got no down message")
 	}
+}
+#+end_src
+
+=TestAPanicWhileEncodingCrashesTheProcess= gives the connection an encoder
+that panics on the join reply of topic =t=. The monitor must receive =t='s
+internal crash with the panic's text, and the outbox must receive =t='s
+internal crash in place of the reply. Checking both destinations establishes
+that recovery reports the failure to the process's observer as well as to
+the client, without depending on a particular wire encoder.
+
+#+name: TestAPanicWhileEncodingCrashesTheProcess
+#+caption: native/native_test.go
+#+begin_src go :tangle no
+// TestAPanicWhileEncodingCrashesTheProcess requires an encoder panic to
+// become the replying process's internal crash, replacing its reply in the
+// outbox and reporting the failure to its monitor.
+func TestAPanicWhileEncodingCrashesTheProcess(t *testing.T) {
+	c := native.NewConn(func(r message.Reply) (message.Reply, error) {
+		if _, ok := r.Effects[0].(interpreter.Render); ok && r.Topic == "t" {
+			panic("encoder panic")
+		}
+		return r, nil
+	})
+	in := collect(c)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		d, ok := e.Payload.(interpreter.Down)
+		if !ok || e.From != "t" || d.Crash == nil || d.Crash.Phase != interpreter.PhaseInternal ||
+			!strings.Contains(d.Crash.Message, "encoder panic") {
+			t.Fatalf("the monitor got %+v, want t's internal crash", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no down message")
+	}
+	waitFor(t, "t's crash reply", func() bool {
+		for _, r := range in.got() {
+			if crash, ok := r.Effects[0].(interpreter.Crash); ok && r.Topic == "t" && crash.Report.Phase == interpreter.PhaseInternal {
+				return true
+			}
+		}
+		return false
+	})
 }
 #+end_src
 

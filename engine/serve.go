@@ -24,13 +24,14 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs one connection's views, reads frames from in and writes each
-// frame to out in one Write. The loop and reply pump write concurrently,
-// and the engine takes no lock, so out must be safe for concurrent use.
-// Serve returns on cancellation, malformed frame JSON, or a read, write or
-// translation error. A panic in the loop, reads or writes returns an internal
-// error. Returning ends the native connection's processes. The caller must
-// close the client connection afterward to release any pending read.
+// Serve runs one connection's views, reading frames from in and writing
+// each frame to out in one Write. The loop and reply pump write concurrently
+// without an engine lock, so the caller must supply a concurrency-safe out.
+// Cancellation, malformed frame JSON, and read or write errors end Serve.
+// A panic in the loop, read or write returns an internal error. An encoding
+// failure crashes only its view. Returning ends the native connection's
+// processes. The caller must then close the client connection to release
+// any pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 	return safe.Run(func() error { return e.serve(ctx, in, out) })
 }
@@ -40,9 +41,9 @@ func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	procs := native.NewConn()
+	procs := native.NewConn(e.encodeReply)
 	defer procs.Close()
-	written := safe.Go(func() error { return writeReplies(out, procs.Replies(), e.suppressJoinCrash) })
+	written := safe.Go(func() error { return writeReplies(out, procs.Replies()) })
 	reads := make(chan []byte)
 	readDone := safe.Go(func() error { return readAll(in, reads, ctx.Done()) })
 	for {
@@ -81,7 +82,7 @@ func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 // for replies to out. Heartbeats, leaves and rejected joins get empty replies.
 // An invalid event ends its process with phx_error. Malformed frame JSON
 // and failed writes return errors to Serve.
-func (e *Engine) handleFrame(procs *native.Conn, out io.Writer, data []byte) error {
+func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data []byte) error {
 	var f wire.Frame
 	if err := json.Unmarshal(data, &f); err != nil {
 		return fmt.Errorf("bad frame: %w", err)
@@ -128,18 +129,30 @@ func writeFrame(out io.Writer, f wire.Frame) error {
 	return err
 }
 
-// writeReplies translates replies and calls writeFrame to write them to out.
-// suppressJoinCrash tells for a reply's topic whether a failed join gets an
-// empty page. It stops when replies closes or returns the first translation
-// or write error.
-func writeReplies(out io.Writer, replies <-chan message.Reply, suppressJoinCrash func(topic string) bool) error {
-	for r := range replies {
-		frames, err := framesOf(r, suppressJoinCrash(r.Topic))
+// encodeReply translates and marshals each frame for one Write. The view's
+// worker calls it under recovery so an encoding panic crashes only that view.
+func (e *Engine) encodeReply(r message.Reply) ([][]byte, error) {
+	frames, err := framesOf(r, e.suppressJoinCrash(r.Topic))
+	if err != nil {
+		return nil, fmt.Errorf("reply on %s: %w", r.Topic, err)
+	}
+	encoded := make([][]byte, 0, len(frames))
+	for _, f := range frames {
+		data, err := json.Marshal(f)
 		if err != nil {
-			return fmt.Errorf("reply on %s: %w", r.Topic, err)
+			return nil, err
 		}
-		for _, f := range frames {
-			if err := writeFrame(out, f); err != nil {
+		encoded = append(encoded, data)
+	}
+	return encoded, nil
+}
+
+// writeReplies writes frames already encoded by workers, one Write per
+// frame. It ends when replies closes or returns the first write error.
+func writeReplies(out io.Writer, replies <-chan [][]byte) error {
+	for frames := range replies {
+		for _, data := range frames {
+			if _, err := out.Write(data); err != nil {
 				return err
 			}
 		}
@@ -183,7 +196,7 @@ func joinClaims(
 
 // spawnJoin validates the topic against ViewID of the verified view,
 // then boots and spawns its interpreter with the view's options and monitors.
-func (e *Engine) spawnJoin(procs *native.Conn, f wire.Frame, claims sessionToken, clientURL string) error {
+func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})

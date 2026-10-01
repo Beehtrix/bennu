@@ -611,7 +611,7 @@ package tree
 
 <<TestServeReturnsWhenCtxEnds>>
 
-<<TestServeEndsOnAPanicWhileEncoding>>
+<<TestAPanicWhileEncodingCrashesItsView>>
 
 <<TestServeEndsOnAPanicWhileReading>>
 
@@ -682,6 +682,8 @@ package tree
 <<TestDeliverToUnknownTopicDrops>>
 
 <<TestMonitorGetsTheCrashReport>>
+
+<<TestAPanicWhileEncodingCrashesTheProcess>>
 
 <<TestFullMailboxDropsRatherThanBlocks>>
 #+end_src

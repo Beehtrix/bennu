@@ -136,13 +136,15 @@ func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
+// TestAPanicWhileEncodingCrashesItsView requires phx_error for the view
+// whose reply panics during encoding, then a heartbeat reply to prove the
+// connection continues serving until the socket closes.
+func TestAPanicWhileEncodingCrashesItsView(t *testing.T) {
 	e := newEngine()
 	e.RegisterView("/broken", broken{})
-	sock := newFakeSocket()
-	defer close(sock.in) // releases the pending read after Serve returns
+	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
-	go func() { served <- e.Serve(t.Context(), sock, newFrameSink()) }()
+	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
 	const url = "http://example.com/broken"
 	session, static, err := e.SignView("/broken", url, nil)
@@ -155,13 +157,16 @@ func TestServeEndsOnAPanicWhileEncoding(t *testing.T) {
 	}
 	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
 
-	select {
-	case err := <-served:
-		if err == nil || !strings.Contains(err.Error(), "internal error") {
-			t.Fatalf("Serve = %v, want an internal error", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Serve did not return")
+	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "lv:"+engine.ViewID("/broken") {
+		t.Fatalf("the join answered %s on %s, want phx_error on the view's topic", f.Event, f.Topic)
+	}
+	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_reply" || f.Topic != "phoenix" {
+		t.Fatalf("the heartbeat answered %s on %s, want its reply", f.Event, f.Topic)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
 	}
 }
 

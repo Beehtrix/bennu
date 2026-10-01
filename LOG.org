@@ -290,3 +290,4 @@
 - Fixed a failed dead render: status 500 with "Internal Server Error", or devtools showing the crash in development.
 - Fixed the crash panel of a failed dead render vanishing when devtools joins.
 - Fixed devtools missing a crash of the page's connected mount.
+- Fixed a panic while encoding a view's reply ending the whole connection.

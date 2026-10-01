@@ -112,7 +112,7 @@ type inbox struct {
 
 // collect drains the connection's replies into an inbox, as the socket's
 // side does.
-func collect(c *native.Conn) *inbox {
+func collect(c *native.Conn[message.Reply]) *inbox {
 	in := &inbox{}
 	go func() {
 		for r := range c.Replies() {
@@ -130,9 +130,12 @@ func (in *inbox) got() []message.Reply {
 	return append([]message.Reply(nil), in.replies...)
 }
 
-func newConn(t *testing.T) (*native.Conn, *inbox) {
+// keepReply preserves the reply so tests can inspect its effects.
+func keepReply(r message.Reply) (message.Reply, error) { return r, nil }
+
+func newConn(t *testing.T) (*native.Conn[message.Reply], *inbox) {
 	t.Helper()
-	c := native.NewConn()
+	c := native.NewConn(keepReply)
 	return c, collect(c)
 }
 
@@ -222,7 +225,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 // TestCloseEndsTheReplies checks that closing a connection eventually
 // closes the reply channel after its workers stop.
 func TestCloseEndsTheReplies(t *testing.T) {
-	c := native.NewConn()
+	c := native.NewConn(keepReply)
 	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", interpreter.Join{View: "p"}))
 	c.Close()
 
@@ -371,6 +374,42 @@ func TestMonitorGetsTheCrashReport(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the monitor got no down message")
 	}
+}
+
+// TestAPanicWhileEncodingCrashesTheProcess requires an encoder panic to
+// become the replying process's internal crash, replacing its reply in the
+// outbox and reporting the failure to its monitor.
+func TestAPanicWhileEncodingCrashesTheProcess(t *testing.T) {
+	c := native.NewConn(func(r message.Reply) (message.Reply, error) {
+		if _, ok := r.Effects[0].(interpreter.Render); ok && r.Topic == "t" {
+			panic("encoder panic")
+		}
+		return r, nil
+	})
+	in := collect(c)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		d, ok := e.Payload.(interpreter.Down)
+		if !ok || e.From != "t" || d.Crash == nil || d.Crash.Phase != interpreter.PhaseInternal ||
+			!strings.Contains(d.Crash.Message, "encoder panic") {
+			t.Fatalf("the monitor got %+v, want t's internal crash", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no down message")
+	}
+	waitFor(t, "t's crash reply", func() bool {
+		for _, r := range in.got() {
+			if crash, ok := r.Effects[0].(interpreter.Crash); ok && r.Topic == "t" && crash.Report.Phase == interpreter.PhaseInternal {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // TestFullMailboxDropsRatherThanBlocks checks that excess messages are

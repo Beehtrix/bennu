@@ -843,6 +843,14 @@ stock client reload the page.
 =TestDevtoolsShowsAJoinCrash= runs a page whose mount fails only when
 connected, in development mode. The page's join gets an ok reply with an
 empty render, and devtools gets a =diff= with the mount's error.
+=TestDevtoolsShowsAnEncodingCrash= serves a page whose connected render
+sets a slot to nil through =Tree.Dyns=, making the encoder panic. It requires
+=phx_error= for the page's join and a =diff= containing the internal crash
+for devtools. This checks why encoding belongs in the view's worker: the
+failure must reach devtools over the connection that serves the broken
+page. On receiving =phx_error= during a join, the bundled Phoenix client
+resets the join and rejoins a second later without reloading the page,
+so devtools stays up to display the report.
 =TestDevtoolsJoinCrashStaysAnError= gives the app a devtools view whose
 mount fails when connected, and checks that devtools' join still gets the
 "join crashed" reply.
@@ -851,6 +859,7 @@ mount fails when connected, and checks that devtools' join still gets the
 package live_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -863,9 +872,11 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
 
@@ -1080,6 +1091,37 @@ func TestDevtoolsShowsAJoinCrash(t *testing.T) {
 	}
 	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "mount: no database") {
 		t.Fatalf("devtools got %s %s, want a diff with the join's crash", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsShowsAnEncodingCrash requires a page's join encoding panic
+// to leave devtools available: the page gets phx_error, and devtools gets
+// a diff containing the internal crash over the same connection.
+func TestDevtoolsShowsAnEncodingCrash(t *testing.T) {
+	app := live.NewApp(devtool.Enable())
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", func(lv live.Ctx, p *fixtures.DevProbe) live.Component {
+		if !lv.Connected() {
+			return fixtures.DevProbePage(lv, p)
+		}
+		return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
+			broken := tree.New([]string{"<p>", "</p>"})
+			broken.Dyns[0] = nil // Bypass Set, which stores empty markup for nil.
+			return broken, nil
+		}))
+	}, func(live.Ctx) (*fixtures.DevProbe, error) { return fixtures.NewDevProbe(), nil }))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the page's join answered %s %s, want phx_error", f.Event, f.Payload)
+	}
+	if f := next(t, conn, devTopic); f.Event != "diff" || !strings.Contains(string(f.Payload), "internal error") {
+		t.Fatalf("devtools got %s %s, want a diff with the internal crash", f.Event, f.Payload)
 	}
 }
 
