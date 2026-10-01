@@ -96,11 +96,17 @@ The rendering helper contains that sequence:
 <<dead-render-mount-and-html>>
 #+end_src
 
-The engine's =deadRender= helper calls the view's =Mount= and =Render=,
-then assembles HTML from the render tree with =MarshalHTML=.
-=Engine.DeadRender= wraps this markup in a live container with signed data
-identifying the page for the later connection. The handler in =live= wraps
-the returned body in a document containing the client scripts.
+The interpreter's =DeadRender= helper mounts the view over a disconnected
+context, delivers any server events through =HandleServerEvent=, calls
+=Render=, and assembles HTML from the tree with =MarshalHTML=. It guards
+these steps and logs a failure or panic, returning a crash report instead
+of markup. =Engine.DeadRender= wraps successful markup in a live container
+with signed data identifying the page for the later connection. In
+development mode, a crash produces devtools' crash panel and an empty page
+container, together with an error. Outside development mode it produces
+only the error. The handler in =live= wraps a returned body in a document
+containing the client scripts, using status 500 if there is an error. An
+error without a body gets the generic "Internal Server Error" response.
 
 This is the /dead render/. The browser can display it before script execution.
 The server retains the registered page definition, but discards the state

@@ -79,10 +79,13 @@ Rendering the component produces the same markup you saw in the template.
 The GET crosses the layers in a short sequence. The registered handler
 reads the session and calls =app.engine.DeadRender=. The engine looks up
 the registered view and constructs a disconnected =interpreter.Ctx= with
-the request's context, URL and session. Its =deadRender= helper calls
-the view's =Mount=, which calls =mountHello=, then its =Render=, which uses
-=helloComponent= to build the tree in a fresh templ context. The helper
-returns the tree's =MarshalHTML= output as a string:
+the request's context, URL and session. It passes the view and context to
+=interpreter.DeadRender=. The helper calls the view's =Mount=, which calls
+=mountHello=, delivers any supplied server events through
+=HandleServerEvent=, then calls =Render=, which uses =helloComponent= to
+build the tree in a fresh templ context. It returns the tree's
+=MarshalHTML= output as a string. These steps run through =guard=, so a
+failure or panic is logged and returns a crash report instead of markup:
 
 #+caption: The shared HTML rendering operation, used by hello.
 #+begin_src go :tangle no :noweb yes inline

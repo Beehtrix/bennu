@@ -636,11 +636,16 @@ func (e *Engine) devtoolsTopic(name string) (string, bool) {
 }
 #+end_src
 
-The engine's =renderDevtools(ctx, pageURL)= returns an empty string outside
-development mode, when no devtools view is registered. Otherwise it mounts
-devtools with a disconnected =interpreter.Ctx= over the page's URL and no
-session, renders it through =deadRender=, and
-calls =containerOf= to sign the tokens and wrap the markup. The session
+The engine's =renderDevtools(ctx, page, pageURL, crash)= takes the page's
+name and its crash report, or nil. It returns an empty string outside
+development mode, when no devtools view is registered. Otherwise it renders
+devtools through =interpreter.DeadRender= with a disconnected
+=interpreter.Ctx= over the page's URL and no session. If the page crashed,
+it supplies a =Down= server event from the page's topic. The interpreter
+delivers this event after mounting devtools and before rendering it, so the
+crash panel appears in the first HTML response. If devtools' own dead render
+fails, =renderDevtools= returns an error. Otherwise it calls =containerOf=
+to sign the tokens and wrap the markup. The session
 token holds devtools' name, the request's URL and no session. The container
 has no =data-phx-main=, which only the page's container has. Its attributes
 fix it in the page's bottom right corner. The token carries the request's
@@ -654,10 +659,11 @@ outside development mode.
 #+caption: engine/deadrender.go
 #+begin_src go :tangle no
 // renderDevtools returns devtools' container, or nothing outside development
-// mode. It renders a disconnected view at pageURL with no session. The
-// client joins this container separately. Inline styles fix its position
-// at the bottom right of the viewport.
-func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL) (string, error) {
+// mode. It renders a disconnected view at pageURL without a session,
+// delivering any page crash first. The client joins this container
+// separately. Inline styles fix it at the bottom right. A failure in
+// devtools' dead render returns an error without a container.
+func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil
@@ -666,9 +672,13 @@ func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL) (string, 
 	if !ok {
 		return "", fmt.Errorf("unknown view %q", name)
 	}
-	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false))
-	if err != nil {
-		return "", err
+	var events []interpreter.ServerEvent
+	if crash != nil {
+		events = append(events, interpreter.NewServerEvent("lv:"+ViewID(page), interpreter.NewDown(crash)))
+	}
+	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false), events...)
+	if report != nil {
+		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}
 	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), nil, inner)
 }
@@ -1013,6 +1023,8 @@ Consuming a stream warns once per insert at a position below =-1=.
 package interpreter_test
 
 import (
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -1062,6 +1074,70 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+#+end_src
+
+The interpreter tests check crash reporting and event delivery during a
+dead render. =TestDeadRenderReportsAPanic= uses a page whose =Render=
+panics and requires no HTML and a report with phase "dead render", the
+panic's text, the mounted state and stack frames.
+=TestDeadRenderDeliversServerEventsBeforeRender= passes one server event to
+=interpreter.DeadRender= and checks that its payload appears in the rendered
+markup.
+
+#+begin_src go :tangle interpreter/report_test.go
+// renderPanicPage mounts successfully and panics during Render.
+type renderPanicPage struct{ Left int }
+
+func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+
+func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
+
+func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	return state, nil
+}
+
+func (p *renderPanicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// TestDeadRenderReportsAPanic checks the phase, panic text, mounted state and frames.
+func TestDeadRenderReportsAPanic(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	html, r := interpreter.DeadRender(&renderPanicPage{Left: 2}, lv)
+	if html != "" || r == nil || r.Phase != interpreter.PhaseDeadRender || r.Message != "panic: boom" ||
+		!strings.Contains(r.State, "Left:2") || len(r.Frames) == 0 {
+		t.Fatalf("DeadRender = %q, %+v", html, r)
+	}
+}
+
+// echoPage renders received server-event payloads.
+type echoPage struct{ Got []string }
+
+func (p *echoPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+
+func (p *echoPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	t := tree.New([]string{"<p>", "</p>"})
+	t.Set(0, tree.Text(strings.Join(p.Got, ",")))
+	return t, nil
+}
+
+func (p *echoPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	return state, nil
+}
+
+func (p *echoPage) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
+	p.Got = append(p.Got, fmt.Sprint(e.Payload))
+	return p, nil
+}
+
+// TestDeadRenderDeliversServerEventsBeforeRender checks event payloads in the HTML.
+func TestDeadRenderDeliversServerEventsBeforeRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	html, r := interpreter.DeadRender(&echoPage{}, lv, interpreter.NewServerEvent("lv:x", "hi"))
+	if r != nil || html != "<p>hi</p>" {
+		t.Fatalf("DeadRender = %q, %+v, want <p>hi</p>", html, r)
 	}
 }
 #+end_src

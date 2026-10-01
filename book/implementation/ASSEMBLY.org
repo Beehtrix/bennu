@@ -140,14 +140,20 @@
 <<source-live-handler-go-6>>
 
 <<new-page-handler>>
+
+<<internal-error>>
+#+end_src
+
+#+begin_src go :tangle interpreter/deadrender.go :noweb yes :exports none
+<<interp-dead-render-imports>>
+
+<<render-helper>>
 #+end_src
 
 #+begin_src go :tangle engine/deadrender.go :noweb yes :exports none
 <<engine-dead-render-imports>>
 
 <<engine-dead-render>>
-
-<<render-helper>>
 
 <<container-of>>
 

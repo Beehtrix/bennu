@@ -222,6 +222,7 @@ package live
 
 import (
 	"io"
+	"log"
 	"net/http"
 )
 #+end_src
@@ -270,21 +271,23 @@ wraps its markup in a container with signed tokens.
 
 Mount builds the initial state over a disconnected =Ctx= holding the URL,
 its path values and the session. The engine renders the page's inner HTML
-from that state and discards the state. If reading the session or rendering
-the body fails, the handler answers with a 500 containing the error's text.
-A mount error therefore prevents a half-rendered page from reaching the
-browser.
+from that state and discards the state. The handler logs a failed session
+read and answers with =internalError=. It uses the same response when
+=DeadRender= returns an error without a body. If the error comes with a
+body, the handler serves that page with status 500. This is the development
+response: devtools shows the crash beside an empty page container.
 
 #+name: dead-render-body
 #+begin_src go :tangle no :noweb yes inline
 session, err := page.readSession(r)
 if err != nil {
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	log.Printf("live: session of %s: %v", path, err)
+	internalError(w)
 	return
 }
 body, err := app.engine.DeadRender(r.Context(), path, r.URL, session)
-if err != nil {
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+if err != nil && body == "" {
+	internalError(w)
 	return
 }
 <<dead-render-response>>
@@ -293,14 +296,27 @@ if err != nil {
 =Engine.DeadRender(ctx, name, pageURL, session)= looks up the registered
 view with =view(name)= and returns an error containing =unknown view= if
 no view has that name. It passes the view and a disconnected context from
-=interpreter.NewCtx(ctx, name, pageURL, session, false)= to =deadRender=.
-Then =containerOf= wraps the markup with =data-phx-main= and the signed
-tokens, and =renderDevtools= supplies a preceding container in development
-mode. The result is the page's body.
+=interpreter.NewCtx(ctx, name, pageURL, session, false)= to
+=interpreter.DeadRender=. Then =containerOf= wraps the markup with
+=data-phx-main= and the signed tokens, and =renderDevtools= supplies a
+preceding container in development mode. The result is the page's body.
+
+If the view crashes in development mode, =renderDevtools= delivers the
+crash to devtools as a =Down= server event from the page's topic before
+rendering devtools. The body contains the crash panel and a page container
+with no markup. The container lets the client join the view, so a crash on
+join also reaches devtools. =Engine.DeadRender= returns this body together
+with an error. Outside development mode, it returns the error without a
+body.
+
+The interpreter logs the view's crash. The engine's =failed= logs other
+failures: an unknown view, signing, or devtools' own dead render failing.
+Each of these failures returns an error without a body.
 
 The engine imports no =net/http=: it takes the request's context, URL and
 session, while =live= keeps the HTTP side. =DeadRender= and its helpers
-=view= and =deadRender= live in =engine/deadrender.go=.
+=view=, =failed= and =renderDevtools= live in =engine/deadrender.go=.
+=interpreter.DeadRender= lives in =interpreter/deadrender.go=.
 
 #+name: engine-dead-render-imports
 #+begin_src go :tangle no :exports none
@@ -309,6 +325,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/url"
 
 	"github.com/bilus/live-templ/interpreter"
@@ -319,26 +336,36 @@ import (
 #+caption: engine/deadrender.go
 #+begin_src go :tangle no
 // DeadRender returns the first response's body for the registered name.
-// It mounts and renders a disconnected view, signs its main container,
-// and prefixes devtools' container in development mode.
+// It signs the disconnected view's main container and prefixes devtools in development mode.
+// A view crash returns an error, with a body only when devtools can show the crash.
 func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, session map[string]string) (string, error) {
 	v, ok := e.view(name)
 	if !ok {
-		return "", fmt.Errorf("unknown view %q", name)
+		return "", e.failed(name, fmt.Errorf("unknown view %q", name))
 	}
-	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	inner, crash := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	devtools, err := e.renderDevtools(ctx, name, pageURL, crash)
 	if err != nil {
-		return "", err
+		return "", e.failed(name, err)
+	}
+	var crashed error
+	if crash != nil {
+		crashed = fmt.Errorf("dead render of %s crashed: %s", name, crash.Message)
+		if devtools == "" {
+			return "", crashed
+		}
 	}
 	body, err := e.containerOf(name, " data-phx-main", pageURL.String(), session, inner)
 	if err != nil {
-		return "", err
+		return "", e.failed(name, err)
 	}
-	devtools, err := e.renderDevtools(ctx, pageURL)
-	if err != nil {
-		return "", err
-	}
-	return devtools + body, nil
+	return devtools + body, crashed
+}
+
+// failed logs and returns unknown-view, signing and devtools failures.
+func (e *Engine) failed(name string, err error) error {
+	log.Printf("engine: dead render of %s: %v", name, err)
+	return err
 }
 
 // view looks up the view registered under name.
@@ -350,55 +377,121 @@ func (e *Engine) view(name string) (interpreter.View, bool) {
 }
 #+end_src
 
+#+name: interp-dead-render-imports
+#+begin_src go :tangle no :exports none
+package interpreter
+
+import (
+	"fmt"
+	"log"
+)
+#+end_src
+
 #+name: render-helper
-#+caption: engine/deadrender.go
+#+caption: interpreter/deadrender.go
 #+begin_src go :tangle no :noweb yes
-// deadRender calls Mount and Render with lv, then returns the tree's HTML.
-// The dead render and the join use the same tree function.
-func deadRender(v interpreter.View, lv interpreter.Ctx) (string, error) {
-	<<dead-render-mount-and-html>>
+// DeadRender mounts v over a disconnected lv, delivers each server event, and renders HTML.
+// It guards every step with the handlers' panic recovery and logs any failure.
+// A crash returns no markup and a report with phase, error text and state after Mount.
+// A panic's report also includes its stack frames.
+func DeadRender(v View, lv Ctx, events ...ServerEvent) (string, *CrashReport) {
+	var state any
+	var html string
+	err := guard(func() error {
+		<<dead-render-mount-and-html>>
+	})
+	if err != nil {
+		log.Printf("interpreter: dead render crashed: %v%s", err, stackText(err))
+		report := newCrashReport(PhaseDeadRender, nil, err, state)
+		return "", &report
+	}
+	return html, nil
 }
 #+end_src
 
-The =deadRender(v, lv)= helper takes an =interpreter.View= and an
-=interpreter.Ctx=. It calls the view's =Mount=, then its =Render=, which
-builds the render tree in a fresh templ context. It returns the tree's
-=MarshalHTML= output as a string. The dead render and the join use the same
-tree function, so their markup cannot disagree. Phoenix likewise builds both
-from one rendered struct.
+The =interpreter.DeadRender(v, lv, events...)= helper takes an
+=interpreter.View=, a disconnected =interpreter.Ctx= and optional server
+events. It calls =Mount=, delivers each event through =HandleServerEvent=,
+then calls =Render= to build the tree in a fresh templ context. It returns
+the tree's =MarshalHTML= output as a string. The dead render and the join
+use the same tree function, so their markup cannot disagree. Phoenix
+likewise builds both from one rendered struct.
 
-A mount error already has the =mount:= prefix from =Mount=; =deadRender=
-wraps a render error with =render:=. Either error returns before the handler
-writes a successful response.
+All these steps run through =guard=, the interpreter handlers' recovery
+function, which converts a panic to an error with the panic's stack. Any
+failure is logged as =interpreter: dead render crashed: ...=, with the stack
+for a panic, and returns a crash report instead of HTML. The report holds
+=PhaseDeadRender= ("dead render"), the error's text, the state after =Mount=
+and, for a panic, its stack frames. A mount error keeps the =mount:= prefix
+from =Mount=. A render error gets =render:=. Either error prevents a
+successful HTTP response.
 
 On the dashboard example with 400 issues, =GET /dashboard= through the
-handler went from 1.00 ms, 3.75 MB and 30.2k allocations
-to 0.78 ms, 2.74 MB and 25.8k allocations when the dead render switched to the tree.
+handler measures 0.78 ms, 2.74 MB and 25.8k allocations with tree rendering.
+Without tree rendering, the comparison measurement
+is 1.00 ms, 3.75 MB and 30.2k allocations.
 
 #+name: dead-render-mount-and-html
 #+caption: Mounting and rendering the HTML response.
 #+begin_src go :tangle no
-state, err := v.Mount(lv)
-if err != nil {
-	return "", err
+var err error
+if state, err = v.Mount(lv); err != nil {
+	return err
+}
+for _, e := range events {
+	if state, err = v.HandleServerEvent(lv, state, e); err != nil {
+		return err
+	}
 }
 t, err := v.Render(lv, state)
 if err != nil {
-	return "", fmt.Errorf("render: %w", err)
+	return fmt.Errorf("render: %w", err)
 }
-return string(t.MarshalHTML()), nil
+html = string(t.MarshalHTML())
+return nil
 #+end_src
 
 The handler wraps the engine's body in the layout and writes the HTML
 response. The body already contains the page's container, preceded by
-devtools' container in development mode;
+devtools' container in development mode. When the engine returns this body
+with an error, the handler sets status 500 before writing the document.
 [[#development-mode][Development mode]] describes devtools.
 
 #+name: dead-render-response
 #+begin_src go :tangle no :noweb yes inline
 w.Header().Set("Content-Type", "text/html; charset=utf-8")
+if err != nil {
+	// Devtools shows the crash in this development response.
+	w.WriteHeader(http.StatusInternalServerError)
+}
 // write errors mean the client left
 _, _ = io.WriteString(w, layout(body))
+#+end_src
+
+=internalError= answers with status 500, content type =text/html= with
+=UTF-8= charset, and the status's text, "Internal Server Error". The error's
+own text goes to the log, never to this response.
+
+#+begin_aside
+*Phoenix vs livetempl:* Phoenix 1.8.9 uses =Phoenix.Endpoint.RenderErrors=
+to render the error view with the exception's status, 500 for this kind of
+error. A new Phoenix application's error view renders the status's reason
+phrase, "Internal Server Error". Phoenix then raises the exception again,
+and the server logs it. Outside development mode, livetempl answers the
+same way. Development mode differs: Phoenix shows a debug page, while
+livetempl shows the crash in devtools.
+#+end_aside
+
+#+name: internal-error
+#+caption: live/handler.go
+#+begin_src go :tangle no
+// internalError serves the status 500 reason phrase as HTML, hiding the error text.
+func internalError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	// write errors mean the client left
+	_, _ = io.WriteString(w, http.StatusText(http.StatusInternalServerError))
+}
 #+end_src
 
 The engine's =containerOf(name, attrs, url, session, inner)= method gets
@@ -433,18 +526,21 @@ func (e *Engine) containerOf(name, attrs, url string, session map[string]string,
 with the tag and attributes of a LiveView's container. livetempl passes the
 attributes to =containerOf=.
 
-The engine tests check the body of a registered view and rejection of an
-unregistered name.
+The engine tests check a registered view's body, rejection of an
+unregistered name, and the response to a crash with and without devtools.
 
 #+begin_src go :tangle engine/deadrender_test.go :exports none
 package engine_test
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/engine"
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -473,6 +569,148 @@ produces an error.
 func TestDeadRenderRejectsAnUnknownView(t *testing.T) {
 	if _, err := newEngine().DeadRender(t.Context(), "/nowhere", &url.URL{Path: "/nowhere"}, nil); err == nil {
 		t.Fatal("DeadRender rendered a view that nobody registered")
+	}
+}
+#+end_src
+
+=TestDeadRenderShowsACrashInDevtools= checks a panic during mount with a
+devtools view that renders the crash message. It requires an error, devtools'
+markup with that message, and an empty main container.
+=TestDeadRenderFailsWithoutDevtools= checks that a failed mount without
+devtools returns an error and no body.
+
+crasher supplies a view whose Mount panics.
+
+#+name: TestDeadRenderShowsACrashInDevtools
+#+begin_src go :tangle engine/deadrender_test.go :comments org
+type crasher struct{ hello }
+
+func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
+
+// crashPanel renders the latest crash message, as devtools does.
+type crashPanel struct{ hello }
+
+func (crashPanel) Mount(interpreter.Ctx) (any, error) { return "", nil }
+
+func (crashPanel) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
+	if down, ok := e.Payload.(interpreter.Down); ok && down.Crash != nil {
+		return down.Crash.Message, nil
+	}
+	return state, nil
+}
+
+func (crashPanel) Render(_ interpreter.Ctx, state any) (*tree.Tree, error) {
+	t := tree.New([]string{"<b>", "</b>"})
+	t.Set(0, tree.Text(state.(string)))
+	return t, nil
+}
+
+func TestDeadRenderShowsACrashInDevtools(t *testing.T) {
+	e := newEngine()
+	e.RegisterView("/crash", crasher{})
+	e.RegisterDevTools("devtools", crashPanel{})
+	body, err := e.DeadRender(t.Context(), "/crash", &url.URL{Path: "/crash"}, nil)
+	if err == nil || !strings.Contains(body, "<b>panic: boom</b>") || !strings.Contains(body, "data-phx-main") ||
+		!strings.HasSuffix(body, `"></div>`) {
+		t.Fatalf("DeadRender = %s, %v, want devtools with the crash and an empty main container", body, err)
+	}
+}
+#+end_src
+
+failing supplies a view whose Mount returns an error.
+
+#+name: TestDeadRenderFailsWithoutDevtools
+#+begin_src go :tangle engine/deadrender_test.go :comments org
+type failing struct{ hello }
+
+func (failing) Mount(interpreter.Ctx) (any, error) { return nil, errors.New("db down") }
+
+func TestDeadRenderFailsWithoutDevtools(t *testing.T) {
+	e := newEngine()
+	e.RegisterView("/fail", failing{})
+	if body, err := e.DeadRender(t.Context(), "/fail", &url.URL{Path: "/fail"}, nil); body != "" || err == nil {
+		t.Fatalf("DeadRender = %q, %v, want no body and an error", body, err)
+	}
+}
+#+end_src
+
+The HTTP tests check both responses to a failed dead render. Without
+devtools, the handler returns status 500 and "Internal Server Error", hiding
+the failed mount's text. In development mode, it serves the body from
+=DeadRender= with status 500, including devtools' crash panel and the page's
+main container.
+
+#+begin_src go :tangle live/handler_test.go :exports none
+package live_test
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/devtool"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/live/internal/fixtures"
+)
+
+// failingServer serves /probe with a mount that returns an error or panics.
+func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.Server {
+	t.Helper()
+	app := live.NewApp(opts...)
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(live.Ctx) (*fixtures.DevProbe, error) {
+		if panics {
+			panic("boom")
+		}
+		return nil, errors.New("password rejected")
+	}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// get returns the HTTP status and body from url.
+func get(t *testing.T, url string) (int, string) {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+#+end_src
+
+TestAFailedDeadRenderHidesTheError checks that HTTP returns status 500 and
+the reason phrase without the failed mount's text.
+
+#+name: TestAFailedDeadRenderHidesTheError
+#+begin_src go :tangle live/handler_test.go :comments org
+func TestAFailedDeadRenderHidesTheError(t *testing.T) {
+	status, body := get(t, failingServer(t, false).URL+"/probe")
+	if status != http.StatusInternalServerError || body != "Internal Server Error" {
+		t.Fatalf("GET answered %d %q, want 500 Internal Server Error", status, body)
+	}
+}
+#+end_src
+
+TestAFailedDeadRenderShowsDevtools checks that a development response has
+status 500, devtools' crash panel and the main container.
+
+#+name: TestAFailedDeadRenderShowsDevtools
+#+begin_src go :tangle live/handler_test.go :comments org
+func TestAFailedDeadRenderShowsDevtools(t *testing.T) {
+	status, body := get(t, failingServer(t, true, devtool.Enable()).URL+"/probe")
+	if status != http.StatusInternalServerError || !strings.Contains(body, "live-templ-devtools-crash") ||
+		!strings.Contains(body, "panic: boom") || !strings.Contains(body, "data-phx-main") {
+		t.Fatalf("GET answered %d %s, want 500 with devtools' crash panel", status, body)
 	}
 }
 #+end_src

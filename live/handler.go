@@ -4,6 +4,7 @@ package live
 
 import (
 	"io"
+	"log"
 	"net/http"
 )
 
@@ -26,16 +27,29 @@ func newPageHandler(
 	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := page.readSession(r)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			log.Printf("live: session of %s: %v", path, err)
+			internalError(w)
 			return
 		}
 		body, err := app.engine.DeadRender(r.Context(), path, r.URL, session)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err != nil && body == "" {
+			internalError(w)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err != nil {
+			// Devtools shows the crash in this development response.
+			w.WriteHeader(http.StatusInternalServerError)
+		}
 		// write errors mean the client left
 		_, _ = io.WriteString(w, layout(body))
 	})
+}
+
+// internalError serves the status 500 reason phrase as HTML, hiding the error text.
+func internalError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	// write errors mean the client left
+	_, _ = io.WriteString(w, http.StatusText(http.StatusInternalServerError))
 }

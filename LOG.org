@@ -287,3 +287,4 @@
 - Test fixtures reach the walk through a template from another package, not a component written in Go.
 - Tree.Set stores empty markup for nil, a nil tree or a nil list, instead of panicking.
 - Moved the dead render into the engine.
+- Fixed a failed dead render: status 500 with "Internal Server Error", or devtools showing the crash in development.

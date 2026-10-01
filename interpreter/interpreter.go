@@ -129,6 +129,7 @@ const (
 	PhaseJoin        = "join"
 	PhaseClientEvent = "client event"
 	PhaseServerEvent = "server event"
+	PhaseDeadRender  = "dead render"
 	PhaseMessage     = "message"  // panic outside a guarded handler
 	PhaseInternal    = "internal" // library panic outside the view's code
 )

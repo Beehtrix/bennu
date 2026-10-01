@@ -5,32 +5,43 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/url"
 
 	"github.com/bilus/live-templ/interpreter"
 )
 
 // DeadRender returns the first response's body for the registered name.
-// It mounts and renders a disconnected view, signs its main container,
-// and prefixes devtools' container in development mode.
+// It signs the disconnected view's main container and prefixes devtools in development mode.
+// A view crash returns an error, with a body only when devtools can show the crash.
 func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, session map[string]string) (string, error) {
 	v, ok := e.view(name)
 	if !ok {
-		return "", fmt.Errorf("unknown view %q", name)
+		return "", e.failed(name, fmt.Errorf("unknown view %q", name))
 	}
-	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	inner, crash := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	devtools, err := e.renderDevtools(ctx, name, pageURL, crash)
 	if err != nil {
-		return "", err
+		return "", e.failed(name, err)
+	}
+	var crashed error
+	if crash != nil {
+		crashed = fmt.Errorf("dead render of %s crashed: %s", name, crash.Message)
+		if devtools == "" {
+			return "", crashed
+		}
 	}
 	body, err := e.containerOf(name, " data-phx-main", pageURL.String(), session, inner)
 	if err != nil {
-		return "", err
+		return "", e.failed(name, err)
 	}
-	devtools, err := e.renderDevtools(ctx, pageURL)
-	if err != nil {
-		return "", err
-	}
-	return devtools + body, nil
+	return devtools + body, crashed
+}
+
+// failed logs and returns unknown-view, signing and devtools failures.
+func (e *Engine) failed(name string, err error) error {
+	log.Printf("engine: dead render of %s: %v", name, err)
+	return err
 }
 
 // view looks up the view registered under name.
@@ -39,20 +50,6 @@ func (e *Engine) view(name string) (interpreter.View, bool) {
 	defer e.mu.Unlock()
 	v, ok := e.views[name]
 	return v, ok
-}
-
-// deadRender calls Mount and Render with lv, then returns the tree's HTML.
-// The dead render and the join use the same tree function.
-func deadRender(v interpreter.View, lv interpreter.Ctx) (string, error) {
-	state, err := v.Mount(lv)
-	if err != nil {
-		return "", err
-	}
-	t, err := v.Render(lv, state)
-	if err != nil {
-		return "", fmt.Errorf("render: %w", err)
-	}
-	return string(t.MarshalHTML()), nil
 }
 
 // containerOf wraps inner with the view's ID, attrs and signed tokens.
@@ -77,10 +74,11 @@ func container(id, attrs, session, static, inner string) string {
 }
 
 // renderDevtools returns devtools' container, or nothing outside development
-// mode. It renders a disconnected view at pageURL with no session. The
-// client joins this container separately. Inline styles fix its position
-// at the bottom right of the viewport.
-func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL) (string, error) {
+// mode. It renders a disconnected view at pageURL without a session,
+// delivering any page crash first. The client joins this container
+// separately. Inline styles fix it at the bottom right. A failure in
+// devtools' dead render returns an error without a container.
+func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil
@@ -89,9 +87,13 @@ func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL) (string, 
 	if !ok {
 		return "", fmt.Errorf("unknown view %q", name)
 	}
-	inner, err := deadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false))
-	if err != nil {
-		return "", err
+	var events []interpreter.ServerEvent
+	if crash != nil {
+		events = append(events, interpreter.NewServerEvent("lv:"+ViewID(page), interpreter.NewDown(crash)))
+	}
+	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false), events...)
+	if report != nil {
+		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}
 	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), nil, inner)
 }

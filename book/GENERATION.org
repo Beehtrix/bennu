@@ -8097,11 +8097,13 @@ test('keyed: keys with special characters survive a reorder', async ({ page }) =
   expect(await page.locator('#tags li').allTextContents()).toEqual(['x y', 'a/b:c%', 'plain']);
 });
 
-// Two rows with one key fail the render, the dead one included.
+// Two rows with one key fail even the dead render. Outside development mode,
+// the response is 500 with "Internal Server Error". The error's text stays
+// in the log.
 test('keyed: a duplicate key fails the render', async ({ page }) => {
   const resp = await page.goto('/list-dup');
   expect(resp.status()).toBe(500);
-  expect(await resp.text()).toContain('two rows have the key');
+  expect(await resp.text()).toBe('Internal Server Error');
 });
 #+end_src
 
