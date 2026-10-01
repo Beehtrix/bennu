@@ -90,12 +90,12 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	paths, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
+	imports, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
 	if err != nil {
 		return nil, err
 	}
 	g.buf.Reset()
-	g.generateHeader(tf.Package.Expression.Value, paths)
+	g.generateHeader(tf.Package.Expression.Value, imports)
 	g.buf.WriteString(body)
 	src, err := format.Source(g.buf.Bytes())
 	if err != nil {
@@ -104,11 +104,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 	return gosrc.PlaceDirectives(src, g.livePath), nil
 }
 
-// usedImports returns import paths needed by body, using names loaded for dir.
-// It checks the template's imports and includes the required runtime packages.
-func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]string, error) {
-	treePkgPath := reflect.TypeOf((*tree.Tree)(nil)).Elem().PkgPath()
-	paths := []string{treePkgPath}
+// usedImports returns imports with their aliases, using names loaded for dir.
+// It keeps imports used by body and adds runtime imports by path and name.
+func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
 	var imports []gosrc.Import
 	for _, n := range tf.Nodes {
 		g, ok := n.(*parser.TemplateFileGoExpression)
@@ -124,26 +122,30 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
-	for _, imp := range imports {
-		if imp.Path == treePkgPath {
-			continue
+	used := []gosrc.Import{gosrc.NewImport(reflect.TypeFor[tree.Tree]().PkgPath(), "")}
+	add := func(imp gosrc.Import) {
+		if !slices.ContainsFunc(used, func(u gosrc.Import) bool {
+			return u.Path == imp.Path && names.Name(dir, u) == names.Name(dir, imp)
+		}) {
+			used = append(used, imp)
 		}
+	}
+	for _, imp := range imports {
 		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(dir, imp)) + `\.`)
 		if named.MatchString(body) {
-			paths = append(paths, imp.Path)
+			add(imp)
 		}
 	}
-	if strings.Contains(body, "form.Decode(") && !slices.Contains(paths, formPath) {
-		paths = append(paths, formPath)
+	if strings.Contains(body, "form.Decode(") {
+		add(gosrc.NewImport(formPath, ""))
 	}
-	if templName.MatchString(body) && !slices.Contains(paths, templPath) {
-		paths = append(paths, templPath)
+	if templName.MatchString(body) {
+		add(gosrc.NewImport(templPath, ""))
 	}
-	componentPkgPath := reflect.TypeOf(component.ID{}).PkgPath()
-	if componentName.MatchString(body) && !slices.Contains(paths, componentPkgPath) {
-		paths = append(paths, componentPkgPath)
+	if componentName.MatchString(body) {
+		add(gosrc.NewImport(reflect.TypeFor[component.ID]().PkgPath(), ""))
 	}
-	return paths, nil
+	return used, nil
 }
 
 // componentName matches a use of the component package's name.

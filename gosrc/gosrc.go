@@ -670,7 +670,9 @@ type Import struct {
 	Alias string
 }
 
-func newImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
+// NewImport builds an import with path and alias. The alias names the import.
+// An empty alias uses the package's own name.
+func NewImport(path, alias string) Import { return Import{Path: path, Alias: alias} }
 
 // Names stores declared package names by directory and import path, with an
 // empty name for a package that failed to load. NewNames returns an empty
@@ -805,7 +807,7 @@ func importsOf(f *goast.File) ([]Import, error) {
 		if spec.Name != nil {
 			alias = spec.Name.Name
 		}
-		imports = append(imports, newImport(path, alias))
+		imports = append(imports, NewImport(path, alias))
 	}
 	return imports, nil
 }

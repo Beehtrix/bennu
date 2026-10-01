@@ -58,6 +58,23 @@
   want: |-
     "example.com/money/v2"
 - name: |-
+    an aliased import keeps its alias
+  template: |-
+    import str "strings"
+
+    templ p(lv live.Ctx, s string) { <b>{ str.ToUpper(s) }</b> }
+  want: |-
+    str "strings"
+- name: |-
+    an alias of templ and templ itself
+  template: |-
+    import t "github.com/a-h/templ"
+
+    templ p(lv live.Ctx, s string) { <b>{ t.EscapeString(s) }{ templ.EscapeString(s) }</b> }
+  want: |-
+    "github.com/a-h/templ"
+    	t "github.com/a-h/templ"
+- name: |-
     the reference to livegen's guard
   template: |-
     templ p(lv live.Ctx) { <h1>hi</h1> }
