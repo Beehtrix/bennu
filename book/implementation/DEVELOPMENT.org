@@ -244,6 +244,7 @@ as app frames.
 package interpreter
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
@@ -252,6 +253,8 @@ import (
 )
 
 <<interp-report>>
+
+<<interp-crash-session>>
 #+end_src
 
 #+name: interp-report
@@ -445,12 +448,24 @@ type devtools struct {
 	URL   string
 }
 
-// newDevtools creates the initial devtools state for url, with no
-// warnings or crash report.
-func newDevtools(url string) *devtools { return &devtools{URL: url} }
+// newDevtools initializes state for url with the supplied crash reports
+// and no warnings.
+func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
+	return &devtools{URL: url, Crash: crash}
+}
 
-// mount creates devtools state using the request URL.
-func mount(lv live.Ctx) (*devtools, error) { return newDevtools(lv.URL.String()), nil }
+// mount initializes devtools from the request URL and the session's crash
+// report, if present, through newDevtools.
+func mount(lv live.Ctx) (*devtools, error) {
+	crash, ok, err := interpreter.SessionCrash(lv)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return newDevtools(lv.URL.String(), nil), nil
+	}
+	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
+}
 
 // HandleServerEvent appends warnings from a view or replaces the latest
 // crash report when a Down event includes one.
@@ -636,34 +651,45 @@ func (e *Engine) devtoolsTopic(name string) (string, bool) {
 }
 #+end_src
 
-The engine's =renderDevtools(ctx, page, pageURL, crash)= takes the page's
-name and its crash report, or nil. It returns an empty string outside
-development mode, when no devtools view is registered. Otherwise it renders
-devtools through =interpreter.DeadRender= with a disconnected
-=interpreter.Ctx= over the page's URL and no session. If the page crashed,
-it supplies a =Down= server event from the page's topic. The interpreter
-delivers this event after mounting devtools and before rendering it, so the
-crash panel appears in the first HTML response. If devtools' own dead render
-fails, =renderDevtools= returns an error. Otherwise it calls =containerOf=
-to sign the tokens and wrap the markup. The session
-token holds devtools' name, the request's URL and no session. The container
-has no =data-phx-main=, which only the page's container has. Its attributes
-fix it in the page's bottom right corner. The token carries the request's
-URL because the client joins every container with
-the page's URL, and the join checks that URL against the token's.
-=renderDevtools= and =devtoolsName= live in =engine/deadrender.go=.
-=devtoolsName= returns devtools' registered view name, or an empty string
-outside development mode.
+The engine's =renderDevtools(ctx, pageURL, crash)= renders devtools with
+the page's crash report, or nil when there is no crash. Outside development
+mode no devtools view is registered, so it returns an empty string. For a
+crash, =interpreter.CrashSession(*crash)= supplies devtools' session. The
+helper passes that session and the page's URL in a disconnected
+=interpreter.Ctx= to =interpreter.DeadRender=. Devtools' mount reads the
+report with =interpreter.SessionCrash= and calls =newDevtools(url, crash)=
+with the report or an empty crash slice. If devtools' own dead render fails,
+=renderDevtools= returns an error. Otherwise =containerOf= wraps the markup
+and signs the tokens, including the same session in devtools' session
+token. That token holds devtools' name and the request's URL as well. The
+container has no =data-phx-main=, which belongs only to the page's
+container, and its attributes fix it in the bottom right corner. The
+request's URL must be in the token because the client joins every
+container with the page's URL, and the join checks it against the token's
+URL. =renderDevtools= and =devtoolsName= live in =engine/deadrender.go=.
+=devtoolsName= returns the registered devtools view name, or an empty
+string outside development mode.
+
+The session keeps the crash panel visible when devtools connects.
+Devtools' container joins after the dead render, and the join runs its
+mount again in a new process. That mount gets only the page's URL and the
+signed session token from the join message. Without the report in the
+session, the join's render replaces the crash panel from the dead render.
+A server store could supply the report to the join, but would need a key
+in the token, an expiry and cleanup. The session needs none of these, and
+also reaches devtools' dead render, putting the crash panel in the first
+HTML response. The cost is a larger devtools token: up to 8 KiB of state
+plus the frames, only in development mode.
 
 #+name: app-development
 #+caption: engine/deadrender.go
 #+begin_src go :tangle no
-// renderDevtools returns devtools' container, or nothing outside development
-// mode. It renders a disconnected view at pageURL without a session,
-// delivering any page crash first. The client joins this container
-// separately. Inline styles fix it at the bottom right. A failure in
-// devtools' dead render returns an error without a container.
-func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
+// renderDevtools returns an empty string outside development mode.
+// Otherwise it renders a disconnected view at pageURL, putting any page
+// crash in the session for both dead render and join. The returned container
+// joins separately and uses inline styles to stay at the bottom right.
+// If devtools' dead render fails, it returns an error and no container.
+func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil
@@ -672,15 +698,15 @@ func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.U
 	if !ok {
 		return "", fmt.Errorf("unknown view %q", name)
 	}
-	var events []interpreter.ServerEvent
+	var session map[string]string
 	if crash != nil {
-		events = append(events, interpreter.NewServerEvent("lv:"+ViewID(page), interpreter.NewDown(crash)))
+		session = interpreter.CrashSession(*crash)
 	}
-	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false), events...)
+	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
 	if report != nil {
 		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}
-	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), nil, inner)
+	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), session, inner)
 }
 
 // devtoolsName returns devtools' view name, or "" outside development mode.
@@ -688,6 +714,42 @@ func (e *Engine) devtoolsName() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.devtools
+}
+#+end_src
+
+=interpreter.CrashSession(report)= returns a session with one entry,
+=crash=, containing the report as JSON. =interpreter.SessionCrash(lv)=
+reads it back, returning false if the entry is absent and an error if it
+is not a report. Both functions live in =interpreter/report.go= so the
+entry's name and encoding have one owner. Marshalling a =CrashReport=
+cannot fail: its fields contain only strings, ints, bools and string maps.
+
+#+name: interp-crash-session
+#+caption: interpreter/report.go
+#+begin_src go :tangle no
+// crashKey names the session's crash report entry.
+const crashKey = "crash"
+
+// CrashSession returns a session containing report as JSON for devtools' mount.
+func CrashSession(report CrashReport) map[string]string {
+	// Marshalling cannot fail: CrashReport contains only strings, ints,
+	// bools and string maps.
+	b, _ := json.Marshal(report)
+	return map[string]string{crashKey: string(b)}
+}
+
+// SessionCrash reads the crash report from lv's session. It returns false
+// for an absent entry, and an error if the entry is not a report.
+func SessionCrash(lv Ctx) (CrashReport, bool, error) {
+	s := lv.Session(crashKey)
+	if s == "" {
+		return CrashReport{}, false, nil
+	}
+	var r CrashReport
+	if err := json.Unmarshal([]byte(s), &r); err != nil {
+		return CrashReport{}, false, fmt.Errorf("crash in session: %w", err)
+	}
+	return r, true, nil
 }
 #+end_src
 
@@ -737,10 +799,12 @@ func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
 }
 #+end_src
 
-The socket-level tests use =devServer=, =fetch= for the body of a GET,
-=dial=, =send= and =next=, which reads frames until one arrives on the given
-topic. =joinProbe= joins the probe; =joinDevtools= joins devtools' container
-with its session token. The =click= helper sends the probe's click event again.
+The socket-level tests use =devServer= and =fetch= to obtain a GET's
+body, and =dial=, =send= and =next= to exchange socket messages. =next=
+reads frames until one arrives on the requested topic. =joinProbe= joins
+the probe; =joinDevtools= takes a page's body and joins its devtools
+container with that container's session token. =click= sends the probe's
+click event again.
 
 =TestDevelopmentModeSmoke= checks that the dead render puts devtools'
 container before the page's, with =data-phx-main= on the page's alone. It
@@ -752,6 +816,11 @@ checks that a page renders alone without development mode.
 =TestDevtoolsShowsACrash= checks both topics after a handler's panic. The
 page's topic gets =phx_error=; devtools gets a =diff= push with the error's
 text, the event's name and a frame in the fixture's file.
+
+=TestDevtoolsJoinKeepsADeadRenderCrash= fetches a page whose mount panics,
+then joins the devtools container in its body. It requires the crash's
+text in the join's reply, showing that the session supplies the report to
+devtools' connected mount.
 
 =TestJoinCrashRepliesJoinCrashed= runs without a skip. It checks that a
 failed connected mount gets the "join crashed" reply, which makes the
@@ -870,11 +939,10 @@ func click(t *testing.T, conn *websocket.Conn, topic, event string) {
 	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
 }
 
-// joinDevtools fetches the probe page and sends a join for its devtools
-// container, returning that container's topic.
-func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
+// joinDevtools joins the devtools container in the probe page's body with
+// its session token and returns the container's topic.
+func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn, body string) string {
 	t.Helper()
-	body := fetch(t, srv.URL+"/probe")
 	id := match(t, `<div id="(phx-[^"]+)" style=`, []byte(body))
 	session := match(t, `<div id="phx-[^"]+" style="[^"]*" data-phx-session="([^"]+)"`, []byte(body))
 	send(t, conn, fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
@@ -891,7 +959,7 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 		t.Fatalf("the dead render has no devtools before the page: %s", body)
 	}
 	conn := dial(t, srv)
-	devTopic := joinDevtools(t, srv, conn)
+	devTopic := joinDevtools(t, srv, conn, body)
 	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) ||
 		!strings.Contains(string(f.Payload), "live-templ-devtools") {
 		t.Fatalf("the devtools join answered %s %s", f.Event, f.Payload)
@@ -919,7 +987,7 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 func TestDevtoolsShowsACrash(t *testing.T) {
 	srv := devServer(t, false, devtool.Enable())
 	conn := dial(t, srv)
-	devTopic := joinDevtools(t, srv, conn)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
 	next(t, conn, devTopic)
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
@@ -931,6 +999,18 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
 		!strings.Contains(p, "DevProbe:Boom") || !strings.Contains(p, "fixtures.go") {
 		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsJoinKeepsADeadRenderCrash requires the join reply to contain
+// the dead render's crash text from devtools' session.
+func TestDevtoolsJoinKeepsADeadRenderCrash(t *testing.T) {
+	srv := failingServer(t, true, devtool.Enable())
+	_, body := get(t, srv.URL+"/probe")
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, body)
+	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), "panic: boom") {
+		t.Fatalf("the devtools join answered %s %s, want the dead render's crash", f.Event, f.Payload)
 	}
 }
 
@@ -1023,7 +1103,6 @@ Consuming a stream warns once per insert at a position below =-1=.
 package interpreter_test
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -1078,13 +1157,10 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 }
 #+end_src
 
-The interpreter tests check crash reporting and event delivery during a
-dead render. =TestDeadRenderReportsAPanic= uses a page whose =Render=
-panics and requires no HTML and a report with phase "dead render", the
-panic's text, the mounted state and stack frames.
-=TestDeadRenderDeliversServerEventsBeforeRender= passes one server event to
-=interpreter.DeadRender= and checks that its payload appears in the rendered
-markup.
+The interpreter's dead render test is =TestDeadRenderReportsAPanic=.
+It uses a page whose =Render= panics and requires no HTML and a crash
+report containing the phase "dead render", the panic's text, the mounted
+state and stack frames.
 
 #+begin_src go :tangle interpreter/report_test.go
 // renderPanicPage mounts successfully and panics during Render.
@@ -1111,35 +1187,6 @@ func TestDeadRenderReportsAPanic(t *testing.T) {
 		t.Fatalf("DeadRender = %q, %+v", html, r)
 	}
 }
-
-// echoPage renders received server-event payloads.
-type echoPage struct{ Got []string }
-
-func (p *echoPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
-
-func (p *echoPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
-	t := tree.New([]string{"<p>", "</p>"})
-	t.Set(0, tree.Text(strings.Join(p.Got, ",")))
-	return t, nil
-}
-
-func (p *echoPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
-	return state, nil
-}
-
-func (p *echoPage) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
-	p.Got = append(p.Got, fmt.Sprint(e.Payload))
-	return p, nil
-}
-
-// TestDeadRenderDeliversServerEventsBeforeRender checks event payloads in the HTML.
-func TestDeadRenderDeliversServerEventsBeforeRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
-	html, r := interpreter.DeadRender(&echoPage{}, lv, interpreter.NewServerEvent("lv:x", "hi"))
-	if r != nil || html != "<p>hi</p>" {
-		t.Fatalf("DeadRender = %q, %+v, want <p>hi</p>", html, r)
-	}
-}
 #+end_src
 
 #+name: TestConsumeWarnsBelowMinusOne
@@ -1157,10 +1204,11 @@ func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 }
 #+end_src
 
-The probe page is an e2e fixture at =/dev/probe= on both fixture servers.
-Its mount warns "mounted", its "warn" button warns "low stock" with the
-items left, and its "boom" button panics. The buttons have ids, so the
-specs click them by id.
+The probe page at =/dev/probe= is an e2e fixture on both fixture servers.
+Its mount warns "mounted"; its "warn" button warns "low stock" with the
+items left, and its "boom" button panics. The specs find the buttons by
+their ids. The =/dev/crash= page uses the probe's template with
+=mountDevCrash=, whose "mount boom" panic crashes the dead render.
 
 #+begin_src go :tangle e2e/support/devprobe.templ
 package main
@@ -1204,6 +1252,9 @@ func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 	lv.Warn("mounted")
 	return &devProbe{Left: 2}, nil
 }
+
+// mountDevCrash crashes the page's dead render with a "mount boom" panic.
+func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }
 #+end_src
 
 =devtools.spec.js= checks what a developer sees against the fixture server
@@ -1218,6 +1269,11 @@ their attributes written as =key=value=.
 A panic opens the crash panel with the error's text, the event's name and a
 frame in the probe's file. The Refresh link reloads the page, and the new page has no
 crash panel.
+The spec "devtools: a crashed dead render keeps its crash panel after the
+join" loads =/dev/crash= on the development server. It requires status 500
+and waits for devtools to connect before checking for the crash panel
+with "panic: mount boom", the phase "dead render" and a frame in
+=devprobe.go=. It also requires no element with =data-phx-main=.
 
 #+begin_src js :tangle e2e/tests/devtools.spec.js
 const { test, expect } = require('../test-fixtures');
@@ -1271,6 +1327,17 @@ test('devtools: Refresh reloads the page and clears the crash panel', async ({ p
   await Promise.all([page.waitForEvent('load'), crash.locator('a', { hasText: 'Refresh' }).click()]);
   await syncLV(page);
   await expect(crash).toHaveCount(0);
+});
+
+test('devtools: a crashed dead render keeps its crash panel after the join', async ({ page }) => {
+  const response = await page.goto('/dev/crash');
+  expect(response.status()).toBe(500);
+  await syncLV(page);
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('panic: mount boom');
+  await expect(crash).toContainText('dead render');
+  await expect(crash).toContainText('devprobe.go');
+  await expect(page.locator('[data-phx-main]')).toHaveCount(0);
 });
 
 test('devtools: without development mode the page has no devtools', async ({ page }) => {

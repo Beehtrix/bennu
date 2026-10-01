@@ -30,3 +30,6 @@ func mountDevProbe(lv live.Ctx) (*devProbe, error) {
 	lv.Warn("mounted")
 	return &devProbe{Left: 2}, nil
 }
+
+// mountDevCrash panics with "mount boom", so the page's dead render crashes.
+func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }

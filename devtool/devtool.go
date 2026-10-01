@@ -36,11 +36,23 @@ type devtools struct {
 }
 
 // newDevtools creates the initial devtools state for url, with no
-// warnings or crash report.
-func newDevtools(url string) *devtools { return &devtools{URL: url} }
+// warnings and the crash reports in crash.
+func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
+	return &devtools{URL: url, Crash: crash}
+}
 
-// mount creates devtools state using the request URL.
-func mount(lv live.Ctx) (*devtools, error) { return newDevtools(lv.URL.String()), nil }
+// mount creates devtools state using the request URL, with the crash report
+// that the session carries after a failed dead render.
+func mount(lv live.Ctx) (*devtools, error) {
+	crash, ok, err := interpreter.SessionCrash(lv)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return newDevtools(lv.URL.String(), nil), nil
+	}
+	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
+}
 
 // HandleServerEvent appends warnings from a view or replaces the latest
 // crash report when a Down event includes one.

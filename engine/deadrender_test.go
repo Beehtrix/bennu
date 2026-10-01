@@ -39,16 +39,12 @@ type crasher struct{ hello }
 
 func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
 
-// crashPanel renders the latest crash message, as devtools does.
+// crashPanel renders the crash message in its session, as devtools does.
 type crashPanel struct{ hello }
 
-func (crashPanel) Mount(interpreter.Ctx) (any, error) { return "", nil }
-
-func (crashPanel) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
-	if down, ok := e.Payload.(interpreter.Down); ok && down.Crash != nil {
-		return down.Crash.Message, nil
-	}
-	return state, nil
+func (crashPanel) Mount(lv interpreter.Ctx) (any, error) {
+	crash, _, err := interpreter.SessionCrash(lv)
+	return crash.Message, err
 }
 
 func (crashPanel) Render(_ interpreter.Ctx, state any) (*tree.Tree, error) {
@@ -62,9 +58,8 @@ func TestDeadRenderShowsACrashInDevtools(t *testing.T) {
 	e.RegisterView("/crash", crasher{})
 	e.RegisterDevTools("devtools", crashPanel{})
 	body, err := e.DeadRender(t.Context(), "/crash", &url.URL{Path: "/crash"}, nil)
-	if err == nil || !strings.Contains(body, "<b>panic: boom</b>") || !strings.Contains(body, "data-phx-main") ||
-		!strings.HasSuffix(body, `"></div>`) {
-		t.Fatalf("DeadRender = %s, %v, want devtools with the crash and an empty main container", body, err)
+	if err == nil || !strings.Contains(body, "<b>panic: boom</b>") || strings.Contains(body, "data-phx-main") {
+		t.Fatalf("DeadRender = %s, %v, want devtools with the crash and no main container", body, err)
 	}
 }
 

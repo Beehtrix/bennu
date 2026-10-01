@@ -3,7 +3,6 @@
 package interpreter_test
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -79,34 +78,5 @@ func TestDeadRenderReportsAPanic(t *testing.T) {
 	if html != "" || r == nil || r.Phase != interpreter.PhaseDeadRender || r.Message != "panic: boom" ||
 		!strings.Contains(r.State, "Left:2") || len(r.Frames) == 0 {
 		t.Fatalf("DeadRender = %q, %+v", html, r)
-	}
-}
-
-// echoPage renders received server-event payloads.
-type echoPage struct{ Got []string }
-
-func (p *echoPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
-
-func (p *echoPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
-	t := tree.New([]string{"<p>", "</p>"})
-	t.Set(0, tree.Text(strings.Join(p.Got, ",")))
-	return t, nil
-}
-
-func (p *echoPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
-	return state, nil
-}
-
-func (p *echoPage) HandleServerEvent(_ interpreter.Ctx, state any, e interpreter.ServerEvent) (any, error) {
-	p.Got = append(p.Got, fmt.Sprint(e.Payload))
-	return p, nil
-}
-
-// TestDeadRenderDeliversServerEventsBeforeRender checks event payloads in the HTML.
-func TestDeadRenderDeliversServerEventsBeforeRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
-	html, r := interpreter.DeadRender(&echoPage{}, lv, interpreter.NewServerEvent("lv:x", "hi"))
-	if r != nil || html != "<p>hi</p>" {
-		t.Fatalf("DeadRender = %q, %+v, want <p>hi</p>", html, r)
 	}
 }

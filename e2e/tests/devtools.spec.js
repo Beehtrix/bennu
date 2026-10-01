@@ -53,6 +53,17 @@ test('devtools: Refresh reloads the page and clears the crash panel', async ({ p
   await expect(crash).toHaveCount(0);
 });
 
+test('devtools: a crashed dead render keeps its crash panel after the join', async ({ page }) => {
+  const response = await page.goto('/dev/crash');
+  expect(response.status()).toBe(500);
+  await syncLV(page);
+  const crash = page.locator('#live-templ-devtools-crash');
+  await expect(crash).toContainText('panic: mount boom');
+  await expect(crash).toContainText('dead render');
+  await expect(crash).toContainText('devprobe.go');
+  await expect(page.locator('[data-phx-main]')).toHaveCount(0);
+});
+
 test('devtools: without development mode the page has no devtools', async ({ page }) => {
   await page.goto('http://127.0.0.1:4004/dev/probe');
   await syncLV(page);

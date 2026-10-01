@@ -14,28 +14,25 @@ import (
 // DeadRender returns the first response's body for the registered name.
 // It signs the disconnected view's main container and prefixes devtools in development mode.
 // A view crash returns an error, with a body only when devtools can show the crash.
+// That body holds devtools' container alone, so the client never joins the crashed view.
 func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, session map[string]string) (string, error) {
 	v, ok := e.view(name)
 	if !ok {
 		return "", e.failed(name, fmt.Errorf("unknown view %q", name))
 	}
 	inner, crash := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
-	devtools, err := e.renderDevtools(ctx, name, pageURL, crash)
+	devtools, err := e.renderDevtools(ctx, pageURL, crash)
 	if err != nil {
 		return "", e.failed(name, err)
 	}
-	var crashed error
 	if crash != nil {
-		crashed = fmt.Errorf("dead render of %s crashed: %s", name, crash.Message)
-		if devtools == "" {
-			return "", crashed
-		}
+		return devtools, fmt.Errorf("dead render of %s crashed: %s", name, crash.Message)
 	}
 	body, err := e.containerOf(name, " data-phx-main", pageURL.String(), session, inner)
 	if err != nil {
 		return "", e.failed(name, err)
 	}
-	return devtools + body, crashed
+	return devtools + body, nil
 }
 
 // failed logs and returns unknown-view, signing and devtools failures.
@@ -74,11 +71,11 @@ func container(id, attrs, session, static, inner string) string {
 }
 
 // renderDevtools returns devtools' container, or nothing outside development
-// mode. It renders a disconnected view at pageURL without a session,
-// delivering any page crash first. The client joins this container
-// separately. Inline styles fix it at the bottom right. A failure in
-// devtools' dead render returns an error without a container.
-func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
+// mode. It renders a disconnected view at pageURL, with any page crash in
+// devtools' session for both its dead render and its join. The client joins
+// this container separately. Inline styles fix it at the bottom right. A
+// failure in devtools' dead render returns an error without a container.
+func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil
@@ -87,15 +84,15 @@ func (e *Engine) renderDevtools(ctx context.Context, page string, pageURL *url.U
 	if !ok {
 		return "", fmt.Errorf("unknown view %q", name)
 	}
-	var events []interpreter.ServerEvent
+	var session map[string]string
 	if crash != nil {
-		events = append(events, interpreter.NewServerEvent("lv:"+ViewID(page), interpreter.NewDown(crash)))
+		session = interpreter.CrashSession(*crash)
 	}
-	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, nil, false), events...)
+	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
 	if report != nil {
 		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}
-	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), nil, inner)
+	return e.containerOf(name, ` style="position:fixed;right:12px;bottom:12px;z-index:2147483647"`, pageURL.String(), session, inner)
 }
 
 // devtoolsName returns devtools' view name, or "" outside development mode.

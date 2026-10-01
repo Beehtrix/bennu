@@ -15,7 +15,8 @@ import (
 	"github.com/bilus/live-templ/live/internal/fixtures"
 )
 
-// failingServer serves /probe with a mount that returns an error or panics.
+// failingServer serves /probe, whose mount returns an error or panics, and
+// the socket.
 func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.Server {
 	t.Helper()
 	app := live.NewApp(opts...)
@@ -26,6 +27,7 @@ func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.
 		}
 		return nil, errors.New("password rejected")
 	}))
+	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -56,11 +58,11 @@ func TestAFailedDeadRenderHidesTheError(t *testing.T) {
 }
 
 // TestAFailedDeadRenderShowsDevtools checks that a development response has
-// status 500, devtools' crash panel and the main container.
+// status 500 and devtools' crash panel, with no main container.
 func TestAFailedDeadRenderShowsDevtools(t *testing.T) {
 	status, body := get(t, failingServer(t, true, devtool.Enable()).URL+"/probe")
 	if status != http.StatusInternalServerError || !strings.Contains(body, "live-templ-devtools-crash") ||
-		!strings.Contains(body, "panic: boom") || !strings.Contains(body, "data-phx-main") {
-		t.Fatalf("GET answered %d %s, want 500 with devtools' crash panel", status, body)
+		!strings.Contains(body, "panic: boom") || strings.Contains(body, "data-phx-main") {
+		t.Fatalf("GET answered %d %s, want 500 with devtools' crash panel and no main container", status, body)
 	}
 }

@@ -172,6 +172,7 @@ mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))
 mux.Handle(app.Handler("/signup", signupComponent, mountSignup))
 mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitComponent, mountSignupOnSubmit))
 mux.Handle(app.Handler("/dev/probe", devProbeComponent, mountDevProbe))
+mux.Handle(app.Handler("/dev/crash", devProbeComponent, mountDevCrash))
 #+end_src
 
 Additionally, every livetempl server needs these routes. The first one

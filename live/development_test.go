@@ -112,11 +112,10 @@ func click(t *testing.T, conn *websocket.Conn, topic, event string) {
 	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"click","event":%q,"value":{}}]`, topic, event))
 }
 
-// joinDevtools fetches the probe page and sends a join for its devtools
-// container, returning that container's topic.
-func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn) string {
+// joinDevtools sends a join for the devtools container in body, the probe
+// page's markup, and returns that container's topic.
+func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn, body string) string {
 	t.Helper()
-	body := fetch(t, srv.URL+"/probe")
 	id := match(t, `<div id="(phx-[^"]+)" style=`, []byte(body))
 	session := match(t, `<div id="phx-[^"]+" style="[^"]*" data-phx-session="([^"]+)"`, []byte(body))
 	send(t, conn, fmt.Sprintf(`["1","1","lv:%s","phx_join",{"session":%q,"url":%q}]`, id, session, srv.URL+"/probe"))
@@ -133,7 +132,7 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 		t.Fatalf("the dead render has no devtools before the page: %s", body)
 	}
 	conn := dial(t, srv)
-	devTopic := joinDevtools(t, srv, conn)
+	devTopic := joinDevtools(t, srv, conn, body)
 	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) ||
 		!strings.Contains(string(f.Payload), "live-templ-devtools") {
 		t.Fatalf("the devtools join answered %s %s", f.Event, f.Payload)
@@ -161,7 +160,7 @@ func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 func TestDevtoolsShowsACrash(t *testing.T) {
 	srv := devServer(t, false, devtool.Enable())
 	conn := dial(t, srv)
-	devTopic := joinDevtools(t, srv, conn)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
 	next(t, conn, devTopic)
 	topic := joinProbe(t, srv, conn)
 	next(t, conn, topic)
@@ -173,6 +172,18 @@ func TestDevtoolsShowsACrash(t *testing.T) {
 	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "panic: boom") ||
 		!strings.Contains(p, "DevProbe:Boom") || !strings.Contains(p, "fixtures.go") {
 		t.Fatalf("devtools got %s %s, want a diff with the crash report", f.Event, f.Payload)
+	}
+}
+
+// TestDevtoolsJoinKeepsADeadRenderCrash checks that devtools' join, after a
+// failed dead render, renders the crash its session carries.
+func TestDevtoolsJoinKeepsADeadRenderCrash(t *testing.T) {
+	srv := failingServer(t, true, devtool.Enable())
+	_, body := get(t, srv.URL+"/probe")
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, body)
+	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), "panic: boom") {
+		t.Fatalf("the devtools join answered %s %s, want the dead render's crash", f.Event, f.Payload)
 	}
 }
 

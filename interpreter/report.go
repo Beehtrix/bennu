@@ -3,6 +3,7 @@
 package interpreter
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
@@ -122,4 +123,29 @@ func isLibrary(function string) bool {
 	}
 	inside := mainModule != "" && (strings.HasPrefix(function, mainModule+"/") || strings.HasPrefix(function, mainModule+"."))
 	return !inside
+}
+
+// crashKey names the session entry that carries a crash report.
+const crashKey = "crash"
+
+// CrashSession returns a session that carries report to devtools' mount.
+func CrashSession(report CrashReport) map[string]string {
+	// A CrashReport holds only strings, ints, bools and string maps, which
+	// always marshal.
+	b, _ := json.Marshal(report)
+	return map[string]string{crashKey: string(b)}
+}
+
+// SessionCrash returns the crash report in lv's session. It returns false
+// when the session carries none, and an error when the entry is not a report.
+func SessionCrash(lv Ctx) (CrashReport, bool, error) {
+	s := lv.Session(crashKey)
+	if s == "" {
+		return CrashReport{}, false, nil
+	}
+	var r CrashReport
+	if err := json.Unmarshal([]byte(s), &r); err != nil {
+		return CrashReport{}, false, fmt.Errorf("crash in session: %w", err)
+	}
+	return r, true, nil
 }
