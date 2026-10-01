@@ -14,21 +14,21 @@ var _ = livegen_devtool
 
 func devtoolsPageTree(lv live.Ctx, d *devtools) (*tree.Tree, error) {
 	t_qd1 := tree.New(devtoolsPageTreeStatics[0])
-	classes_qd2 := []any{/*line devtool/devtool.templ:19:64*/templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0)/*line devtool/devtool_live.go:17:157*/}
+	classes_qd2 := []any{/*line devtool.templ:19:64*/templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0)/*line devtool_live.go:17:141*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(/*line devtool/devtool.templ:19:138*/live.On(lv, d.Toggle)/*line devtool/devtool_live.go:20:122*/))
-	t_qd1.Set(3, tree.Text(/*line devtool/devtool.templ:19:164*/d.count()/*line devtool/devtool_live.go:21:110*/))
-	classes_qd3 := []any{/*line devtool/devtool.templ:20:50*/templ.KV("live-templ-devtools-open", d.Open)/*line devtool/devtool_live.go:22:142*/}
+	t_qd1.Set(2, tree.Text(/*line devtool.templ:19:138*/live.On(lv, d.Toggle)/*line devtool_live.go:20:106*/))
+	t_qd1.Set(3, tree.Text(/*line devtool.templ:19:164*/d.count()/*line devtool_live.go:21:93*/))
+	classes_qd3 := []any{/*line devtool.templ:20:50*/templ.KV("live-templ-devtools-open", d.Open)/*line devtool_live.go:22:126*/}
 	t_qd1.Set(4, live.CSS(lv, classes_qd3...))
 	t_qd1.Set(5, tree.Text(live.Classes(classes_qd3...)))
 	rows_qd5 := tree.NewList(devtoolsPageTreeStatics[1])
-	for/*line devtool/devtool.templ:21:8*/i, w := range d.Warnings/*line devtool/devtool_live.go:26:103*/{
+	for/*line devtool.templ:21:8*/i, w := range d.Warnings/*line devtool_live.go:26:86*/{
 		row_qd4 := rows_qd5.Row()
-		/*line devtool/devtool.templ:22:16*/_key20_7 := i/*line devtool/devtool_live.go:28:90*/
+		/*line devtool.templ:22:16*/_key20_7 := i/*line devtool_live.go:28:74*/
 		root_qd6 := tree.NewRoot(devtoolsPageTreeStatics[2])
-		root_qd6.Set(0, tree.Text(/*line devtool/devtool.templ:22:22*/w.Message/*line devtool/devtool_live.go:30:113*/))
-		root_qd6.Set(1, tree.Text(/*line devtool/devtool.templ:22:36*/attrsText(w.Attrs)/*line devtool/devtool_live.go:31:122*/))
+		root_qd6.Set(0, tree.Text(/*line devtool.templ:22:22*/w.Message/*line devtool_live.go:30:96*/))
+		root_qd6.Set(1, tree.Text(/*line devtool.templ:22:36*/attrsText(w.Attrs)/*line devtool_live.go:31:106*/))
 		row_qd4.Set(0, root_qd6)
 		if err_qd7 := row_qd4.Add(_key20_7); err_qd7 != nil {
 			return nil, err_qd7
@@ -36,20 +36,20 @@ func devtoolsPageTree(lv live.Ctx, d *devtools) (*tree.Tree, error) {
 	}
 	t_qd1.Set(6, rows_qd5)
 	rows_qd9 := tree.NewList(devtoolsPageTreeStatics[3])
-	for/*line devtool/devtool.templ:25:7*/i, c := range d.Crash/*line devtool/devtool_live.go:39:99*/{
+	for/*line devtool.templ:25:7*/i, c := range d.Crash/*line devtool_live.go:39:83*/{
 		row_qd8 := rows_qd9.Row()
-		/*line devtool/devtool.templ:26:15*/_key24_6 := i/*line devtool/devtool_live.go:41:90*/
+		/*line devtool.templ:26:15*/_key24_6 := i/*line devtool_live.go:41:74*/
 		root_qd10 := tree.NewRoot(devtoolsPageTreeStatics[4])
-		root_qd10.Set(0, tree.Text(/*line devtool/devtool.templ:27:53*/c.Message/*line devtool/devtool_live.go:43:114*/))
-		root_qd10.Set(1, tree.Text(/*line devtool/devtool.templ:29:13*/c.Phase/*line devtool/devtool_live.go:44:112*/))
-		root_qd10.Set(2, tree.Text(/*line devtool/devtool.templ:29:25*/c.Event/*line devtool/devtool_live.go:45:112*/))
-		root_qd10.Set(3, tree.Text(/*line devtool/devtool.templ:29:37*/valuesText(c.Values)/*line devtool/devtool_live.go:46:125*/))
+		root_qd10.Set(0, tree.Text(/*line devtool.templ:27:53*/c.Message/*line devtool_live.go:43:97*/))
+		root_qd10.Set(1, tree.Text(/*line devtool.templ:29:13*/c.Phase/*line devtool_live.go:44:95*/))
+		root_qd10.Set(2, tree.Text(/*line devtool.templ:29:25*/c.Event/*line devtool_live.go:45:95*/))
+		root_qd10.Set(3, tree.Text(/*line devtool.templ:29:37*/valuesText(c.Values)/*line devtool_live.go:46:109*/))
 		rows_qd12 := tree.NewList(devtoolsPageTreeStatics[5])
-		for/*line devtool/devtool.templ:30:10*/j, f := range appFrames(c)/*line devtool/devtool_live.go:48:107*/{
+		for/*line devtool.templ:30:10*/j, f := range appFrames(c)/*line devtool_live.go:48:90*/{
 			row_qd11 := rows_qd12.Row()
-			/*line devtool/devtool.templ:31:18*/_key29_9 := j/*line devtool/devtool_live.go:50:91*/
+			/*line devtool.templ:31:18*/_key29_9 := j/*line devtool_live.go:50:75*/
 			root_qd13 := tree.NewRoot(devtoolsPageTreeStatics[6])
-			root_qd13.Set(0, tree.Text(/*line devtool/devtool.templ:31:24*/frameText(f)/*line devtool/devtool_live.go:52:118*/))
+			root_qd13.Set(0, tree.Text(/*line devtool.templ:31:24*/frameText(f)/*line devtool_live.go:52:102*/))
 			row_qd11.Set(0, root_qd13)
 			if err_qd14 := row_qd11.Add(_key29_9); err_qd14 != nil {
 				return nil, err_qd14
@@ -57,19 +57,19 @@ func devtoolsPageTree(lv live.Ctx, d *devtools) (*tree.Tree, error) {
 		}
 		root_qd10.Set(4, rows_qd12)
 		rows_qd16 := tree.NewList(devtoolsPageTreeStatics[7])
-		for/*line devtool/devtool.templ:35:11*/j, f := range libraryFrames(c)/*line devtool/devtool_live.go:60:111*/{
+		for/*line devtool.templ:35:11*/j, f := range libraryFrames(c)/*line devtool_live.go:60:94*/{
 			row_qd15 := rows_qd16.Row()
-			/*line devtool/devtool.templ:36:19*/_key34_10 := j/*line devtool/devtool_live.go:62:92*/
+			/*line devtool.templ:36:19*/_key34_10 := j/*line devtool_live.go:62:76*/
 			root_qd17 := tree.NewRoot(devtoolsPageTreeStatics[8])
-			root_qd17.Set(0, tree.Text(/*line devtool/devtool.templ:36:25*/frameText(f)/*line devtool/devtool_live.go:64:118*/))
+			root_qd17.Set(0, tree.Text(/*line devtool.templ:36:25*/frameText(f)/*line devtool_live.go:64:102*/))
 			row_qd15.Set(0, root_qd17)
 			if err_qd18 := row_qd15.Add(_key34_10); err_qd18 != nil {
 				return nil, err_qd18
 			}
 		}
 		root_qd10.Set(5, rows_qd16)
-		root_qd10.Set(6, tree.Text(/*line devtool/devtool.templ:39:13*/c.State/*line devtool/devtool_live.go:71:112*/))
-		root_qd10.Set(7, tree.Text(live.URL(/*line devtool/devtool.templ:40:16*/d.URL/*line devtool/devtool_live.go:72:119*/)))
+		root_qd10.Set(6, tree.Text(/*line devtool.templ:39:13*/c.State/*line devtool_live.go:71:95*/))
+		root_qd10.Set(7, tree.Text(live.URL(/*line devtool.templ:40:16*/d.URL/*line devtool_live.go:72:103*/)))
 		row_qd8.Set(0, root_qd10)
 		if err_qd19 := row_qd8.Add(_key24_6); err_qd19 != nil {
 			return nil, err_qd19

@@ -2300,6 +2300,24 @@ until the width stays the same. =gofmt= puts a space between a comment and
 its neighbours in some positions, and =PlaceDirectives= removes one space on
 each side of a marker, so the directive stays glued to the excerpt.
 
+The directives use base names because Go 1.27 resolves a relative file name
+against the directory of the file containing the directive. livegen runs
+from the repository root and receives paths such as
+=e2e/support/users.templ=. Using that path in a directive in
+=e2e/support/users_live.go= would make the compiler report
+=e2e/support/e2e/support/users.templ=, which does not exist.
+
+The template and its =_live.go= file share a directory, so =Marked= takes
+the template's path and writes its base name into the marker. =PlaceDirectives= takes
+the generated file's path and uses its base name in each directive back
+into that file. Because the directive sits in the generated file, its base
+name works regardless of the directories in the caller's path.
+
+Go 1.26 prints a directive's file name as written, so a compile error on
+that version names the template without its directory. Absolute paths
+would work on both versions, but would put the machine's directories into
+committed generated files.
+
 =Marked= takes the line and the column as the directive writes them,
 counted from one. It returns an error for a text with a marker comment
 inside, since =PlaceDirectives= would read that marker as one of its own.
@@ -2314,6 +2332,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"iter"
+	"path/filepath"
 	"strings"
 )
 #+end_src
@@ -2321,11 +2340,12 @@ import (
 #+name: gosrc-marked
 #+begin_src go :tangle gosrc/directive.go
 // Marked returns the text between a marker to path:line:col and one back.
+// The marker names the file by the base name of path.
 func Marked(text, path string, line, col int) (string, error) {
 	for range markers([]byte(text)) {
 		return "", fmt.Errorf("gosrc: the excerpt %q contains a line marker", text)
 	}
-	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker), nil
+	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, filepath.Base(path), line, col, text, backMarker), nil
 }
 
 // markers yields the offset and the text of each marker comment of a source.
@@ -2354,15 +2374,17 @@ const (
 	backMarker     = "/*@back@*/"
 )
 
-// PlaceDirectives writes a line directive over each marker comment of the formatted file.
+// PlaceDirectives replaces marker comments in formatted source with line directives.
+// Directives back into the generated file use the base name of generatedPath.
 func PlaceDirectives(src []byte, generatedPath string) []byte {
+	generated := filepath.Base(generatedPath)
 	var out []byte
 	copied := 0
 	for offset, marker := range markers(src) {
 		out = append(out, bytes.TrimSuffix(src[copied:offset], []byte(" "))...)
 		directive, opening := atDirective(marker)
 		if !opening {
-			directive = backDirective(out, generatedPath)
+			directive = backDirective(out, generated)
 		}
 		out = append(out, directive...)
 		copied = offset + len(marker)
@@ -2381,27 +2403,30 @@ func atDirective(marker string) (string, bool) {
 }
 
 // backDirective returns the line directive to the position right after itself.
-func backDirective(out []byte, generatedPath string) string {
+func backDirective(out []byte, generated string) string {
 	line := 1 + bytes.Count(out, []byte("\n"))
 	start := len(out) - bytes.LastIndexByte(out, '\n')
-	directive := fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start)
+	directive := fmt.Sprintf("/*line %s:%d:%d*/", generated, line, start)
 	for width := 0; width != len(directive); {
 		width = len(directive)
-		directive = fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start+width)
+		directive = fmt.Sprintf("/*line %s:%d:%d*/", generated, line, start+width)
 	}
 	return directive
 }
 #+end_src
 
-Each test case of =TestPlaceDirectives= marks the excerpt between ={{= and
-=}}= in the source at the position, places the directives and compares the
-line. =TestPlaceDirectivesCountsTheDirectivesBefore= marks two excerpts on
-one line, so the second returning directive counts the first pair.
-=TestPlaceDirectivesLeavesAStringLiteralAlone= gives three string literals
-with a marker's text and wants each back as written, and
-=TestMarkedTakesAStringLiteral= marks such a literal as an excerpt.
-=TestMarkedRejectsANestedMarker= wants an error for an excerpt with a marker
-inside.
+Each test case in =TestPlaceDirectives= marks an excerpt between ={{= and =}}=
+at the specified position, then checks the line after placing directives.
+=TestPlaceDirectivesCountsTheDirectivesBefore= checks that the return
+position for a second excerpt on the same line includes the width of the
+first pair of directives. =TestPlaceDirectivesLeavesAStringLiteralAlone=
+checks that marker text inside three string literals stays unchanged,
+while =TestMarkedTakesAStringLiteral= checks that such a literal can be an
+excerpt. =TestMarkedRejectsANestedMarker= checks that an excerpt containing
+a marker produces an error.
+=TestDirectivesNameFilesByTheirBaseNames= passes =sub/p.templ= to =Marked=
+and =sub/p_live.go= to =PlaceDirectives=, and expects =p.templ= and
+=p_live.go= in the directives.
 
 #+name: gosrc-place-directives-cases
 #+header: :tangle gosrc/testdata/testcases/place-directives.yaml
@@ -2492,6 +2517,19 @@ func TestMarkedTakesAStringLiteral(t *testing.T) {
 func TestMarkedRejectsANestedMarker(t *testing.T) {
 	if _, err := gosrc.Marked(marked(t, "x", 1, 1), "p.templ", 1, 1); err == nil {
 		t.Fatal("an excerpt with a marker inside was accepted")
+	}
+}
+
+// TestDirectivesNameFilesByTheirBaseNames checks that both directives omit the directory.
+func TestDirectivesNameFilesByTheirBaseNames(t *testing.T) {
+	m, err := gosrc.Marked("x", "sub/p.templ", 1, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "f(" + m + ")"
+	want := "f(/*line p.templ:1:3*/x/*line p_live.go:1:47*/)"
+	if got := string(gosrc.PlaceDirectives([]byte(src), "sub/p_live.go")); got != want {
+		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
 	}
 }
 #+end_src

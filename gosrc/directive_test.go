@@ -80,3 +80,16 @@ func TestMarkedRejectsANestedMarker(t *testing.T) {
 		t.Fatal("an excerpt with a marker inside was accepted")
 	}
 }
+
+// TestDirectivesNameFilesByTheirBaseNames checks that both directives omit the directory.
+func TestDirectivesNameFilesByTheirBaseNames(t *testing.T) {
+	m, err := gosrc.Marked("x", "sub/p.templ", 1, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "f(" + m + ")"
+	want := "f(/*line p.templ:1:3*/x/*line p_live.go:1:47*/)"
+	if got := string(gosrc.PlaceDirectives([]byte(src), "sub/p_live.go")); got != want {
+		t.Errorf("PlaceDirectives wrote\n%s\nwant\n%s", got, want)
+	}
+}

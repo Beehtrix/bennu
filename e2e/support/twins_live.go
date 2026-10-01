@@ -16,12 +16,12 @@ func twinsPageTree(lv live.Ctx, t *twins) (*tree.Tree, error) {
 	batch_qd4 := t.First.Consume(lv)
 	rows_qd3 := tree.NewList(twinsPageTreeStatics[1])
 	rows_qd3.Stream = batch_qd4.Stream()
-	for/*line e2e/support/twins.templ:10:8*/id, l := range batch_qd4.Items()/*line e2e/support/twins_live.go:19:115*/{
+	for/*line twins.templ:10:8*/id, l := range batch_qd4.Items()/*line twins_live.go:19:90*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/twins.templ:11:14*/_key9_7 := id/*line e2e/support/twins_live.go:21:94*/
+		/*line twins.templ:11:14*/_key9_7 := id/*line twins_live.go:21:70*/
 		root_qd5 := tree.NewRoot(twinsPageTreeStatics[2])
-		root_qd5.Set(0, tree.Text(/*line e2e/support/twins.templ:11:14*/id/*line e2e/support/twins_live.go:23:110*/))
-		root_qd5.Set(1, tree.Text(/*line e2e/support/twins.templ:11:21*/l/*line e2e/support/twins_live.go:24:109*/))
+		root_qd5.Set(0, tree.Text(/*line twins.templ:11:14*/id/*line twins_live.go:23:85*/))
+		root_qd5.Set(1, tree.Text(/*line twins.templ:11:21*/l/*line twins_live.go:24:84*/))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key9_7); err_qd6 != nil {
 			return nil, err_qd6
@@ -31,19 +31,19 @@ func twinsPageTree(lv live.Ctx, t *twins) (*tree.Tree, error) {
 	batch_qd9 := t.Second.Consume(lv)
 	rows_qd8 := tree.NewList(twinsPageTreeStatics[3])
 	rows_qd8.Stream = batch_qd9.Stream()
-	for/*line e2e/support/twins.templ:15:8*/id, l := range batch_qd9.Items()/*line e2e/support/twins_live.go:34:115*/{
+	for/*line twins.templ:15:8*/id, l := range batch_qd9.Items()/*line twins_live.go:34:90*/{
 		row_qd7 := rows_qd8.Row()
-		/*line e2e/support/twins.templ:16:14*/_key14_7 := id/*line e2e/support/twins_live.go:36:95*/
+		/*line twins.templ:16:14*/_key14_7 := id/*line twins_live.go:36:71*/
 		root_qd10 := tree.NewRoot(twinsPageTreeStatics[4])
-		root_qd10.Set(0, tree.Text(/*line e2e/support/twins.templ:16:14*/id/*line e2e/support/twins_live.go:38:111*/))
-		root_qd10.Set(1, tree.Text(/*line e2e/support/twins.templ:16:21*/l/*line e2e/support/twins_live.go:39:110*/))
+		root_qd10.Set(0, tree.Text(/*line twins.templ:16:14*/id/*line twins_live.go:38:86*/))
+		root_qd10.Set(1, tree.Text(/*line twins.templ:16:21*/l/*line twins_live.go:39:85*/))
 		row_qd7.Set(0, root_qd10)
 		if err_qd11 := row_qd7.Add(_key14_7); err_qd11 != nil {
 			return nil, err_qd11
 		}
 	}
 	t_qd1.Set(1, rows_qd8)
-	t_qd1.Set(2, tree.Text(/*line e2e/support/twins.templ:19:40*/live.On(lv, t.ResetFirst)/*line e2e/support/twins_live.go:46:129*/))
+	t_qd1.Set(2, tree.Text(/*line twins.templ:19:40*/live.On(lv, t.ResetFirst)/*line twins_live.go:46:105*/))
 	return t_qd1, nil
 }
 

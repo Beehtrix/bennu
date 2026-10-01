@@ -15,21 +15,21 @@ var _ = livegen_list
 func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 	t_qd1 := tree.New(listPageTreeStatics[0])
 	rows_qd3 := tree.NewList(listPageTreeStatics[1])
-	for/*line e2e/support/list.templ:14:8*/_, it := range l.Items/*line e2e/support/list_live.go:18:103*/{
+	for/*line list.templ:14:8*/_, it := range l.Items/*line list_live.go:18:78*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/list.templ:15:8*/n := len(it.Title)/*line e2e/support/list_live.go:20:96*/
-		/*line e2e/support/list.templ:16:8*/twice := it.ID * 2/*line e2e/support/list_live.go:21:96*/
-		/*line e2e/support/list.templ:17:15*/_key13_7 := it.ID/*line e2e/support/list_live.go:22:96*/
+		/*line list.templ:15:8*/n := len(it.Title)/*line list_live.go:20:72*/
+		/*line list.templ:16:8*/twice := it.ID * 2/*line list_live.go:21:72*/
+		/*line list.templ:17:15*/_key13_7 := it.ID/*line list_live.go:22:72*/
 		root_qd4 := tree.NewRoot(listPageTreeStatics[2])
-		root_qd4.Set(0, tree.Text(/*line e2e/support/list.templ:18:28*/it.Title/*line e2e/support/list_live.go:24:114*/))
-		root_qd4.Set(1, tree.Text(/*line e2e/support/list.templ:19:26*/strconv.Itoa(n)/*line e2e/support/list_live.go:25:121*/))
-		root_qd4.Set(2, tree.Text(/*line e2e/support/list.templ:20:38*/live.On(lv, l.Churn)/*line e2e/support/list_live.go:26:126*/))
-		root_qd4.Set(3, tree.Text(/*line e2e/support/list.templ:21:40*/live.On(lv, l.Shout)/*line e2e/support/list_live.go:27:126*/))
-		root_qd4.Set(4, tree.Text(live.Arg[int](/*line e2e/support/list.templ:21:52*/it.ID/*line e2e/support/list_live.go:28:125*/)))
-		root_qd4.Set(5, tree.Text(/*line e2e/support/list.templ:22:41*/live.On(lv, l.Remove)/*line e2e/support/list_live.go:29:127*/))
-		root_qd4.Set(6, tree.Text(live.Arg[int](/*line e2e/support/list.templ:22:54*/it.ID/*line e2e/support/list_live.go:30:125*/)))
-		root_qd4.Set(7, tree.Text(/*line e2e/support/list.templ:23:38*/live.On(lv, l.Tag)/*line e2e/support/list_live.go:31:124*/))
-		root_qd4.Set(8, tree.Text(live.Arg[int](/*line e2e/support/list.templ:23:48*/twice/*line e2e/support/list_live.go:32:125*/)))
+		root_qd4.Set(0, tree.Text(/*line list.templ:18:28*/it.Title/*line list_live.go:24:89*/))
+		root_qd4.Set(1, tree.Text(/*line list.templ:19:26*/strconv.Itoa(n)/*line list_live.go:25:96*/))
+		root_qd4.Set(2, tree.Text(/*line list.templ:20:38*/live.On(lv, l.Churn)/*line list_live.go:26:102*/))
+		root_qd4.Set(3, tree.Text(/*line list.templ:21:40*/live.On(lv, l.Shout)/*line list_live.go:27:102*/))
+		root_qd4.Set(4, tree.Text(live.Arg[int](/*line list.templ:21:52*/it.ID/*line list_live.go:28:101*/)))
+		root_qd4.Set(5, tree.Text(/*line list.templ:22:41*/live.On(lv, l.Remove)/*line list_live.go:29:103*/))
+		root_qd4.Set(6, tree.Text(live.Arg[int](/*line list.templ:22:54*/it.ID/*line list_live.go:30:101*/)))
+		root_qd4.Set(7, tree.Text(/*line list.templ:23:38*/live.On(lv, l.Tag)/*line list_live.go:31:99*/))
+		root_qd4.Set(8, tree.Text(live.Arg[int](/*line list.templ:23:48*/twice/*line list_live.go:32:101*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key13_7); err_qd5 != nil {
 			return nil, err_qd5
@@ -37,38 +37,38 @@ func listPageTree(lv live.Ctx, l *list) (*tree.Tree, error) {
 	}
 	t_qd1.Set(0, rows_qd3)
 	rows_qd7 := tree.NewList(listPageTreeStatics[3])
-	for/*line e2e/support/list.templ:28:8*/_, it := range l.Items/*line e2e/support/list_live.go:40:103*/{
+	for/*line list.templ:28:8*/_, it := range l.Items/*line list_live.go:40:78*/{
 		row_qd6 := rows_qd7.Row()
-		/*line e2e/support/list.templ:29:15*/_key27_7 := it.ID/*line e2e/support/list_live.go:42:96*/
-		row_qd6.Set(0, tree.Text(/*line e2e/support/list.templ:29:25*/it.Title/*line e2e/support/list_live.go:43:113*/))
-		row_qd6.Set(1, tree.Text(/*line e2e/support/list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line e2e/support/list_live.go:44:132*/))
-		row_qd6.Set(2, tree.Text(/*line e2e/support/list.templ:30:83*/live.On(lv, l.Reverse)/*line e2e/support/list_live.go:45:127*/))
+		/*line list.templ:29:15*/_key27_7 := it.ID/*line list_live.go:42:72*/
+		row_qd6.Set(0, tree.Text(/*line list.templ:29:25*/it.Title/*line list_live.go:43:88*/))
+		row_qd6.Set(1, tree.Text(/*line list.templ:30:39*/"pair-"+strconv.Itoa(it.ID)/*line list_live.go:44:108*/))
+		row_qd6.Set(2, tree.Text(/*line list.templ:30:83*/live.On(lv, l.Reverse)/*line list_live.go:45:103*/))
 		if err_qd8 := row_qd6.Add(_key27_7); err_qd8 != nil {
 			return nil, err_qd8
 		}
 	}
 	t_qd1.Set(1, rows_qd7)
 	rows_qd10 := tree.NewList(listPageTreeStatics[4])
-	for/*line e2e/support/list.templ:34:8*/_, tag := range l.Tags/*line e2e/support/list_live.go:52:103*/{
+	for/*line list.templ:34:8*/_, tag := range l.Tags/*line list_live.go:52:78*/{
 		row_qd9 := rows_qd10.Row()
-		/*line e2e/support/list.templ:35:15*/_key33_7 := tag/*line e2e/support/list_live.go:54:94*/
+		/*line list.templ:35:15*/_key33_7 := tag/*line list_live.go:54:70*/
 		root_qd11 := tree.NewRoot(listPageTreeStatics[5])
-		root_qd11.Set(0, tree.Text(/*line e2e/support/list.templ:35:23*/tag/*line e2e/support/list_live.go:56:110*/))
+		root_qd11.Set(0, tree.Text(/*line list.templ:35:23*/tag/*line list_live.go:56:85*/))
 		row_qd9.Set(0, root_qd11)
 		if err_qd12 := row_qd9.Add(_key33_7); err_qd12 != nil {
 			return nil, err_qd12
 		}
 	}
 	t_qd1.Set(2, rows_qd10)
-	t_qd1.Set(3, tree.Text(/*line e2e/support/list.templ:38:33*/strconv.Itoa(l.Tagged)/*line e2e/support/list_live.go:63:124*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/list.templ:39:32*/live.On(lv, l.Add)/*line e2e/support/list_live.go:64:120*/))
-	t_qd1.Set(5, tree.Text(/*line e2e/support/list.templ:40:38*/live.On(lv, l.AddFirst)/*line e2e/support/list_live.go:65:125*/))
-	t_qd1.Set(6, tree.Text(/*line e2e/support/list.templ:41:40*/live.On(lv, l.RemoveLast)/*line e2e/support/list_live.go:66:127*/))
-	t_qd1.Set(7, tree.Text(/*line e2e/support/list.templ:42:34*/live.On(lv, l.Clear)/*line e2e/support/list_live.go:67:122*/))
-	t_qd1.Set(8, tree.Text(/*line e2e/support/list.templ:43:36*/live.On(lv, l.Reverse)/*line e2e/support/list_live.go:68:124*/))
-	t_qd1.Set(9, tree.Text(/*line e2e/support/list.templ:44:35*/live.On(lv, l.Rotate)/*line e2e/support/list_live.go:69:123*/))
-	t_qd1.Set(10, tree.Text(/*line e2e/support/list.templ:45:35*/live.On(lv, l.Rename)/*line e2e/support/list_live.go:70:124*/))
-	t_qd1.Set(11, tree.Text(/*line e2e/support/list.templ:46:42*/live.On(lv, l.RotateRename)/*line e2e/support/list_live.go:71:130*/))
+	t_qd1.Set(3, tree.Text(/*line list.templ:38:33*/strconv.Itoa(l.Tagged)/*line list_live.go:63:99*/))
+	t_qd1.Set(4, tree.Text(/*line list.templ:39:32*/live.On(lv, l.Add)/*line list_live.go:64:95*/))
+	t_qd1.Set(5, tree.Text(/*line list.templ:40:38*/live.On(lv, l.AddFirst)/*line list_live.go:65:101*/))
+	t_qd1.Set(6, tree.Text(/*line list.templ:41:40*/live.On(lv, l.RemoveLast)/*line list_live.go:66:103*/))
+	t_qd1.Set(7, tree.Text(/*line list.templ:42:34*/live.On(lv, l.Clear)/*line list_live.go:67:97*/))
+	t_qd1.Set(8, tree.Text(/*line list.templ:43:36*/live.On(lv, l.Reverse)/*line list_live.go:68:99*/))
+	t_qd1.Set(9, tree.Text(/*line list.templ:44:35*/live.On(lv, l.Rotate)/*line list_live.go:69:98*/))
+	t_qd1.Set(10, tree.Text(/*line list.templ:45:35*/live.On(lv, l.Rename)/*line list_live.go:70:99*/))
+	t_qd1.Set(11, tree.Text(/*line list.templ:46:42*/live.On(lv, l.RotateRename)/*line list_live.go:71:106*/))
 	return t_qd1, nil
 }
 

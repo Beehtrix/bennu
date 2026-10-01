@@ -14,20 +14,20 @@ var _ = livegen_greet
 
 func greetPageTree(lv live.Ctx, g *greeter) (*tree.Tree, error) {
 	t_qd1 := tree.New(greetPageTreeStatics[0])
-	script_qd2 := templ.ComponentScript(/*line e2e/support/greet.templ:13:32*/greet(g.Name)/*line e2e/support/greet_live.go:17:130*/)
+	script_qd2 := templ.ComponentScript(/*line greet.templ:13:32*/greet(g.Name)/*line greet_live.go:17:106*/)
 	t_qd1.Set(0, live.Scripts(lv, script_qd2))
 	t_qd1.Set(1, tree.Raw(script_qd2.Call))
-	script_qd3 := templ.ComponentScript(/*line e2e/support/greet.templ:14:32*/greet("other")/*line e2e/support/greet_live.go:20:131*/)
-	script_qd4 := templ.ComponentScript(/*line e2e/support/greet.templ:14:63*/templ.JSFuncCall("console.log", "over")/*line e2e/support/greet_live.go:21:156*/)
+	script_qd3 := templ.ComponentScript(/*line greet.templ:14:32*/greet("other")/*line greet_live.go:20:107*/)
+	script_qd4 := templ.ComponentScript(/*line greet.templ:14:63*/templ.JSFuncCall("console.log", "over")/*line greet_live.go:21:132*/)
 	t_qd1.Set(2, live.Scripts(lv, script_qd3, script_qd4))
 	t_qd1.Set(3, tree.Raw(script_qd3.Call))
 	t_qd1.Set(4, tree.Raw(script_qd4.Call))
-	markup_qd5, err_qd6 := live.Markup(lv/*line e2e/support/greet.templ:16:4*/, greet("page")/*line e2e/support/greet_live.go:25:132*/)
+	markup_qd5, err_qd6 := live.Markup(lv/*line greet.templ:16:4*/, greet("page")/*line greet_live.go:25:108*/)
 	if err_qd6 != nil {
 		return nil, err_qd6
 	}
 	t_qd1.Set(5, markup_qd5)
-	t_qd1.Set(6, tree.Text(/*line e2e/support/greet.templ:17:35*/live.On(lv, g.Rename)/*line e2e/support/greet_live.go:30:125*/))
+	t_qd1.Set(6, tree.Text(/*line greet.templ:17:35*/live.On(lv, g.Rename)/*line greet_live.go:30:101*/))
 	return t_qd1, nil
 }
 

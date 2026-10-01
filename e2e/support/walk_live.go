@@ -13,7 +13,7 @@ var _ = livegen_walk
 
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
 	t_qd1 := tree.New(walkPageTreeStatics[0])
-	child_qd2, err_qd3 := handPanelTree(/*line e2e/support/walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line e2e/support/walk_live.go:16:140*/)
+	child_qd2, err_qd3 := handPanelTree(/*line walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:16:116*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}

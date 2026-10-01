@@ -14,16 +14,16 @@ var _ = livegen_signup
 
 func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
 	t_qd1 := tree.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:8:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:17:128*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line e2e/support/signup_live.go:18:135*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:8:111*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:19:125*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:9:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:20:128*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:10:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:21:130*/))
-	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:11:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:22:127*/))
-	t_qd1.Set(6, tree.Text(/*line e2e/support/signup.templ:12:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:23:128*/))
-	t_qd1.Set(7, tree.If(/*line e2e/support/signup.templ:13:57*/s.Profile.Agree/*line e2e/support/signup_live.go:24:119*/, " checked"))
-	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:14:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:25:130*/))
-	t_qd1.Set(9, tree.Text(/*line e2e/support/signup.templ:17:18*/s.Saved/*line e2e/support/signup_live.go:26:113*/))
+	t_qd1.Set(0, tree.Text(/*line signup.templ:8:26*/live.For(lv, s.Profile)/*line signup_live.go:17:104*/))
+	t_qd1.Set(1, tree.Text(/*line signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line signup_live.go:18:111*/))
+	t_qd1.Set(2, tree.Text(/*line signup.templ:8:111*/live.On(lv, s.Save)/*line signup_live.go:19:101*/))
+	t_qd1.Set(3, tree.Text(/*line signup.templ:9:44*/s.Profile.Text("email")/*line signup_live.go:20:104*/))
+	t_qd1.Set(4, tree.Text(/*line signup.templ:10:61*/s.Profile.Error("email")/*line signup_live.go:21:106*/))
+	t_qd1.Set(5, tree.Text(/*line signup.templ:11:40*/s.Profile.Text("age")/*line signup_live.go:22:103*/))
+	t_qd1.Set(6, tree.Text(/*line signup.templ:12:59*/s.Profile.Error("age")/*line signup_live.go:23:104*/))
+	t_qd1.Set(7, tree.If(/*line signup.templ:13:57*/s.Profile.Agree/*line signup_live.go:24:94*/, " checked"))
+	t_qd1.Set(8, tree.Text(/*line signup.templ:14:61*/s.Profile.Error("agree")/*line signup_live.go:25:106*/))
+	t_qd1.Set(9, tree.Text(/*line signup.templ:17:18*/s.Saved/*line signup_live.go:26:88*/))
 	return t_qd1, nil
 }
 
@@ -64,15 +64,15 @@ func (s *signup) DispatchTable() live.DispatchTable {
 
 func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*tree.Tree, error) {
 	t_qd1 := tree.New(signupOnSubmitPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line e2e/support/signup.templ:21:26*/live.For(lv, s.Profile)/*line e2e/support/signup_live.go:67:129*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/signup.templ:21:65*/live.On(lv, s.Save)/*line e2e/support/signup_live.go:68:125*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/signup.templ:22:44*/s.Profile.Text("email")/*line e2e/support/signup_live.go:69:129*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/signup.templ:23:61*/s.Profile.Error("email")/*line e2e/support/signup_live.go:70:130*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/signup.templ:24:40*/s.Profile.Text("age")/*line e2e/support/signup_live.go:71:127*/))
-	t_qd1.Set(5, tree.Text(/*line e2e/support/signup.templ:25:59*/s.Profile.Error("age")/*line e2e/support/signup_live.go:72:128*/))
-	t_qd1.Set(6, tree.If(/*line e2e/support/signup.templ:26:57*/s.Profile.Agree/*line e2e/support/signup_live.go:73:119*/, " checked"))
-	t_qd1.Set(7, tree.Text(/*line e2e/support/signup.templ:27:61*/s.Profile.Error("agree")/*line e2e/support/signup_live.go:74:130*/))
-	t_qd1.Set(8, tree.Text(/*line e2e/support/signup.templ:30:18*/s.Saved/*line e2e/support/signup_live.go:75:113*/))
+	t_qd1.Set(0, tree.Text(/*line signup.templ:21:26*/live.For(lv, s.Profile)/*line signup_live.go:67:105*/))
+	t_qd1.Set(1, tree.Text(/*line signup.templ:21:65*/live.On(lv, s.Save)/*line signup_live.go:68:101*/))
+	t_qd1.Set(2, tree.Text(/*line signup.templ:22:44*/s.Profile.Text("email")/*line signup_live.go:69:105*/))
+	t_qd1.Set(3, tree.Text(/*line signup.templ:23:61*/s.Profile.Error("email")/*line signup_live.go:70:106*/))
+	t_qd1.Set(4, tree.Text(/*line signup.templ:24:40*/s.Profile.Text("age")/*line signup_live.go:71:103*/))
+	t_qd1.Set(5, tree.Text(/*line signup.templ:25:59*/s.Profile.Error("age")/*line signup_live.go:72:104*/))
+	t_qd1.Set(6, tree.If(/*line signup.templ:26:57*/s.Profile.Agree/*line signup_live.go:73:94*/, " checked"))
+	t_qd1.Set(7, tree.Text(/*line signup.templ:27:61*/s.Profile.Error("agree")/*line signup_live.go:74:106*/))
+	t_qd1.Set(8, tree.Text(/*line signup.templ:30:18*/s.Saved/*line signup_live.go:75:88*/))
 	return t_qd1, nil
 }
 

@@ -16,16 +16,16 @@ var _ = livegen_grid
 func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 	t_qd1 := tree.New(gridPageTreeStatics[0])
 	rows_qd3 := tree.NewList(gridPageTreeStatics[1])
-	for/*line e2e/support/grid.templ:15:9*/_, row := range g.Rows/*line e2e/support/grid_live.go:19:103*/{
+	for/*line grid.templ:15:9*/_, row := range g.Rows/*line grid_live.go:19:78*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/grid.templ:16:16*/_key14_8 := row.ID/*line e2e/support/grid_live.go:21:97*/
+		/*line grid.templ:16:16*/_key14_8 := row.ID/*line grid_live.go:21:73*/
 		root_qd4 := tree.NewRoot(gridPageTreeStatics[2])
 		rows_qd6 := tree.NewList(gridPageTreeStatics[3])
-		for/*line e2e/support/grid.templ:17:11*/_, c := range row.Cells/*line e2e/support/grid_live.go:24:106*/{
+		for/*line grid.templ:17:11*/_, c := range row.Cells/*line grid_live.go:24:81*/{
 			row_qd5 := rows_qd6.Row()
-			/*line e2e/support/grid.templ:18:18*/_key16_10 := c.ID/*line e2e/support/grid_live.go:26:97*/
+			/*line grid.templ:18:18*/_key16_10 := c.ID/*line grid_live.go:26:73*/
 			root_qd7 := tree.NewRoot(gridPageTreeStatics[4])
-			child_qd8, err_qd9 := gridCellTree(/*line e2e/support/grid.templ:18:35*/lv.WithID(live.RowID("Rows", _key14_8, _key16_10)), c/*line e2e/support/grid_live.go:28:169*/)
+			child_qd8, err_qd9 := gridCellTree(/*line grid.templ:18:35*/lv.WithID(live.RowID("Rows", _key14_8, _key16_10)), c/*line grid_live.go:28:145*/)
 			if err_qd9 != nil {
 				return nil, err_qd9
 			}
@@ -42,10 +42,10 @@ func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:24:36*/live.On(lv, g.AddRow)/*line e2e/support/grid_live.go:45:123*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/grid.templ:25:36*/live.On(lv, g.AddCol)/*line e2e/support/grid_live.go:46:123*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/grid.templ:26:33*/live.On(lv, g.Bump)/*line e2e/support/grid_live.go:47:121*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line e2e/support/grid_live.go:48:128*/))
+	t_qd1.Set(1, tree.Text(/*line grid.templ:24:36*/live.On(lv, g.AddRow)/*line grid_live.go:45:98*/))
+	t_qd1.Set(2, tree.Text(/*line grid.templ:25:36*/live.On(lv, g.AddCol)/*line grid_live.go:46:98*/))
+	t_qd1.Set(3, tree.Text(/*line grid.templ:26:33*/live.On(lv, g.Bump)/*line grid_live.go:47:96*/))
+	t_qd1.Set(4, tree.Text(/*line grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line grid_live.go:48:104*/))
 	return t_qd1, nil
 }
 
@@ -107,8 +107,8 @@ func (g *grid) DispatchTarget(id string) (any, bool) {
 
 func gridCellTree(lv live.Ctx, c *gcell) (*tree.Tree, error) {
 	t_qd1 := tree.New(gridCellTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line e2e/support/grid.templ:32:20*/strconv.Itoa(c.N)/*line e2e/support/grid_live.go:110:120*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/grid.templ:33:34*/live.On(lv, c.Inc)/*line e2e/support/grid_live.go:111:121*/))
+	t_qd1.Set(0, tree.Text(/*line grid.templ:32:20*/strconv.Itoa(c.N)/*line grid_live.go:110:95*/))
+	t_qd1.Set(1, tree.Text(/*line grid.templ:33:34*/live.On(lv, c.Inc)/*line grid_live.go:111:96*/))
 	return t_qd1, nil
 }
 

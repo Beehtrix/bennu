@@ -8,15 +8,17 @@ import (
 	"go/scanner"
 	"go/token"
 	"iter"
+	"path/filepath"
 	"strings"
 )
 
 // Marked returns the text between a marker to path:line:col and one back.
+// The marker names the file by the base name of path.
 func Marked(text, path string, line, col int) (string, error) {
 	for range markers([]byte(text)) {
 		return "", fmt.Errorf("gosrc: the excerpt %q contains a line marker", text)
 	}
-	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, path, line, col, text, backMarker), nil
+	return fmt.Sprintf("%s%s:%d:%d@*/%s%s", atMarkerPrefix, filepath.Base(path), line, col, text, backMarker), nil
 }
 
 // markers yields the offset and the text of each marker comment of a source.
@@ -45,15 +47,17 @@ const (
 	backMarker     = "/*@back@*/"
 )
 
-// PlaceDirectives writes a line directive over each marker comment of the formatted file.
+// PlaceDirectives replaces marker comments in formatted source with line directives.
+// Directives back into the generated file use the base name of generatedPath.
 func PlaceDirectives(src []byte, generatedPath string) []byte {
+	generated := filepath.Base(generatedPath)
 	var out []byte
 	copied := 0
 	for offset, marker := range markers(src) {
 		out = append(out, bytes.TrimSuffix(src[copied:offset], []byte(" "))...)
 		directive, opening := atDirective(marker)
 		if !opening {
-			directive = backDirective(out, generatedPath)
+			directive = backDirective(out, generated)
 		}
 		out = append(out, directive...)
 		copied = offset + len(marker)
@@ -72,13 +76,13 @@ func atDirective(marker string) (string, bool) {
 }
 
 // backDirective returns the line directive to the position right after itself.
-func backDirective(out []byte, generatedPath string) string {
+func backDirective(out []byte, generated string) string {
 	line := 1 + bytes.Count(out, []byte("\n"))
 	start := len(out) - bytes.LastIndexByte(out, '\n')
-	directive := fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start)
+	directive := fmt.Sprintf("/*line %s:%d:%d*/", generated, line, start)
 	for width := 0; width != len(directive); {
 		width = len(directive)
-		directive = fmt.Sprintf("/*line %s:%d:%d*/", generatedPath, line, start+width)
+		directive = fmt.Sprintf("/*line %s:%d:%d*/", generated, line, start+width)
 	}
 	return directive
 }

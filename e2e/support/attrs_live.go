@@ -14,21 +14,21 @@ var _ = livegen_attrs
 
 func attrsPageTree(lv live.Ctx, class string, href string, checked bool, next func() string, style func() (string, error)) (*tree.Tree, error) {
 	t_qd1 := tree.New(attrsPageTreeStatics[0])
-	classes_qd2 := []any{/*line e2e/support/attrs.templ:12:13*/class/*line e2e/support/attrs_live.go:17:107*/}
+	classes_qd2 := []any{/*line attrs.templ:12:13*/class/*line attrs_live.go:17:82*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(live.URL(/*line e2e/support/attrs.templ:12:28*/href/*line e2e/support/attrs_live.go:20:117*/)))
-	t_qd1.Set(3, tree.If(/*line e2e/support/attrs.templ:13:20*/checked/*line e2e/support/attrs_live.go:21:109*/, " checked"))
-	classes_qd3 := []any{/*line e2e/support/attrs.templ:14:13*/"cell", templ.KV("on", checked), card()/*line e2e/support/attrs_live.go:22:141*/}
+	t_qd1.Set(2, tree.Text(live.URL(/*line attrs.templ:12:28*/href/*line attrs_live.go:20:92*/)))
+	t_qd1.Set(3, tree.If(/*line attrs.templ:13:20*/checked/*line attrs_live.go:21:84*/, " checked"))
+	classes_qd3 := []any{/*line attrs.templ:14:13*/"cell", templ.KV("on", checked), card()/*line attrs_live.go:22:117*/}
 	t_qd1.Set(4, live.CSS(lv, classes_qd3...))
 	t_qd1.Set(5, tree.Text(live.Classes(classes_qd3...)))
-	classes_qd4 := []any{/*line e2e/support/attrs.templ:15:13*/card()/*line e2e/support/attrs_live.go:25:108*/}
+	classes_qd4 := []any{/*line attrs.templ:15:13*/card()/*line attrs_live.go:25:83*/}
 	t_qd1.Set(6, live.CSS(lv, classes_qd4...))
 	t_qd1.Set(7, tree.Text(live.Classes(classes_qd4...)))
-	classes_qd5 := []any{/*line e2e/support/attrs.templ:16:13*/next()/*line e2e/support/attrs_live.go:28:108*/}
+	classes_qd5 := []any{/*line attrs.templ:16:13*/next()/*line attrs_live.go:28:83*/}
 	t_qd1.Set(8, live.CSS(lv, classes_qd5...))
 	t_qd1.Set(9, tree.Text(live.Classes(classes_qd5...)))
-	style_qd6, err_qd7 := live.Style(/*line e2e/support/attrs.templ:17:16*/"color: red", templ.KV("font-weight: bold", checked), "background: url(javascript:alert(1))", style/*line e2e/support/attrs_live.go:31:213*/)
+	style_qd6, err_qd7 := live.Style(/*line attrs.templ:17:16*/"color: red", templ.KV("font-weight: bold", checked), "background: url(javascript:alert(1))", style/*line attrs_live.go:31:189*/)
 	if err_qd7 != nil {
 		return nil, err_qd7
 	}

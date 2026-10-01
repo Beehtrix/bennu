@@ -3550,6 +3550,9 @@ compiler reports an error in the excerpt at its place in the template.
 =marked= wraps an excerpt in the markers of =gosrc.Marked=, with the line
 and the column counted from one where templ's parser counts from zero, and
 =run= calls =gosrc.PlaceDirectives= once =gofmt= has formatted the file.
+=gosrc.Marked= writes the template's base name, because the template and the
+generated file share a directory. Go 1.27 resolves that name against the
+generated file's directory.
 =gosrc.Marked= rejects an excerpt with a marker inside. An emitter has no
 error result, so =marked= keeps the first such error with the excerpt's
 position, and =run= returns it.
@@ -3569,6 +3572,30 @@ func (g *liveGenerator) marked(e excerpt) string {
 		return e.text
 	}
 	return text
+}
+#+end_src
+
+TestDirectivesUseBaseNames checks that directives name p.templ and
+p_live.go without a directory. It changes into a temporary directory and
+generates sub/p.templ there, matching the relative paths that make tangle
+supplies from the repository root.
+
+#+name: TestDirectivesUseBaseNames
+#+begin_src go :tangle generator/generator_test.go :comments org
+func TestDirectivesUseBaseNames(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "sub", "p.templ"), "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl p(lv live.Ctx, s string) {\n\t<b>{ s }</b>\n}\n")
+	t.Chdir(dir)
+	if err := generator.Generate(filepath.Join("sub", "p.templ")); err != nil {
+		t.Fatal(err)
+	}
+	out := readFile(t, filepath.Join("sub", "p_live.go"))
+	if strings.Contains(out, "line sub") || !strings.Contains(out, "/*line p.templ:") || !strings.Contains(out, "/*line p_live.go:") {
+		t.Fatalf("the directives name the files by more than their base names:\n%s", out)
+	}
 }
 #+end_src
 

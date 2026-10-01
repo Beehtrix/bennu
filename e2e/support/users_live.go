@@ -15,35 +15,35 @@ var _ = livegen_users
 
 func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
 	t_qd1 := tree.New(usersPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line e2e/support/users.templ:13:24*/live.For(lv, u.NewUser)/*line e2e/support/users_live.go:18:127*/))
-	t_qd1.Set(1, tree.Text(/*line e2e/support/users.templ:13:63*/live.On(lv, u.Add)/*line e2e/support/users_live.go:19:122*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/users.templ:17:24*/live.For(lv, u.Script)/*line e2e/support/users_live.go:20:126*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/users.templ:17:62*/live.On(lv, u.Run)/*line e2e/support/users_live.go:21:122*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/users.templ:21:19*/strconv.Itoa(u.Count)/*line e2e/support/users_live.go:22:125*/))
+	t_qd1.Set(0, tree.Text(/*line users.templ:13:24*/live.For(lv, u.NewUser)/*line users_live.go:18:103*/))
+	t_qd1.Set(1, tree.Text(/*line users.templ:13:63*/live.On(lv, u.Add)/*line users_live.go:19:97*/))
+	t_qd1.Set(2, tree.Text(/*line users.templ:17:24*/live.For(lv, u.Script)/*line users_live.go:20:102*/))
+	t_qd1.Set(3, tree.Text(/*line users.templ:17:62*/live.On(lv, u.Run)/*line users_live.go:21:97*/))
+	t_qd1.Set(4, tree.Text(/*line users.templ:21:19*/strconv.Itoa(u.Count)/*line users_live.go:22:101*/))
 	batch_qd4 := u.Users.Consume(lv)
 	rows_qd3 := tree.NewList(usersPageTreeStatics[1])
 	rows_qd3.Stream = batch_qd4.Stream()
-	for/*line e2e/support/users.templ:24:9*/id, user := range batch_qd4.Items()/*line e2e/support/users_live.go:26:118*/{
+	for/*line users.templ:24:9*/id, user := range batch_qd4.Items()/*line users_live.go:26:93*/{
 		row_qd2 := rows_qd3.Row()
-		/*line e2e/support/users.templ:25:15*/_key23_8 := id/*line e2e/support/users_live.go:28:95*/
+		/*line users.templ:25:15*/_key23_8 := id/*line users_live.go:28:71*/
 		root_qd5 := tree.NewRoot(usersPageTreeStatics[2])
-		root_qd5.Set(0, tree.Text(/*line e2e/support/users.templ:25:15*/id/*line e2e/support/users_live.go:30:110*/))
-		root_qd5.Set(1, tree.Text(/*line e2e/support/users.templ:26:26*/user.Name/*line e2e/support/users_live.go:31:117*/))
-		root_qd5.Set(2, tree.Text(/*line e2e/support/users.templ:27:28*/status(user)/*line e2e/support/users_live.go:32:120*/))
-		root_qd5.Set(3, tree.Text(/*line e2e/support/users.templ:29:43*/live.On(lv, u.Toggle)/*line e2e/support/users_live.go:33:129*/))
-		root_qd5.Set(4, tree.Text(live.Arg[int](/*line e2e/support/users.templ:29:52*/user.ID/*line e2e/support/users_live.go:34:129*/)))
-		root_qd5.Set(5, tree.Text(/*line e2e/support/users.templ:30:43*/live.On(lv, u.Remove)/*line e2e/support/users_live.go:35:129*/))
-		root_qd5.Set(6, tree.Text(live.Arg[int](/*line e2e/support/users.templ:30:52*/user.ID/*line e2e/support/users_live.go:36:129*/)))
+		root_qd5.Set(0, tree.Text(/*line users.templ:25:15*/id/*line users_live.go:30:85*/))
+		root_qd5.Set(1, tree.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:31:92*/))
+		root_qd5.Set(2, tree.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:32:95*/))
+		root_qd5.Set(3, tree.Text(/*line users.templ:29:43*/live.On(lv, u.Toggle)/*line users_live.go:33:105*/))
+		root_qd5.Set(4, tree.Text(live.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:34:105*/)))
+		root_qd5.Set(5, tree.Text(/*line users.templ:30:43*/live.On(lv, u.Remove)/*line users_live.go:35:105*/))
+		root_qd5.Set(6, tree.Text(live.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:36:105*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key23_8); err_qd6 != nil {
 			return nil, err_qd6
 		}
 	}
 	t_qd1.Set(5, rows_qd3)
-	t_qd1.Set(6, tree.Text(/*line e2e/support/users.templ:36:38*/live.On(lv, u.AddAt)/*line e2e/support/users_live.go:43:124*/))
-	t_qd1.Set(7, tree.Text(live.Arg[string](/*line e2e/support/users.templ:36:46*/"zed"/*line e2e/support/users_live.go:44:126*/)))
-	t_qd1.Set(8, tree.Text(live.Arg[int](/*line e2e/support/users.templ:36:53*/0/*line e2e/support/users_live.go:45:119*/)))
-	t_qd1.Set(9, tree.Text(/*line e2e/support/users.templ:37:35*/live.On(lv, u.Reload)/*line e2e/support/users_live.go:46:125*/))
+	t_qd1.Set(6, tree.Text(/*line users.templ:36:38*/live.On(lv, u.AddAt)/*line users_live.go:43:99*/))
+	t_qd1.Set(7, tree.Text(live.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:44:102*/)))
+	t_qd1.Set(8, tree.Text(live.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:45:94*/)))
+	t_qd1.Set(9, tree.Text(/*line users.templ:37:35*/live.On(lv, u.Reload)/*line users_live.go:46:101*/))
 	return t_qd1, nil
 }
 

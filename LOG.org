@@ -282,3 +282,4 @@
 - Fixed livegen import aliases incorrect for /v2 etc. by reading actual package names.
 - Caching `go list` results.
 - Fixed import aliases in _live.go.
+- Fixed line directives on Go 1.27: they name files by their base names.

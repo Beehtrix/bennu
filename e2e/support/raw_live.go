@@ -14,12 +14,12 @@ var _ = livegen_raw
 
 func rawPageTree(lv live.Ctx, r *raw) (*tree.Tree, error) {
 	t_qd1 := tree.New(rawPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line e2e/support/raw.templ:14:18*/r.Media/*line e2e/support/raw_live.go:17:107*/))
-	/*line e2e/support/raw.templ:16:6*/doubled := strconv.Itoa(r.Count * 2)/*line e2e/support/raw_live.go:18:112*/
-	t_qd1.Set(1, tree.Text(/*line e2e/support/raw.templ:17:43*/"data"/*line e2e/support/raw_live.go:19:106*/))
-	t_qd1.Set(2, tree.Text(/*line e2e/support/raw.templ:17:65*/strconv.Itoa(r.Count)/*line e2e/support/raw_live.go:20:121*/))
-	t_qd1.Set(3, tree.Text(/*line e2e/support/raw.templ:19:24*/doubled/*line e2e/support/raw_live.go:21:107*/))
-	t_qd1.Set(4, tree.Text(/*line e2e/support/raw.templ:20:23*/live.On(lv, r.Toggle)/*line e2e/support/raw_live.go:22:121*/))
+	t_qd1.Set(0, tree.Text(/*line raw.templ:14:18*/r.Media/*line raw_live.go:17:82*/))
+	/*line raw.templ:16:6*/doubled := strconv.Itoa(r.Count * 2)/*line raw_live.go:18:87*/
+	t_qd1.Set(1, tree.Text(/*line raw.templ:17:43*/"data"/*line raw_live.go:19:81*/))
+	t_qd1.Set(2, tree.Text(/*line raw.templ:17:65*/strconv.Itoa(r.Count)/*line raw_live.go:20:96*/))
+	t_qd1.Set(3, tree.Text(/*line raw.templ:19:24*/doubled/*line raw_live.go:21:82*/))
+	t_qd1.Set(4, tree.Text(/*line raw.templ:20:23*/live.On(lv, r.Toggle)/*line raw_live.go:22:96*/))
 	return t_qd1, nil
 }
 

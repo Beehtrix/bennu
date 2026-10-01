@@ -78,6 +78,26 @@ func TestGenerateRejects(t *testing.T) {
 	})
 }
 
+// TestDirectivesUseBaseNames checks that directives name p.templ and
+// p_live.go without a directory. It changes into a temporary directory and
+// generates sub/p.templ there, matching the relative paths that make tangle
+// supplies from the repository root.
+func TestDirectivesUseBaseNames(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "sub", "p.templ"), "package fixture\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl p(lv live.Ctx, s string) {\n\t<b>{ s }</b>\n}\n")
+	t.Chdir(dir)
+	if err := generator.Generate(filepath.Join("sub", "p.templ")); err != nil {
+		t.Fatal(err)
+	}
+	out := readFile(t, filepath.Join("sub", "p_live.go"))
+	if strings.Contains(out, "line sub") || !strings.Contains(out, "/*line p.templ:") || !strings.Contains(out, "/*line p_live.go:") {
+		t.Fatalf("the directives name the files by more than their base names:\n%s", out)
+	}
+}
+
 // TestParameters checks what livegen writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
 	runTestCases(t, "parameters", func(t *testing.T, c livegenCase) {
