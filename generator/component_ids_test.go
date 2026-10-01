@@ -97,7 +97,7 @@ func componentIDModule(t *testing.T) string {
 	module := t.TempDir()
 	makeModule(t, module)
 	copyTestdata(t, filepath.Join(module, "ui"), "ui")
-	if err := generator.Generate(filepath.Join(module, "ui", "counter.templ")); err != nil {
+	if err := generator.Generate(filepath.Join(module, "ui")); err != nil {
 		t.Fatalf("livegen rejected the ui package: %v", err)
 	}
 	return module

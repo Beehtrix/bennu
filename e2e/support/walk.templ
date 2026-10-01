@@ -2,10 +2,13 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+	"github.com/bilus/live-templ/e2e/support/remote"
+	"github.com/bilus/live-templ/live"
+)
 
 templ walkPage(lv live.Ctx, w *walk) {
 	<div id="walk">
-		@handPanel(lv, &w.Hand)
+		@remote.Panel(lv, &w.Hand)
 	</div>
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -13,7 +14,7 @@ var _ = livegen_walk
 
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
 	t_qd1 := tree.New(walkPageTreeStatics[0])
-	child_qd2, err_qd3 := handPanelTree(/*line walk.templ:9:14*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:16:116*/)
+	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:17:120*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}

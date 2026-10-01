@@ -284,3 +284,4 @@
 - Fixed import aliases in _live.go.
 - Fixed line directives on Go 1.27: they name files by their base names.
 - Fixed panics in the library's goroutines: a panic ends its connection or its view, not the server.
+- Test fixtures reach the walk through a template from another package, not a component written in Go.

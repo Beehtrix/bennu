@@ -4,55 +4,16 @@ package main
 
 import (
 	"context"
-	"io"
 
-	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-// hand is a nested component's state with a hand-written Component, so
-// livegen inlines nothing.
-type hand struct {
-	Count int
-}
-
-func (h *hand) Inc(lv live.Ctx) { h.Count++ }
-
-// DispatchTable is written by hand, as livegen would write it.
-func (h *hand) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"hand:Inc": func(lv live.Ctx, _ live.Event) error {
-			h.Inc(lv)
-			return nil
-		},
-	}
-}
-
-// handPanelTree is the tree rendering function livegen would write.
-func handPanelTree(lv live.Ctx, h *hand) (*tree.Tree, error) {
-	t := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
-	t.Set(0, tree.Text(h.Count))
-	t.Set(1, tree.Text(live.On(lv, h.Inc)))
-	return t, nil
-}
-
-// handPanel renders the tree's markup.
-func handPanel(lv live.Ctx, h *hand) templ.Component {
-	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		t, err := handPanelTree(lv, h)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write(t.MarshalHTML())
-		return err
-	})
-}
-
 // walk is the page state: the hand under the id Hand.
 type walk struct {
-	Hand hand
+	Hand remote.Hand
 }
 
 func mountWalk(live.Ctx) (*walk, error) {

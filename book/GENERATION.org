@@ -4929,30 +4929,60 @@ func TestInliningStopsAtACycle(t *testing.T) {
 }
 #+end_src
 
-Those two tests show the generator's side of a callee it cannot read. The
-walk page of the e2e tests shows the runtime's side with generated code: its
-one call names =handPanel=, a component written by hand in a Go file, so
-=packageTemplates= never sees a template for it, the page's table gets no
-entry, and a click walks through the generated =DispatchTarget= to the
-hand's own table. The call writes =lv=, as every live call does, and the
-sugar transform adds the id =Hand= from the field.
+The walk page tests runtime dispatch to a component from another package.
+Its call to =remote.Panel= requires the walk because =packageTemplates=
+reads only the page's package: livegen cannot inline the callee's handlers
+into the page's table. Instead, the page's generated =DispatchTarget=
+leads to the table for =remote.Hand=. The page state holds that state in
+=w.Hand=, so the sugar transform adds the id =Hand= to the call's =lv=
+argument.
 
 #+name: walk-templ
 #+begin_src go :tangle e2e/support/walk.templ
 package main
 
-import "github.com/bilus/live-templ/live"
+import (
+	"github.com/bilus/live-templ/e2e/support/remote"
+	"github.com/bilus/live-templ/live"
+)
 
 templ walkPage(lv live.Ctx, w *walk) {
 	<div id="walk">
-		@handPanel(lv, &w.Hand)
+		@remote.Panel(lv, &w.Hand)
 	</div>
 }
 #+end_src
 
-The hand's component renders its own tree's markup, so the dead render and
-the tree agree by construction, and its table and tree rendering function
-are written as livegen would write them.
+The =remote= package keeps the =Panel= template and its state =Hand=
+outside the page's package. livegen generates the tree function for =Panel=
+and the dispatch table for =Hand= in =e2e/support/remote=.
+
+#+name: walk-remote-templ
+#+begin_src go :tangle e2e/support/remote/remote.templ
+package remote
+
+import "github.com/bilus/live-templ/live"
+
+templ Panel(lv live.Ctx, h *Hand) {
+	<span class="count">{ h.Count }</span> <button phx-click={ h.Inc }>+</button>
+}
+#+end_src
+
+#+name: walk-remote-state
+#+begin_src go :tangle e2e/support/remote/remote.go
+// Package remote defines the component for the walk test.
+// Its separate package prevents inlining into the page's table.
+package remote
+
+import "github.com/bilus/live-templ/live"
+
+// Hand records the number of Inc calls in Count.
+type Hand struct {
+	Count int
+}
+
+func (h *Hand) Inc(lv live.Ctx) { h.Count++ }
+#+end_src
 
 #+name: walk-state
 #+begin_src go :tangle e2e/support/walk.go
@@ -4960,55 +4990,16 @@ package main
 
 import (
 	"context"
-	"io"
 
-	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
-// hand is a nested component's state with a hand-written Component, so
-// livegen inlines nothing.
-type hand struct {
-	Count int
-}
-
-func (h *hand) Inc(lv live.Ctx) { h.Count++ }
-
-// DispatchTable is written by hand, as livegen would write it.
-func (h *hand) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"hand:Inc": func(lv live.Ctx, _ live.Event) error {
-			h.Inc(lv)
-			return nil
-		},
-	}
-}
-
-// handPanelTree is the tree rendering function livegen would write.
-func handPanelTree(lv live.Ctx, h *hand) (*tree.Tree, error) {
-	t := tree.New([]string{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"})
-	t.Set(0, tree.Text(h.Count))
-	t.Set(1, tree.Text(live.On(lv, h.Inc)))
-	return t, nil
-}
-
-// handPanel renders the tree's markup.
-func handPanel(lv live.Ctx, h *hand) templ.Component {
-	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		t, err := handPanelTree(lv, h)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write(t.MarshalHTML())
-		return err
-	})
-}
-
 // walk is the page state: the hand under the id Hand.
 type walk struct {
-	Hand hand
+	Hand remote.Hand
 }
 
 func mountWalk(live.Ctx) (*walk, error) {
@@ -5032,6 +5023,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 )
@@ -5060,7 +5052,7 @@ with the hand's markup inside.
 #+begin_src go :tangle e2e/support/walk_test.go :comments org
 func TestWalkTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/walk", &url.URL{Path: "/walk"}, nil, false)
-	w := &walk{Hand: hand{Count: 3}}
+	w := &walk{Hand: remote.Hand{Count: 3}}
 	var b strings.Builder
 	if err := walkPage(lv, w).Render(lv, &b); err != nil {
 		t.Fatal(err)
@@ -5075,22 +5067,23 @@ func TestWalkTreeMatchesRender(t *testing.T) {
 }
 #+end_src
 
-The spec clicks the hand's button and checks the count moves, which only the
-walk can do here.
+The spec checks that the button's event name is =Hand/Hand:Inc=, then clicks
+it and expects the count to read 1. This checks both the field-derived id
+and dispatch through the runtime walk.
 
 #+name: walk-spec
 #+begin_src js :tangle e2e/tests/walk.spec.js
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
-// The hand's component is written by hand, so livegen inlined nothing and
-// the click reaches the hand through the generated DispatchTarget.
+// The component's package prevents inlining into the page's table.
+// The click reaches Hand through the page's generated DispatchTarget.
 test('walk: a click reaches a nested component through the walk', async ({ page }) => {
   const resp = await page.goto('/walk');
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
-  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand/hand:Inc');
+  await expect(page.locator('#walk button')).toHaveAttribute('phx-click', 'Hand/Hand:Inc');
   await page.click('#walk button');
   await syncLV(page);
   await expect(page.locator('#walk .count')).toHaveText('1');
@@ -5541,7 +5534,6 @@ livegen fails with an error containing the rejection text of the test case.
 | lv written                                         | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }~                                                                    | ~Left/C:Inc~                             | ~Left~                                   |         |          |
 | an id written by hand                              | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }~                                                        | ~#L/C:Inc~                               | ~Left~                                   |         |          |
 | callee in another file                             | ~templ page(lv live.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }~                                                                    | ~Far/O:Inc~                              | ~Far~                                    |         |          |
-| callee written in Go                               | ~templ page(lv live.Ctx, b *B) { <div>@hand(lv, &b.Hand)</div> }~                                                                    | ~Hand/H:Inc~                             | ~Hand~                                   |         |          |
 | callee in another package                          | ~templ page(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                | ~UI/Tally:Inc~                           | ~UI~                                     |         |          |
 | call with children                                 | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }~                                                           | ~Left/C:Inc~                             | ~Left~                                   |         |          |
 | nested field                                       | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }~                                                                    | ~LP.Inner/C:Inc~                         | ~LP.Inner~                               |         |          |
@@ -5579,7 +5571,7 @@ livegen fails with an error containing the rejection text of the test case.
 | parent and child by method                         | ~templ page(lv live.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div> }~                                                                      | ~Pairs()/InnerPtr()/C:Inc~ | ~LP.Inner~                               |         |          |
 | parent and child by method, sibling by method      | ~templ page(lv live.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }~                                            | ~Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
 | parent by field, child and sibling by method       | ~templ page(lv live.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }~                                                | ~LP/InnerPtr()/C:Inc, Cell()/C:Inc~ | ~LP.Inner, Left~                         |         |          |
-| inside a component written in Go                   | ~templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }~                                                                  | ~HP/Inner/C:Inc~                         | ~HP.Inner~                               |         |          |
+| inside a component from another package            | ~templ page(lv live.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }~                                                                  | ~Duo/Inner/Tally:Inc~                    | ~Duo.Inner~                              |         |          |
 | an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         | livegen8 |
 | an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         | livegen8 |
 | a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~         | ~Items.0, Items.1~                       |         |          |
@@ -5679,13 +5671,11 @@ templ page(lv live.Ctx, b *B) {
 }
 #+end_src
 
-The test writes the page and the callees into =p.templ=, except =other=,
-which goes into =other.templ=. Every page gets =cell=, since every package
-gets =state.go=, and =handPairTree= in =state.go= calls =cellTree=. =mid= and
-=midT= also render =cell=. A page gets any other callee only when its template
-calls that callee, so only the test cases for two templates on one state type
-get =view= or =summary=: =view= shares =C= with =cell=, and =summary= shares =B=
-with the page.
+The test writes the page and its local callees into =p.templ=, with =other=
+in =other.templ=. Every page gets =cell= so that =mid= and =midT= can render
+it. The remaining callees are included only when the page calls them.
+This limits =view= and =summary= to the cases for two templates on one state
+type: =view= shares =C= with =cell=, and =summary= shares =B= with the page.
 
 #+name: component-id-callees
 #+header: :tangle generator/testdata/testcases/callees.yaml
@@ -5703,25 +5693,23 @@ with the page.
 
 *** The fixture
 
-Each fixture type with a handler counts the handler's calls in a field =N=,
-so the probe finds the field changed by an event. =B= holds a field or a
-method for each kind of state argument in the test cases: plain, nested and
-promoted fields, a pointer, a slice, a grid, a map, fields of types from a Go
-component and from another package, and methods that return a counter.
-=Base= declares =Clear=, a handler that =B= gets by promotion.
-=PageComponent= builds the page's =live.Component= from the generated =page=
-and =pageTree=, in the same way as the e2e pages.
+Each fixture type with a handler records its calls in =N=, allowing the
+probe to identify the state reached by an event. =B= supplies the state
+arguments for the cases through plain, nested and promoted fields,
+pointers, slices, a grid, a map, types from another package, and methods
+that return counters. It also gets the =Clear= handler from =Base= by
+promotion.
+=PageComponent= builds a =live.Component= using the generated =pageTree=
+function, as the e2e pages do.
 
 #+begin_src go :tangle generator/testdata/componentids/state.go :exports none
 package p
 
 import (
 	"context"
-	"io"
 
 	"fixture/ui"
 
-	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
@@ -5775,9 +5763,8 @@ type B struct {
 	Grid  [][]C
 	Ptr   *C
 	M     map[string]*C
-	Hand  H
-	HP    HP
 	UI    ui.Tally
+	Duo   ui.Duo
 }
 
 // Save counts calls on the page's own state.
@@ -5815,74 +5802,12 @@ func PageComponent(lv live.Ctx, b *B) live.Component {
 }
 #+end_src
 
-=hand= and =handPair= are components written in Go. =hand= renders its own
-button. =handPair= renders the generated =cell= under the id =Inner=, and the
-=DispatchTarget= method of =HP= returns =&hp.Inner= for the id =Inner=.
-
-#+caption: The Go components of generator/testdata/componentids/state.go
-#+begin_src go :tangle generator/testdata/componentids/state.go
-// H holds the count of a component written in Go.
-type H struct{ N int }
-
-func (h *H) Inc(lv live.Ctx) { h.N++ }
-
-// DispatchTable maps H's one event name to Inc.
-func (h *H) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"H:Inc": func(lv live.Ctx, _ live.Event) error {
-		h.Inc(lv)
-		return nil
-	}}
-}
-
-// handTree renders H's button with its event name.
-func handTree(lv live.Ctx, h *H) (*tree.Tree, error) {
-	t := tree.New([]string{`<b phx-click="`, `">h</b>`})
-	t.Set(0, tree.Text(live.On(lv, h.Inc)))
-	return t, nil
-}
-
-// hand renders H's markup for the dead render.
-func hand(lv live.Ctx, h *H) templ.Component { return markup(handTree(lv, h)) }
-
-// HP holds a counter for cell under the id Inner, in a Go component.
-type HP struct{ Inner C }
-
-// DispatchTarget returns the counter for the id Inner.
-func (hp *HP) DispatchTarget(id string) (any, bool) {
-	if id == "Inner" {
-		return &hp.Inner, true
-	}
-	return nil, false
-}
-
-// handPairTree nests the generated cell's tree under the id Inner.
-func handPairTree(lv live.Ctx, hp *HP) (*tree.Tree, error) {
-	inner, err := cellTree(lv.WithID("Inner"), &hp.Inner)
-	if err != nil {
-		return nil, err
-	}
-	t := tree.New([]string{"<div>", "</div>"})
-	t.Set(0, inner)
-	return t, nil
-}
-
-// handPair renders HP's markup for the dead render.
-func handPair(lv live.Ctx, hp *HP) templ.Component { return markup(handPairTree(lv, hp)) }
-
-// markup renders a tree's markup, or fails with the tree's error.
-func markup(t *tree.Tree, err error) templ.Component {
-	return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
-		if err != nil {
-			return err
-		}
-		_, werr := w.Write(t.MarshalHTML())
-		return werr
-	})
-}
-#+end_src
-
-The package =ui= holds =ui.Counter=, the callee from another package, and
-=ui.Tally=, the state type of =ui.Counter=.
+The =ui= package supplies two templates: =ui.Counter= with state =ui.Tally=,
+and =ui.Pair= with state =ui.Duo=. =ui.Pair= renders =ui.Counter= for its
+=Inner= field. The case for nesting inside a component from another package
+calls =@ui.Pair(lv, &b.Duo)= and expects the event =Duo/Inner/Tally:Inc= at
+the route =Duo.Inner=. =componentIDModule= runs livegen on the whole =ui=
+directory so that both templates get their generated Go files.
 
 #+caption: generator/testdata/ui/tally.go
 #+begin_src go :tangle generator/testdata/ui/tally.go
@@ -5894,6 +5819,9 @@ import "github.com/bilus/live-templ/live"
 type Tally struct{ N int }
 
 func (t *Tally) Inc(lv live.Ctx) { t.N++ }
+
+// Duo is Pair's state, with Inner as Counter's state.
+type Duo struct{ Inner Tally }
 #+end_src
 
 #+caption: generator/testdata/ui/counter.templ
@@ -5904,6 +5832,17 @@ import "github.com/bilus/live-templ/live"
 
 templ Counter(lv live.Ctx, t *Tally) {
 	<i phx-click={ t.Inc }>u</i>
+}
+#+end_src
+
+#+caption: generator/testdata/ui/pair.templ
+#+begin_src go :tangle generator/testdata/ui/pair.templ
+package ui
+
+import "github.com/bilus/live-templ/live"
+
+templ Pair(lv live.Ctx, d *Duo) {
+	<b>@Counter(lv, &d.Inner)</b>
 }
 #+end_src
 
@@ -6359,7 +6298,7 @@ func componentIDModule(t *testing.T) string {
 	module := t.TempDir()
 	makeModule(t, module)
 	copyTestdata(t, filepath.Join(module, "ui"), "ui")
-	if err := generator.Generate(filepath.Join(module, "ui", "counter.templ")); err != nil {
+	if err := generator.Generate(filepath.Join(module, "ui")); err != nil {
 		t.Fatalf("livegen rejected the ui package: %v", err)
 	}
 	return module

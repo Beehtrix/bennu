@@ -1,0 +1,9 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package remote
+
+import "github.com/bilus/live-templ/live"
+
+templ Panel(lv live.Ctx, h *Hand) {
+	<span class="count">{ h.Count }</span> <button phx-click={ h.Inc }>+</button>
+}

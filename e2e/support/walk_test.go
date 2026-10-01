@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 )
@@ -27,7 +28,7 @@ func TestWalkPageHasNoTable(t *testing.T) {
 // with the hand's markup inside.
 func TestWalkTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/walk", &url.URL{Path: "/walk"}, nil, false)
-	w := &walk{Hand: hand{Count: 3}}
+	w := &walk{Hand: remote.Hand{Count: 3}}
 	var b strings.Builder
 	if err := walkPage(lv, w).Render(lv, &b); err != nil {
 		t.Fatal(err)

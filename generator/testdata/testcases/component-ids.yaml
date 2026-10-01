@@ -49,18 +49,6 @@
   skip: |-
 
 - name: |-
-    callee written in Go
-  template: |-
-    templ page(lv live.Ctx, b *B) { <div>@hand(lv, &b.Hand)</div> }
-  events: |-
-    Hand/H:Inc
-  routes: |-
-    Hand
-  rejects: |-
-
-  skip: |-
-
-- name: |-
     callee in another package
   template: |-
     templ page(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
@@ -505,13 +493,13 @@
   skip: |-
 
 - name: |-
-    inside a component written in Go
+    inside a component from another package
   template: |-
-    templ page(lv live.Ctx, b *B) { <div>@handPair(lv, &b.HP)</div> }
+    templ page(lv live.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }
   events: |-
-    HP/Inner/C:Inc
+    Duo/Inner/Tally:Inc
   routes: |-
-    HP.Inner
+    Duo.Inner
   rejects: |-
 
   skip: |-
