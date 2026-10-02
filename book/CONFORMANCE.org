@@ -12,7 +12,8 @@ e2e/
   package.json          pinned node.js packages
   playwright.config.js  Playwright configuration
   tests/                specs
-  support/              the Go fixture server
+  support/              Go fixture server and restartable.sh, which
+                        starts a new server process after each exit
 #+end_example
 
 There are two primary make targets:
@@ -27,12 +28,13 @@ web server. The config points it at the fixture web server, and defines the
 command starting the server. Playwright kills it automatically, when it's no
 longer needed.
 
-Playwright starts three servers. The fixture server runs twice from the same
-code: on port 4004, where =baseURL= points, and in development mode on port
-4005 for the devtools specs. The third is the welcome guide's thermostat
-example. Each server is started from scratch;
-=reuseExistingServer= is off, so if there's a process already using the port, the
-tests won't start.
+Playwright starts four servers. Three run the same fixture code: port
+4004 serves =baseURL=, port 4005 runs in development mode for the devtools
+specs, and port 4006 runs under =restartable.sh= for the restart spec.
+The separate port keeps those restarts from affecting the other specs.
+The fourth server runs the welcome guide's thermostat example. Playwright
+starts each server from scratch. With =reuseExistingServer= off, a busy
+port prevents the tests from starting.
 
 #+begin_src js :tangle e2e/playwright.config.js
 const { defineConfig } = require('@playwright/test');
@@ -49,6 +51,11 @@ module.exports = defineConfig({
     {
       command: 'go run ./support -addr 127.0.0.1:4005 -development',
       port: 4005,
+      reuseExistingServer: false,
+    },
+    {
+      command: 'sh support/restartable.sh',
+      port: 4006,
       reuseExistingServer: false,
     },
     {
@@ -117,9 +124,17 @@ test('thermostat: a path value reaches the mount', async ({ page }) => {
 });
 #+end_src
 
-The fixture server has one route per fixture, each a live page. It takes two
-flags: =-addr= sets the address it serves on, with =127.0.0.1:4004= as the
-default, and =-development= creates the =App= with =devtool.Enable()=.
+The fixture server has one route per fixture, each serving a live page.
+It accepts three flags. =-addr= sets the listening address, which defaults
+to =127.0.0.1:4004=. =-development= creates the =App= with
+=devtool.Enable()=. =-restartable= adds =POST /restart=. The restart
+handler answers with status 204 and ends the process 100 ms later, allowing
+the response to complete first. The script =restartable.sh= builds the
+server once in a temporary directory, then starts it on port 4006 with
+=-restartable= after each exit. Each new process draws a new signing
+secret, so the fixture reproduces a server restart. When Playwright stops
+the script, its trap stops the running server and removes the temporary
+directory.
 
 #+name: fixture-main
 #+begin_src go :tangle e2e/support/main.go :noweb yes
@@ -129,6 +144,8 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
@@ -137,6 +154,7 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:4004", "the address to serve on")
 	development := flag.Bool("development", false, "serve in development mode")
+	restartable := flag.Bool("restartable", false, "exit on POST /restart, for restartable.sh")
 	flag.Parse()
 	var opts []live.AppOption
 	if *development {
@@ -146,9 +164,33 @@ func main() {
 	mux := http.NewServeMux()
 	<<conformance-test-routes>>
 	<<live-templ-routes>>
+	if *restartable {
+		mux.HandleFunc("POST /restart", restart)
+	}
 	log.Printf("fixture server on http://%s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }
+
+// restart answers with 204 and exits after 100 ms to let the response
+// complete before restartable.sh starts the next server process.
+func restart(w http.ResponseWriter, _ *http.Request) {
+	time.AfterFunc(100*time.Millisecond, func() { os.Exit(0) })
+	w.WriteHeader(http.StatusNoContent)
+}
+#+end_src
+
+#+begin_src sh :tangle e2e/support/restartable.sh
+# restartable.sh builds once and starts a new server process after each exit.
+# Each process draws a new signing secret, so POST /restart tests a real restart.
+set -e
+dir="$(mktemp -d)"
+trap 'kill "$pid" 2>/dev/null; rm -rf "$dir"; exit 0' TERM INT
+go build -o "$dir/support" ./support
+while :; do
+	"$dir/support" -addr 127.0.0.1:4006 -restartable &
+	pid=$!
+	wait "$pid" || true
+done
 #+end_src
 
 Here are the live pages used for tests:

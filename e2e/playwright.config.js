@@ -17,6 +17,11 @@ module.exports = defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: 'sh support/restartable.sh',
+      port: 4006,
+      reuseExistingServer: false,
+    },
+    {
       command: 'go run .',
       cwd: '../examples/thermostat',
       port: 4000,

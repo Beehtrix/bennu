@@ -6,6 +6,8 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/bilus/live-templ/devtool"
 	"github.com/bilus/live-templ/live"
@@ -14,6 +16,7 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:4004", "the address to serve on")
 	development := flag.Bool("development", false, "serve in development mode")
+	restartable := flag.Bool("restartable", false, "exit on POST /restart, for restartable.sh")
 	flag.Parse()
 	var opts []live.AppOption
 	if *development {
@@ -42,6 +45,16 @@ func main() {
 	mux.Handle(app.Handler("/dev/join-crash", devProbeComponent, mountDevJoinCrash))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
+	if *restartable {
+		mux.HandleFunc("POST /restart", restart)
+	}
 	log.Printf("fixture server on http://%s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))
+}
+
+// restart answers with 204 and exits after 100 ms to let the response
+// complete before restartable.sh starts the next server process.
+func restart(w http.ResponseWriter, _ *http.Request) {
+	time.AfterFunc(100*time.Millisecond, func() { os.Exit(0) })
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -28,3 +28,15 @@ test('join: the page goes live and nothing changes', async ({ page }) => {
   expect(await page.evaluate(() => window.__mutations)).toEqual([]);
   await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
 });
+
+// POST /restart ends the fixture process on port 4006. Its wrapper starts
+// a new process whose signing secret cannot verify the open page's tokens.
+test('join: an open page reloads after the server restarts', async ({ page, request }) => {
+  await page.goto('http://127.0.0.1:4006/hello');
+  await syncLV(page);
+  const reloaded = page.waitForEvent('load', { timeout: 10000 });
+  await request.post('http://127.0.0.1:4006/restart');
+  await reloaded;
+  await syncLV(page);
+  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
+});

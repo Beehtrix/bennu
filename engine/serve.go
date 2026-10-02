@@ -96,7 +96,8 @@ func (e *Engine) serveFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.
 }
 
 // handleFrame routes a parsed frame to view processes or replies through
-// writeFrame. Heartbeats, leaves and rejected joins receive empty replies.
+// writeFrame. It sends empty replies for heartbeats and leaves, and an error
+// reply with reason "stale" for a rejected join.
 // A payload decoding failure crashes the view through crashTopic. A failed
 // write returns an error to Serve.
 func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
@@ -108,10 +109,11 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 			err = e.spawnJoin(procs, f, claims, clientURL)
 		}
 		if err != nil {
-			// Reject this join without closing the connection.
-			// The empty reply does not expose the verification error.
+			// Reloading gives the client tokens signed by this server.
+			// The stale reply triggers that reload without exposing
+			// the verification error.
 			log.Println("join:", err)
-			return writeFrame(out, wire.Reply(f, empty))
+			return writeFrame(out, wire.ErrorReply(f, "stale"))
 		}
 		return nil
 	case f.Topic == "phoenix":

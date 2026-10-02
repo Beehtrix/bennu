@@ -230,9 +230,9 @@ func TestSessionReachesTheJoin(t *testing.T) {
 	}
 }
 
-// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
-// only the empty reply.
-func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+// TestForgedTokenJoinRepliesStale requires the stale reply, with no error
+// details, for a join with a token signed by another server.
+func TestForgedTokenJoinRepliesStale(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -277,16 +277,16 @@ func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("forged join replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
 
-// TestJoinOnAnotherTopicGetsAnEmptyReply checks the topic has to be the
-// token's page: a valid token joining another topic gets
-// the empty reply.
-func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
+// TestJoinOnAnotherTopicGetsAStaleReply requires the stale reply when a
+// valid token is used to join another topic: the topic must match the
+// token's page.
+func TestJoinOnAnotherTopicGetsAStaleReply(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -321,15 +321,15 @@ func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("a join on another topic replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("a join on another topic replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
 
-// TestForgedStaticTokenGetsAnEmptyReply checks the static token is verified
-// too: a real session token with a forged static one gets the same empty reply.
-func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
+// TestForgedStaticTokenGetsAStaleReply requires the stale reply for a forged
+// static token even with a valid session token. Both tokens need verification.
+func TestForgedStaticTokenGetsAStaleReply(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -364,15 +364,15 @@ func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("a forged static token replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("a forged static token replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
 
-// TestStaticTokenOfAnotherPageIsRejected checks the static token has to be
-// the session token's page: a static token from a second page, valid on its
-// own, gets the empty reply.
+// TestStaticTokenOfAnotherPageIsRejected requires the stale reply when a
+// valid static token belongs to another page: the static and session
+// tokens must belong to the same page.
 func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -410,8 +410,8 @@ func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("another page's static token replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("another page's static token replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }

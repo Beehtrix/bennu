@@ -429,8 +429,17 @@ render tree.
 
 =handleFrame= handles each frame for =Serve=. It sends joins through
 =joinClaims= and then =spawnJoin=. A join whose tokens, topic or view fail
-gets an empty reply that does not expose the verification error and a log
-line starting with =join:=, including a view the engine does not know. A
+gets an error reply with the reason "stale" and a log line starting with
+=join:=. This includes a join for a view unknown to the engine. The reply
+does not expose the verification error. The stock LiveView 1.2.8 client
+responds to "stale" by reloading the page at once, and the new dead render
+provides tokens signed by this server. This reload is necessary after a
+restart because =NewApp= draws a new random signing secret in every
+process. Every open tab reconnects and rejoins with tokens that the new
+process cannot verify. An ok reply without a rendered tree makes the
+client throw "undefined is not valid JSON" and leaves the view in
+=phx-loading=. The stale reply makes the client reload instead.
+LiveView 1.2.8 also replies with "stale" when session verification fails. A
 successful join starts the topic's process, which answers the join. Every join is a view's join, devtools' included. A
 heartbeat on =phoenix= gets the empty reply. A =phx_leave= closes the topic's
 process and gets the empty reply. For other frames, =messageOf= decodes a
@@ -587,7 +596,8 @@ func (e *Engine) serveFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.
 }
 
 // handleFrame routes a parsed frame to view processes or replies through
-// writeFrame. Heartbeats, leaves and rejected joins receive empty replies.
+// writeFrame. It sends empty replies for heartbeats and leaves, and an error
+// reply with reason "stale" for a rejected join.
 // A payload decoding failure crashes the view through crashTopic. A failed
 // write returns an error to Serve.
 func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
@@ -599,10 +609,11 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 			err = e.spawnJoin(procs, f, claims, clientURL)
 		}
 		if err != nil {
-			// Reject this join without closing the connection.
-			// The empty reply does not expose the verification error.
+			// Reloading gives the client tokens signed by this server.
+			// The stale reply triggers that reload without exposing
+			// the verification error.
 			log.Println("join:", err)
-			return writeFrame(out, wire.Reply(f, empty))
+			return writeFrame(out, wire.ErrorReply(f, "stale"))
 		}
 		return nil
 	case f.Topic == "phoenix":
@@ -1350,18 +1361,41 @@ func TestSessionReachesTheJoin(t *testing.T) {
 }
 #+end_src
 
+The spec "join: an open page reloads after the server restarts" checks
+that an open page recovers when the server's signing secret changes. It
+loads =/hello= on port 4006 and waits for the page to connect, then posts
+=/restart=. It allows up to 10 seconds for the next page load, waits for
+the page to connect again, and requires the greeting "Hello, world!".
+Without the stale reply, the client throws "undefined is not valid JSON"
+and the page does not reload, so the spec fails.
+
+#+name: join-restart-spec
+#+begin_src js :tangle no
+// POST /restart ends the fixture process on port 4006. Its wrapper starts
+// a new process whose signing secret cannot verify the open page's tokens.
+test('join: an open page reloads after the server restarts', async ({ page, request }) => {
+  await page.goto('http://127.0.0.1:4006/hello');
+  await syncLV(page);
+  const reloaded = page.waitForEvent('load', { timeout: 10000 });
+  await request.post('http://127.0.0.1:4006/restart');
+  await reloaded;
+  await syncLV(page);
+  await expect(page.locator('[data-phx-main]')).toHaveText('Hello, world!');
+});
+#+end_src
+
 The following tests cover a forged session token, another topic, a forged
 static token, a static token from another view and a different URL. The socket
-handler answers token and topic failures with an empty reply. A URL mismatch
+handler replies with "stale" when token or topic validation fails. A URL mismatch
 causes the view process to crash. =TestJoinURLMismatchCrashes= expects the
 "join crashed" reply.
 
-#+name: TestForgedTokenJoinRepliesEmpty
+#+name: TestForgedTokenJoinRepliesStale
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestForgedTokenJoinRepliesEmpty checks a token signed by another server gets
-// only the empty reply.
-func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
+// TestForgedTokenJoinRepliesStale requires the stale reply, with no error
+// details, for a join with a token signed by another server.
+func TestForgedTokenJoinRepliesStale(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -1406,20 +1440,20 @@ func TestForgedTokenJoinRepliesEmpty(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("forged join replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("forged join replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
 #+end_src
 
-#+name: TestJoinOnAnotherTopicGetsAnEmptyReply
+#+name: TestJoinOnAnotherTopicGetsAStaleReply
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestJoinOnAnotherTopicGetsAnEmptyReply checks the topic has to be the
-// token's page: a valid token joining another topic gets
-// the empty reply.
-func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
+// TestJoinOnAnotherTopicGetsAStaleReply requires the stale reply when a
+// valid token is used to join another topic: the topic must match the
+// token's page.
+func TestJoinOnAnotherTopicGetsAStaleReply(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -1454,19 +1488,19 @@ func TestJoinOnAnotherTopicGetsAnEmptyReply(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("a join on another topic replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("a join on another topic replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
 #+end_src
 
-#+name: TestForgedStaticTokenGetsAnEmptyReply
+#+name: TestForgedStaticTokenGetsAStaleReply
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestForgedStaticTokenGetsAnEmptyReply checks the static token is verified
-// too: a real session token with a forged static one gets the same empty reply.
-func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
+// TestForgedStaticTokenGetsAStaleReply requires the stale reply for a forged
+// static token even with a valid session token. Both tokens need verification.
+func TestForgedStaticTokenGetsAStaleReply(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
@@ -1501,8 +1535,8 @@ func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("a forged static token replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("a forged static token replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }
@@ -1511,9 +1545,9 @@ func TestForgedStaticTokenGetsAnEmptyReply(t *testing.T) {
 #+name: TestStaticTokenOfAnotherPageIsRejected
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestStaticTokenOfAnotherPageIsRejected checks the static token has to be
-// the session token's page: a static token from a second page, valid on its
-// own, gets the empty reply.
+// TestStaticTokenOfAnotherPageIsRejected requires the stale reply when a
+// valid static token belongs to another page: the static and session
+// tokens must belong to the same page.
 func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
@@ -1551,8 +1585,8 @@ func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
 	if err := json.Unmarshal(frame[4], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "ok" || string(reply.Response) != "{}" {
-		t.Fatalf("another page's static token replied %s %s, want ok with an empty response",
+	if reply.Status != "error" || string(reply.Response) != `{"reason":"stale"}` {
+		t.Fatalf("another page's static token replied %s %s, want the stale reply",
 			reply.Status, reply.Response)
 	}
 }

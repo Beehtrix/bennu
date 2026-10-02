@@ -414,6 +414,8 @@ package tree
 
 #+begin_src js :tangle e2e/tests/join.spec.js :noweb yes :exports none
 <<join-spec>>
+
+<<join-restart-spec>>
 #+end_src
 
 #+begin_src go :tangle wire/frame.go :noweb yes :exports none
@@ -489,11 +491,11 @@ package tree
 
 <<TestSessionReachesTheJoin>>
 
-<<TestForgedTokenJoinRepliesEmpty>>
+<<TestForgedTokenJoinRepliesStale>>
 
-<<TestJoinOnAnotherTopicGetsAnEmptyReply>>
+<<TestJoinOnAnotherTopicGetsAStaleReply>>
 
-<<TestForgedStaticTokenGetsAnEmptyReply>>
+<<TestForgedStaticTokenGetsAStaleReply>>
 
 <<TestStaticTokenOfAnotherPageIsRejected>>
 
