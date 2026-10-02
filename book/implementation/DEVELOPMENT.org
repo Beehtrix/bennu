@@ -406,11 +406,16 @@ func isLibrary(function string) bool {
 
 ** The devtools page
 
-=devtools= holds the warnings sent by the page's views and whether the panel
-is open. =mount= returns this state. =HandleServerEvent= appends the warnings from
-a server event with a =Warnings= payload. =Toggle= opens or closes the panel.
-=Enable= switches devtools on by returning the app option with this view
-and mount.
+=devtools= holds a warning stream, the total warning count in =Seen=, and
+whether the panel is open. Its =Warnings= field is a
+=*stream.Stream[warning]=. Each =warning= pairs an =interpreter.Warning=
+with its number among all warnings received, and =warningKey= uses that
+number as the key. =newDevtools= creates the stream named "warnings" with
+=warningKey=, and =mount= returns the state. For each warning in a
+=Warnings= payload, =HandleServerEvent= increments =Seen= and inserts the
+warning with =stream.Limit(-warningLimit)=, where =warningLimit= is 100.
+=Toggle= opens or closes the panel. =Enable= switches devtools on by
+returning the app option with this view and mount.
 
 The state also holds the latest crash as zero or one reports. Live templates
 have no =if= yet, so the crash panel loops over that collection. =mount=
@@ -420,15 +425,20 @@ crash report changes nothing.
 
 =devtoolsComponent= wraps the templ markup: a div with the id
 =live-templ-devtools= holds the badge, a button with the id
-=live-templ-devtools-badge=. The badge shows the warning count, or nothing
-without warnings. It is grey before any warning arrives and turns yellow
-once there is a warning.
+=live-templ-devtools-badge=. The badge shows =Seen=, the count of every
+warning received, even after older rows leave the panel. Before the first
+warning it is empty and grey. Once =Seen= is above zero, it turns yellow.
 
 The panel has a white background and lists each warning's text and its
-attributes as =key=value=. Each warning has a row keyed by its position,
-since warnings are only appended. A =<style>= element in the markup holds
-the look. The badge and panel switch classes because live templates have
-no =if= yet.
+attributes as =key=value=. Its element has =phx-update="stream"=, and each
+row gets its id from the stream's =Items()=. The negative limit tells the
+client to keep the last 100 rows and drop older ones. This bounds the panel
+on a page open for hours, even with a warning on every click or stream
+insert. The stream holds only pending inserts until they render, so
+devtools keeps no warning list that could grow throughout that time.
+=Seen= retains the total count. A =<style>= element in the markup defines
+the appearance. The badge and panel switch classes because live templates
+have no =if= yet.
 
 The crash panel starts with a red header containing the error's text. Below
 it are the phase, the event's name and values, the app frames, the library
@@ -451,6 +461,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/stream"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -467,7 +478,10 @@ func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount
 // Open controls the warnings panel; URL supplies the destination for
 // its crash panel's Refresh link.
 type devtools struct {
-	Warnings []interpreter.Warning
+	// Warnings streams warnings with a panel limit of warningLimit rows.
+	// Seen counts every warning received for the badge.
+	Warnings *stream.Stream[warning]
+	Seen     int
 	Open     bool
 	// Crash contains the latest report, or is empty. The template loops
 	// over this slice because live templates do not yet support if.
@@ -477,10 +491,22 @@ type devtools struct {
 	URL   string
 }
 
-// newDevtools initializes state for url with the supplied crash reports
-// and no warnings.
+// warningLimit caps the panel's row count.
+const warningLimit = 100
+
+// warning pairs an interpreter.Warning with its number among all warnings received.
+type warning struct {
+	n int
+	interpreter.Warning
+}
+
+// warningKey returns the warning's number as its stream key.
+func warningKey(w warning) any { return w.n }
+
+// newDevtools creates state for url with the supplied crash reports
+// and an empty warning stream keyed by warningKey.
 func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
-	return &devtools{URL: url, Crash: crash}
+	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
@@ -496,12 +522,15 @@ func mount(lv live.Ctx) (*devtools, error) {
 	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
 }
 
-// HandleServerEvent appends warnings from a view or replaces the latest
-// crash report when a Down event includes one.
+// HandleServerEvent counts and streams warnings from a view, or replaces
+// the crash report when a Down payload includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	switch p := e.Payload.(type) {
 	case interpreter.Warnings:
-		d.Warnings = append(d.Warnings, p.List...)
+		for _, w := range p.List {
+			d.Seen++
+			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
+		}
 	case interpreter.Down:
 		if p.Crash != nil {
 			d.Crash = []interpreter.CrashReport{*p.Crash}
@@ -512,13 +541,13 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 // Toggle switches the warnings panel between open and closed.
 func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
 
-// count formats the warning count for the badge, returning an empty
-// string when there are no warnings.
+// count formats Seen for the badge, including warnings beyond the panel's limit.
+// It returns an empty string before the first warning.
 func (d *devtools) count() string {
-	if len(d.Warnings) == 0 {
+	if d.Seen == 0 {
 		return ""
 	}
-	return strconv.Itoa(len(d.Warnings))
+	return strconv.Itoa(d.Seen)
 }
 
 // attrsText joins warning attributes as space-separated key=value pairs.
@@ -589,10 +618,10 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
 			#live-templ-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
-		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
-			for i, w := range d.Warnings {
-				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
+		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", d.Seen > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="live-templ-devtools-warnings" phx-update="stream" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+			for id, w := range d.Warnings.Items() {
+				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
 		for i, c := range d.Crash {
@@ -1563,7 +1592,11 @@ has no devtools container.
 
 Every spec runs without a skip. A mount's warning shows the badge
 with its count. Clicking the badge lists the warnings with their text and
-their attributes written as =key=value=.
+their attributes written as =key=value=. After the mount's warning, the
+spec for the last 100 warnings clicks the probe's "warn" button 100 times.
+It requires a badge count of 101 and exactly 100 panel rows, with "low
+stock" in the first row to check that the client dropped the mount's
+warning. These checks distinguish the total count from the panel's limit.
 A panic opens the crash panel with the error's text, the event's name and a
 frame in the probe's file. The Refresh link reloads the page, and the new page has no
 crash panel.
@@ -1608,6 +1641,18 @@ test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await expect(warnings).toContainText('mounted');
   await expect(warnings).toContainText('low stock');
   await expect(warnings).toContainText('left=2');
+});
+
+test('devtools: the warnings panel keeps the last 100 warnings', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  for (let i = 0; i < 100; i++) {
+    await page.click('#probe-warn');
+  }
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('101');
+  const rows = page.locator('#live-templ-devtools-warnings > div');
+  await expect(rows).toHaveCount(100);
+  await expect(rows.first()).toContainText('low stock');
 });
 
 test('devtools: a panic opens the crash panel', async ({ page }) => {

@@ -32,6 +32,18 @@ test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await expect(warnings).toContainText('left=2');
 });
 
+test('devtools: the warnings panel keeps the last 100 warnings', async ({ page }) => {
+  await page.goto('/dev/probe');
+  await syncLV(page);
+  for (let i = 0; i < 100; i++) {
+    await page.click('#probe-warn');
+  }
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('101');
+  const rows = page.locator('#live-templ-devtools-warnings > div');
+  await expect(rows).toHaveCount(100);
+  await expect(rows.first()).toContainText('low stock');
+});
+
 test('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);

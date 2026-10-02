@@ -15,6 +15,7 @@ import (
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/stream"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -25,7 +26,10 @@ func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount
 // Open controls the warnings panel; URL supplies the destination for
 // its crash panel's Refresh link.
 type devtools struct {
-	Warnings []interpreter.Warning
+	// Warnings streams warnings with a panel limit of warningLimit rows.
+	// Seen counts every warning received for the badge.
+	Warnings *stream.Stream[warning]
+	Seen     int
 	Open     bool
 	// Crash contains the latest report, or is empty. The template loops
 	// over this slice because live templates do not yet support if.
@@ -35,10 +39,22 @@ type devtools struct {
 	URL   string
 }
 
-// newDevtools initializes state for url with the supplied crash reports
-// and no warnings.
+// warningLimit caps the panel's row count.
+const warningLimit = 100
+
+// warning pairs an interpreter.Warning with its number among all warnings received.
+type warning struct {
+	n int
+	interpreter.Warning
+}
+
+// warningKey returns the warning's number as its stream key.
+func warningKey(w warning) any { return w.n }
+
+// newDevtools creates state for url with the supplied crash reports
+// and an empty warning stream keyed by warningKey.
 func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
-	return &devtools{URL: url, Crash: crash}
+	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
@@ -54,12 +70,15 @@ func mount(lv live.Ctx) (*devtools, error) {
 	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
 }
 
-// HandleServerEvent appends warnings from a view or replaces the latest
-// crash report when a Down event includes one.
+// HandleServerEvent counts and streams warnings from a view, or replaces
+// the crash report when a Down payload includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	switch p := e.Payload.(type) {
 	case interpreter.Warnings:
-		d.Warnings = append(d.Warnings, p.List...)
+		for _, w := range p.List {
+			d.Seen++
+			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
+		}
 	case interpreter.Down:
 		if p.Crash != nil {
 			d.Crash = []interpreter.CrashReport{*p.Crash}
@@ -70,13 +89,13 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 // Toggle switches the warnings panel between open and closed.
 func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
 
-// count formats the warning count for the badge, returning an empty
-// string when there are no warnings.
+// count formats Seen for the badge, including warnings beyond the panel's limit.
+// It returns an empty string before the first warning.
 func (d *devtools) count() string {
-	if len(d.Warnings) == 0 {
+	if d.Seen == 0 {
 		return ""
 	}
-	return strconv.Itoa(len(d.Warnings))
+	return strconv.Itoa(d.Seen)
 }
 
 // attrsText joins warning attributes as space-separated key=value pairs.

@@ -16,10 +16,10 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
 			#live-templ-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", len(d.Warnings) > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
-		<div id="live-templ-devtools-warnings" class={ templ.KV("live-templ-devtools-open", d.Open) }>
-			for i, w := range d.Warnings {
-				<div key={ i }>{ w.Message } { attrsText(w.Attrs) }</div>
+		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", d.Seen > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="live-templ-devtools-warnings" phx-update="stream" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+			for id, w := range d.Warnings.Items() {
+				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
 		for i, c := range d.Crash {

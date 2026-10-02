@@ -295,3 +295,4 @@
 - A nil tree from Render crashes the view with an error naming the state's type.
 - Internal crashes show their frames in devtools.
 - An open tab reloads after a server restart.
+- Devtools keeps the last 100 warnings.
