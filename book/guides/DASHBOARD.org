@@ -31,8 +31,8 @@ The page binds its search form to ~Filter~ with ~live.For~. Both
 an argument. The template also calls ~Unread~, ~Tabs~, and ~Visible~ to
 read the page state.
 
-Classes supply the conditional display and styling because live templates
-have no ~if~ yet. ~templ.KV~ adds classes such as ~unread~, ~open~,
+Classes supply the conditional display and styling.
+~templ.KV~ adds classes such as ~unread~, ~open~,
 ~active~, ~read~, and ~selected~ according to the state. The notifications
 list, for example, is visible only with the ~open~ class. The template
 starts with a ~<style>~ element containing the page's CSS; the listing

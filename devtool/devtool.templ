@@ -22,17 +22,17 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
-		for i, c := range d.Crash {
-			<div key={ i } id="live-templ-devtools-crash">
+		if c := d.Crash; c != nil {
+			<div id="live-templ-devtools-crash">
 				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
 				<div class="live-templ-devtools-crash-body">
 					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
-					for j, f := range appFrames(c) {
+					for j, f := range appFrames(*c) {
 						<div key={ j }>{ frameText(f) }</div>
 					}
 					<details>
 						<summary>library frames</summary>
-						for j, f := range libraryFrames(c) {
+						for j, f := range libraryFrames(*c) {
 							<div key={ j }>{ frameText(f) }</div>
 						}
 					</details>

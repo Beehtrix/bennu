@@ -31,11 +31,8 @@ type devtools struct {
 	Warnings *stream.Stream[warning]
 	Seen     int
 	Open     bool
-	// Crash contains the latest report, or is empty. The template loops
-	// over this slice because live templates do not yet support if.
-	// TODO(bilus): make Crash a *interpreter.CrashReport and show the crash
-	// panel under an if, once live templates support if.
-	Crash []interpreter.CrashReport
+	// Crash holds the latest report, or nil.
+	Crash *interpreter.CrashReport
 	URL   string
 }
 
@@ -51,9 +48,8 @@ type warning struct {
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
-// newDevtools creates state for url with the supplied crash reports
-// and an empty warning stream keyed by warningKey.
-func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
+// newDevtools creates the state for url and a crash report, which may be nil.
+func newDevtools(url string, crash *interpreter.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
@@ -67,7 +63,7 @@ func mount(lv live.Ctx) (*devtools, error) {
 	if !ok {
 		return newDevtools(lv.URL.String(), nil), nil
 	}
-	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
+	return newDevtools(lv.URL.String(), &crash), nil
 }
 
 // HandleServerEvent counts and streams warnings from a view, or replaces
@@ -81,7 +77,7 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 		}
 	case interpreter.Down:
 		if p.Crash != nil {
-			d.Crash = []interpreter.CrashReport{*p.Crash}
+			d.Crash = p.Crash
 		}
 	}
 }

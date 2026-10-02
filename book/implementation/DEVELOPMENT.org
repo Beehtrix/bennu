@@ -417,10 +417,11 @@ warning with =stream.Limit(-warningLimit)=, where =warningLimit= is 100.
 =Toggle= opens or closes the panel. =Enable= switches devtools on by
 returning the app option with this view and mount.
 
-The state also holds the latest crash as zero or one reports. Live templates
-have no =if= yet, so the crash panel loops over that collection. =mount=
+The state's =Crash= field is a =*interpreter.CrashReport= holding the latest
+report, or =nil=. The template renders the crash panel under
+~if c := d.Crash; c != nil~. =mount=
 reads the page's URL from =lv= and keeps it in the state. =HandleServerEvent=
-keeps the report from a =Down= payload that holds one; a =Down= without a
+keeps the report from a =Down= payload that holds one. A =Down= without a
 crash report changes nothing.
 
 =devtoolsComponent= wraps the templ markup: a div with the id
@@ -437,8 +438,10 @@ on a page open for hours, even with a warning on every click or stream
 insert. The stream holds only pending inserts until they render, so
 devtools keeps no warning list that could grow throughout that time.
 =Seen= retains the total count. A =<style>= element in the markup defines
-the appearance. The badge and panel switch classes because live templates
-have no =if= yet.
+the appearance. The badge and panel switch classes rather than branches.
+The badge's class gives it its colour. The panel holds the warnings' stream:
+the client keeps its rows only in the DOM, and the server keeps none, so
+putting the panel inside an =if= would lose its warnings each time it closed.
 
 The crash panel starts with a red header containing the error's text. Below
 it are the phase, the event's name and values, the app frames, the library
@@ -483,11 +486,8 @@ type devtools struct {
 	Warnings *stream.Stream[warning]
 	Seen     int
 	Open     bool
-	// Crash contains the latest report, or is empty. The template loops
-	// over this slice because live templates do not yet support if.
-	// TODO(bilus): make Crash a *interpreter.CrashReport and show the crash
-	// panel under an if, once live templates support if.
-	Crash []interpreter.CrashReport
+	// Crash holds the latest report, or nil.
+	Crash *interpreter.CrashReport
 	URL   string
 }
 
@@ -503,9 +503,8 @@ type warning struct {
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
-// newDevtools creates state for url with the supplied crash reports
-// and an empty warning stream keyed by warningKey.
-func newDevtools(url string, crash []interpreter.CrashReport) *devtools {
+// newDevtools creates the state for url and a crash report, which may be nil.
+func newDevtools(url string, crash *interpreter.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
@@ -519,7 +518,7 @@ func mount(lv live.Ctx) (*devtools, error) {
 	if !ok {
 		return newDevtools(lv.URL.String(), nil), nil
 	}
-	return newDevtools(lv.URL.String(), []interpreter.CrashReport{crash}), nil
+	return newDevtools(lv.URL.String(), &crash), nil
 }
 
 // HandleServerEvent counts and streams warnings from a view, or replaces
@@ -533,7 +532,7 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 		}
 	case interpreter.Down:
 		if p.Crash != nil {
-			d.Crash = []interpreter.CrashReport{*p.Crash}
+			d.Crash = p.Crash
 		}
 	}
 }
@@ -624,17 +623,17 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
-		for i, c := range d.Crash {
-			<div key={ i } id="live-templ-devtools-crash">
+		if c := d.Crash; c != nil {
+			<div id="live-templ-devtools-crash">
 				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
 				<div class="live-templ-devtools-crash-body">
 					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
-					for j, f := range appFrames(c) {
+					for j, f := range appFrames(*c) {
 						<div key={ j }>{ frameText(f) }</div>
 					}
 					<details>
 						<summary>library frames</summary>
-						for j, f := range libraryFrames(c) {
+						for j, f := range libraryFrames(*c) {
 							<div key={ j }>{ frameText(f) }</div>
 						}
 					</details>
@@ -729,8 +728,8 @@ mode no devtools view is registered, so it returns an empty string. For a
 crash, =interpreter.CrashSession(*crash)= supplies devtools' session. The
 helper passes that session and the page's URL in a disconnected
 =interpreter.Ctx= to =interpreter.DeadRender=. Devtools' mount reads the
-report with =interpreter.SessionCrash= and calls =newDevtools(url, crash)=
-with the report or an empty crash slice. If devtools' own dead render fails,
+report with =interpreter.SessionCrash= and calls =newDevtools(url, &crash)=
+with the session's report, or =newDevtools(url, nil)= without one. If devtools' own dead render fails,
 =renderDevtools= returns an error. Otherwise =containerOf= wraps the markup
 and signs the tokens, including the same session in devtools' session
 token. That token holds devtools' name and the request's URL as well. The
