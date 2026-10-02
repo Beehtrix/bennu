@@ -204,6 +204,26 @@ For a case that holds nothing but the =fallthrough=, list its values in the
 next case, =case "a", "b":=. Otherwise write the next case's markup in the
 case too.
 
+** return in a code block
+
+templ accepts a =return= in a Go code block. Its render function stops at
+that statement, leaving the markup before it on the page and writing none
+after it. The returned value becomes the error of =Render=.
+
+livetempl rejects a =return= in a code block at the top level, in a loop's
+row, or in a branch of an =if= or a =switch=. livegen copies code blocks
+into a function that returns a tree and an error, so a copied =return nil=
+fails to compile with "not enough return values". Even a translated return
+would disagree with templ: the tree's statics hold all of the template's
+markup, including the part after the return. A return inside a function
+literal is allowed, as in ~{{ f := func() string { return s.Name } }}~,
+because it returns from the literal alone.
+
+Put the markup after the return in an =if=. For example, replace
+={{ if s.Hide { return nil } }}= followed by markup with
+=if !s.Hide { ... }= around that markup. A value whose computation can fail
+belongs in =mount=, which returns its error.
+
 ** The old call syntax
 
 templ still parses its old call syntax, ={! badge() }=, but has deprecated it

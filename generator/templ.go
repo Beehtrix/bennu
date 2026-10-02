@@ -215,6 +215,13 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		mp.stream = stream
 		return nil
 	}
+	ret, err := gosrc.HasReturn(n.Expression.Value)
+	if err != nil {
+		return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+	}
+	if ret {
+		return fmt.Errorf("{{ %s }}: a return stops templ's render early, but the tree holds all of the template's markup, so put the markup after the return in an if", n.Expression.Value)
+	}
 	if mp.row || mp.branch {
 		if mp.row {
 			if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {

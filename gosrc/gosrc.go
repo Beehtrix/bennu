@@ -707,6 +707,25 @@ func HasBranch(stmts string) (bool, error) {
 	return found, nil
 }
 
+// HasReturn reports a return among the statements, excluding function literals.
+func HasReturn(stmts string) (bool, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", stmts, err)
+	}
+	found := false
+	goast.Inspect(parsed.(*goast.FuncLit).Body, func(n goast.Node) bool {
+		switch n.(type) {
+		case *goast.FuncLit:
+			return false
+		case *goast.ReturnStmt:
+			found = true
+		}
+		return !found
+	})
+	return found, nil
+}
+
 // ParseStringLiteral returns the value of a Go string literal written as text.
 func ParseStringLiteral(expr string) (string, error) {
 	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")

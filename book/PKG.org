@@ -2009,6 +2009,70 @@ func TestHasBranch(t *testing.T) {
 }
 #+end_src
 
+A =return= in a code block can end the whole render, even when nested in an
+=if= or a loop. =HasReturn= reports such a statement so that livegen can
+reject the block before copying it into the tree function. It ignores a
+=return= inside a function literal, since that statement returns from the
+literal rather than the render.
+
+HasReturn reports a return among the statements, excluding function literals.
+
+#+name: gosrc-has-return
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func HasReturn(stmts string) (bool, error) {
+	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", stmts, err)
+	}
+	found := false
+	goast.Inspect(parsed.(*goast.FuncLit).Body, func(n goast.Node) bool {
+		switch n.(type) {
+		case *goast.FuncLit:
+			return false
+		case *goast.ReturnStmt:
+			found = true
+		}
+		return !found
+	})
+	return found, nil
+}
+#+end_src
+
+Each case of =TestHasReturn= gives a block's statements and whether they
+contain a return from the surrounding function. The five cases check a
+return on its own, in an =if= and inside a loop, an assignment without a
+return, and a return inside a function literal. The last case checks that
+returning from a literal does not cause livegen to reject the block.
+
+#+name: gosrc-has-return-cases
+#+header: :tangle gosrc/testdata/testcases/has-return.yaml
+#+caption: =TestHasReturn=
+| description                         | stmts                                | expected |
+|-------------------------------------+--------------------------------------+----------|
+| a return                            | ~return nil~                         | ~true~   |
+| a return in an if                   | ~if x { return nil }~                | ~true~   |
+| a return inside a loop              | ~for range 3 { return nil }~         | ~true~   |
+| an assignment                       | ~x := 1~                             | ~false~  |
+| a return inside a function literal  | ~f := func() int { return 1 }~       | ~false~  |
+
+#+name: TestHasReturn
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestHasReturn(t *testing.T) {
+	type testCase struct{ Description, Stmts, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-return.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.HasReturn(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("HasReturn(%s) = %v, want %s", c.Stmts, got, c.Expected)
+			}
+		})
+	}
+}
+#+end_src
+
 A written component id is a string literal or an expression, and both
 livegen and the sugar rewrite tell them apart with =ParseStringLiteral=. It
 returns the literal's value, and an error for any other text. It calls

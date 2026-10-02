@@ -380,6 +380,21 @@ func TestHasBranch(t *testing.T) {
 	}
 }
 
+func TestHasReturn(t *testing.T) {
+	type testCase struct{ Description, Stmts, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-return.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			got, err := gosrc.HasReturn(c.Stmts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strconv.FormatBool(got) != c.Expected {
+				t.Errorf("HasReturn(%s) = %v, want %s", c.Stmts, got, c.Expected)
+			}
+		})
+	}
+}
+
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {

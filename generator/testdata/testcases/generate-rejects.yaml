@@ -144,3 +144,12 @@
     templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }
   rejects: |-
     not supported yet for a plain call
+- name: |-
+    a return in a code block
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ return nil }}
+    	<b>x</b>
+    }
+  rejects: |-
+    a return stops templ's render early

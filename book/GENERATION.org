@@ -1387,7 +1387,7 @@ templ writes an HTML comment, =<!-- note -->=, as it stands, so the comment
 joins the static too. templ writes nothing for a Go comment, =// note= or
 =/* note */=, so the parser skips one.
 
-A Go code block, ={{ n := 1 }}=, writes nothing to the page either, but its
+A Go code block, ~{{ n := 1 }}~, writes nothing to the page either, but its
 statements run in the tree rendering function, before the slot after the
 block, as they run before the markup after them in templ's render.
 =consumeCode= records the block with the index of the next slot, and
@@ -1396,7 +1396,28 @@ block go to =locals=, since a component call's state argument cannot use
 them: the dispatch methods see only the state. templ skips an empty block, and
 so does the parser, and the parser also skips a block that opens with
 =transform.DeadRenderOnly=, which the keys transform writes for the dead
-render alone.
+render alone. The parser also skips a stream marker before checking the
+block's statements.
+
+=consumeCode= rejects a =return= in a code block anywhere in a live
+template: at the top level, in a loop's row, or in a branch of an =if= or a
+=switch=. It uses =gosrc.HasReturn=, which ignores a =return= inside a
+function literal because that statement returns from the literal. Thus
+~{{ f := func() string { return s.Name } }}~ is allowed. The check follows
+the skipped blocks so that the keys transform's dead-render-only block can
+return an error during the dead render without entering the tree function.
+
+A =return= stops templ's render at that statement: templ writes the markup
+before it and none after it, and the returned value becomes the error of
+=Render=. The tree function returns a tree and an error, so copying
+=return nil= into it produces Go's "not enough return values" error.
+Translating the return would not solve the rendering difference, because the
+tree's statics hold all of the template's markup, including the part after
+the return. The diagnostic explains that difference and asks for the markup
+after the return to go in an =if=, as in
+[[#templ-differences][Differences from templ]]. =TestGenerateRejects= checks
+the top-level rejection, and =TestRenderMatchesTempl= checks that a code
+block with a function literal still renders like templ.
 
 templ has deprecated its old call syntax, ={! badge() }=, in favor of
 =@badge()=. The parser rejects the old syntax and gives templ's own advice:
@@ -1425,6 +1446,13 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if stream, ok := transform.StreamExpr(n.Expression.Value); ok {
 		mp.stream = stream
 		return nil
+	}
+	ret, err := gosrc.HasReturn(n.Expression.Value)
+	if err != nil {
+		return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
+	}
+	if ret {
+		return fmt.Errorf("{{ %s }}: a return stops templ's render early, but the tree holds all of the template's markup, so put the markup after the return in an if", n.Expression.Value)
 	}
 	if mp.row || mp.branch {
 		if mp.row {
@@ -2879,6 +2907,7 @@ message that contains =rejects=.
 | the old call syntax                      | ~templ badge() { <i>b</i> } templ p(lv live.Ctx, b *B) { <div>{! badge() }</div> }~ | deprecated call syntax |
 | a callee with two dots                   | ~templ p(lv live.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }~                                                                      | maybe of another package         |
 | a plain call with children               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3) { <b>x</b> }</div> }~                                      | not supported yet for a plain call |
+| a return in a code block                 | ~templ p(lv live.Ctx, b *B) {\n\t{{ return nil }}\n\t<b>x</b>\n}~ | a return stops templ's render early |
 
 #+name: TestGenerateRejects
 #+begin_src go :tangle generator/generator_test.go :exports none
@@ -6527,6 +6556,7 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a component inside a case                | ~switch s.On {\ncase true:\n\t<div>@cell(lv, &s.Left)</div>\ndefault:\n\t<div>@cell(lv, &s.Right)</div>\n}~ |
 | a handler in a case                      | ~switch s.On {\ncase true:\n\t<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>\n}~ |
 | a code block in a case                   | ~switch s.On {\ncase true:\n\t{{ n := len(s.Name) }}\n\t<b>{ strconv.Itoa(n) }</b>\n}~ |
+| a function literal in a code block       | ~{{ f := func() string { return s.Name } }}\n<b>{ f() }</b>~ |
 
 The templates render one state type, =S=, whose slices feed the loops. The
 full state gives every field a
@@ -9668,13 +9698,18 @@ the generated code, including the branch for a switch with no matching
 case.
 
 =TestCondRejects= checks both rejection and the reason in the error for
-seven cases. The three =if= cases cover an init name that shadows the
+eleven cases. Three =if= cases cover an init name that shadows the
 state parameter, a stream inside an =if=, and a =break= or =continue=
 inside an =if= in a row. They protect parameter analysis, stream rows
-and agreement with templ's rendering, respectively. The four switch
-cases check the same constraints: an init name and a type switch guard's
-name that shadow the state parameter, a stream inside a switch, and a
-=break= inside a case.
+and agreement with templ's rendering, respectively. Four switch cases
+check the same constraints: an init name and a type switch guard's name
+that shadow the state parameter, a stream inside a switch, and a
+=break= inside a case. The remaining four cases check a =return= in a
+code block inside an =if=, inside a switch, inside an =if= in a loop's
+row, and inside a switch in a loop's row. Each expects livegen's
+rejection to name =return=. Like the =break= case, they protect
+agreement with templ's rendering: a =return= stops templ's render
+early, while the tree holds all of the template's markup.
 
 =TestRenderMatchesTempl= compares templ's output with the tree's output
 for 29 conditional cases, each with a zero state and a full state.
@@ -9727,6 +9762,10 @@ checking the rejection of a templ node that livegen cannot render.
 | a type switch name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := any(b).(type) {\n\tcase *B:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a stream inside a switch | ~type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\tswitch t.On {\n\tcase true:\n\t\t<tbody id="users" phx-update="stream">\n\t\t\tfor id, u := range t.Users.Items() {\n\t\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t\t}\n\t\t</tbody>\n\t}\n}~ | the client drops the stream's rows with the branch |
 | a break inside a switch case | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ break }}\n\t\t<b>x</b>\n\t}\n}~ | ends its branch early |
+| a return inside an if | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ return nil }}\n\t}\n}~ | return |
+| a return inside a switch | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ return nil }}\n\t}\n}~ | return |
+| a return inside an if in a row | ~type B struct{ On bool; Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>\n\t\t\tif b.On {\n\t\t\t\t{{ return nil }}\n\t\t\t}\n\t\t</li>\n\t}\n}~ | return |
+| a return inside a switch in a row | ~type B struct{ On bool; Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>\n\t\t\tswitch b.On {\n\t\t\tcase true:\n\t\t\t\t{{ return nil }}\n\t\t\t}\n\t\t</li>\n\t}\n}~ | return |
 
 #+begin_src go :tangle generator/conds_test.go :exports none
 package generator_test

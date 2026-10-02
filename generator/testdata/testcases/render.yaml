@@ -544,3 +544,8 @@
     	{{ n := len(s.Name) }}
     	<b>{ strconv.Itoa(n) }</b>
     }
+- name: |-
+    a function literal in a code block
+  body: |-
+    {{ f := func() string { return s.Name } }}
+    <b>{ f() }</b>

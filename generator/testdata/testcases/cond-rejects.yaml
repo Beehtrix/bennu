@@ -100,3 +100,61 @@
     }
   rejects: |-
     ends its branch early
+- name: |-
+    a return inside an if
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	if b.On {
+    		{{ return nil }}
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside a switch
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	switch b.On {
+    	case true:
+    		{{ return nil }}
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside an if in a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>
+    			if b.On {
+    				{{ return nil }}
+    			}
+    		</li>
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside a switch in a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>
+    			switch b.On {
+    			case true:
+    				{{ return nil }}
+    			}
+    		</li>
+    	}
+    }
+  rejects: |-
+    return

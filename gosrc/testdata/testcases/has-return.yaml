@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a return
+  stmts: |-
+    return nil
+  expected: |-
+    true
+- description: |-
+    a return in an if
+  stmts: |-
+    if x { return nil }
+  expected: |-
+    true
+- description: |-
+    a return inside a loop
+  stmts: |-
+    for range 3 { return nil }
+  expected: |-
+    true
+- description: |-
+    an assignment
+  stmts: |-
+    x := 1
+  expected: |-
+    false
+- description: |-
+    a return inside a function literal
+  stmts: |-
+    f := func() int { return 1 }
+  expected: |-
+    false
