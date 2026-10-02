@@ -1,0 +1,184 @@
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ shopPage(lv live.Ctx, s *shop) {
+	<main class="tour">
+		<style>
+			.tour { font: 15px/1.45 system-ui, sans-serif; color: #1d232a; max-width: 1000px; margin: 0 auto; padding: 0 16px 24px; }
+			.tour h1 { font-size: 20px; margin: 16px 0 4px; }
+			.tour h2 { font-size: 15px; margin: 0 0 2px; }
+			.tour .lead { margin: 0 0 12px; color: #56606b; }
+			.tour .guide { position: sticky; top: 0; z-index: 1; background: #f4f6f8; border: 1px solid #dde1e6; border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06); }
+			.tour .guide-head { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+			.tour .guide-head b { margin-right: auto; }
+			.tour .boxes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+			@media (max-width: 760px) { .tour .boxes { grid-template-columns: minmax(0, 1fr); } }
+			.tour .box { border: 1px solid #dde1e6; border-radius: 10px; padding: 12px 14px; }
+			.tour .what { font-size: 13px; color: #56606b; margin: 0 0 8px; }
+			.tour .tag { display: inline-block; font: 11px/1.7 ui-monospace, monospace; background: #e3edff; color: #1f4fa3; border-radius: 4px; padding: 0 6px; }
+			.tour .box .tag { margin-right: 6px; }
+			.tour .tag.inner { background: #fff0d1; color: #8a5300; }
+			.tour .tag.row { background: #e3f5e8; color: #1d6b37; }
+			.tour p { margin: 4px 0; }
+			.tour ul { margin: 6px 0; padding-left: 20px; }
+			.tour .cart > li { margin: 0 0 10px; }
+			.tour button { font: inherit; font-size: 13px; padding: 1px 8px; border: 1px solid #b9c0c8; border-radius: 6px; background: #fff; cursor: pointer; }
+			.tour button:hover { background: #eef1f4; }
+			.tour kbd { font: 12px ui-monospace, monospace; border: 1px solid #c9cfd6; border-radius: 4px; padding: 0 4px; background: #fff; }
+			.tour s { color: #8a939c; }
+			.tour .total { font-weight: 600; }
+			.tour .suggest > span { display: inline-block; margin: 0 6px 6px 0; }
+		</style>
+		<h1>Nested conditionals and loops</h1>
+		<p class="lead">A small shop. Follow the steps, and watch the tags: blue for a branch of an outer if, amber for a branch of an if inside it, green for markup inside a loop's row.</p>
+		<section class="guide" id="guide">
+			<div class="guide-head">
+				<b>Step { strconv.Itoa(s.Step) } of { strconv.Itoa(steps) }</b>
+				if s.Step > 1 {
+					<button phx-click={ s.Back }>‹ Back</button>
+				}
+				if s.Step < steps {
+					<button phx-click={ s.Next }>Next ›</button>
+				}
+				<button phx-click={ s.Reset }>Reset</button>
+			</div>
+			if s.Step == 1 {
+				<p>You start as a guest with an empty cart. Account shows its <span class="tag">else</span> with the inner <span class="tag inner">else › { "if" }</span>. Suggestions shows its <span class="tag">{ "if" }</span>: a loop over three products inside the branch.</p>
+			} else if s.Step == 2 {
+				<p>In Suggestions, click <kbd>Add Coffee</kbd>. Suggestions switches to its <span class="tag">else</span>: a loop right inside the branch, with an if in each row. Account's inner chain moves to <span class="tag inner">else › else if</span>. Shipping moves to the else if with an init statement: "Add $38.00 more".</p>
+			} else if s.Step == 3 {
+				<p>In the cart, click <kbd>+</kbd> twice. The row shows <span class="tag row">× 2</span>, then <span class="tag row">× 3 bulk</span>: an else if and an if inside the row. Click <kbd>−</kbd> once to go back to 2.</p>
+			} else if s.Step == 4 {
+				<p>Click <kbd>details</kbd>. A list of options opens inside the row: a loop inside a branch inside a row.</p>
+			} else if s.Step == 5 {
+				<p>Click <kbd>gift</kbd>. The row shows <span class="tag inner">gift wrap +$2.00</span>: an if inside an if, inside the row.</p>
+			} else if s.Step == 6 {
+				<p>In Account, click <kbd>Sign in</kbd>. Account switches to its <span class="tag">{ "if" }</span>, and the inner if shows <span class="tag inner">{ "if" } › else</span>: not a member.</p>
+			} else if s.Step == 7 {
+				<p>Click <kbd>Join</kbd>. The inner if moves to <span class="tag inner">{ "if" } › if</span>. In the cart, the member price appears beside the struck-out price, and the gift wrap shows <span class="tag inner">gift wrap, free</span>.</p>
+			} else if s.Step == 8 {
+				<p>In Suggestions, click <kbd>Add Grinder</kbd>. The total passes $50, and Shipping moves to its second else if: free express shipping.</p>
+			} else if s.Step == 9 {
+				<p>Click <kbd>Leave</kbd>. The cart shows full prices again, and Shipping moves to its <span class="tag">else</span>: free standard shipping.</p>
+			} else if s.Step == 10 {
+				<p>Click <kbd>Sign out</kbd>. Account moves to its <span class="tag">else</span>, and the inner chain shows <span class="tag inner">else › else</span>: two lines.</p>
+			} else {
+				<p>Click <kbd>−</kbd> until the cart is empty. Every box returns to the state of step 1. This guide is an else if chain too, with eleven branches.</p>
+			}
+		</section>
+		<div class="boxes">
+			<section class="box" id="account">
+				<h2>Account</h2>
+				<p class="what">An if with an if inside each branch. The chain inside the else has an else if.</p>
+				if s.SignedIn {
+					<p><span class="tag">{ "if" }</span>Signed in as Ann. <button phx-click={ s.SignOut }>Sign out</button></p>
+					if s.Member {
+						<p><span class="tag inner">{ "if" } › if</span>Member: 10% off every line, and free gift wrap. <button phx-click={ s.Leave }>Leave</button></p>
+					} else {
+						<p><span class="tag inner">{ "if" } › else</span>Not a member. <button phx-click={ s.Join }>Join</button></p>
+					}
+				} else {
+					<p><span class="tag">else</span>Browsing as a guest. <button phx-click={ s.SignIn }>Sign in</button></p>
+					if len(s.Cart) == 0 {
+						<p><span class="tag inner">else › if</span>Nothing in the cart yet.</p>
+					} else if len(s.Cart) == 1 {
+						<p><span class="tag inner">else › else if</span>Sign in to keep your one line.</p>
+					} else {
+						<p><span class="tag inner">else › else</span>Sign in to keep your { strconv.Itoa(len(s.Cart)) } lines.</p>
+					}
+				}
+			</section>
+			<section class="box" id="suggestions">
+				<h2>Suggestions</h2>
+				<p class="what">An if whose branches hold loops. In the else, the loop sits right inside the branch, and each row holds an if.</p>
+				if len(s.Cart) == 0 {
+					<p><span class="tag">{ "if" }</span>Start with one of these:</p>
+					<ul>
+						for _, p := range s.Catalog {
+							<li key={ p.Name }>
+								<button phx-click={ s.Add } phx-value-name={ p.Name }>Add { p.Name }</button>
+								{ money(p.Price) }
+							</li>
+						}
+					</ul>
+				} else {
+					<p><span class="tag">else</span>Add more:</p>
+					<div class="suggest">
+						for _, p := range s.Catalog {
+							<span key={ p.Name }>
+								if s.inCart(p.Name) {
+									<span class="tag row">{ p.Name } is in the cart</span>
+								} else {
+									<button phx-click={ s.Add } phx-value-name={ p.Name }>Add { p.Name }</button>
+								}
+							</span>
+						}
+					</div>
+				}
+			</section>
+			<section class="box" id="cart">
+				<h2>Cart</h2>
+				<p class="what">A loop outside any if. Each row holds an if with an else if, an if with an else, an if inside an if, and an if around a loop.</p>
+				<ul class="cart">
+					for _, l := range s.Cart {
+						<li key={ l.Name }>
+							<b>{ l.Name }</b>
+							if l.Qty >= 3 {
+								<span class="tag row">× { strconv.Itoa(l.Qty) } bulk</span>
+							} else if l.Qty == 2 {
+								<span class="tag row">× 2</span>
+							}
+							if s.Member {
+								<s>{ money(l.Price * l.Qty) }</s>
+								{ money(memberPrice(l.Price * l.Qty)) }
+							} else {
+								{ money(l.Price * l.Qty) }
+							}
+							if l.Gift {
+								if s.Member {
+									<span class="tag inner">gift wrap, free</span>
+								} else {
+									<span class="tag inner">gift wrap +$2.00</span>
+								}
+							}
+							<button phx-click={ s.More } phx-value-name={ l.Name }>+</button>
+							<button phx-click={ s.Less } phx-value-name={ l.Name }>−</button>
+							<button phx-click={ s.Wrap } phx-value-name={ l.Name }>gift</button>
+							<button phx-click={ s.Details } phx-value-name={ l.Name }>details</button>
+							if l.Open {
+								<ul>
+									for _, o := range l.Options {
+										<li key={ o }>{ o }</li>
+									}
+								</ul>
+							}
+						</li>
+					}
+				</ul>
+				if len(s.Cart) == 0 {
+					<p><span class="tag">{ "if" }</span>The cart is empty.</p>
+				} else {
+					<p class="total"><span class="tag">else</span>Total: { money(s.total()) }</p>
+				}
+			</section>
+			<section class="box" id="shipping">
+				<h2>Shipping</h2>
+				<p class="what">An if with two else ifs and an else. The first else if has an init statement.</p>
+				if len(s.Cart) == 0 {
+					<p><span class="tag">{ "if" }</span>Nothing to ship yet.</p>
+				} else if left := freeShipping - s.total(); left > 0 {
+					<p><span class="tag">else if left := …; left &gt; 0</span>Add { money(left) } more for free shipping.</p>
+				} else if s.Member {
+					<p><span class="tag">else if s.Member</span>Free express shipping for members.</p>
+				} else {
+					<p><span class="tag">else</span>Free standard shipping.</p>
+				}
+			</section>
+		</div>
+	</main>
+}

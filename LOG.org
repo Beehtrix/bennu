@@ -299,3 +299,4 @@
 - Conditionals: Playwright specs.
 - Conditionals: if, else if and else.
 - Conditionals: loops and components in branches, branches in loop rows.
+- Added a shop example of nested conditionals and loops.
