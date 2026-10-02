@@ -296,3 +296,4 @@
 - Internal crashes show their frames in devtools.
 - An open tab reloads after a server restart.
 - Devtools keeps the last 100 warnings.
+- Conditionals: Playwright specs.

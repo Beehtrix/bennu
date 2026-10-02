@@ -9022,6 +9022,190 @@ test('twins: a reset works under a name with a quote', async ({ page }) => {
 });
 #+end_src
 
+** Conditionals
+:PROPERTIES:
+:CUSTOM_ID: conditionals
+:END:
+
+A template's =if= selects a branch at render time, so its statics can
+change between renders. Conditionals follow the same staged approach as
+loops: the specs below come before implementation. Each starts with a
+=fixme= mark naming the stage it needs, and that stage removes the mark. All
+specs use =/cond=, a fixture page that the stages add to the e2e server.
+The contract below defines the page for both the implementation and the
+specs.
+
+The stages:
+- Stage 1 renders =if=, =else if= and =else=. Each branch is a nested tree
+  with its own statics.
+- Stage 2 supports loops and components inside branches, and branches
+  inside loop rows.
+- Stage 3 adds =switch= rendering.
+- Stage 4 changes devtools' crash panel to use an =if= in place of a loop
+  over zero or one reports.
+
+*** The fixture page
+
+The =/cond= page renders =div#cond=. Initially, =Mode= is "a", =Count= is 0,
+=On= is false, and =Items= contains "x" and "y", with no item selected.
+=ShowItems= and =ShowCounter= are both true. The nested =counter= starts
+with a count of 0.
+
+The buttons update this state. =#mode-a=, =#mode-b= and =#mode-none= set
+=Mode= to "a", "b" and the empty string, respectively. =#inc= increments
+=Count=, and =#toggle= flips =On=. =#add= appends the letter after the last
+item, starting with "z". =#toggle-items= flips =ShowItems=, and
+=#toggle-counter= flips =ShowCounter=.
+
+The =if= in =div#branch= has an =else if= and an =else=. When =Mode= is
+"a", the first branch shows =p#a= with the text "A " and =span#a-count=
+containing =Count=. The =else if= declares =n= as the length of =Mode= and
+tests whether =n= is 1. This branch shows =p#b= with "B ", =Mode=, a space
+and =n=, producing "B b 1" for mode "b". The =else= shows =p#none= with
+"none". In =div#maybe=, an =if= without an =else= shows =em#on= with "on"
+when =On= is true.
+
+Stage 2 adds loops and a component to the branches. In =div#list-box=, an
+=if= on =ShowItems= surrounds =ul#items=, a keyed loop with one =li= per
+item, containing that item. A second keyed loop, =ul#picks=, iterates over
+the items with an =if= in each row. It displays the selected item as
+=strong.picked= and each other item as =span.plain=, both containing the
+item. Every row ends with =button.pick=. Its handler selects the row's
+item, passed as a =phx-value=. In =div#counter-box=, an =if= on
+=ShowCounter= surrounds the nested counter: =rowCounter= from =/rows=,
+with =span.count= and =button.inc=.
+
+Stage 3 adds a =switch= on =Mode= inside =div#switch=. Case "a" shows
+=i#sw-a= with "sw a", case "b" shows =i#sw-b= with "sw b", and =default=
+shows =i#sw-other= with "sw other".
+
+*** The specs
+
+The specs in =cond.spec.js= cover each stage. Stage 1 checks the dead
+render, the join, branch changes, and an =if= without an =else=. It also
+checks that an update within a branch preserves the branch's DOM node.
+Stage 2 checks a loop inside a branch, a branch inside a loop row, and a
+component inside a branch. The component must retain its count when the
+branch disappears and returns. Stage 3 checks =switch= rendering.
+
+#+begin_src js :tangle e2e/tests/cond.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV, markNode, isMarked } = require('../utils');
+
+// waits marks a spec as fixme until its conditionals stage is implemented.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// The dead render selects the first true branch. An if without an else
+// renders nothing when its condition is false.
+test('cond: the dead render picks the first true branch', async ({ page }) => {
+  waits(1);
+  const resp = await page.goto('/cond');
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('#a')).toHaveText('A 0');
+  await expect(page.locator('#b')).toHaveCount(0);
+  await expect(page.locator('#none')).toHaveCount(0);
+  await expect(page.locator('#on')).toHaveCount(0);
+});
+
+// Rendering the tree on join preserves the branches from the dead render.
+test('cond: the join changes nothing', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond');
+  const before = await page.locator('#cond').innerHTML();
+  await syncLV(page);
+  expect(await page.locator('#cond').innerHTML()).toBe(before);
+});
+
+// Switching branches replaces the visible markup with the new branch.
+test('cond: another branch replaces the one shown', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond');
+  await syncLV(page);
+  await page.click('#mode-b');
+  await expect(page.locator('#b')).toHaveText('B b 1');
+  await expect(page.locator('#a')).toHaveCount(0);
+  await page.click('#mode-none');
+  await expect(page.locator('#none')).toHaveText('none');
+  await expect(page.locator('#b')).toHaveCount(0);
+  await page.click('#mode-a');
+  await expect(page.locator('#a')).toHaveText('A 0');
+});
+
+// Updating the visible branch preserves its DOM node.
+test('cond: a change inside a branch keeps its nodes', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond');
+  await syncLV(page);
+  await markNode(page.locator('#a'));
+  await page.click('#inc');
+  await expect(page.locator('#a-count')).toHaveText('1');
+  expect(await isMarked(page.locator('#a'))).toBe(true);
+});
+
+// An if without an else renders its markup when the condition is true
+// and removes it when the condition is false.
+test('cond: an if without an else adds and removes its markup', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond');
+  await syncLV(page);
+  await page.click('#toggle');
+  await expect(page.locator('#on')).toHaveText('on');
+  await page.click('#toggle');
+  await expect(page.locator('#on')).toHaveCount(0);
+});
+
+// A loop renders its rows inside the branch and renders them again
+// when the branch reappears.
+test('cond: a loop inside a branch renders its rows', async ({ page }) => {
+  waits(2);
+  await page.goto('/cond');
+  await syncLV(page);
+  await expect(page.locator('#items li')).toHaveText(['x', 'y']);
+  await page.click('#add');
+  await expect(page.locator('#items li')).toHaveText(['x', 'y', 'z']);
+  await page.click('#toggle-items');
+  await expect(page.locator('#items')).toHaveCount(0);
+  await page.click('#toggle-items');
+  await expect(page.locator('#items li')).toHaveText(['x', 'y', 'z']);
+});
+
+// Each loop row selects its branch using that row's condition.
+test('cond: a branch inside a row follows its row', async ({ page }) => {
+  waits(2);
+  await page.goto('/cond');
+  await syncLV(page);
+  await page.locator('#picks li', { hasText: 'y' }).locator('button.pick').click();
+  await expect(page.locator('#picks .picked')).toHaveText(['y']);
+  await expect(page.locator('#picks .plain')).toHaveText(['x']);
+});
+
+// The page's field retains the component's state while its branch is absent.
+// When the branch returns, the component shows the same count.
+test('cond: a component inside a branch keeps its state', async ({ page }) => {
+  waits(2);
+  await page.goto('/cond');
+  await syncLV(page);
+  await page.click('#counter-box .inc');
+  await expect(page.locator('#counter-box .count')).toHaveText('1');
+  await page.click('#toggle-counter');
+  await expect(page.locator('#counter-box .count')).toHaveCount(0);
+  await page.click('#toggle-counter');
+  await expect(page.locator('#counter-box .count')).toHaveText('1');
+});
+
+// A switch renders the matching case or the default.
+test('cond: a switch picks its case', async ({ page }) => {
+  waits(3);
+  await page.goto('/cond');
+  await syncLV(page);
+  await expect(page.locator('#sw-a')).toHaveText('sw a');
+  await page.click('#mode-b');
+  await expect(page.locator('#sw-b')).toHaveText('sw b');
+  await page.click('#mode-none');
+  await expect(page.locator('#sw-other')).toHaveText('sw other');
+});
+#+end_src
+
 ** Forms
 :PROPERTIES:
 :CUSTOM_ID: forms-generation
