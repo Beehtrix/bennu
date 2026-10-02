@@ -3,13 +3,12 @@
 package main
 
 import (
-	"strconv"
-
 	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
+	"strconv"
 )
 
 // livegen_dashboard is in dashboard_templ.go as livegen wrote it. A stock templ generate
