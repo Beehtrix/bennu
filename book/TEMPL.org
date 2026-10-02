@@ -134,19 +134,6 @@ stream documentation, which load the record again by its id,
 =get_song!(id)=.
 #+end_aside
 
-** A stream container stays outside conditionals
-
-templ renders an element marked ~phx-update="stream"~ inside an =if= or a
-=switch= like any other element. livetempl rejects such an element anywhere
-inside either conditional. When the branch goes, the client drops the
-element and its stream rows. The server keeps no row of a stream, as in
-[[#stream-row-component][A stream row holds no live component]], so when the
-branch returns, the server has none to send again.
-
-Keep the container outside the conditional and hide it when its rows should
-not show, with ~hidden?={ !t.ShowUsers }~ on the container. The client keeps
-the rows of a hidden container.
-
 ** The address of a loop variable
 
 Since Go 1.22 each iteration of a =for= has a variable of its own, so for a

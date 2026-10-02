@@ -17,6 +17,9 @@ templ condEdgePage(lv live.Ctx, c *condEdge) {
 		<button id="reverse" phx-click={ c.Reverse }>reverse</button>
 		<button id="clear" phx-click={ c.Clear }>clear</button>
 		<button id="refill" phx-click={ c.Refill }>refill</button>
+		<button id="hide-rows" phx-click={ c.HideRows }>hide rows</button>
+		<button id="show-rows" phx-click={ c.ShowRowsAgain }>show rows</button>
+		<button id="show-rows-reset" phx-click={ c.ShowRowsReset }>show rows with a reset</button>
 		<p id="state">{ strconv.Itoa(c.Mode) }:{ strconv.Itoa(c.Count) }</p>
 		<section id="slot-kinds">
 			if c.Mode == 0 {
@@ -95,6 +98,15 @@ templ condEdgePage(lv live.Ctx, c *condEdge) {
 					for _, it := range c.Items {
 						<p key={ it.ID }><b>{ it.Title }</b></p>
 					}
+			}
+		</section>
+		<section id="stream-branch">
+			if c.ShowRows {
+				<ul id="edge-rows" phx-update="stream">
+					for id, r := range c.Rows.Items() {
+						<li id={ id }>{ r.Name }</li>
+					}
+				</ul>
 			}
 		</section>
 		<section id="loop-branches">

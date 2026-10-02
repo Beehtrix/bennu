@@ -9357,13 +9357,18 @@ the shape of the branches and the keyed rows separately, so its specs
 distinguish a change of branch from a change of the collection, also for a
 change to the collection while the page hides its branch.
 
-The page's state holds =Mode=, =Count= and =Items=. =mountCondEdge= starts
+The page's state holds =Mode=, =Count=, =Items=, =ShowRows= and =Rows=.
+=ShowRows= is true at mount, and =Rows= is a stream of =edgeRow= keyed by
+id. =newCondEdge= inserts the rows first and second into the stream.
+=mountCondEdge= starts
 the page in mode 0, with a count of 0 and the items one and two, whose ids
 are 1 and 2. =#zero=, =#one= and =#two= set the mode to 0, 1 and 2 through
 =ModeTo=, which takes the mode as its argument. =#inc= increments the count.
 =#reverse= reverses the items, =#clear= removes them, and =#refill= puts back
 both items with the titles ONE and TWO. =p#state= shows the mode and the
-count as =mode:count=.
+count as =mode:count=. =#hide-rows= hides the stream's branch,
+=#show-rows= shows it with no new rows, and =#show-rows-reset= shows it
+and resets the stream with both rows.
 
 Each section of the page holds one shape:
 
@@ -9380,6 +9385,8 @@ Each section of the page holds one shape:
   its =default= first and an empty case.
 - =#if-loop= and =#switch-loop= hold a keyed loop over the items, with plain
   titles in mode 0, bold titles in mode 1, and nothing in mode 2.
+- =section#stream-branch= holds an =if= on =ShowRows= around =ul#edge-rows=,
+  the stream's container, with an =li= per row.
 - =#loop-branches= renders a keyed row per item. In each row, an =if= on the
   row's counter shows the word even and the title for an even count, and for
   an odd count a nested keyed loop over all items, whose =switch= shows the
@@ -9397,19 +9404,38 @@ import (
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/stream"
 	"github.com/bilus/live-templ/tree"
 )
 
 // condEdge holds the state of the conditionals' edge-case page.
 type condEdge struct {
-	Mode  int
-	Count int
-	Items []*item
+	Mode     int
+	Count    int
+	Items    []*item
+	ShowRows bool
+	Rows     *stream.Stream[edgeRow]
 }
 
-// newCondEdge returns the page in a mode, with a count and the items.
+// edgeRow is a row of the page's stream.
+type edgeRow struct {
+	ID   int
+	Name string
+}
+
+// edgeRowKey returns the row's id as its stream key.
+func edgeRowKey(r edgeRow) any { return r.ID }
+
+// edgeRows returns the stream's two rows, first and second.
+func edgeRows() []edgeRow { return []edgeRow{{ID: 1, Name: "first"}, {ID: 2, Name: "second"}} }
+
+// newCondEdge returns the page in a mode, with a count, items and stream rows.
 func newCondEdge(mode, count int, items []*item) *condEdge {
-	return &condEdge{Mode: mode, Count: count, Items: items}
+	c := &condEdge{Mode: mode, Count: count, Items: items, ShowRows: true, Rows: stream.New("rows", edgeRowKey)}
+	for _, r := range edgeRows() {
+		c.Rows.Insert(r)
+	}
+	return c
 }
 
 // mountCondEdge starts the page in mode 0, with the items one and two.
@@ -9432,6 +9458,18 @@ func (c *condEdge) Clear(lv live.Ctx) { c.Items = nil }
 // Refill puts back both items, with new titles.
 func (c *condEdge) Refill(lv live.Ctx) {
 	c.Items = []*item{{ID: 1, Title: "ONE"}, {ID: 2, Title: "TWO"}}
+}
+
+// HideRows hides the stream's branch.
+func (c *condEdge) HideRows(lv live.Ctx) { c.ShowRows = false }
+
+// ShowRowsAgain shows the stream's branch with no new rows.
+func (c *condEdge) ShowRowsAgain(lv live.Ctx) { c.ShowRows = true }
+
+// ShowRowsReset shows the stream's branch and resets the stream with its rows.
+func (c *condEdge) ShowRowsReset(lv live.Ctx) {
+	c.ShowRows = true
+	c.Rows.Reset(edgeRows())
 }
 
 func condEdgeComponent(lv live.Ctx, c *condEdge) live.Component {
@@ -9459,6 +9497,9 @@ templ condEdgePage(lv live.Ctx, c *condEdge) {
 		<button id="reverse" phx-click={ c.Reverse }>reverse</button>
 		<button id="clear" phx-click={ c.Clear }>clear</button>
 		<button id="refill" phx-click={ c.Refill }>refill</button>
+		<button id="hide-rows" phx-click={ c.HideRows }>hide rows</button>
+		<button id="show-rows" phx-click={ c.ShowRowsAgain }>show rows</button>
+		<button id="show-rows-reset" phx-click={ c.ShowRowsReset }>show rows with a reset</button>
 		<p id="state">{ strconv.Itoa(c.Mode) }:{ strconv.Itoa(c.Count) }</p>
 		<section id="slot-kinds">
 			if c.Mode == 0 {
@@ -9537,6 +9578,15 @@ templ condEdgePage(lv live.Ctx, c *condEdge) {
 					for _, it := range c.Items {
 						<p key={ it.ID }><b>{ it.Title }</b></p>
 					}
+			}
+		</section>
+		<section id="stream-branch">
+			if c.ShowRows {
+				<ul id="edge-rows" phx-update="stream">
+					for id, r := range c.Rows.Items() {
+						<li id={ id }>{ r.Name }</li>
+					}
+				</ul>
 			}
 		</section>
 		<section id="loop-branches">
@@ -9651,9 +9701,19 @@ that placement, and the statics also include markup after the =break= that
 templ never writes. Rejecting the statement avoids both disagreements
 with templ's output.
 
-The keys transform also rejects an element with =phx-update="stream"=
-anywhere inside an =if= or a =switch=: the client drops the stream's rows
-when the branch goes, and the server keeps none to send again.
+livegen accepts an element with ~phx-update="stream"~ inside an =if= or a
+=switch=, as Phoenix v1.2.8 does. A stream keeps no rows on the server:
+it holds pending inserts and deletes until a render consumes them. The
+client keeps the rows only as the container's DOM children, so removing
+the branch drops both the container and its rows. When the branch returns,
+the container renders empty unless the app resets the stream with its
+items when it shows the branch, for example by calling =Reset= in that
+handler.
+
+Phoenix behaves the same way: its streams keep no items on the server,
+and its client keeps the rows only in the DOM. To restore the rows, the
+Phoenix app calls =stream(socket, :items, items, reset: true)= when it
+shows the branch.
 
 #+begin_src go :tangle generator/cond_slot.go :exports none
 package generator
@@ -9937,12 +9997,12 @@ the generated code, including the branch for a switch with no matching
 case.
 
 =TestCondRejects= checks both rejection and the reason in the error for
-eleven cases. Three =if= cases cover an init name that shadows the
-state parameter, a stream inside an =if=, and a =break= or =continue=
-inside an =if= in a row. They protect parameter analysis, stream rows
-and agreement with templ's rendering, respectively. Four switch cases
+nine cases. Two =if= cases cover an init name that shadows the
+state parameter and a =break= or =continue= inside an =if= in a row.
+They protect parameter analysis and agreement with templ's rendering,
+respectively. Three switch cases
 check the same constraints: an init name and a type switch guard's name
-that shadow the state parameter, a stream inside a switch, and a
+that shadow the state parameter, and a
 =break= inside a case. The remaining four cases check a =return= in a
 code block inside an =if=, inside a switch, inside an =if= in a loop's
 row, and inside a switch in a loop's row. Each expects livegen's
@@ -9995,11 +10055,9 @@ checking the rejection of a templ node that livegen cannot render.
 | name                                   | state                                          | template                                                                                                                       | rejects                                         |
 |----------------------------------------+------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
 | an init name like the state parameter  | ~type B struct{ On bool }~                     | ~templ p(lv live.Ctx, b *B) {\n\tif b := 1; b > 0 {\n\t\t<b>x</b>\n\t}\n}~                                                     | shadows the template's parameter                |
-| a stream inside an if                  | ~type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\tif t.On {\n\t\t<tbody id="users" phx-update="stream">\n\t\t\tfor id, u := range t.Users.Items() {\n\t\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t\t}\n\t\t</tbody>\n\t}\n}~ | the client drops the stream's rows with the branch |
 | a break inside an if in a row          | ~type B struct{ On bool; Items []string }~     | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\tif b.On {\n\t\t\t{{ continue }}\n\t\t}\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~ | a break or continue inside an if or a switch in a row |
 | a switch init name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := 1; b {\n\tcase 1:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a type switch name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := any(b).(type) {\n\tcase *B:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
-| a stream inside a switch | ~type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\tswitch t.On {\n\tcase true:\n\t\t<tbody id="users" phx-update="stream">\n\t\t\tfor id, u := range t.Users.Items() {\n\t\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t\t}\n\t\t</tbody>\n\t}\n}~ | the client drops the stream's rows with the branch |
 | a break inside a switch case | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ break }}\n\t\t<b>x</b>\n\t}\n}~ | ends its branch early |
 | a return inside an if | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ return nil }}\n\t}\n}~ | return |
 | a return inside a switch | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ return nil }}\n\t}\n}~ | return |
@@ -10034,6 +10092,7 @@ func TestCondRejects(t *testing.T) {
 =TestCondEdgeRenderMatchesTempl= requires the tree to render the same HTML
 as templ for the edge-case page in 18 states: each mode, a count of 0 and 1,
 and no items, items with even counters, or items whose first counter is odd.
+The comparison includes the stream's rows in every state.
 The generator's tests check each construct alone, and a difference in spaces
 or nesting can appear only in a combination of constructs. The odd counter
 covers the nested loop and the =switch= inside a row's branch, which the
@@ -10207,6 +10266,10 @@ rows, hides their branch and shows it again, and requires each row's
 component to keep its count throughout. The third requires a handler's
 argument to take its value from the header of the button's branch: the init
 statements of the =if= and the =else if=, and the type switch's guard.
+The fourth spec, "a stream in a branch comes back empty until a reset",
+shows both stream rows, hides the branch, then shows it again and checks
+that the container is empty. It then hides the branch and shows it with
+a reset, which restores both rows. This checks Phoenix's behaviour.
 
 #+begin_src js :tangle e2e/tests/cond-edge.spec.js
 const { test, expect } = require('../test-fixtures');
@@ -10282,6 +10345,21 @@ test('cond edge: handler arguments retain conditional header scope', async ({ pa
     await page.locator('#scoped button').click();
     await expect(page.locator('#state')).toHaveText(`${value}:0`);
   }
+});
+
+// A stream's rows go with their branch, and a reset brings them back.
+test('cond edge: a stream in a branch comes back empty until a reset', async ({ page }) => {
+  await page.goto('/cond-edge');
+  await syncLV(page);
+  await expect(page.locator('#edge-rows li')).toHaveText(['first', 'second']);
+  await page.click('#hide-rows');
+  await expect(page.locator('#edge-rows')).toHaveCount(0);
+  await page.click('#show-rows');
+  await expect(page.locator('#edge-rows')).toHaveCount(1);
+  await expect(page.locator('#edge-rows li')).toHaveCount(0);
+  await page.click('#hide-rows');
+  await page.click('#show-rows-reset');
+  await expect(page.locator('#edge-rows li')).toHaveText(['first', 'second']);
 });
 #+end_src
 

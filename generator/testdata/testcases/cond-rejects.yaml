@@ -13,22 +13,6 @@
   rejects: |-
     shadows the template's parameter
 - name: |-
-    a stream inside an if
-  state: |-
-    type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }
-  template: |-
-    templ p(lv live.Ctx, t *T) {
-    	if t.On {
-    		<tbody id="users" phx-update="stream">
-    			for id, u := range t.Users.Items() {
-    				<tr id={ id }><td>{ u.Name }</td></tr>
-    			}
-    		</tbody>
-    	}
-    }
-  rejects: |-
-    the client drops the stream's rows with the branch
-- name: |-
     a break inside an if in a row
   state: |-
     type B struct{ On bool; Items []string }
@@ -69,23 +53,6 @@
     }
   rejects: |-
     shadows the template's parameter
-- name: |-
-    a stream inside a switch
-  state: |-
-    type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }
-  template: |-
-    templ p(lv live.Ctx, t *T) {
-    	switch t.On {
-    	case true:
-    		<tbody id="users" phx-update="stream">
-    			for id, u := range t.Users.Items() {
-    				<tr id={ id }><td>{ u.Name }</td></tr>
-    			}
-    		</tbody>
-    	}
-    }
-  rejects: |-
-    the client drops the stream's rows with the branch
 - name: |-
     a break inside a switch case
   state: |-

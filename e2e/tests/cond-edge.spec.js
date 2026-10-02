@@ -74,3 +74,18 @@ test('cond edge: handler arguments retain conditional header scope', async ({ pa
     await expect(page.locator('#state')).toHaveText(`${value}:0`);
   }
 });
+
+// A stream's rows go with their branch, and a reset brings them back.
+test('cond edge: a stream in a branch comes back empty until a reset', async ({ page }) => {
+  await page.goto('/cond-edge');
+  await syncLV(page);
+  await expect(page.locator('#edge-rows li')).toHaveText(['first', 'second']);
+  await page.click('#hide-rows');
+  await expect(page.locator('#edge-rows')).toHaveCount(0);
+  await page.click('#show-rows');
+  await expect(page.locator('#edge-rows')).toHaveCount(1);
+  await expect(page.locator('#edge-rows li')).toHaveCount(0);
+  await page.click('#hide-rows');
+  await page.click('#show-rows-reset');
+  await expect(page.locator('#edge-rows li')).toHaveText(['first', 'second']);
+});

@@ -1043,12 +1043,16 @@ expression or missing, a loop without the id variable, any other node in the
 container, a plain loop in it, and, where the scan shows the range as a
 =*stream.Stream=, a stream loop outside such a container.
 
-The transform also rejects an element with =phx-update="stream"= anywhere
-inside an =if= or a =switch=. The =conds= counter counts enclosing ifs
-and switches together, so the restriction applies at any depth within
-either kind of branch. When the branch disappears, the client drops the
-stream's rows, and the server keeps none to send again when the branch
-returns.
+The transform accepts an element with ~phx-update="stream"~ inside an
+=if= or a =switch=. Its hooks for =if= and =switch= rewrite the loops in
+each branch without counting enclosing conditionals. As in Phoenix v1.2.8,
+the client keeps stream rows only as the container's DOM children. The
+server holds pending inserts and deletes until a render consumes them,
+but keeps no rows. When the branch disappears, the client drops the
+container and its rows. When the branch returns, the container renders
+empty unless the app resets the stream with its items when it shows the
+branch, for example with =Reset= in that handler. In Phoenix, the app
+calls =stream(socket, :items, items, reset: true)= when it shows the branch.
 
 #+begin_src go :tangle transform/keys.go :exports none
 package transform
@@ -1079,7 +1083,6 @@ func Keys() Transform {
 			}
 			return walkTemplate(n)
 		}
-		conds := 0
 		walkIf := v.IfExpression
 		v.IfExpression = func(n *parser.IfExpression) error {
 			for _, nodes := range branchesOf(n) {
@@ -1087,8 +1090,6 @@ func Keys() Transform {
 					return err
 				}
 			}
-			conds++
-			defer func() { conds-- }()
 			return walkIf(n)
 		}
 		walkSwitch := v.SwitchExpression
@@ -1098,15 +1099,10 @@ func Keys() Transform {
 					return err
 				}
 			}
-			conds++
-			defer func() { conds-- }()
 			return walkSwitch(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
-			if conds > 0 && current.lv != "" && isStreamContainer(n) {
-				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if or a switch: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
-			}
 			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err
 			}

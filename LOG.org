@@ -307,3 +307,4 @@
 - Added edge-case specs for conditionals.
 - Added allocation budgets and a benchmark baseline for the dashboard.
 - Conditionals: devtools shows its crash panel under an if.
+- Conditionals: a stream container inside a branch, like in Phoenix.
