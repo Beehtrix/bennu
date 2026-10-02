@@ -304,3 +304,4 @@
 - Conditionals: switch, case and default.
 - Documented where conditionals differ from templ.
 - Fixed an early return in a code block producing Go that does not compile.
+- Added edge-case specs for conditionals.

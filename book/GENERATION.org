@@ -9135,10 +9135,11 @@ test('twins: a reset works under a name with a quote', async ({ page }) => {
 A template's =if= selects a branch at render time, so its statics can
 change between renders. Conditionals follow the same staged approach as
 loops: the specs below come before implementation. Each starts with a
-=fixme= mark naming the stage it needs, and that stage removes the mark. All
-specs use =/cond=, a fixture page that the stages add to the e2e server.
-The contract below defines the page for both the implementation and the
-specs.
+=fixme= mark naming the stage it needs, and that stage removes the mark. The
+stage specs use =/cond=, a fixture page that the stages add to the e2e
+server. The contract below defines the page for both the implementation and
+the specs. A second page, =/cond-edge=, combines conditionals with loops and
+components, see [[#cond-edge-page][The edge-case page]].
 
 The stages:
 - Stage 1 renders =if=, =else if= and =else=. Each branch is a nested tree
@@ -9343,6 +9344,244 @@ templ condPage(lv live.Ctx, c *cond) {
 			}
 		</div>
 	</div>
+}
+#+end_src
+
+*** The edge-case page
+:PROPERTIES:
+:CUSTOM_ID: cond-edge-page
+:END:
+
+=/cond= tests each feature of conditionals on its own. =/cond-edge= varies
+the shape of the branches and the keyed rows separately, so its specs
+distinguish a change of branch from a change of the collection, also for a
+change to the collection while the page hides its branch.
+
+The page's state holds =Mode=, =Count= and =Items=. =mountCondEdge= starts
+the page in mode 0, with a count of 0 and the items one and two, whose ids
+are 1 and 2. =#zero=, =#one= and =#two= set the mode to 0, 1 and 2 through
+=ModeTo=, which takes the mode as its argument. =#inc= increments the count.
+=#reverse= reverses the items, =#clear= removes them, and =#refill= puts back
+both items with the titles ONE and TWO. =p#state= shows the mode and the
+count as =mode:count=.
+
+Each section of the page holds one shape:
+
+- =#slot-kinds= holds the count as text in mode 0, a keyed loop over the
+  items in mode 1, and an =if= on the count's parity in mode 2, all in one
+  slot.
+- =#scoped= renders a button whose handler sets the mode to a value declared
+  in a header: =n= from the =if='s init statement in mode 0, =n= from the
+  =else if='s init statement in mode 1, and the type switch guard =v= in
+  mode 2.
+- =#spaces= puts nested conditionals between two inline elements.
+- =#plain-if= and =#plain-switch= give their branches the same outer =span=
+  with different children, and render nothing in mode 2. =#plain-switch= has
+  its =default= first and an empty case.
+- =#if-loop= and =#switch-loop= hold a keyed loop over the items, with plain
+  titles in mode 0, bold titles in mode 1, and nothing in mode 2.
+- =#loop-branches= renders a keyed row per item. In each row, an =if= on the
+  row's counter shows the word even and the title for an even count, and for
+  an odd count a nested keyed loop over all items, whose =switch= shows the
+  row's own title in bold and the row's count for each other item. After
+  them come an =if= and a =switch= on the mode, and outside mode 2 a second
+  =switch= on the mode calls =rowCounter= for the row's counter, directly in
+  mode 0 and inside a =div= in mode 1.
+
+#+begin_src go :tangle e2e/support/cond_edge.go
+package main
+
+import (
+	"context"
+	"slices"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// condEdge holds the state of the conditionals' edge-case page.
+type condEdge struct {
+	Mode  int
+	Count int
+	Items []*item
+}
+
+// newCondEdge returns the page in a mode, with a count and the items.
+func newCondEdge(mode, count int, items []*item) *condEdge {
+	return &condEdge{Mode: mode, Count: count, Items: items}
+}
+
+// mountCondEdge starts the page in mode 0, with the items one and two.
+func mountCondEdge(live.Ctx) (*condEdge, error) {
+	return newCondEdge(0, 0, []*item{{ID: 1, Title: "one"}, {ID: 2, Title: "two"}}), nil
+}
+
+// ModeTo sets the page's mode.
+func (c *condEdge) ModeTo(lv live.Ctx, mode int) { c.Mode = mode }
+
+// Inc increments the count.
+func (c *condEdge) Inc(lv live.Ctx) { c.Count++ }
+
+// Reverse reverses the items.
+func (c *condEdge) Reverse(lv live.Ctx) { slices.Reverse(c.Items) }
+
+// Clear removes every item.
+func (c *condEdge) Clear(lv live.Ctx) { c.Items = nil }
+
+// Refill puts back both items, with new titles.
+func (c *condEdge) Refill(lv live.Ctx) {
+	c.Items = []*item{{ID: 1, Title: "ONE"}, {ID: 2, Title: "TWO"}}
+}
+
+func condEdgeComponent(lv live.Ctx, c *condEdge) live.Component {
+	return component.Must(component.New(
+		func(context.Context) (*tree.Tree, error) { return condEdgePageTree(lv, c) },
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/cond_edge.templ
+package main
+
+import (
+	"strconv"
+	"github.com/bilus/live-templ/live"
+)
+
+templ condEdgePage(lv live.Ctx, c *condEdge) {
+	<main id="edge">
+		<h1>Conditional edge cases</h1>
+		<button id="zero" phx-click={ c.ModeTo(lv, 0) }>zero</button>
+		<button id="one" phx-click={ c.ModeTo(lv, 1) }>one</button>
+		<button id="two" phx-click={ c.ModeTo(lv, 2) }>two</button>
+		<button id="inc" phx-click={ c.Inc }>increment</button>
+		<button id="reverse" phx-click={ c.Reverse }>reverse</button>
+		<button id="clear" phx-click={ c.Clear }>clear</button>
+		<button id="refill" phx-click={ c.Refill }>refill</button>
+		<p id="state">{ strconv.Itoa(c.Mode) }:{ strconv.Itoa(c.Count) }</p>
+		<section id="slot-kinds">
+			if c.Mode == 0 {
+				{ strconv.Itoa(c.Count) }
+			} else if c.Mode == 1 {
+				for _, it := range c.Items {
+					<p key={ it.ID }>{ it.Title }</p>
+				}
+			} else {
+				if c.Count % 2 == 0 {
+					<b>even</b>
+				} else {
+					<i>odd</i>
+				}
+			}
+		</section>
+		<section id="scoped">
+			if n := c.Count + 10; c.Mode == 0 {
+				<button phx-click={ c.ModeTo(lv, n) }>{ strconv.Itoa(n) }</button>
+			} else if n := c.Count + 20; c.Mode == 1 {
+				<button phx-click={ c.ModeTo(lv, n) }>{ strconv.Itoa(n) }</button>
+			} else {
+				switch v := any(n).(type) {
+					case int:
+						<button phx-click={ c.ModeTo(lv, v) }>{ strconv.Itoa(v) }</button>
+				}
+			}
+		</section>
+		<p id="spaces"><b>before</b>
+			if c.Mode == 0 {
+				if c.Count % 2 == 0 {
+					<i>inside</i>
+				}
+			} else {
+				switch c.Mode {
+					case 1:
+						<em>other</em>
+				}
+			}
+			<b>after</b>
+		</p>
+		<section id="plain-if">
+			if c.Mode == 0 {
+				<span>{ strconv.Itoa(c.Count) }</span>
+			} else if c.Mode == 1 {
+				<span><b>{ strconv.Itoa(c.Count) }</b></span>
+			}
+		</section>
+		<section id="plain-switch">
+			switch n := c.Count; c.Mode {
+				default:
+					<span><b>{ strconv.Itoa(n) }</b></span>
+				case 0:
+					<span>{ strconv.Itoa(n) }</span>
+				case 2:
+			}
+		</section>
+		<section id="if-loop">
+			if c.Mode == 0 {
+				for _, it := range c.Items {
+					<p key={ it.ID }>{ it.Title }</p>
+				}
+			} else if c.Mode == 1 {
+				for _, it := range c.Items {
+					<p key={ it.ID }><b>{ it.Title }</b></p>
+				}
+			}
+		</section>
+		<section id="switch-loop">
+			switch c.Mode {
+				case 0:
+					for _, it := range c.Items {
+						<p key={ it.ID }>{ it.Title }</p>
+					}
+				case 1:
+					for _, it := range c.Items {
+						<p key={ it.ID }><b>{ it.Title }</b></p>
+					}
+			}
+		</section>
+		<section id="loop-branches">
+			for _, it := range c.Items {
+				<article key={ it.ID } data-row={ strconv.Itoa(it.ID) }>
+					<h2>{ it.Title }</h2>
+					<div class="mixed">
+						if it.Counter.Count % 2 == 0 {
+							<span>even { it.Title }</span>
+						} else {
+							for _, inner := range c.Items {
+								<div key={ inner.ID }>
+									switch inner.ID {
+										case it.ID:
+											<b>{ inner.Title }</b>
+										default:
+											<i>{ strconv.Itoa(it.Counter.Count) }</i>
+									}
+								</div>
+							}
+						}
+					</div>
+					if c.Mode == 0 {
+						<span class="if-value">{ it.Title }</span>
+					} else if c.Mode == 1 {
+						<b class="if-value">{ strconv.Itoa(c.Count) }</b>
+					}
+					switch c.Mode {
+						case 0:
+							<span class="switch-value">{ it.Title }</span>
+						case 1:
+							<b class="switch-value">{ strconv.Itoa(c.Count) }</b>
+					}
+					if c.Mode != 2 {
+						switch c.Mode {
+							case 0:
+								@rowCounter(lv, &it.Counter)
+							case 1:
+								<div>@rowCounter(lv, &it.Counter)</div>
+						}
+					}
+				</article>
+			}
+		</section>
+	</main>
 }
 #+end_src
 
@@ -9792,6 +10031,52 @@ func TestCondRejects(t *testing.T) {
 }
 #+end_src
 
+=TestCondEdgeRenderMatchesTempl= requires the tree to render the same HTML
+as templ for the edge-case page in 18 states: each mode, a count of 0 and 1,
+and no items, items with even counters, or items whose first counter is odd.
+The generator's tests check each construct alone, and a difference in spaces
+or nesting can appear only in a combination of constructs. The odd counter
+covers the nested loop and the =switch= inside a row's branch, which the
+specs check only in the browser.
+
+#+name: TestCondEdgeRenderMatchesTempl
+#+begin_src go :tangle e2e/support/cond_edge_test.go
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/live-templ/interpreter"
+)
+
+// TestCondEdgeRenderMatchesTempl compares templ's HTML with the tree's across the page's states.
+func TestCondEdgeRenderMatchesTempl(t *testing.T) {
+	even := []*item{{ID: 1, Title: "one"}, {ID: 2, Title: "two"}}
+	odd := []*item{{ID: 1, Title: "one", Counter: counter{Count: 1}}, {ID: 2, Title: "two"}}
+	for mode := range 3 {
+		for count := range 2 {
+			for _, items := range [][]*item{nil, even, odd} {
+				lv := interpreter.NewCtx(t.Context(), "/cond-edge", &url.URL{Path: "/cond-edge"}, nil, false)
+				c := newCondEdge(mode, count, items)
+				var b strings.Builder
+				if err := condEdgePage(lv, c).Render(lv, &b); err != nil {
+					t.Fatal(err)
+				}
+				tr, err := condEdgePageTree(lv, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := string(tr.MarshalHTML()); got != b.String() {
+					t.Errorf("mode %d, count %d, %d items: the tree renders %s, templ %s", mode, count, len(items), got, b.String())
+				}
+			}
+		}
+	}
+}
+#+end_src
+
 *** The specs
 
 The specs in =cond.spec.js= cover each stage. Stage 1 checks the dead
@@ -9907,6 +10192,96 @@ test('cond: a switch picks its case', async ({ page }) => {
   await expect(page.locator('#sw-b')).toHaveText('sw b');
   await page.click('#mode-none');
   await expect(page.locator('#sw-other')).toHaveText('sw other');
+});
+#+end_src
+
+The specs in =cond-edge.spec.js= check the edge-case page in the browser.
+The first visits every pair of the three modes with the items, without them
+after =#clear=, and with them again after =#refill=, and checks every section
+after each step. With these steps, the page goes through changes of branch
+and changes of the collection in every order, also while it hides the
+collection's branch.
+The spec calls =test.slow()=, since its 54 transitions, each with two events,
+take longer than Playwright's default timeout. The second spec reverses the
+rows, hides their branch and shows it again, and requires each row's
+component to keep its count throughout. The third requires a handler's
+argument to take its value from the header of the button's branch: the init
+statements of the =if= and the =else if=, and the type switch's guard.
+
+#+begin_src js :tangle e2e/tests/cond-edge.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// Each pair of the three modes, with and without items, shows its branches.
+test('cond edge: all branch transitions with empty and populated loops', async ({ page }) => {
+  test.slow(); // 54 transitions, each with two events
+  await page.goto('/cond-edge');
+  await syncLV(page);
+  let count = 0;
+  for (const populated of [true, false, true]) {
+    await page.click(populated ? '#refill' : '#clear');
+    const titles = populated ? ['ONE', 'TWO'] : [];
+    for (const from of [0, 1, 2]) {
+      for (const to of [0, 1, 2]) {
+        for (const mode of [from, to]) {
+          await page.click(['#zero', '#one', '#two'][mode]);
+          await page.click('#inc');
+          count++;
+          await expect(page.locator('#state')).toHaveText(`${mode}:${count}`);
+          for (const section of ['#plain-if', '#plain-switch']) {
+            await expect(page.locator(section)).toHaveText(mode === 2 ? '' : String(count));
+            await expect(page.locator(`${section} b`)).toHaveCount(mode === 1 ? 1 : 0);
+          }
+          for (const section of ['#if-loop', '#switch-loop']) {
+            await expect(page.locator(`${section} p`)).toHaveText(mode === 2 ? [] : titles);
+            await expect(page.locator(`${section} b`)).toHaveCount(mode === 1 ? titles.length : 0);
+          }
+          if (mode === 1) {
+            await expect(page.locator('#slot-kinds p')).toHaveText(titles);
+          } else {
+            await expect(page.locator('#slot-kinds')).toHaveText(mode === 0 ? String(count) : count % 2 ? 'odd' : 'even');
+          }
+        }
+      }
+    }
+  }
+});
+
+// Components in a row's branches keep their state through moves and a hidden branch.
+test('cond edge: mixed row branches survive moves and disappearance', async ({ page }) => {
+  await page.goto('/cond-edge');
+  await syncLV(page);
+  const first = page.locator('[data-row="1"]');
+  const second = page.locator('[data-row="2"]');
+  await first.locator('.inc').click();
+  await expect(first.locator('.mixed b')).toHaveText('one');
+  await expect(first.locator('.mixed i')).toHaveText('1');
+  await expect(second.locator('.mixed')).toHaveText('even two');
+  await page.click('#reverse');
+  await expect(page.locator('#loop-branches h2')).toHaveText(['two', 'one']);
+  await expect(first.locator('.mixed > div')).toHaveText(['1', 'one']);
+  await page.click('#one');
+  await second.locator('.inc').click();
+  await expect(second.locator('.mixed > div')).toHaveText(['two', '1']);
+  await page.click('#two');
+  await expect(page.locator('#loop-branches .inc')).toHaveCount(0);
+  await page.click('#zero');
+  await first.locator('.inc').click();
+  await expect(first.locator('.count')).toHaveText('2');
+  await expect(first.locator('.mixed')).toHaveText('even one');
+  await expect(second.locator('.count')).toHaveText('1');
+});
+
+// A handler's argument takes its value from the header of its branch.
+test('cond edge: handler arguments retain conditional header scope', async ({ page }) => {
+  await page.goto('/cond-edge');
+  await syncLV(page);
+  for (const [button, value] of [['#zero', 10], ['#one', 20], ['#two', 20]]) {
+    await page.click(button);
+    await expect(page.locator('#scoped button')).toHaveText(String(value));
+    await page.locator('#scoped button').click();
+    await expect(page.locator('#state')).toHaveText(`${value}:0`);
+  }
 });
 #+end_src
 

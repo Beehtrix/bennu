@@ -1,0 +1,143 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+	"github.com/bilus/live-templ/live"
+)
+
+templ condEdgePage(lv live.Ctx, c *condEdge) {
+	<main id="edge">
+		<h1>Conditional edge cases</h1>
+		<button id="zero" phx-click={ c.ModeTo(lv, 0) }>zero</button>
+		<button id="one" phx-click={ c.ModeTo(lv, 1) }>one</button>
+		<button id="two" phx-click={ c.ModeTo(lv, 2) }>two</button>
+		<button id="inc" phx-click={ c.Inc }>increment</button>
+		<button id="reverse" phx-click={ c.Reverse }>reverse</button>
+		<button id="clear" phx-click={ c.Clear }>clear</button>
+		<button id="refill" phx-click={ c.Refill }>refill</button>
+		<p id="state">{ strconv.Itoa(c.Mode) }:{ strconv.Itoa(c.Count) }</p>
+		<section id="slot-kinds">
+			if c.Mode == 0 {
+				{ strconv.Itoa(c.Count) }
+			} else if c.Mode == 1 {
+				for _, it := range c.Items {
+					<p key={ it.ID }>{ it.Title }</p>
+				}
+			} else {
+				if c.Count % 2 == 0 {
+					<b>even</b>
+				} else {
+					<i>odd</i>
+				}
+			}
+		</section>
+		<section id="scoped">
+			if n := c.Count + 10; c.Mode == 0 {
+				<button phx-click={ c.ModeTo(lv, n) }>{ strconv.Itoa(n) }</button>
+			} else if n := c.Count + 20; c.Mode == 1 {
+				<button phx-click={ c.ModeTo(lv, n) }>{ strconv.Itoa(n) }</button>
+			} else {
+				switch v := any(n).(type) {
+					case int:
+						<button phx-click={ c.ModeTo(lv, v) }>{ strconv.Itoa(v) }</button>
+				}
+			}
+		</section>
+		<p id="spaces"><b>before</b>
+			if c.Mode == 0 {
+				if c.Count % 2 == 0 {
+					<i>inside</i>
+				}
+			} else {
+				switch c.Mode {
+					case 1:
+						<em>other</em>
+				}
+			}
+			<b>after</b>
+		</p>
+		<section id="plain-if">
+			if c.Mode == 0 {
+				<span>{ strconv.Itoa(c.Count) }</span>
+			} else if c.Mode == 1 {
+				<span><b>{ strconv.Itoa(c.Count) }</b></span>
+			}
+		</section>
+		<section id="plain-switch">
+			switch n := c.Count; c.Mode {
+				default:
+					<span><b>{ strconv.Itoa(n) }</b></span>
+				case 0:
+					<span>{ strconv.Itoa(n) }</span>
+				case 2:
+			}
+		</section>
+		<section id="if-loop">
+			if c.Mode == 0 {
+				for _, it := range c.Items {
+					<p key={ it.ID }>{ it.Title }</p>
+				}
+			} else if c.Mode == 1 {
+				for _, it := range c.Items {
+					<p key={ it.ID }><b>{ it.Title }</b></p>
+				}
+			}
+		</section>
+		<section id="switch-loop">
+			switch c.Mode {
+				case 0:
+					for _, it := range c.Items {
+						<p key={ it.ID }>{ it.Title }</p>
+					}
+				case 1:
+					for _, it := range c.Items {
+						<p key={ it.ID }><b>{ it.Title }</b></p>
+					}
+			}
+		</section>
+		<section id="loop-branches">
+			for _, it := range c.Items {
+				<article key={ it.ID } data-row={ strconv.Itoa(it.ID) }>
+					<h2>{ it.Title }</h2>
+					<div class="mixed">
+						if it.Counter.Count % 2 == 0 {
+							<span>even { it.Title }</span>
+						} else {
+							for _, inner := range c.Items {
+								<div key={ inner.ID }>
+									switch inner.ID {
+										case it.ID:
+											<b>{ inner.Title }</b>
+										default:
+											<i>{ strconv.Itoa(it.Counter.Count) }</i>
+									}
+								</div>
+							}
+						}
+					</div>
+					if c.Mode == 0 {
+						<span class="if-value">{ it.Title }</span>
+					} else if c.Mode == 1 {
+						<b class="if-value">{ strconv.Itoa(c.Count) }</b>
+					}
+					switch c.Mode {
+						case 0:
+							<span class="switch-value">{ it.Title }</span>
+						case 1:
+							<b class="switch-value">{ strconv.Itoa(c.Count) }</b>
+					}
+					if c.Mode != 2 {
+						switch c.Mode {
+							case 0:
+								@rowCounter(lv, &it.Counter)
+							case 1:
+								<div>@rowCounter(lv, &it.Counter)</div>
+						}
+					}
+				</article>
+			}
+		</section>
+	</main>
+}
