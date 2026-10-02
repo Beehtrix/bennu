@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -54,6 +55,32 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+
+// TestAnInternalCrashReportsItsFrames requires "internal error: boom" and
+// an app frame in this file for a panic recovered by safe.Run, reported
+// through NewInternalCrash and a Failure sent to a mounted process.
+func TestAnInternalCrashReportsItsFrames(t *testing.T) {
+	err := safe.Run(func() error { panic("boom") })
+	s := interpreter.New(&panicPage{Left: 2})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	failed, _ := s.Handle(interpreter.NewFailure(interpreter.PhaseInternal, err))
+	if len(failed) != 1 {
+		t.Fatalf("the failure replied %#v, want one crash", failed)
+	}
+	reported, ok := failed[0].(interpreter.Crash)
+	if !ok {
+		t.Fatalf("the failure replied %#v, want a crash", failed[0])
+	}
+	for _, c := range []interpreter.Crash{interpreter.NewInternalCrash(err), reported} {
+		var app bool
+		for _, f := range c.Report.Frames {
+			app = app || (!f.Library && strings.HasSuffix(f.File, "report_test.go"))
+		}
+		if c.Report.Message != "internal error: boom" || !app {
+			t.Fatalf("the report is %+v, want the value and an app frame in this file", c.Report)
+		}
 	}
 }
 

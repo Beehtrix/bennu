@@ -40,13 +40,15 @@ func NewMorph(c tree.Change) Morph { return Morph{Change: c} }
 
 func NewCrash(r CrashReport) Crash { return Crash{Report: r} }
 
-// NewCrashOf creates a Crash whose report holds phase and err's text, with no frames.
+// NewCrashOf uses describe to build a Crash for phase from err.
+// Recovered panics supply frames, and a library panic's stack stays out of the message.
 func NewCrashOf(phase string, err error) Crash {
-	return NewCrash(CrashReport{Phase: phase, Message: err.Error()})
+	message, frames := describe(err)
+	return NewCrash(CrashReport{Phase: phase, Message: message, Frames: frames})
 }
 
-// NewInternalCrash builds a Crash with PhaseInternal and err's text.
-// The phase identifies a library panic outside the view's code.
+// NewInternalCrash calls NewCrashOf with PhaseInternal, preserving panic frames.
+// This phase identifies a library panic outside the view's code.
 func NewInternalCrash(err error) Crash { return NewCrashOf(PhaseInternal, err) }
 
 func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload} }

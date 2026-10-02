@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/bilus/live-templ/internal/safe"
 )
 
 // CrashReport records a process failure for display in devtools.
@@ -40,12 +42,24 @@ func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
 	if e, ok := m.(ClientEvent); ok {
 		event, values = e.Event.Method.String(), e.Event.Values()
 	}
-	var frames []StackFrame
+	message, frames := describe(err)
+	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: stateText(state)}
+}
+
+// describe returns err's report message and recovered panic frames.
+// Interpreter panics supply their own frames. For safe.Run panics, it uses
+// the program counters and an internal error message without the log stack.
+// Other errors supply their text and no frames.
+func describe(err error) (string, []StackFrame) {
 	var p panicked
 	if errors.As(err, &p) {
-		frames = framesOf(p.pcs)
+		return err.Error(), framesOf(p.pcs)
 	}
-	return CrashReport{Phase: phase, Event: event, Values: values, Message: err.Error(), Frames: frames, State: stateText(state)}
+	var library *safe.PanicError
+	if errors.As(err, &library) {
+		return fmt.Sprintf("internal error: %v", library.Value), framesOf(library.PCs)
+	}
+	return err.Error(), nil
 }
 
 // stateText formats state with %+v and truncates it to stateLimit bytes.

@@ -5,17 +5,23 @@ package safe
 
 import (
 	"fmt"
+	"runtime"
 	"runtime/debug"
 )
 
-// PanicError holds a recovered panic's value and stack.
+// PanicError holds the recovered value, the stack as text and the stack's
+// program counters in PCs.
 type PanicError struct {
 	Value any
 	Stack []byte
+	PCs   []uintptr
 }
 
-func newPanicError(value any, stack []byte) *PanicError {
-	return &PanicError{Value: value, Stack: stack}
+// newPanicError records value and captures the stack and program counters.
+// The counters start at its caller, the deferred function that recovered.
+func newPanicError(value any) *PanicError {
+	pcs := make([]uintptr, 64)
+	return &PanicError{Value: value, Stack: debug.Stack(), PCs: pcs[:runtime.Callers(2, pcs)]}
 }
 
 // Error formats the value and stack as an internal error.
@@ -25,7 +31,7 @@ func (e *PanicError) Error() string { return fmt.Sprintf("internal error: %v\n%s
 func Run(f func() error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			err = newPanicError(v, debug.Stack())
+			err = newPanicError(v)
 		}
 	}()
 	return f()

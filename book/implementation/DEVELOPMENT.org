@@ -233,6 +233,21 @@ includes the event's name as the client sent it and its values, which
 and cuts it at 8 KB on a valid UTF-8 boundary. A panic adds stack frames;
 a returned error has none.
 
+=describe= returns a report's message and frames. A panic recovered by
+the interpreter supplies its own frames. For a library panic recovered by
+=safe.Run=, =describe= builds frames from =PanicError.PCs= and uses
+=internal error:= followed by a space and the recovered value as the
+message. Any other error supplies its text and no frames. The full error
+text belongs in logs: using it as the report's message would put the whole
+stack on one line in the crash panel's header and leave the frame sections
+empty. Separating the message from the frames lets devtools show the value
+in the header and the stack in its app and library frame sections, as it
+does for a panic in a view. Both =newCrashReport= and =NewCrashOf= use
+=describe=, and =NewInternalCrash= calls =NewCrashOf=. These paths give
+frames to reports of a panic in a native worker, including one while
+encoding a reply, and of a panic while =Serve= handles a frame, which
+reaches the process as a =Failure=.
+
 A =StackFrame= holds the function, file and line, and a flag marking a
 library frame. A function outside the main module named by
 =debug.ReadBuildInfo= belongs to a library frame; package =main= always
@@ -250,6 +265,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/bilus/live-templ/internal/safe"
 )
 
 <<interp-report>>
@@ -289,12 +306,24 @@ func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
 	if e, ok := m.(ClientEvent); ok {
 		event, values = e.Event.Method.String(), e.Event.Values()
 	}
-	var frames []StackFrame
+	message, frames := describe(err)
+	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: stateText(state)}
+}
+
+// describe returns err's report message and recovered panic frames.
+// Interpreter panics supply their own frames. For safe.Run panics, it uses
+// the program counters and an internal error message without the log stack.
+// Other errors supply their text and no frames.
+func describe(err error) (string, []StackFrame) {
 	var p panicked
 	if errors.As(err, &p) {
-		frames = framesOf(p.pcs)
+		return err.Error(), framesOf(p.pcs)
 	}
-	return CrashReport{Phase: phase, Event: event, Values: values, Message: err.Error(), Frames: frames, State: stateText(state)}
+	var library *safe.PanicError
+	if errors.As(err, &library) {
+		return fmt.Sprintf("internal error: %v", library.Value), framesOf(library.PCs)
+	}
+	return err.Error(), nil
 }
 
 // stateText formats state with %+v and truncates it to stateLimit bytes.
@@ -1232,6 +1261,11 @@ func TestWarnReachesTheEffects(t *testing.T) {
 =TestCrashReportDescribesAPanic= checks that a handler's panic produces a
 report with phase "client event", the event's name and values, the error's
 text, the state and an app frame in the test's own file.
+=TestAnInternalCrashReportsItsFrames= checks both report paths for a
+library panic recovered by =safe.Run=: a call to =NewInternalCrash= and a
+=Failure= sent to a mounted process. Each report must have the message
+"internal error: boom" and an app frame in the test's own file, so both
+paths must preserve the frames and keep the stack out of the message.
 =TestRenderWithoutATreeCrashes= uses =treelessPage=, whose =Render= returns
 a tree until the page handles a client event, then returns no tree. Setting
 =Treeless= makes it return no tree from the start. This lets the test check
@@ -1258,6 +1292,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -1303,6 +1338,32 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+
+// TestAnInternalCrashReportsItsFrames requires "internal error: boom" and
+// an app frame in this file for a panic recovered by safe.Run, reported
+// through NewInternalCrash and a Failure sent to a mounted process.
+func TestAnInternalCrashReportsItsFrames(t *testing.T) {
+	err := safe.Run(func() error { panic("boom") })
+	s := interpreter.New(&panicPage{Left: 2})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	failed, _ := s.Handle(interpreter.NewFailure(interpreter.PhaseInternal, err))
+	if len(failed) != 1 {
+		t.Fatalf("the failure replied %#v, want one crash", failed)
+	}
+	reported, ok := failed[0].(interpreter.Crash)
+	if !ok {
+		t.Fatalf("the failure replied %#v, want a crash", failed[0])
+	}
+	for _, c := range []interpreter.Crash{interpreter.NewInternalCrash(err), reported} {
+		var app bool
+		for _, f := range c.Report.Frames {
+			app = app || (!f.Library && strings.HasSuffix(f.File, "report_test.go"))
+		}
+		if c.Report.Message != "internal error: boom" || !app {
+			t.Fatalf("the report is %+v, want the value and an app frame in this file", c.Report)
+		}
 	}
 }
 

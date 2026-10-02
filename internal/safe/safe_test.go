@@ -4,6 +4,7 @@ package safe_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -24,6 +25,26 @@ func TestRunTurnsAPanicIntoAnError(t *testing.T) {
 	var p *safe.PanicError
 	if !errors.As(err, &p) || p.Value != "boom" || !strings.Contains(string(p.Stack), "TestRunTurnsAPanicIntoAnError") {
 		t.Fatalf("Run = %v, want a PanicError for boom with this test in its stack", err)
+	}
+}
+
+// TestRunRecordsTheProgramCounters requires the PanicError's program
+// counters to include this test's panicking function.
+func TestRunRecordsTheProgramCounters(t *testing.T) {
+	err := safe.Run(func() error { panic("boom") })
+	var p *safe.PanicError
+	if !errors.As(err, &p) {
+		t.Fatalf("Run = %v, want a PanicError", err)
+	}
+	frames := runtime.CallersFrames(p.PCs)
+	for {
+		f, more := frames.Next()
+		if strings.Contains(f.Function, "TestRunRecordsTheProgramCounters") {
+			return
+		}
+		if !more {
+			t.Fatalf("the program counters miss this test: %v", p.PCs)
+		}
 	}
 }
 
