@@ -42,4 +42,61 @@
     	}
     }
   rejects: |-
-    a break or continue inside an if in a row
+    a break or continue inside an if or a switch in a row
+- name: |-
+    a switch init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	switch b := 1; b {
+    	case 1:
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a type switch name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	switch b := any(b).(type) {
+    	case *B:
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a stream inside a switch
+  state: |-
+    type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv live.Ctx, t *T) {
+    	switch t.On {
+    	case true:
+    		<tbody id="users" phx-update="stream">
+    			for id, u := range t.Users.Items() {
+    				<tr id={ id }><td>{ u.Name }</td></tr>
+    			}
+    		</tbody>
+    	}
+    }
+  rejects: |-
+    the client drops the stream's rows with the branch
+- name: |-
+    a break inside a switch case
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	switch b.On {
+    	case true:
+    		{{ break }}
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    ends its branch early

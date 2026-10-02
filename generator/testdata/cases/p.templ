@@ -1,0 +1,14 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, t *T) {
+	switch t.Mode {
+		case "a":
+			<b>a</b>
+		case t.Missing:
+			<i>b</i>
+	}
+}

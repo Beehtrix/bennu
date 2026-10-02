@@ -16,3 +16,7 @@
     mismatch
   want: |-
     p_live.go:33:6: t.Missing undefined
+- fixture: |-
+    cases
+  want: |-
+    p.templ:11:10: t.Missing undefined

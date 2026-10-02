@@ -645,21 +645,48 @@ func ParseIf(header string) (If, error) {
 	if !ok {
 		return If{}, fmt.Errorf("if %s: not an if", header)
 	}
-	var vars []string
-	if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
-		for _, e := range init.Lhs {
-			if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
-				vars = append(vars, id.Name)
-			}
-		}
-	}
-	return newIf(vars), nil
+	return newIf(definedNames(s.Init)), nil
 }
 
 // If holds the names declared by an if header's init statement.
 type If struct{ Vars []string }
 
 func newIf(vars []string) If { return If{Vars: vars} }
+
+// definedNames returns names declared by a := statement, excluding the blank identifier _.
+func definedNames(stmt goast.Stmt) []string {
+	assign, ok := stmt.(*goast.AssignStmt)
+	if !ok || assign.Tok != token.DEFINE {
+		return nil
+	}
+	var names []string
+	for _, e := range assign.Lhs {
+		if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
+			names = append(names, id.Name)
+		}
+	}
+	return names
+}
+
+// ParseSwitch parses a switch header and returns its declared names.
+func ParseSwitch(header string) (Switch, error) {
+	parsed, err := goparser.ParseExpr("func() {\nswitch " + header + " {\n}\n}")
+	if err != nil {
+		return Switch{}, fmt.Errorf("switch %s: %w", header, err)
+	}
+	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
+	case *goast.SwitchStmt:
+		return newSwitch(definedNames(s.Init)), nil
+	case *goast.TypeSwitchStmt:
+		return newSwitch(append(definedNames(s.Init), definedNames(s.Assign)...)), nil
+	}
+	return Switch{}, fmt.Errorf("switch %s: not a switch", header)
+}
+
+// Switch holds the names declared by a switch header.
+type Switch struct{ Vars []string }
+
+func newSwitch(vars []string) Switch { return Switch{Vars: vars} }
 
 // HasBranch reports whether the statements leave or continue the loop around them.
 func HasBranch(stmts string) (bool, error) {

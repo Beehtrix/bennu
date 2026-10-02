@@ -329,6 +329,24 @@ func TestParseIf(t *testing.T) {
 	}
 }
 
+func TestParseSwitch(t *testing.T) {
+	type testCase struct{ Description, Header, ExpectedVars string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-switch.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			s, err := gosrc.ParseSwitch(c.Header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(s.Vars, ", "); got != c.ExpectedVars {
+				t.Errorf("ParseSwitch(%s) = %q, want %q", c.Header, got, c.ExpectedVars)
+			}
+		})
+	}
+	if _, err := gosrc.ParseSwitch("x :="); err == nil {
+		t.Fatal("text that is not a switch header was accepted")
+	}
+}
+
 func TestParseFor(t *testing.T) {
 	type testCase struct{ Description, Header, ExpectedVars, ExpectedValue, ExpectedRange string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {

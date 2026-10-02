@@ -226,15 +226,18 @@
   rejects: |-
 
 - name: |-
-    a switch
+    a fallthrough
   body: |-
     switch s {
     	case "a":
     		<b>x</b>
+    		fallthrough
+    	case "b":
+    		<i>y</i>
     	}
   statics: |-
 
   slots: |-
 
   rejects: |-
-    SwitchExpression is not supported yet
+    Fallthrough is not supported yet

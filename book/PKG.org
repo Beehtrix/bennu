@@ -1779,21 +1779,28 @@ func ParseIf(header string) (If, error) {
 	if !ok {
 		return If{}, fmt.Errorf("if %s: not an if", header)
 	}
-	var vars []string
-	if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
-		for _, e := range init.Lhs {
-			if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
-				vars = append(vars, id.Name)
-			}
-		}
-	}
-	return newIf(vars), nil
+	return newIf(definedNames(s.Init)), nil
 }
 
 // If holds the names declared by an if header's init statement.
 type If struct{ Vars []string }
 
 func newIf(vars []string) If { return If{Vars: vars} }
+
+// definedNames returns names declared by a := statement, excluding the blank identifier _.
+func definedNames(stmt goast.Stmt) []string {
+	assign, ok := stmt.(*goast.AssignStmt)
+	if !ok || assign.Tok != token.DEFINE {
+		return nil
+	}
+	var names []string
+	for _, e := range assign.Lhs {
+		if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
+			names = append(names, id.Name)
+		}
+	}
+	return names
+}
 #+end_src
 
 =TestParseIf= checks the declared names from each header against a
@@ -1828,6 +1835,80 @@ func TestParseIf(t *testing.T) {
 	}
 	if _, err := gosrc.ParseIf("x :="); err == nil {
 		t.Fatal("text that is not an if header was accepted")
+	}
+}
+#+end_src
+
+=ParseSwitch= parses the Go header after =switch=: a tag, an init
+statement followed by a tag, or a type switch guard such as
+~v := x.(type)~. The tag may also be absent. It returns the names
+declared by the init statement and the guard. livegen needs these for
+the same reasons as the names from =ParseIf=: to reject declarations
+that shadow its parameters and to record the names in scope in every
+case. Both parsers use =definedNames= to extract declarations made with
+~:=~, excluding =_= because it binds no name.
+
+ParseSwitch parses a switch header and returns its declared names.
+
+#+name: gosrc-parse-switch
+#+begin_src go :tangle gosrc/gosrc.go :comments org
+func ParseSwitch(header string) (Switch, error) {
+	parsed, err := goparser.ParseExpr("func() {\nswitch " + header + " {\n}\n}")
+	if err != nil {
+		return Switch{}, fmt.Errorf("switch %s: %w", header, err)
+	}
+	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
+	case *goast.SwitchStmt:
+		return newSwitch(definedNames(s.Init)), nil
+	case *goast.TypeSwitchStmt:
+		return newSwitch(append(definedNames(s.Init), definedNames(s.Assign)...)), nil
+	}
+	return Switch{}, fmt.Errorf("switch %s: not a switch", header)
+}
+
+// Switch holds the names declared by a switch header.
+type Switch struct{ Vars []string }
+
+func newSwitch(vars []string) Switch { return Switch{Vars: vars} }
+#+end_src
+
+=TestParseSwitch= compares the declared names with a comma-separated
+list, as =TestParseIf= does. Its six headers cover a tag alone, no tag,
+an init statement, a type switch, a type switch without a name, and an
+init statement with a type switch. These distinguish headers with no
+declarations from those declaring names in the init statement, the
+guard or both. The test also checks that =ParseSwitch= rejects text that
+is not a switch header.
+
+#+name: gosrc-parse-switch-cases
+#+header: :tangle gosrc/testdata/testcases/parse-switch.yaml
+#+caption: =TestParseSwitch=
+| description                         | header                       | expectedVars |
+|-------------------------------------+------------------------------+--------------|
+| a tag alone                         | ~b.Mode~                     |              |
+| no tag                              |                              |              |
+| an init statement                   | ~n := len(b.Name); n~        | n            |
+| a type switch                       | ~v := b.Any.(type)~          | v            |
+| a type switch without a name        | ~b.Any.(type)~               |              |
+| an init statement and a type switch | ~x := b.Any; v := x.(type)~  | x, v         |
+
+#+name: TestParseSwitch
+#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+func TestParseSwitch(t *testing.T) {
+	type testCase struct{ Description, Header, ExpectedVars string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-switch.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			s, err := gosrc.ParseSwitch(c.Header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(s.Vars, ", "); got != c.ExpectedVars {
+				t.Errorf("ParseSwitch(%s) = %q, want %q", c.Header, got, c.ExpectedVars)
+			}
+		})
+	}
+	if _, err := gosrc.ParseSwitch("x :="); err == nil {
+		t.Fatal("text that is not a switch header was accepted")
 	}
 }
 #+end_src

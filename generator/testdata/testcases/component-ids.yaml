@@ -539,6 +539,25 @@
   skip: |-
 
 - name: |-
+    a switch on one field
+  template: |-
+    templ page(lv live.Ctx, b *B) {
+    	switch b.On {
+    		case true:
+    			<div>@cell(lv, &b.Left)</div>
+    		default:
+    			<div>@view(lv, &b.Left)</div>
+    	}
+    }
+  events: |-
+
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
     a for over a slice
   template: |-
     templ page(lv live.Ctx, b *B) {

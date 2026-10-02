@@ -411,3 +411,136 @@
     		}
     	</div>
     }
+- name: |-
+    a switch with a default
+  body: |-
+    switch s.Count {
+    case 0:
+    	<b>zero</b>
+    case 1, 2, 3:
+    	<i>few { s.Name }</i>
+    default:
+    	<u>many</u>
+    }
+- name: |-
+    a switch without a default
+  body: |-
+    <p>
+    	switch s.Name {
+    	case "Ann":
+    		<b>hi</b>
+    	}
+    </p>
+- name: |-
+    a switch without a tag
+  body: |-
+    switch {
+    case s.Count > 2:
+    	<b>big</b>
+    case s.On:
+    	<i>on</i>
+    }
+- name: |-
+    a switch with an init statement
+  body: |-
+    switch n := len(s.Name); n {
+    case 0:
+    	<b>none</b>
+    default:
+    	<i>{ strconv.Itoa(n) }</i>
+    }
+- name: |-
+    a type switch
+  body: |-
+    switch v := any(s.Count).(type) {
+    case int:
+    	<b>{ strconv.Itoa(v) }</b>
+    default:
+    	<i>other</i>
+    }
+- name: |-
+    a default before a case
+  body: |-
+    switch s.Count {
+    default:
+    	<u>many</u>
+    case 0:
+    	<b>zero</b>
+    }
+- name: |-
+    spaces beside a switch
+  body: |-
+    <b>a</b>
+    switch s.Count {
+    case 0:
+    	<i>b</i>
+    }
+    <u>c</u>
+- name: |-
+    an if inside a case
+  body: |-
+    switch s.On {
+    case true:
+    	if s.Count > 0 {
+    		<b>n</b>
+    	} else {
+    		<i>z</i>
+    	}
+    }
+- name: |-
+    a switch inside a branch
+  body: |-
+    if s.On {
+    	switch s.Count {
+    	case 3:
+    		<b>three</b>
+    	default:
+    		<i>other</i>
+    	}
+    }
+- name: |-
+    a switch inside a row
+  body: |-
+    for _, n := range s.Names {
+    	<li key={ n }>
+    		switch n {
+    		case "y":
+    			<b>{ n }</b>
+    		default:
+    			<i>{ n }</i>
+    		}
+    	</li>
+    }
+- name: |-
+    a loop right inside a case
+  body: |-
+    switch s.On {
+    case true:
+    	for _, n := range s.Names {
+    		<b key={ n }>{ n }</b>
+    	}
+    }
+- name: |-
+    a component inside a case
+  body: |-
+    switch s.On {
+    case true:
+    	<div>@cell(lv, &s.Left)</div>
+    default:
+    	<div>@cell(lv, &s.Right)</div>
+    }
+- name: |-
+    a handler in a case
+  body: |-
+    switch s.On {
+    case true:
+    	<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>
+    }
+- name: |-
+    a code block in a case
+  body: |-
+    switch s.On {
+    case true:
+    	{{ n := len(s.Name) }}
+    	<b>{ strconv.Itoa(n) }</b>
+    }

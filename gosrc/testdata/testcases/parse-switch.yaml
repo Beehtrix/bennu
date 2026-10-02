@@ -1,0 +1,38 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a tag alone
+  header: |-
+    b.Mode
+  expectedVars: |-
+
+- description: |-
+    no tag
+  header: |-
+
+  expectedVars: |-
+
+- description: |-
+    an init statement
+  header: |-
+    n := len(b.Name); n
+  expectedVars: |-
+    n
+- description: |-
+    a type switch
+  header: |-
+    v := b.Any.(type)
+  expectedVars: |-
+    v
+- description: |-
+    a type switch without a name
+  header: |-
+    b.Any.(type)
+  expectedVars: |-
+
+- description: |-
+    an init statement and a type switch
+  header: |-
+    x := b.Any; v := x.(type)
+  expectedVars: |-
+    x, v

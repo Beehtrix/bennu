@@ -4,21 +4,26 @@ package generator
 
 import "slices"
 
-// condSlot renders the first true if branch as a nested tree with its
-// own statics, or the else branch when no condition holds.
+// condSlot renders the chosen branch as a nested tree with its own statics.
 type condSlot struct {
-	branches []condBranch // the if and its else ifs, in order
-	orElse   condBranch   // the else, or an empty branch without one
+	switched bool         // true for a switch
+	header   excerpt      // the switch header, excluding the keyword
+	branches []condBranch // the if and else ifs, or non-default cases, in order
+	orElse   condBranch   // the else or default branch, empty when absent
 }
 
 func newCondSlot(branches []condBranch, orElse condBranch) condSlot {
 	return condSlot{branches: branches, orElse: orElse}
 }
 
+func newSwitchSlot(header excerpt, cases []condBranch, orElse condBranch) condSlot {
+	return condSlot{switched: true, header: header, branches: cases, orElse: orElse}
+}
+
 // condBranch holds a branch's condition, statics, slots and code blocks.
-// An else branch has no condition.
+// An else branch and a default have no condition.
 type condBranch struct {
-	excerpt // the condition as written, with any init statement
+	excerpt // the condition with any init statement, or the case's expressions
 	statics []string
 	slots   []slot
 	codes   []codeBlock
@@ -41,5 +46,8 @@ func (s condSlot) typed(arguments map[position]valueBinding) condSlot {
 		branches[k] = newCondBranch(b.excerpt, b.statics, typeSlots(b.slots, arguments), b.codes)
 	}
 	orElse := newCondBranch(s.orElse.excerpt, s.orElse.statics, typeSlots(s.orElse.slots, arguments), s.orElse.codes)
+	if s.switched {
+		return newSwitchSlot(s.header, branches, orElse)
+	}
 	return newCondSlot(branches, orElse)
 }

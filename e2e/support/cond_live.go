@@ -95,13 +95,24 @@ func condPageTree(lv live.Ctx, c *cond) (*tree.Tree, error) {
 		branch_qd22 := tree.New(condPageTreeStatics[15])
 		t_qd1.Set(12, branch_qd22)
 	}
+	switch/*line cond.templ:62:11*/c.Mode/*line cond_live.go:98:66*/{
+	case/*line cond.templ:63:10*/"a"/*line cond_live.go:99:61*/:
+		branch_qd23 := tree.New(condPageTreeStatics[16])
+		t_qd1.Set(13, branch_qd23)
+	case/*line cond.templ:65:10*/"b"/*line cond_live.go:102:62*/:
+		branch_qd24 := tree.New(condPageTreeStatics[17])
+		t_qd1.Set(13, branch_qd24)
+	default:
+		branch_qd25 := tree.New(condPageTreeStatics[18])
+		t_qd1.Set(13, branch_qd25)
+	}
 	return t_qd1, nil
 }
 
 // condPageTreeStatics holds the statics of the trees that condPageTree builds. Every render
 // shares them, and none changes them.
 var condPageTreeStatics = [][]string{
-	{"<div id=\"cond\"><button id=\"mode-a\" phx-click=\"", "\">a</button> <button id=\"mode-b\" phx-click=\"", "\">b</button> <button id=\"mode-none\" phx-click=\"", "\">none</button> <button id=\"inc\" phx-click=\"", "\">+</button> <button id=\"toggle\" phx-click=\"", "\">toggle</button> <button id=\"add\" phx-click=\"", "\">add</button> <button id=\"toggle-items\" phx-click=\"", "\">items</button> <button id=\"toggle-counter\" phx-click=\"", "\">counter</button><div id=\"branch\">", "</div><div id=\"maybe\">", "</div><div id=\"list-box\">", "</div><ul id=\"picks\">", "</ul><div id=\"counter-box\">", "</div></div>"},
+	{"<div id=\"cond\"><button id=\"mode-a\" phx-click=\"", "\">a</button> <button id=\"mode-b\" phx-click=\"", "\">b</button> <button id=\"mode-none\" phx-click=\"", "\">none</button> <button id=\"inc\" phx-click=\"", "\">+</button> <button id=\"toggle\" phx-click=\"", "\">toggle</button> <button id=\"add\" phx-click=\"", "\">add</button> <button id=\"toggle-items\" phx-click=\"", "\">items</button> <button id=\"toggle-counter\" phx-click=\"", "\">counter</button><div id=\"branch\">", "</div><div id=\"maybe\">", "</div><div id=\"list-box\">", "</div><ul id=\"picks\">", "</ul><div id=\"counter-box\">", "</div><div id=\"switch\">", "</div></div>"},
 	{"<p id=\"a\">A <span id=\"a-count\">", "</span></p>"},
 	{"<p id=\"b\">B ", " ", "</p>"},
 	{"<p id=\"none\">none</p>"},
@@ -117,6 +128,9 @@ var condPageTreeStatics = [][]string{
 	{"<span class=\"plain\">", "</span> "},
 	{"", ""},
 	{""},
+	{"<i id=\"sw-a\">sw a</i>"},
+	{"<i id=\"sw-b\">sw b</i>"},
+	{"<i id=\"sw-other\">sw other</i>"},
 }
 
 // DispatchTable maps the template's event names to the functions that

@@ -98,7 +98,6 @@ test('cond: a component inside a branch keeps its state', async ({ page }) => {
 
 // A switch renders the matching case or the default.
 test('cond: a switch picks its case', async ({ page }) => {
-  waits(3);
   await page.goto('/cond');
   await syncLV(page);
   await expect(page.locator('#sw-a')).toHaveText('sw a');

@@ -14,7 +14,7 @@ import (
 const freeShipping = 5000
 
 // steps is the number of steps in the guide.
-const steps = 11
+const steps = 13
 
 // product is an entry of the catalog, priced in cents.
 type product struct {
@@ -39,6 +39,7 @@ type shop struct {
 	Member   bool
 	Cart     []line
 	Catalog  []product
+	Payment  string
 	Step     int
 }
 
@@ -65,6 +66,12 @@ func (s *shop) Join(lv live.Ctx) { s.Member = s.SignedIn }
 
 // Leave ends the membership.
 func (s *shop) Leave(lv live.Ctx) { s.Member = false }
+
+// PayByCard picks the card as the payment method.
+func (s *shop) PayByCard(lv live.Ctx) { s.Payment = "card" }
+
+// PayByInvoice picks the invoice as the payment method.
+func (s *shop) PayByInvoice(lv live.Ctx) { s.Payment = "invoice" }
 
 // Next moves the guide to its next step.
 func (s *shop) Next(lv live.Ctx) { s.Step = min(s.Step+1, steps) }

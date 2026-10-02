@@ -25,7 +25,7 @@ func Keys() Transform {
 			}
 			return walkTemplate(n)
 		}
-		ifs := 0
+		conds := 0
 		walkIf := v.IfExpression
 		v.IfExpression = func(n *parser.IfExpression) error {
 			for _, nodes := range branchesOf(n) {
@@ -33,14 +33,25 @@ func Keys() Transform {
 					return err
 				}
 			}
-			ifs++
-			defer func() { ifs-- }()
+			conds++
+			defer func() { conds-- }()
 			return walkIf(n)
+		}
+		walkSwitch := v.SwitchExpression
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for i := range n.Cases {
+				if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
+					return err
+				}
+			}
+			conds++
+			defer func() { conds-- }()
+			return walkSwitch(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
-			if ifs > 0 && current.lv != "" && isStreamContainer(n) {
-				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
+			if conds > 0 && current.lv != "" && isStreamContainer(n) {
+				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if or a switch: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
 			}
 			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err

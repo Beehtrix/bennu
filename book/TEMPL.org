@@ -134,6 +134,19 @@ stream documentation, which load the record again by its id,
 =get_song!(id)=.
 #+end_aside
 
+** A stream container stays outside conditionals
+
+templ renders an element marked ~phx-update="stream"~ inside an =if= or a
+=switch= like any other element. livetempl rejects such an element anywhere
+inside either conditional. When the branch goes, the client drops the
+element and its stream rows. The server keeps no row of a stream, as in
+[[#stream-row-component][A stream row holds no live component]], so when the
+branch returns, the server has none to send again.
+
+Keep the container outside the conditional and hide it when its rows should
+not show, with ~hidden?={ !t.ShowUsers }~ on the container. The client keeps
+the rows of a hidden container.
+
 ** The address of a loop variable
 
 Since Go 1.22 each iteration of a =for= has a variable of its own, so for a
@@ -141,6 +154,21 @@ slice of values =&it= is the address of a copy, and a handler of the
 component would change the copy. livetempl rejects =&it= where it can see
 that the elements are not pointers. Range over pointers, =[]*Item=, or pass
 the element by index, =&b.Items[i]=.
+
+** Names that shadow the template's parameters
+
+templ accepts any Go name in a =for= header, in the init statement of an
+=if= or =else if=, and in a =switch= header, including the names of the
+template's parameters. livetempl rejects a loop variable, a name declared
+by an =if= or =switch= init statement, or a type switch guard's name
+(=v= in ~switch v := x.(type)~) when it equals the state parameter or =lv=.
+The error says that the name shadows the template's parameter.
+
+livetempl's analysis reads every use of those two names as the template's
+parameters. Handler sugar such as ~phx-click={ s.Inc }~ and a component's
+state argument start at the state parameter, and =lv= is the view's context.
+A shadowing name would make the analysis bind the wrong value. Give the
+variable another name.
 
 ** break and continue after a row's markup
 
@@ -150,6 +178,31 @@ row. The tree adds a row whole, so it would drop the row instead, and the two
 renders would disagree. livetempl allows =break= and =continue= only before
 the row's first markup, where both renders skip the row alike, and rejects
 them after it.
+
+** break and continue inside a branch
+
+livetempl rejects =break= and =continue= in a code block inside a branch of
+an =if= or a case of a =switch=, whether inside a loop's row or outside one.
+Inside a row, the branch cannot see whether the row wrote markup before the
+=if= or =switch=. templ would have written that markup by then, so the two
+renders could disagree as in the section before. Write the guard as a code
+block before the row's markup, such as ={{ if !it.Visible { continue } }}=
+at the top of the row's body, where livetempl allows it.
+
+Outside a row, a =break= inside a case leaves the =switch=, as Go's =break=
+does. templ writes the case's markup up to the =break= and no further.
+livetempl builds a branch with all its markup and puts it on the page after
+the branch's last code block. A =break= would skip that step, so the two
+renders would disagree. Put the markup after the statement in an =if=.
+
+** fallthrough
+
+templ accepts =fallthrough= as the last line of a case: the next case's
+markup renders after the case's own. livetempl does not support it yet and
+rejects it with the error =*parser.Fallthrough is not supported yet=.
+For a case that holds nothing but the =fallthrough=, list its values in the
+next case, =case "a", "b":=. Otherwise write the next case's markup in the
+case too.
 
 ** The old call syntax
 

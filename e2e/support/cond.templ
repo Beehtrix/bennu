@@ -58,5 +58,15 @@ templ condPage(lv live.Ctx, c *cond) {
 				@rowCounter(lv, &c.Counter)
 			}
 		</div>
+		<div id="switch">
+			switch c.Mode {
+				case "a":
+					<i id="sw-a">sw a</i>
+				case "b":
+					<i id="sw-b">sw b</i>
+				default:
+					<i id="sw-other">sw other</i>
+			}
+		</div>
 	</div>
 }

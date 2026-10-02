@@ -35,7 +35,7 @@ templ shopPage(lv live.Ctx, s *shop) {
 			.tour .suggest > span { display: inline-block; margin: 0 6px 6px 0; }
 		</style>
 		<h1>Nested conditionals and loops</h1>
-		<p class="lead">A small shop. Follow the steps, and watch the tags: blue for a branch of an outer if, amber for a branch of an if inside it, green for markup inside a loop's row.</p>
+		<p class="lead">A small shop. Follow the steps, and watch the tags: blue for a branch of an outer if or switch, amber for a branch nested inside one, green for markup inside a loop's row.</p>
 		<section class="guide" id="guide">
 			<div class="guide-head">
 				<b>Step { strconv.Itoa(s.Step) } of { strconv.Itoa(steps) }</b>
@@ -47,28 +47,33 @@ templ shopPage(lv live.Ctx, s *shop) {
 				}
 				<button phx-click={ s.Reset }>Reset</button>
 			</div>
-			if s.Step == 1 {
-				<p>You start as a guest with an empty cart. Account shows its <span class="tag">else</span> with the inner <span class="tag inner">else › { "if" }</span>. Suggestions shows its <span class="tag">{ "if" }</span>: a loop over three products inside the branch.</p>
-			} else if s.Step == 2 {
-				<p>In Suggestions, click <kbd>Add Coffee</kbd>. Suggestions switches to its <span class="tag">else</span>: a loop right inside the branch, with an if in each row. Account's inner chain moves to <span class="tag inner">else › else if</span>. Shipping moves to the else if with an init statement: "Add $38.00 more".</p>
-			} else if s.Step == 3 {
-				<p>In the cart, click <kbd>+</kbd> twice. The row shows <span class="tag row">× 2</span>, then <span class="tag row">× 3 bulk</span>: an else if and an if inside the row. Click <kbd>−</kbd> once to go back to 2.</p>
-			} else if s.Step == 4 {
-				<p>Click <kbd>details</kbd>. A list of options opens inside the row: a loop inside a branch inside a row.</p>
-			} else if s.Step == 5 {
-				<p>Click <kbd>gift</kbd>. The row shows <span class="tag inner">gift wrap +$2.00</span>: an if inside an if, inside the row.</p>
-			} else if s.Step == 6 {
-				<p>In Account, click <kbd>Sign in</kbd>. Account switches to its <span class="tag">{ "if" }</span>, and the inner if shows <span class="tag inner">{ "if" } › else</span>: not a member.</p>
-			} else if s.Step == 7 {
-				<p>Click <kbd>Join</kbd>. The inner if moves to <span class="tag inner">{ "if" } › if</span>. In the cart, the member price appears beside the struck-out price, and the gift wrap shows <span class="tag inner">gift wrap, free</span>.</p>
-			} else if s.Step == 8 {
-				<p>In Suggestions, click <kbd>Add Grinder</kbd>. The total passes $50, and Shipping moves to its second else if: free express shipping.</p>
-			} else if s.Step == 9 {
-				<p>Click <kbd>Leave</kbd>. The cart shows full prices again, and Shipping moves to its <span class="tag">else</span>: free standard shipping.</p>
-			} else if s.Step == 10 {
-				<p>Click <kbd>Sign out</kbd>. Account moves to its <span class="tag">else</span>, and the inner chain shows <span class="tag inner">else › else</span>: two lines.</p>
-			} else {
-				<p>Click <kbd>−</kbd> until the cart is empty. Every box returns to the state of step 1. This guide is an else if chain too, with eleven branches.</p>
+			switch s.Step {
+				case 1:
+					<p>You start as a guest with an empty cart. Account shows its <span class="tag">else</span> with the inner <span class="tag inner">else › { "if" }</span>. Suggestions shows its <span class="tag">{ "if" }</span>: a loop over three products inside the branch. Payment shows its <span class="tag">default</span>.</p>
+				case 2:
+					<p>In Suggestions, click <kbd>Add Coffee</kbd>. Suggestions switches to its <span class="tag">else</span>: a loop right inside the branch, with an if in each row. Account's inner chain moves to <span class="tag inner">else › else if</span>. Shipping moves to the else if with an init statement: "Add $38.00 more".</p>
+				case 3:
+					<p>In the cart, click <kbd>+</kbd> twice. The row shows <span class="tag row">× 2</span>, then <span class="tag row">× 3 bulk</span>: an else if and an if inside the row. Click <kbd>−</kbd> once to go back to 2.</p>
+				case 4:
+					<p>Click <kbd>details</kbd>. The row opens its options and the note <span class="tag row">case "Coffee"</span>: a loop and a switch inside an if, inside the row.</p>
+				case 5:
+					<p>Click <kbd>gift</kbd>. The row shows <span class="tag inner">gift wrap +$2.00</span>: an if inside an if, inside the row.</p>
+				case 6:
+					<p>In Account, click <kbd>Sign in</kbd>. Account switches to its <span class="tag">{ "if" }</span>, and the inner if shows <span class="tag inner">{ "if" } › else</span>: not a member.</p>
+				case 7:
+					<p>In Payment, click <kbd>Card</kbd>. Payment switches to <span class="tag">case "card"</span>, and its inner if shows <span class="tag inner">case "card" › if</span>: the saved card.</p>
+				case 8:
+					<p>In Account, click <kbd>Join</kbd>. The inner if moves to <span class="tag inner">{ "if" } › if</span>. In the cart, the member price appears beside the struck-out price, and the gift wrap shows <span class="tag inner">gift wrap, free</span>.</p>
+				case 9:
+					<p>In Payment, click <kbd>Invoice</kbd>. Payment moves to <span class="tag">case "invoice"</span>, and its inner if shows <span class="tag inner">case "invoice" › if</span>: members pay by invoice.</p>
+				case 10:
+					<p>In Suggestions, click <kbd>Add Grinder</kbd>. The total passes $50, and Shipping moves to its second else if: free express shipping.</p>
+				case 11:
+					<p>In Account, click <kbd>Leave</kbd>. The cart shows full prices again, Shipping moves to its <span class="tag">else</span>, and Payment's inner if shows <span class="tag inner">case "invoice" › else</span>.</p>
+				case 12:
+					<p>Click <kbd>Sign out</kbd>. Account moves to its <span class="tag">else</span>, and the inner chain shows <span class="tag inner">else › else</span>: two lines.</p>
+				default:
+					<p>Click <kbd>−</kbd> until the cart is empty. Account, Suggestions, Cart and Shipping return to step 1, and <kbd>Reset</kbd> clears Payment too. This guide is a switch on the step, with a case for each one.</p>
 			}
 		</section>
 		<div class="boxes">
@@ -123,7 +128,7 @@ templ shopPage(lv live.Ctx, s *shop) {
 			</section>
 			<section class="box" id="cart">
 				<h2>Cart</h2>
-				<p class="what">A loop outside any if. Each row holds an if with an else if, an if with an else, an if inside an if, and an if around a loop.</p>
+				<p class="what">A loop outside any if. Each row holds an if with an else if, an if with an else, an if inside an if, and an if around a loop and a switch.</p>
 				<ul class="cart">
 					for _, l := range s.Cart {
 						<li key={ l.Name }>
@@ -156,6 +161,12 @@ templ shopPage(lv live.Ctx, s *shop) {
 										<li key={ o }>{ o }</li>
 									}
 								</ul>
+								switch l.Name {
+									case "Coffee":
+										<p><span class="tag row">case "Coffee"</span>Roasted this week.</p>
+									case "Grinder":
+										<p><span class="tag row">case "Grinder"</span>Ships in its own box.</p>
+								}
 							}
 						</li>
 					}
@@ -177,6 +188,32 @@ templ shopPage(lv live.Ctx, s *shop) {
 					<p><span class="tag">else if s.Member</span>Free express shipping for members.</p>
 				} else {
 					<p><span class="tag">else</span>Free standard shipping.</p>
+				}
+			</section>
+			<section class="box" id="payment">
+				<h2>Payment</h2>
+				<p class="what">A switch with an if inside two of its cases.</p>
+				<p>
+					<button phx-click={ s.PayByCard }>Card</button>
+					<button phx-click={ s.PayByInvoice }>Invoice</button>
+				</p>
+				switch s.Payment {
+					case "card":
+						<p><span class="tag">case "card"</span>Pay by card.</p>
+						if s.SignedIn {
+							<p><span class="tag inner">case "card" › if</span>Saved card ending 4242.</p>
+						} else {
+							<p><span class="tag inner">case "card" › else</span>Enter a card at checkout.</p>
+						}
+					case "invoice":
+						<p><span class="tag">case "invoice"</span>Pay by invoice.</p>
+						if s.Member {
+							<p><span class="tag inner">case "invoice" › if</span>Due in 30 days, for members.</p>
+						} else {
+							<p><span class="tag inner">case "invoice" › else</span>Invoices are for members only.</p>
+						}
+					default:
+						<p><span class="tag">default</span>Pick a payment method.</p>
 				}
 			</section>
 		</div>

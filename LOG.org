@@ -291,6 +291,7 @@
 - Fixed the crash panel of a failed dead render vanishing when devtools joins.
 - Fixed devtools missing a crash of the page's connected mount.
 - Fixed a panic while encoding a view's reply ending the whole connection.
+* 2026-10-02
 - Frame decoding errors end up in devtools.
 - A nil tree from Render crashes the view with an error naming the state's type.
 - Internal crashes show their frames in devtools.
@@ -300,3 +301,5 @@
 - Conditionals: if, else if and else.
 - Conditionals: loops and components in branches, branches in loop rows.
 - Added a shop example of nested conditionals and loops.
+- Conditionals: switch, case and default.
+- Documented where conditionals differ from templ.

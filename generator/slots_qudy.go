@@ -123,6 +123,10 @@ func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 }
 
 func (s condSlot) set(g *liveGenerator, tree string, i int) {
+	if s.switched {
+		s.setSwitch(g, tree, i)
+		return
+	}
 	for k, b := range s.branches {
 		cond := g.marked(b.excerpt)
 		if k == 0 {
@@ -133,6 +137,19 @@ func (s condSlot) set(g *liveGenerator, tree string, i int) {
 		b.set(g, tree, i)
 	}
 	//`} else {
+	s.orElse.set(g, tree, i)
+	//`}
+}
+
+func (s condSlot) setSwitch(g *liveGenerator, tree string, i int) {
+	header := g.marked(s.header)
+	//`switch ~header {
+	for _, b := range s.branches {
+		list := g.marked(b.excerpt)
+		//`case ~list:
+		b.set(g, tree, i)
+	}
+	//`default:
 	s.orElse.set(g, tree, i)
 	//`}
 }

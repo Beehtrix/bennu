@@ -33,219 +33,264 @@ func shopPageTree(lv live.Ctx, s *shop) (*tree.Tree, error) {
 		t_qd1.Set(3, branch_qd5)
 	}
 	t_qd1.Set(4, tree.Text(/*line shop.templ:48:25*/live.On(lv, s.Reset)/*line shop_live.go:35:97*/))
-	if/*line shop.templ:50:7*/s.Step == 1/*line shop_live.go:36:66*/{
+	switch/*line shop.templ:50:11*/s.Step/*line shop_live.go:36:66*/{
+	case/*line shop.templ:51:10*/1/*line shop_live.go:37:59*/:
 		branch_qd6 := tree.New(shopPageTreeStatics[5])
-		branch_qd6.Set(0, tree.Text(/*line shop.templ:51:147*/"if"/*line shop_live.go:38:88*/))
-		branch_qd6.Set(1, tree.Text(/*line shop.templ:51:204*/"if"/*line shop_live.go:39:88*/))
+		branch_qd6.Set(0, tree.Text(/*line shop.templ:52:148*/"if"/*line shop_live.go:39:88*/))
+		branch_qd6.Set(1, tree.Text(/*line shop.templ:52:205*/"if"/*line shop_live.go:40:88*/))
 		t_qd1.Set(5, branch_qd6)
-	} else if/*line shop.templ:52:14*/s.Step == 2/*line shop_live.go:41:74*/{
+	case/*line shop.templ:53:10*/2/*line shop_live.go:42:59*/:
 		branch_qd7 := tree.New(shopPageTreeStatics[6])
 		t_qd1.Set(5, branch_qd7)
-	} else if/*line shop.templ:54:14*/s.Step == 3/*line shop_live.go:44:74*/{
+	case/*line shop.templ:55:10*/3/*line shop_live.go:45:59*/:
 		branch_qd8 := tree.New(shopPageTreeStatics[7])
 		t_qd1.Set(5, branch_qd8)
-	} else if/*line shop.templ:56:14*/s.Step == 4/*line shop_live.go:47:74*/{
+	case/*line shop.templ:57:10*/4/*line shop_live.go:48:59*/:
 		branch_qd9 := tree.New(shopPageTreeStatics[8])
 		t_qd1.Set(5, branch_qd9)
-	} else if/*line shop.templ:58:14*/s.Step == 5/*line shop_live.go:50:74*/{
+	case/*line shop.templ:59:10*/5/*line shop_live.go:51:59*/:
 		branch_qd10 := tree.New(shopPageTreeStatics[9])
 		t_qd1.Set(5, branch_qd10)
-	} else if/*line shop.templ:60:14*/s.Step == 6/*line shop_live.go:53:74*/{
+	case/*line shop.templ:61:10*/6/*line shop_live.go:54:59*/:
 		branch_qd11 := tree.New(shopPageTreeStatics[10])
-		branch_qd11.Set(0, tree.Text(/*line shop.templ:61:90*/"if"/*line shop_live.go:55:88*/))
-		branch_qd11.Set(1, tree.Text(/*line shop.templ:61:154*/"if"/*line shop_live.go:56:89*/))
+		branch_qd11.Set(0, tree.Text(/*line shop.templ:62:91*/"if"/*line shop_live.go:56:88*/))
+		branch_qd11.Set(1, tree.Text(/*line shop.templ:62:155*/"if"/*line shop_live.go:57:89*/))
 		t_qd1.Set(5, branch_qd11)
-	} else if/*line shop.templ:62:14*/s.Step == 7/*line shop_live.go:58:74*/{
+	case/*line shop.templ:63:10*/7/*line shop_live.go:59:59*/:
 		branch_qd12 := tree.New(shopPageTreeStatics[11])
-		branch_qd12.Set(0, tree.Text(/*line shop.templ:63:79*/"if"/*line shop_live.go:60:88*/))
 		t_qd1.Set(5, branch_qd12)
-	} else if/*line shop.templ:64:14*/s.Step == 8/*line shop_live.go:62:74*/{
+	case/*line shop.templ:65:10*/8/*line shop_live.go:62:59*/:
 		branch_qd13 := tree.New(shopPageTreeStatics[12])
+		branch_qd13.Set(0, tree.Text(/*line shop.templ:66:92*/"if"/*line shop_live.go:64:88*/))
 		t_qd1.Set(5, branch_qd13)
-	} else if/*line shop.templ:66:14*/s.Step == 9/*line shop_live.go:65:74*/{
+	case/*line shop.templ:67:10*/9/*line shop_live.go:66:59*/:
 		branch_qd14 := tree.New(shopPageTreeStatics[13])
 		t_qd1.Set(5, branch_qd14)
-	} else if/*line shop.templ:68:14*/s.Step == 10/*line shop_live.go:68:75*/{
+	case/*line shop.templ:69:10*/10/*line shop_live.go:69:60*/:
 		branch_qd15 := tree.New(shopPageTreeStatics[14])
 		t_qd1.Set(5, branch_qd15)
-	} else {
+	case/*line shop.templ:71:10*/11/*line shop_live.go:72:60*/:
 		branch_qd16 := tree.New(shopPageTreeStatics[15])
 		t_qd1.Set(5, branch_qd16)
-	}
-	if/*line shop.templ:78:8*/s.SignedIn/*line shop_live.go:75:65*/{
+	case/*line shop.templ:73:10*/12/*line shop_live.go:75:60*/:
 		branch_qd17 := tree.New(shopPageTreeStatics[16])
-		branch_qd17.Set(0, tree.Text(/*line shop.templ:79:29*/"if"/*line shop_live.go:77:88*/))
-		branch_qd17.Set(1, tree.Text(/*line shop.templ:79:80*/live.On(lv, s.SignOut)/*line shop_live.go:78:107*/))
-		if/*line shop.templ:80:9*/s.Member/*line shop_live.go:79:64*/{
-			branch_qd18 := tree.New(shopPageTreeStatics[17])
-			branch_qd18.Set(0, tree.Text(/*line shop.templ:81:36*/"if"/*line shop_live.go:81:89*/))
-			branch_qd18.Set(1, tree.Text(/*line shop.templ:81:124*/live.On(lv, s.Leave)/*line shop_live.go:82:107*/))
-			branch_qd17.Set(2, branch_qd18)
+		t_qd1.Set(5, branch_qd17)
+	default:
+		branch_qd18 := tree.New(shopPageTreeStatics[17])
+		t_qd1.Set(5, branch_qd18)
+	}
+	if/*line shop.templ:83:8*/s.SignedIn/*line shop_live.go:82:65*/{
+		branch_qd19 := tree.New(shopPageTreeStatics[18])
+		branch_qd19.Set(0, tree.Text(/*line shop.templ:84:29*/"if"/*line shop_live.go:84:88*/))
+		branch_qd19.Set(1, tree.Text(/*line shop.templ:84:80*/live.On(lv, s.SignOut)/*line shop_live.go:85:107*/))
+		if/*line shop.templ:85:9*/s.Member/*line shop_live.go:86:64*/{
+			branch_qd20 := tree.New(shopPageTreeStatics[19])
+			branch_qd20.Set(0, tree.Text(/*line shop.templ:86:36*/"if"/*line shop_live.go:88:89*/))
+			branch_qd20.Set(1, tree.Text(/*line shop.templ:86:124*/live.On(lv, s.Leave)/*line shop_live.go:89:107*/))
+			branch_qd19.Set(2, branch_qd20)
 		} else {
-			branch_qd19 := tree.New(shopPageTreeStatics[18])
-			branch_qd19.Set(0, tree.Text(/*line shop.templ:83:36*/"if"/*line shop_live.go:86:89*/))
-			branch_qd19.Set(1, tree.Text(/*line shop.templ:83:92*/live.On(lv, s.Join)/*line shop_live.go:87:105*/))
-			branch_qd17.Set(2, branch_qd19)
-		}
-		t_qd1.Set(6, branch_qd17)
-	} else {
-		branch_qd20 := tree.New(shopPageTreeStatics[19])
-		branch_qd20.Set(0, tree.Text(/*line shop.templ:86:79*/live.On(lv, s.SignIn)/*line shop_live.go:93:106*/))
-		if/*line shop.templ:87:9*/len(s.Cart) == 0/*line shop_live.go:94:72*/{
 			branch_qd21 := tree.New(shopPageTreeStatics[20])
-			branch_qd20.Set(1, branch_qd21)
-		} else if/*line shop.templ:89:16*/len(s.Cart) == 1/*line shop_live.go:97:80*/{
-			branch_qd22 := tree.New(shopPageTreeStatics[21])
-			branch_qd20.Set(1, branch_qd22)
-		} else {
-			branch_qd23 := tree.New(shopPageTreeStatics[22])
-			branch_qd23.Set(0, tree.Text(/*line shop.templ:92:77*/strconv.Itoa(len(s.Cart))/*line shop_live.go:102:112*/))
-			branch_qd20.Set(1, branch_qd23)
+			branch_qd21.Set(0, tree.Text(/*line shop.templ:88:36*/"if"/*line shop_live.go:93:89*/))
+			branch_qd21.Set(1, tree.Text(/*line shop.templ:88:92*/live.On(lv, s.Join)/*line shop_live.go:94:105*/))
+			branch_qd19.Set(2, branch_qd21)
 		}
-		t_qd1.Set(6, branch_qd20)
-	}
-	if/*line shop.templ:99:8*/len(s.Cart) == 0/*line shop_live.go:107:72*/{
-		branch_qd24 := tree.New(shopPageTreeStatics[23])
-		branch_qd24.Set(0, tree.Text(/*line shop.templ:100:29*/"if"/*line shop_live.go:109:90*/))
-		rows_qd26 := tree.NewList(shopPageTreeStatics[24])
-		for/*line shop.templ:102:11*/_, p := range s.Catalog/*line shop_live.go:111:83*/{
-			row_qd25 := rows_qd26.Row()
-			/*line shop.templ:103:18*/_key101_10 := p.Name/*line shop_live.go:113:78*/
-			root_qd27 := tree.NewRoot(shopPageTreeStatics[25])
-			root_qd27.Set(0, tree.Text(/*line shop.templ:104:29*/live.On(lv, s.Add)/*line shop_live.go:115:104*/))
-			root_qd27.Set(1, tree.Text(live.Arg[string](/*line shop.templ:104:54*/p.Name/*line shop_live.go:116:109*/)))
-			root_qd27.Set(2, tree.Text(/*line shop.templ:104:69*/p.Name/*line shop_live.go:117:91*/))
-			root_qd27.Set(3, tree.Text(/*line shop.templ:105:11*/money(p.Price)/*line shop_live.go:118:99*/))
-			row_qd25.Set(0, root_qd27)
-			if err_qd28 := row_qd25.Add(_key101_10); err_qd28 != nil {
-				return nil, err_qd28
-			}
-		}
-		branch_qd24.Set(1, rows_qd26)
-		t_qd1.Set(7, branch_qd24)
+		t_qd1.Set(6, branch_qd19)
 	} else {
-		branch_qd29 := tree.New(shopPageTreeStatics[26])
-		rows_qd31 := tree.NewList(shopPageTreeStatics[27])
-		for/*line shop.templ:112:11*/_, p := range s.Catalog/*line shop_live.go:129:83*/{
-			row_qd30 := rows_qd31.Row()
-			/*line shop.templ:113:20*/_key111_10 := p.Name/*line shop_live.go:131:78*/
-			root_qd32 := tree.NewRoot(shopPageTreeStatics[28])
-			if/*line shop.templ:114:12*/s.inCart(p.Name)/*line shop_live.go:133:76*/{
-				branch_qd33 := tree.New(shopPageTreeStatics[29])
-				branch_qd33.Set(0, tree.Text(/*line shop.templ:115:34*/p.Name/*line shop_live.go:135:94*/))
-				root_qd32.Set(0, branch_qd33)
-			} else {
-				branch_qd34 := tree.New(shopPageTreeStatics[30])
-				branch_qd34.Set(0, tree.Text(/*line shop.templ:117:30*/live.On(lv, s.Add)/*line shop_live.go:139:107*/))
-				branch_qd34.Set(1, tree.Text(live.Arg[string](/*line shop.templ:117:55*/p.Name/*line shop_live.go:140:112*/)))
-				branch_qd34.Set(2, tree.Text(/*line shop.templ:117:70*/p.Name/*line shop_live.go:141:94*/))
-				root_qd32.Set(0, branch_qd34)
-			}
-			row_qd30.Set(0, root_qd32)
-			if err_qd35 := row_qd30.Add(_key111_10); err_qd35 != nil {
-				return nil, err_qd35
-			}
-		}
-		branch_qd29.Set(0, rows_qd31)
-		t_qd1.Set(7, branch_qd29)
-	}
-	rows_qd37 := tree.NewList(shopPageTreeStatics[31])
-	for/*line shop.templ:128:10*/_, l := range s.Cart/*line shop_live.go:153:79*/{
-		row_qd36 := rows_qd37.Row()
-		/*line shop.templ:129:17*/_key127_9 := l.Name/*line shop_live.go:155:76*/
-		root_qd38 := tree.NewRoot(shopPageTreeStatics[32])
-		root_qd38.Set(0, tree.Text(/*line shop.templ:130:13*/l.Name/*line shop_live.go:157:90*/))
-		if/*line shop.templ:131:11*/l.Qty >= 3/*line shop_live.go:158:69*/{
-			branch_qd39 := tree.New(shopPageTreeStatics[33])
-			branch_qd39.Set(0, tree.Text(/*line shop.templ:132:36*/strconv.Itoa(l.Qty)/*line shop_live.go:160:107*/))
-			root_qd38.Set(1, branch_qd39)
-		} else if/*line shop.templ:133:18*/l.Qty == 2/*line shop_live.go:162:76*/{
-			branch_qd40 := tree.New(shopPageTreeStatics[34])
-			root_qd38.Set(1, branch_qd40)
+		branch_qd22 := tree.New(shopPageTreeStatics[21])
+		branch_qd22.Set(0, tree.Text(/*line shop.templ:91:79*/live.On(lv, s.SignIn)/*line shop_live.go:100:107*/))
+		if/*line shop.templ:92:9*/len(s.Cart) == 0/*line shop_live.go:101:73*/{
+			branch_qd23 := tree.New(shopPageTreeStatics[22])
+			branch_qd22.Set(1, branch_qd23)
+		} else if/*line shop.templ:94:16*/len(s.Cart) == 1/*line shop_live.go:104:81*/{
+			branch_qd24 := tree.New(shopPageTreeStatics[23])
+			branch_qd22.Set(1, branch_qd24)
 		} else {
-			branch_qd41 := tree.New(shopPageTreeStatics[35])
-			root_qd38.Set(1, branch_qd41)
+			branch_qd25 := tree.New(shopPageTreeStatics[24])
+			branch_qd25.Set(0, tree.Text(/*line shop.templ:97:77*/strconv.Itoa(len(s.Cart))/*line shop_live.go:109:112*/))
+			branch_qd22.Set(1, branch_qd25)
 		}
-		if/*line shop.templ:136:11*/s.Member/*line shop_live.go:169:67*/{
+		t_qd1.Set(6, branch_qd22)
+	}
+	if/*line shop.templ:104:8*/len(s.Cart) == 0/*line shop_live.go:114:73*/{
+		branch_qd26 := tree.New(shopPageTreeStatics[25])
+		branch_qd26.Set(0, tree.Text(/*line shop.templ:105:29*/"if"/*line shop_live.go:116:90*/))
+		rows_qd28 := tree.NewList(shopPageTreeStatics[26])
+		for/*line shop.templ:107:11*/_, p := range s.Catalog/*line shop_live.go:118:83*/{
+			row_qd27 := rows_qd28.Row()
+			/*line shop.templ:108:18*/_key106_10 := p.Name/*line shop_live.go:120:78*/
+			root_qd29 := tree.NewRoot(shopPageTreeStatics[27])
+			root_qd29.Set(0, tree.Text(/*line shop.templ:109:29*/live.On(lv, s.Add)/*line shop_live.go:122:104*/))
+			root_qd29.Set(1, tree.Text(live.Arg[string](/*line shop.templ:109:54*/p.Name/*line shop_live.go:123:109*/)))
+			root_qd29.Set(2, tree.Text(/*line shop.templ:109:69*/p.Name/*line shop_live.go:124:91*/))
+			root_qd29.Set(3, tree.Text(/*line shop.templ:110:11*/money(p.Price)/*line shop_live.go:125:99*/))
+			row_qd27.Set(0, root_qd29)
+			if err_qd30 := row_qd27.Add(_key106_10); err_qd30 != nil {
+				return nil, err_qd30
+			}
+		}
+		branch_qd26.Set(1, rows_qd28)
+		t_qd1.Set(7, branch_qd26)
+	} else {
+		branch_qd31 := tree.New(shopPageTreeStatics[28])
+		rows_qd33 := tree.NewList(shopPageTreeStatics[29])
+		for/*line shop.templ:117:11*/_, p := range s.Catalog/*line shop_live.go:136:83*/{
+			row_qd32 := rows_qd33.Row()
+			/*line shop.templ:118:20*/_key116_10 := p.Name/*line shop_live.go:138:78*/
+			root_qd34 := tree.NewRoot(shopPageTreeStatics[30])
+			if/*line shop.templ:119:12*/s.inCart(p.Name)/*line shop_live.go:140:76*/{
+				branch_qd35 := tree.New(shopPageTreeStatics[31])
+				branch_qd35.Set(0, tree.Text(/*line shop.templ:120:34*/p.Name/*line shop_live.go:142:94*/))
+				root_qd34.Set(0, branch_qd35)
+			} else {
+				branch_qd36 := tree.New(shopPageTreeStatics[32])
+				branch_qd36.Set(0, tree.Text(/*line shop.templ:122:30*/live.On(lv, s.Add)/*line shop_live.go:146:107*/))
+				branch_qd36.Set(1, tree.Text(live.Arg[string](/*line shop.templ:122:55*/p.Name/*line shop_live.go:147:112*/)))
+				branch_qd36.Set(2, tree.Text(/*line shop.templ:122:70*/p.Name/*line shop_live.go:148:94*/))
+				root_qd34.Set(0, branch_qd36)
+			}
+			row_qd32.Set(0, root_qd34)
+			if err_qd37 := row_qd32.Add(_key116_10); err_qd37 != nil {
+				return nil, err_qd37
+			}
+		}
+		branch_qd31.Set(0, rows_qd33)
+		t_qd1.Set(7, branch_qd31)
+	}
+	rows_qd39 := tree.NewList(shopPageTreeStatics[33])
+	for/*line shop.templ:133:10*/_, l := range s.Cart/*line shop_live.go:160:79*/{
+		row_qd38 := rows_qd39.Row()
+		/*line shop.templ:134:17*/_key132_9 := l.Name/*line shop_live.go:162:76*/
+		root_qd40 := tree.NewRoot(shopPageTreeStatics[34])
+		root_qd40.Set(0, tree.Text(/*line shop.templ:135:13*/l.Name/*line shop_live.go:164:90*/))
+		if/*line shop.templ:136:11*/l.Qty >= 3/*line shop_live.go:165:69*/{
+			branch_qd41 := tree.New(shopPageTreeStatics[35])
+			branch_qd41.Set(0, tree.Text(/*line shop.templ:137:36*/strconv.Itoa(l.Qty)/*line shop_live.go:167:107*/))
+			root_qd40.Set(1, branch_qd41)
+		} else if/*line shop.templ:138:18*/l.Qty == 2/*line shop_live.go:169:76*/{
 			branch_qd42 := tree.New(shopPageTreeStatics[36])
-			branch_qd42.Set(0, tree.Text(/*line shop.templ:137:14*/money(l.Price*l.Qty)/*line shop_live.go:171:108*/))
-			branch_qd42.Set(1, tree.Text(/*line shop.templ:138:11*/money(memberPrice(l.Price*l.Qty))/*line shop_live.go:172:121*/))
-			root_qd38.Set(2, branch_qd42)
+			root_qd40.Set(1, branch_qd42)
 		} else {
 			branch_qd43 := tree.New(shopPageTreeStatics[37])
-			branch_qd43.Set(0, tree.Text(/*line shop.templ:140:11*/money(l.Price*l.Qty)/*line shop_live.go:176:108*/))
-			root_qd38.Set(2, branch_qd43)
+			root_qd40.Set(1, branch_qd43)
 		}
-		if/*line shop.templ:142:11*/l.Gift/*line shop_live.go:179:65*/{
+		if/*line shop.templ:141:11*/s.Member/*line shop_live.go:176:67*/{
 			branch_qd44 := tree.New(shopPageTreeStatics[38])
-			if/*line shop.templ:143:12*/s.Member/*line shop_live.go:181:68*/{
-				branch_qd45 := tree.New(shopPageTreeStatics[39])
-				branch_qd44.Set(0, branch_qd45)
-			} else {
-				branch_qd46 := tree.New(shopPageTreeStatics[40])
-				branch_qd44.Set(0, branch_qd46)
-			}
-			root_qd38.Set(3, branch_qd44)
+			branch_qd44.Set(0, tree.Text(/*line shop.templ:142:14*/money(l.Price*l.Qty)/*line shop_live.go:178:108*/))
+			branch_qd44.Set(1, tree.Text(/*line shop.templ:143:11*/money(memberPrice(l.Price*l.Qty))/*line shop_live.go:179:121*/))
+			root_qd40.Set(2, branch_qd44)
 		} else {
-			branch_qd47 := tree.New(shopPageTreeStatics[41])
-			root_qd38.Set(3, branch_qd47)
+			branch_qd45 := tree.New(shopPageTreeStatics[39])
+			branch_qd45.Set(0, tree.Text(/*line shop.templ:145:11*/money(l.Price*l.Qty)/*line shop_live.go:183:108*/))
+			root_qd40.Set(2, branch_qd45)
 		}
-		root_qd38.Set(4, tree.Text(/*line shop.templ:149:28*/live.On(lv, s.More)/*line shop_live.go:193:104*/))
-		root_qd38.Set(5, tree.Text(live.Arg[string](/*line shop.templ:149:54*/l.Name/*line shop_live.go:194:108*/)))
-		root_qd38.Set(6, tree.Text(/*line shop.templ:150:28*/live.On(lv, s.Less)/*line shop_live.go:195:104*/))
-		root_qd38.Set(7, tree.Text(live.Arg[string](/*line shop.templ:150:54*/l.Name/*line shop_live.go:196:108*/)))
-		root_qd38.Set(8, tree.Text(/*line shop.templ:151:28*/live.On(lv, s.Wrap)/*line shop_live.go:197:104*/))
-		root_qd38.Set(9, tree.Text(live.Arg[string](/*line shop.templ:151:54*/l.Name/*line shop_live.go:198:108*/)))
-		root_qd38.Set(10, tree.Text(/*line shop.templ:152:28*/live.On(lv, s.Details)/*line shop_live.go:199:108*/))
-		root_qd38.Set(11, tree.Text(live.Arg[string](/*line shop.templ:152:57*/l.Name/*line shop_live.go:200:109*/)))
-		if/*line shop.templ:153:11*/l.Open/*line shop_live.go:201:65*/{
-			branch_qd48 := tree.New(shopPageTreeStatics[42])
-			rows_qd50 := tree.NewList(shopPageTreeStatics[43])
-			for/*line shop.templ:155:14*/_, o := range l.Options/*line shop_live.go:204:84*/{
-				row_qd49 := rows_qd50.Row()
-				/*line shop.templ:156:21*/_key154_13 := o/*line shop_live.go:206:74*/
-				root_qd51 := tree.NewRoot(shopPageTreeStatics[44])
-				root_qd51.Set(0, tree.Text(/*line shop.templ:156:27*/o/*line shop_live.go:208:87*/))
-				row_qd49.Set(0, root_qd51)
-				if err_qd52 := row_qd49.Add(_key154_13); err_qd52 != nil {
-					return nil, err_qd52
+		if/*line shop.templ:147:11*/l.Gift/*line shop_live.go:186:65*/{
+			branch_qd46 := tree.New(shopPageTreeStatics[40])
+			if/*line shop.templ:148:12*/s.Member/*line shop_live.go:188:68*/{
+				branch_qd47 := tree.New(shopPageTreeStatics[41])
+				branch_qd46.Set(0, branch_qd47)
+			} else {
+				branch_qd48 := tree.New(shopPageTreeStatics[42])
+				branch_qd46.Set(0, branch_qd48)
+			}
+			root_qd40.Set(3, branch_qd46)
+		} else {
+			branch_qd49 := tree.New(shopPageTreeStatics[43])
+			root_qd40.Set(3, branch_qd49)
+		}
+		root_qd40.Set(4, tree.Text(/*line shop.templ:154:28*/live.On(lv, s.More)/*line shop_live.go:200:104*/))
+		root_qd40.Set(5, tree.Text(live.Arg[string](/*line shop.templ:154:54*/l.Name/*line shop_live.go:201:108*/)))
+		root_qd40.Set(6, tree.Text(/*line shop.templ:155:28*/live.On(lv, s.Less)/*line shop_live.go:202:104*/))
+		root_qd40.Set(7, tree.Text(live.Arg[string](/*line shop.templ:155:54*/l.Name/*line shop_live.go:203:108*/)))
+		root_qd40.Set(8, tree.Text(/*line shop.templ:156:28*/live.On(lv, s.Wrap)/*line shop_live.go:204:104*/))
+		root_qd40.Set(9, tree.Text(live.Arg[string](/*line shop.templ:156:54*/l.Name/*line shop_live.go:205:108*/)))
+		root_qd40.Set(10, tree.Text(/*line shop.templ:157:28*/live.On(lv, s.Details)/*line shop_live.go:206:108*/))
+		root_qd40.Set(11, tree.Text(live.Arg[string](/*line shop.templ:157:57*/l.Name/*line shop_live.go:207:109*/)))
+		if/*line shop.templ:158:11*/l.Open/*line shop_live.go:208:65*/{
+			branch_qd50 := tree.New(shopPageTreeStatics[44])
+			rows_qd52 := tree.NewList(shopPageTreeStatics[45])
+			for/*line shop.templ:160:14*/_, o := range l.Options/*line shop_live.go:211:84*/{
+				row_qd51 := rows_qd52.Row()
+				/*line shop.templ:161:21*/_key159_13 := o/*line shop_live.go:213:74*/
+				root_qd53 := tree.NewRoot(shopPageTreeStatics[46])
+				root_qd53.Set(0, tree.Text(/*line shop.templ:161:27*/o/*line shop_live.go:215:87*/))
+				row_qd51.Set(0, root_qd53)
+				if err_qd54 := row_qd51.Add(_key159_13); err_qd54 != nil {
+					return nil, err_qd54
 				}
 			}
-			branch_qd48.Set(0, rows_qd50)
-			root_qd38.Set(12, branch_qd48)
+			branch_qd50.Set(0, rows_qd52)
+			switch/*line shop.templ:164:16*/l.Name/*line shop_live.go:222:70*/{
+			case/*line shop.templ:165:15*/"Coffee"/*line shop_live.go:223:70*/:
+				branch_qd55 := tree.New(shopPageTreeStatics[47])
+				branch_qd50.Set(1, branch_qd55)
+			case/*line shop.templ:167:15*/"Grinder"/*line shop_live.go:226:71*/:
+				branch_qd56 := tree.New(shopPageTreeStatics[48])
+				branch_qd50.Set(1, branch_qd56)
+			default:
+				branch_qd57 := tree.New(shopPageTreeStatics[49])
+				branch_qd50.Set(1, branch_qd57)
+			}
+			root_qd40.Set(12, branch_qd50)
 		} else {
-			branch_qd53 := tree.New(shopPageTreeStatics[45])
-			root_qd38.Set(12, branch_qd53)
+			branch_qd58 := tree.New(shopPageTreeStatics[50])
+			root_qd40.Set(12, branch_qd58)
 		}
-		row_qd36.Set(0, root_qd38)
-		if err_qd54 := row_qd36.Add(_key127_9); err_qd54 != nil {
-			return nil, err_qd54
+		row_qd38.Set(0, root_qd40)
+		if err_qd59 := row_qd38.Add(_key132_9); err_qd59 != nil {
+			return nil, err_qd59
 		}
 	}
-	t_qd1.Set(8, rows_qd37)
-	if/*line shop.templ:163:8*/len(s.Cart) == 0/*line shop_live.go:226:73*/{
-		branch_qd55 := tree.New(shopPageTreeStatics[46])
-		branch_qd55.Set(0, tree.Text(/*line shop.templ:164:29*/"if"/*line shop_live.go:228:90*/))
-		t_qd1.Set(9, branch_qd55)
-	} else {
-		branch_qd56 := tree.New(shopPageTreeStatics[47])
-		branch_qd56.Set(0, tree.Text(/*line shop.templ:166:61*/money(s.total())/*line shop_live.go:232:103*/))
-		t_qd1.Set(9, branch_qd56)
-	}
-	if/*line shop.templ:172:8*/len(s.Cart) == 0/*line shop_live.go:235:73*/{
-		branch_qd57 := tree.New(shopPageTreeStatics[48])
-		branch_qd57.Set(0, tree.Text(/*line shop.templ:173:29*/"if"/*line shop_live.go:237:90*/))
-		t_qd1.Set(10, branch_qd57)
-	} else if/*line shop.templ:174:15*/left := freeShipping - s.total(); left > 0/*line shop_live.go:239:108*/{
-		branch_qd58 := tree.New(shopPageTreeStatics[49])
-		branch_qd58.Set(0, tree.Text(/*line shop.templ:175:72*/money(left)/*line shop_live.go:241:97*/))
-		t_qd1.Set(10, branch_qd58)
-	} else if/*line shop.templ:176:15*/s.Member/*line shop_live.go:243:73*/{
-		branch_qd59 := tree.New(shopPageTreeStatics[50])
-		t_qd1.Set(10, branch_qd59)
-	} else {
+	t_qd1.Set(8, rows_qd39)
+	if/*line shop.templ:174:8*/len(s.Cart) == 0/*line shop_live.go:244:73*/{
 		branch_qd60 := tree.New(shopPageTreeStatics[51])
-		t_qd1.Set(10, branch_qd60)
+		branch_qd60.Set(0, tree.Text(/*line shop.templ:175:29*/"if"/*line shop_live.go:246:90*/))
+		t_qd1.Set(9, branch_qd60)
+	} else {
+		branch_qd61 := tree.New(shopPageTreeStatics[52])
+		branch_qd61.Set(0, tree.Text(/*line shop.templ:177:61*/money(s.total())/*line shop_live.go:250:103*/))
+		t_qd1.Set(9, branch_qd61)
+	}
+	if/*line shop.templ:183:8*/len(s.Cart) == 0/*line shop_live.go:253:73*/{
+		branch_qd62 := tree.New(shopPageTreeStatics[53])
+		branch_qd62.Set(0, tree.Text(/*line shop.templ:184:29*/"if"/*line shop_live.go:255:90*/))
+		t_qd1.Set(10, branch_qd62)
+	} else if/*line shop.templ:185:15*/left := freeShipping - s.total(); left > 0/*line shop_live.go:257:108*/{
+		branch_qd63 := tree.New(shopPageTreeStatics[54])
+		branch_qd63.Set(0, tree.Text(/*line shop.templ:186:72*/money(left)/*line shop_live.go:259:97*/))
+		t_qd1.Set(10, branch_qd63)
+	} else if/*line shop.templ:187:15*/s.Member/*line shop_live.go:261:73*/{
+		branch_qd64 := tree.New(shopPageTreeStatics[55])
+		t_qd1.Set(10, branch_qd64)
+	} else {
+		branch_qd65 := tree.New(shopPageTreeStatics[56])
+		t_qd1.Set(10, branch_qd65)
+	}
+	t_qd1.Set(11, tree.Text(/*line shop.templ:197:26*/live.On(lv, s.PayByCard)/*line shop_live.go:268:105*/))
+	t_qd1.Set(12, tree.Text(/*line shop.templ:198:26*/live.On(lv, s.PayByInvoice)/*line shop_live.go:269:108*/))
+	switch/*line shop.templ:200:12*/s.Payment/*line shop_live.go:270:71*/{
+	case/*line shop.templ:201:11*/"card"/*line shop_live.go:271:66*/:
+		branch_qd66 := tree.New(shopPageTreeStatics[57])
+		if/*line shop.templ:203:10*/s.SignedIn/*line shop_live.go:273:69*/{
+			branch_qd67 := tree.New(shopPageTreeStatics[58])
+			branch_qd66.Set(0, branch_qd67)
+		} else {
+			branch_qd68 := tree.New(shopPageTreeStatics[59])
+			branch_qd66.Set(0, branch_qd68)
+		}
+		t_qd1.Set(13, branch_qd66)
+	case/*line shop.templ:208:11*/"invoice"/*line shop_live.go:281:69*/:
+		branch_qd69 := tree.New(shopPageTreeStatics[60])
+		if/*line shop.templ:210:10*/s.Member/*line shop_live.go:283:67*/{
+			branch_qd70 := tree.New(shopPageTreeStatics[61])
+			branch_qd69.Set(0, branch_qd70)
+		} else {
+			branch_qd71 := tree.New(shopPageTreeStatics[62])
+			branch_qd69.Set(0, branch_qd71)
+		}
+		t_qd1.Set(13, branch_qd69)
+	default:
+		branch_qd72 := tree.New(shopPageTreeStatics[63])
+		t_qd1.Set(13, branch_qd72)
 	}
 	return t_qd1, nil
 }
@@ -253,22 +298,24 @@ func shopPageTree(lv live.Ctx, s *shop) (*tree.Tree, error) {
 // shopPageTreeStatics holds the statics of the trees that shopPageTree builds. Every render
 // shares them, and none changes them.
 var shopPageTreeStatics = [][]string{
-	{"<main class=\"tour\"><style>\n\t\t\t.tour { font: 15px/1.45 system-ui, sans-serif; color: #1d232a; max-width: 1000px; margin: 0 auto; padding: 0 16px 24px; }\n\t\t\t.tour h1 { font-size: 20px; margin: 16px 0 4px; }\n\t\t\t.tour h2 { font-size: 15px; margin: 0 0 2px; }\n\t\t\t.tour .lead { margin: 0 0 12px; color: #56606b; }\n\t\t\t.tour .guide { position: sticky; top: 0; z-index: 1; background: #f4f6f8; border: 1px solid #dde1e6; border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06); }\n\t\t\t.tour .guide-head { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }\n\t\t\t.tour .guide-head b { margin-right: auto; }\n\t\t\t.tour .boxes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }\n\t\t\t@media (max-width: 760px) { .tour .boxes { grid-template-columns: minmax(0, 1fr); } }\n\t\t\t.tour .box { border: 1px solid #dde1e6; border-radius: 10px; padding: 12px 14px; }\n\t\t\t.tour .what { font-size: 13px; color: #56606b; margin: 0 0 8px; }\n\t\t\t.tour .tag { display: inline-block; font: 11px/1.7 ui-monospace, monospace; background: #e3edff; color: #1f4fa3; border-radius: 4px; padding: 0 6px; }\n\t\t\t.tour .box .tag { margin-right: 6px; }\n\t\t\t.tour .tag.inner { background: #fff0d1; color: #8a5300; }\n\t\t\t.tour .tag.row { background: #e3f5e8; color: #1d6b37; }\n\t\t\t.tour p { margin: 4px 0; }\n\t\t\t.tour ul { margin: 6px 0; padding-left: 20px; }\n\t\t\t.tour .cart > li { margin: 0 0 10px; }\n\t\t\t.tour button { font: inherit; font-size: 13px; padding: 1px 8px; border: 1px solid #b9c0c8; border-radius: 6px; background: #fff; cursor: pointer; }\n\t\t\t.tour button:hover { background: #eef1f4; }\n\t\t\t.tour kbd { font: 12px ui-monospace, monospace; border: 1px solid #c9cfd6; border-radius: 4px; padding: 0 4px; background: #fff; }\n\t\t\t.tour s { color: #8a939c; }\n\t\t\t.tour .total { font-weight: 600; }\n\t\t\t.tour .suggest > span { display: inline-block; margin: 0 6px 6px 0; }\n\t\t</style><h1>Nested conditionals and loops</h1><p class=\"lead\">A small shop. Follow the steps, and watch the tags: blue for a branch of an outer if, amber for a branch of an if inside it, green for markup inside a loop's row.</p><section class=\"guide\" id=\"guide\"><div class=\"guide-head\"><b>Step ", " of ", "</b> ", "", "<button phx-click=\"", "\">Reset</button></div>", "</section><div class=\"boxes\"><section class=\"box\" id=\"account\"><h2>Account</h2><p class=\"what\">An if with an if inside each branch. The chain inside the else has an else if.</p>", "</section><section class=\"box\" id=\"suggestions\"><h2>Suggestions</h2><p class=\"what\">An if whose branches hold loops. In the else, the loop sits right inside the branch, and each row holds an if.</p>", "</section><section class=\"box\" id=\"cart\"><h2>Cart</h2><p class=\"what\">A loop outside any if. Each row holds an if with an else if, an if with an else, an if inside an if, and an if around a loop.</p><ul class=\"cart\">", "</ul>", "</section><section class=\"box\" id=\"shipping\"><h2>Shipping</h2><p class=\"what\">An if with two else ifs and an else. The first else if has an init statement.</p>", "</section></div></main>"},
+	{"<main class=\"tour\"><style>\n\t\t\t.tour { font: 15px/1.45 system-ui, sans-serif; color: #1d232a; max-width: 1000px; margin: 0 auto; padding: 0 16px 24px; }\n\t\t\t.tour h1 { font-size: 20px; margin: 16px 0 4px; }\n\t\t\t.tour h2 { font-size: 15px; margin: 0 0 2px; }\n\t\t\t.tour .lead { margin: 0 0 12px; color: #56606b; }\n\t\t\t.tour .guide { position: sticky; top: 0; z-index: 1; background: #f4f6f8; border: 1px solid #dde1e6; border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06); }\n\t\t\t.tour .guide-head { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }\n\t\t\t.tour .guide-head b { margin-right: auto; }\n\t\t\t.tour .boxes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }\n\t\t\t@media (max-width: 760px) { .tour .boxes { grid-template-columns: minmax(0, 1fr); } }\n\t\t\t.tour .box { border: 1px solid #dde1e6; border-radius: 10px; padding: 12px 14px; }\n\t\t\t.tour .what { font-size: 13px; color: #56606b; margin: 0 0 8px; }\n\t\t\t.tour .tag { display: inline-block; font: 11px/1.7 ui-monospace, monospace; background: #e3edff; color: #1f4fa3; border-radius: 4px; padding: 0 6px; }\n\t\t\t.tour .box .tag { margin-right: 6px; }\n\t\t\t.tour .tag.inner { background: #fff0d1; color: #8a5300; }\n\t\t\t.tour .tag.row { background: #e3f5e8; color: #1d6b37; }\n\t\t\t.tour p { margin: 4px 0; }\n\t\t\t.tour ul { margin: 6px 0; padding-left: 20px; }\n\t\t\t.tour .cart > li { margin: 0 0 10px; }\n\t\t\t.tour button { font: inherit; font-size: 13px; padding: 1px 8px; border: 1px solid #b9c0c8; border-radius: 6px; background: #fff; cursor: pointer; }\n\t\t\t.tour button:hover { background: #eef1f4; }\n\t\t\t.tour kbd { font: 12px ui-monospace, monospace; border: 1px solid #c9cfd6; border-radius: 4px; padding: 0 4px; background: #fff; }\n\t\t\t.tour s { color: #8a939c; }\n\t\t\t.tour .total { font-weight: 600; }\n\t\t\t.tour .suggest > span { display: inline-block; margin: 0 6px 6px 0; }\n\t\t</style><h1>Nested conditionals and loops</h1><p class=\"lead\">A small shop. Follow the steps, and watch the tags: blue for a branch of an outer if or switch, amber for a branch nested inside one, green for markup inside a loop's row.</p><section class=\"guide\" id=\"guide\"><div class=\"guide-head\"><b>Step ", " of ", "</b> ", "", "<button phx-click=\"", "\">Reset</button></div>", "</section><div class=\"boxes\"><section class=\"box\" id=\"account\"><h2>Account</h2><p class=\"what\">An if with an if inside each branch. The chain inside the else has an else if.</p>", "</section><section class=\"box\" id=\"suggestions\"><h2>Suggestions</h2><p class=\"what\">An if whose branches hold loops. In the else, the loop sits right inside the branch, and each row holds an if.</p>", "</section><section class=\"box\" id=\"cart\"><h2>Cart</h2><p class=\"what\">A loop outside any if. Each row holds an if with an else if, an if with an else, an if inside an if, and an if around a loop and a switch.</p><ul class=\"cart\">", "</ul>", "</section><section class=\"box\" id=\"shipping\"><h2>Shipping</h2><p class=\"what\">An if with two else ifs and an else. The first else if has an init statement.</p>", "</section><section class=\"box\" id=\"payment\"><h2>Payment</h2><p class=\"what\">A switch with an if inside two of its cases.</p><p><button phx-click=\"", "\">Card</button> <button phx-click=\"", "\">Invoice</button></p>", "</section></div></main>"},
 	{"<button phx-click=\"", "\">‹ Back</button> "},
 	{""},
 	{"<button phx-click=\"", "\">Next ›</button> "},
 	{""},
-	{"<p>You start as a guest with an empty cart. Account shows its <span class=\"tag\">else</span> with the inner <span class=\"tag inner\">else › ", "</span>. Suggestions shows its <span class=\"tag\">", "</span>: a loop over three products inside the branch.</p>"},
+	{"<p>You start as a guest with an empty cart. Account shows its <span class=\"tag\">else</span> with the inner <span class=\"tag inner\">else › ", "</span>. Suggestions shows its <span class=\"tag\">", "</span>: a loop over three products inside the branch. Payment shows its <span class=\"tag\">default</span>.</p>"},
 	{"<p>In Suggestions, click <kbd>Add Coffee</kbd>. Suggestions switches to its <span class=\"tag\">else</span>: a loop right inside the branch, with an if in each row. Account's inner chain moves to <span class=\"tag inner\">else › else if</span>. Shipping moves to the else if with an init statement: \"Add $38.00 more\".</p>"},
 	{"<p>In the cart, click <kbd>+</kbd> twice. The row shows <span class=\"tag row\">× 2</span>, then <span class=\"tag row\">× 3 bulk</span>: an else if and an if inside the row. Click <kbd>−</kbd> once to go back to 2.</p>"},
-	{"<p>Click <kbd>details</kbd>. A list of options opens inside the row: a loop inside a branch inside a row.</p>"},
+	{"<p>Click <kbd>details</kbd>. The row opens its options and the note <span class=\"tag row\">case \"Coffee\"</span>: a loop and a switch inside an if, inside the row.</p>"},
 	{"<p>Click <kbd>gift</kbd>. The row shows <span class=\"tag inner\">gift wrap +$2.00</span>: an if inside an if, inside the row.</p>"},
 	{"<p>In Account, click <kbd>Sign in</kbd>. Account switches to its <span class=\"tag\">", "</span>, and the inner if shows <span class=\"tag inner\">", " › else</span>: not a member.</p>"},
-	{"<p>Click <kbd>Join</kbd>. The inner if moves to <span class=\"tag inner\">", " › if</span>. In the cart, the member price appears beside the struck-out price, and the gift wrap shows <span class=\"tag inner\">gift wrap, free</span>.</p>"},
+	{"<p>In Payment, click <kbd>Card</kbd>. Payment switches to <span class=\"tag\">case \"card\"</span>, and its inner if shows <span class=\"tag inner\">case \"card\" › if</span>: the saved card.</p>"},
+	{"<p>In Account, click <kbd>Join</kbd>. The inner if moves to <span class=\"tag inner\">", " › if</span>. In the cart, the member price appears beside the struck-out price, and the gift wrap shows <span class=\"tag inner\">gift wrap, free</span>.</p>"},
+	{"<p>In Payment, click <kbd>Invoice</kbd>. Payment moves to <span class=\"tag\">case \"invoice\"</span>, and its inner if shows <span class=\"tag inner\">case \"invoice\" › if</span>: members pay by invoice.</p>"},
 	{"<p>In Suggestions, click <kbd>Add Grinder</kbd>. The total passes $50, and Shipping moves to its second else if: free express shipping.</p>"},
-	{"<p>Click <kbd>Leave</kbd>. The cart shows full prices again, and Shipping moves to its <span class=\"tag\">else</span>: free standard shipping.</p>"},
+	{"<p>In Account, click <kbd>Leave</kbd>. The cart shows full prices again, Shipping moves to its <span class=\"tag\">else</span>, and Payment's inner if shows <span class=\"tag inner\">case \"invoice\" › else</span>.</p>"},
 	{"<p>Click <kbd>Sign out</kbd>. Account moves to its <span class=\"tag\">else</span>, and the inner chain shows <span class=\"tag inner\">else › else</span>: two lines.</p>"},
-	{"<p>Click <kbd>−</kbd> until the cart is empty. Every box returns to the state of step 1. This guide is an else if chain too, with eleven branches.</p>"},
+	{"<p>Click <kbd>−</kbd> until the cart is empty. Account, Suggestions, Cart and Shipping return to step 1, and <kbd>Reset</kbd> clears Payment too. This guide is a switch on the step, with a case for each one.</p>"},
 	{"<p><span class=\"tag\">", "</span>Signed in as Ann. <button phx-click=\"", "\">Sign out</button></p>", ""},
 	{"<p><span class=\"tag inner\">", " › if</span>Member: 10% off every line, and free gift wrap. <button phx-click=\"", "\">Leave</button></p>"},
 	{"<p><span class=\"tag inner\">", " › else</span>Not a member. <button phx-click=\"", "\">Join</button></p>"},
@@ -295,9 +342,12 @@ var shopPageTreeStatics = [][]string{
 	{"<span class=\"tag inner\">gift wrap, free</span> "},
 	{"<span class=\"tag inner\">gift wrap +$2.00</span> "},
 	{""},
-	{"<ul>", "</ul>"},
+	{"<ul>", "</ul>", ""},
 	{"", ""},
 	{"<li>", "</li>"},
+	{"<p><span class=\"tag row\">case \"Coffee\"</span>Roasted this week.</p>"},
+	{"<p><span class=\"tag row\">case \"Grinder\"</span>Ships in its own box.</p>"},
+	{""},
 	{""},
 	{"<p><span class=\"tag\">", "</span>The cart is empty.</p>"},
 	{"<p class=\"total\"><span class=\"tag\">else</span>Total: ", "</p>"},
@@ -305,6 +355,13 @@ var shopPageTreeStatics = [][]string{
 	{"<p><span class=\"tag\">else if left := …; left &gt; 0</span>Add ", " more for free shipping.</p>"},
 	{"<p><span class=\"tag\">else if s.Member</span>Free express shipping for members.</p>"},
 	{"<p><span class=\"tag\">else</span>Free standard shipping.</p>"},
+	{"<p><span class=\"tag\">case \"card\"</span>Pay by card.</p>", ""},
+	{"<p><span class=\"tag inner\">case \"card\" › if</span>Saved card ending 4242.</p>"},
+	{"<p><span class=\"tag inner\">case \"card\" › else</span>Enter a card at checkout.</p>"},
+	{"<p><span class=\"tag\">case \"invoice\"</span>Pay by invoice.</p>", ""},
+	{"<p><span class=\"tag inner\">case \"invoice\" › if</span>Due in 30 days, for members.</p>"},
+	{"<p><span class=\"tag inner\">case \"invoice\" › else</span>Invoices are for members only.</p>"},
+	{"<p><span class=\"tag\">default</span>Pick a payment method.</p>"},
 }
 
 // DispatchTable maps the template's event names to the functions that
@@ -357,6 +414,14 @@ func (s *shop) DispatchTable() live.DispatchTable {
 		},
 		"shop:Next": func(lv live.Ctx, _ live.Event) error {
 			s.Next(lv)
+			return nil
+		},
+		"shop:PayByCard": func(lv live.Ctx, _ live.Event) error {
+			s.PayByCard(lv)
+			return nil
+		},
+		"shop:PayByInvoice": func(lv live.Ctx, _ live.Event) error {
+			s.PayByInvoice(lv)
 			return nil
 		},
 		"shop:Reset": func(lv live.Ctx, _ live.Event) error {

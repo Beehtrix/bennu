@@ -1025,8 +1025,9 @@ constant one, which every row would share.
 
 The transform calls =rewriteLoops= on a template's nodes, an element's
 children and a loop's body. Its hook for =if= does the same for every
-branch: =branchesOf= lists their nodes with the =else= last. This gives a
-loop directly inside a branch its key even when no element encloses it.
+branch: =branchesOf= lists their nodes with the =else= last. The =switch=
+hook calls =rewriteLoops= on every case's nodes. Both hooks give a loop
+directly inside a branch its key even when no element encloses it.
 
 A stream's loop, see [[file:implementation/STREAMS.org::#streams-package][Streams]],
 is the one child of an element marked =phx-update="stream"=, which needs an
@@ -1043,8 +1044,11 @@ container, a plain loop in it, and, where the scan shows the range as a
 =*stream.Stream=, a stream loop outside such a container.
 
 The transform also rejects an element with =phx-update="stream"= anywhere
-inside an =if=. When the branch disappears, the client drops the stream's
-rows, and the server keeps none to send again when the branch returns.
+inside an =if= or a =switch=. The =conds= counter counts enclosing ifs
+and switches together, so the restriction applies at any depth within
+either kind of branch. When the branch disappears, the client drops the
+stream's rows, and the server keeps none to send again when the branch
+returns.
 
 #+begin_src go :tangle transform/keys.go :exports none
 package transform
@@ -1075,7 +1079,7 @@ func Keys() Transform {
 			}
 			return walkTemplate(n)
 		}
-		ifs := 0
+		conds := 0
 		walkIf := v.IfExpression
 		v.IfExpression = func(n *parser.IfExpression) error {
 			for _, nodes := range branchesOf(n) {
@@ -1083,14 +1087,25 @@ func Keys() Transform {
 					return err
 				}
 			}
-			ifs++
-			defer func() { ifs-- }()
+			conds++
+			defer func() { conds-- }()
 			return walkIf(n)
+		}
+		walkSwitch := v.SwitchExpression
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for i := range n.Cases {
+				if err := rewriteLoops(&n.Cases[i].Children, current, nil, pkg); err != nil {
+					return err
+				}
+			}
+			conds++
+			defer func() { conds-- }()
+			return walkSwitch(n)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
-			if ifs > 0 && current.lv != "" && isStreamContainer(n) {
-				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
+			if conds > 0 && current.lv != "" && isStreamContainer(n) {
+				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if or a switch: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
 			}
 			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err

@@ -1201,7 +1201,7 @@ type markupParser struct {
 	locals []string
 	// row is set while the parser reads a loop body.
 	row bool
-	// branch marks a parser reading an if branch.
+	// branch marks a parser reading a branch of an if or a switch.
 	branch bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
@@ -1340,6 +1340,10 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 			if err := mp.consumeIf(n, after); err != nil {
 				return err
 			}
+		case *parser.SwitchExpression:
+			if err := mp.consumeSwitch(n, after); err != nil {
+				return err
+			}
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -1422,19 +1426,24 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		mp.stream = stream
 		return nil
 	}
-	if mp.row {
-		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
-			mp.loops[len(mp.loops)-1].keyExpr = expr
+	if mp.row || mp.branch {
+		if mp.row {
+			if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+				mp.loops[len(mp.loops)-1].keyExpr = expr
+			}
 		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
 		}
-		if branch && mp.loops[len(mp.loops)-1].stream != "" {
+		if branch && mp.row && mp.loops[len(mp.loops)-1].stream != "" {
 			return fmt.Errorf("{{ %s }}: a stream row renders every pending insert, so break and continue are rejected", n.Expression.Value)
 		}
+		if branch && mp.branch && mp.row {
+			return fmt.Errorf("{{ %s }}: a break or continue inside an if or a switch in a row, so write the guard as a code block before the row's markup", n.Expression.Value)
+		}
 		if branch && mp.branch {
-			return fmt.Errorf("{{ %s }}: a break or continue inside an if in a row, so write the guard as a code block before the row's markup", n.Expression.Value)
+			return fmt.Errorf("{{ %s }}: a break or continue inside an if or a switch ends its branch early, so put the markup after it in an if", n.Expression.Value)
 		}
 		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
 			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
@@ -1502,7 +1511,7 @@ func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
 		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression:
+	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression, *parser.SwitchExpression:
 		return true
 	}
 	return false
@@ -2580,7 +2589,7 @@ instead.
 | an HTML comment                   | ~<!-- note -->\n\t<b>x</b>~                     | ~"<!-- note --><b>x</b>"~        |        |                                    |
 | a Go comment                      | ~// note\n\t<b>x</b>~                           | ~"<b>x</b>"~                     |        |                                    |
 | a Go block comment                | ~/* note */\n\t<b>x</b>~                        | ~"<b>x</b>"~                     |        |                                    |
-| a switch                          | ~switch s {\n\tcase "a":\n\t\t<b>x</b>\n\t}~ |                                  |        | SwitchExpression is not supported yet |
+| a fallthrough                     | ~switch s {\n\tcase "a":\n\t\t<b>x</b>\n\t\tfallthrough\n\tcase "b":\n\t\t<i>y</i>\n\t}~ |                                  |        | Fallthrough is not supported yet |
 
 #+name: TestMarkupParser
 #+begin_src go :tangle generator/generator_test.go :exports none
@@ -5590,6 +5599,7 @@ livegen fails with an error containing the rejection text of the test case.
 | inside a component from another package            | ~templ page(lv live.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }~                                                                  | ~Duo/Inner/Tally:Inc~                    | ~Duo.Inner~                              |         |          |
 | an if around a call                                | <<component-ids-an-if-around-a-call-template>> | ~Left/C:Inc~                             | ~Left~                                   |         |          |
 | an if and an else on one field                     | <<component-ids-an-if-and-an-else-on-one-field-template>> |                                          | ~Left, Left~                             |         |          |
+| a switch on one field                              | <<component-ids-a-switch-on-one-field-template>> |                                          | ~Left, Left~                             |         |          |
 | a for over a slice                                 | <<component-ids-a-for-over-a-slice-template>> | ~Items[0]/C:Inc, Items[1]/C:Inc~         | ~Items.0, Items.1~                       |         |          |
 | a for inside a for                                 | <<component-ids-a-for-inside-a-for-template>> | ~Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc~ | ~Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1~ |         |          |
 | a guard before the row                             | <<component-ids-a-guard-before-the-row-template>> | ~Items[1]/C:Inc~                     | ~Items.1~                                |         |          |
@@ -5614,6 +5624,18 @@ templ page(lv live.Ctx, b *B) {
 		<div>@cell(lv, &b.Left)</div>
 	} else {
 		<div>@view(lv, &b.Left)</div>
+	}
+}
+#+end_src
+
+#+name: component-ids-a-switch-on-one-field-template
+#+begin_src go -i :exports none
+templ page(lv live.Ctx, b *B) {
+	switch b.On {
+		case true:
+			<div>@cell(lv, &b.Left)</div>
+		default:
+			<div>@view(lv, &b.Left)</div>
 	}
 }
 #+end_src
@@ -6491,6 +6513,20 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a handler in a branch inside a row       | ~for i, n := range s.Names {\n\t<li key={ n }>\n\t\tif n == "y" {\n\t\t\t<button phx-click={ s.Add } phx-value-n={ i }>{ n }</button>\n\t\t} else {\n\t\t\t<i>{ n }</i>\n\t\t}\n\t</li>\n}~ |
 | a component inside a branch              | ~if s.On {\n\t<div>@cell(lv, &s.Left)</div>\n} else {\n\t<div>@cell(lv, &s.Right)</div>\n}~ |
 | a component in a branch inside a row     | ~for i := range s.Cells {\n\t<div key={ i }>\n\t\tif s.On {\n\t\t\t@cell(lv, &s.Cells[i])\n\t\t}\n\t</div>\n}~ |
+| a switch with a default                  | ~switch s.Count {\ncase 0:\n\t<b>zero</b>\ncase 1, 2, 3:\n\t<i>few { s.Name }</i>\ndefault:\n\t<u>many</u>\n}~ |
+| a switch without a default               | ~<p>\n\tswitch s.Name {\n\tcase "Ann":\n\t\t<b>hi</b>\n\t}\n</p>~ |
+| a switch without a tag                   | ~switch {\ncase s.Count > 2:\n\t<b>big</b>\ncase s.On:\n\t<i>on</i>\n}~ |
+| a switch with an init statement          | ~switch n := len(s.Name); n {\ncase 0:\n\t<b>none</b>\ndefault:\n\t<i>{ strconv.Itoa(n) }</i>\n}~ |
+| a type switch                            | ~switch v := any(s.Count).(type) {\ncase int:\n\t<b>{ strconv.Itoa(v) }</b>\ndefault:\n\t<i>other</i>\n}~ |
+| a default before a case                  | ~switch s.Count {\ndefault:\n\t<u>many</u>\ncase 0:\n\t<b>zero</b>\n}~ |
+| spaces beside a switch                   | ~<b>a</b>\nswitch s.Count {\ncase 0:\n\t<i>b</i>\n}\n<u>c</u>~ |
+| an if inside a case                      | ~switch s.On {\ncase true:\n\tif s.Count > 0 {\n\t\t<b>n</b>\n\t} else {\n\t\t<i>z</i>\n\t}\n}~ |
+| a switch inside a branch                 | ~if s.On {\n\tswitch s.Count {\n\tcase 3:\n\t\t<b>three</b>\n\tdefault:\n\t\t<i>other</i>\n\t}\n}~ |
+| a switch inside a row                    | ~for _, n := range s.Names {\n\t<li key={ n }>\n\t\tswitch n {\n\t\tcase "y":\n\t\t\t<b>{ n }</b>\n\t\tdefault:\n\t\t\t<i>{ n }</i>\n\t\t}\n\t</li>\n}~ |
+| a loop right inside a case               | ~switch s.On {\ncase true:\n\tfor _, n := range s.Names {\n\t\t<b key={ n }>{ n }</b>\n\t}\n}~ |
+| a component inside a case                | ~switch s.On {\ncase true:\n\t<div>@cell(lv, &s.Left)</div>\ndefault:\n\t<div>@cell(lv, &s.Right)</div>\n}~ |
+| a handler in a case                      | ~switch s.On {\ncase true:\n\t<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>\n}~ |
+| a code block in a case                   | ~switch s.On {\ncase true:\n\t{{ n := len(s.Name) }}\n\t<b>{ strconv.Itoa(n) }</b>\n}~ |
 
 The templates render one state type, =S=, whose slices feed the loops. The
 full state gives every field a
@@ -9133,8 +9169,11 @@ and =Pick= receives the item through =phx-value-item= and selects it.
 The template adds =div#list-box=, =ul#picks= and =div#counter-box=, where
 =@rowCounter(lv, &c.Counter)= renders the counter. These exercise loops
 inside branches, branches inside rows and components inside branches.
-The three stage 2 specs run without =fixme= marks and pass. The =switch=
-spec waits for stage 3.
+The three stage 2 specs run without =fixme= marks and pass.
+
+Stage 3 adds the =switch= inside =div#switch= from the page's contract,
+using =Mode= to select a case or the default. Its spec runs without a
+=fixme= mark and passes, so all nine specs on =/cond= pass.
 
 #+begin_src go :tangle e2e/support/cond.go
 package main
@@ -9263,6 +9302,16 @@ templ condPage(lv live.Ctx, c *cond) {
 				@rowCounter(lv, &c.Counter)
 			}
 		</div>
+		<div id="switch">
+			switch c.Mode {
+				case "a":
+					<i id="sw-a">sw a</i>
+				case "b":
+					<i id="sw-b">sw b</i>
+				default:
+					<i id="sw-other">sw other</i>
+			}
+		</div>
 	</div>
 }
 #+end_src
@@ -9289,8 +9338,8 @@ in scope at that branch.
 Whitespace must match templ's output. templ removes whitespace at the
 edges of each branch and treats the node after the =if= as the next node
 for the branch's last node. The parser follows both rules. templ also
-counts an =if= as inline when deciding whether to keep an adjacent space,
-and =inlineOrText= makes the same decision.
+counts both an =if= and a =switch= as inline when deciding whether to
+keep an adjacent space, and =inlineOrText= makes the same decision.
 
 A branch contributes its source elements to the template, so handlers
 inside branches use the usual binding rules. =typeSlots= reaches
@@ -9316,13 +9365,26 @@ A call on =Left= in one branch and another on =Left= in a different branch
 get the ids =Left= and =Left~2=, just as two calls outside an =if= do.
 Both route to =Left=.
 
-livegen rejects a =break= or =continue= inside an =if= in a loop row.
-The branch's parser cannot tell whether the row wrote markup before the
-=if=, and templ would already have written that markup. A guard belongs
-in a code block before the row's markup, as for any loop. The keys
-transform also rejects an element with =phx-update="stream"= anywhere
-inside an =if=: the client drops the stream's rows when the branch goes,
-and the server keeps none to send again.
+livegen rejects a =break= or =continue= in a code block inside any branch
+of an =if= or a =switch=, whether or not the branch is in a loop row.
+The parser's =branch= flag marks both kinds of branch. In a row, the
+error directs the author to put the guard in a code block before the
+row's markup, as for any loop: the branch's parser cannot tell whether
+the row wrote markup before the conditional, and templ would already
+have written that markup.
+
+Outside a row, the error explains that the statement ends its branch
+early and directs the author to put the markup after it in an =if=.
+A =break= in a case leaves the switch, as it does in Go. The generated
+code builds the branch's tree with all its statics and places it in the
+slot after the branch's last code block and slot. A =break= would skip
+that placement, and the statics also include markup after the =break= that
+templ never writes. Rejecting the statement avoids both disagreements
+with templ's output.
+
+The keys transform also rejects an element with =phx-update="stream"=
+anywhere inside an =if= or a =switch=: the client drops the stream's rows
+when the branch goes, and the server keeps none to send again.
 
 #+begin_src go :tangle generator/cond_slot.go :exports none
 package generator
@@ -9332,21 +9394,26 @@ import "slices"
 
 #+name: livegen-cond-slot
 #+begin_src go :tangle generator/cond_slot.go
-// condSlot renders the first true if branch as a nested tree with its
-// own statics, or the else branch when no condition holds.
+// condSlot renders the chosen branch as a nested tree with its own statics.
 type condSlot struct {
-	branches []condBranch // the if and its else ifs, in order
-	orElse   condBranch   // the else, or an empty branch without one
+	switched bool         // true for a switch
+	header   excerpt      // the switch header, excluding the keyword
+	branches []condBranch // the if and else ifs, or non-default cases, in order
+	orElse   condBranch   // the else or default branch, empty when absent
 }
 
 func newCondSlot(branches []condBranch, orElse condBranch) condSlot {
 	return condSlot{branches: branches, orElse: orElse}
 }
 
+func newSwitchSlot(header excerpt, cases []condBranch, orElse condBranch) condSlot {
+	return condSlot{switched: true, header: header, branches: cases, orElse: orElse}
+}
+
 // condBranch holds a branch's condition, statics, slots and code blocks.
-// An else branch has no condition.
+// An else branch and a default have no condition.
 type condBranch struct {
-	excerpt // the condition as written, with any init statement
+	excerpt // the condition with any init statement, or the case's expressions
 	statics []string
 	slots   []slot
 	codes   []codeBlock
@@ -9369,6 +9436,9 @@ func (s condSlot) typed(arguments map[position]valueBinding) condSlot {
 		branches[k] = newCondBranch(b.excerpt, b.statics, typeSlots(b.slots, arguments), b.codes)
 	}
 	orElse := newCondBranch(s.orElse.excerpt, s.orElse.statics, typeSlots(s.orElse.slots, arguments), s.orElse.codes)
+	if s.switched {
+		return newSwitchSlot(s.header, branches, orElse)
+	}
 	return newCondSlot(branches, orElse)
 }
 #+end_src
@@ -9424,10 +9494,79 @@ func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []
 	return newCondBranch(cond, statics, slots, codes), nil
 }
 
-// branchParser creates a parser for an if branch.
-// locals supplies the names declared before the branch.
+// branchParser creates a branch's parser, with locals in scope.
 func (mp *markupParser) branchParser(locals []string) markupParser {
 	return markupParser{lv: mp.lv, state: mp.state, outside: mp.outside, locals: locals, loops: mp.loops, row: mp.row, branch: true}
+}
+#+end_src
+
+A =switch= picks one branch, just as an =if= does, so livegen represents
+it with a cond slot: the cases are its branches, and =default= takes the
+place of =else=. templ preserves the header after the keyword and each
+case's clause, such as =case "a":= or =default:=, as written.
+
+=consumeSwitch= uses =gosrc.ParseSwitch= to read the header's declared
+names. A name that matches the state parameter or =lv= produces the same
+shadowing error as an =if=, because livegen's analysis treats those names
+as references to the template's parameters. The header's names are in
+scope in every case. A type switch follows the same rules: in
+~switch v := x.(type)~, the guard declares =v=.
+
+=consumeSwitch= first parses an empty default, then parses each case
+with =parseBranch=. An explicit =default= replaces the empty branch
+wherever it appears among the cases. For every other case, =caseList=
+removes the keyword and colon, retaining the expressions for the
+emitter. =newSwitchSlot= records this form with =switched= set and the
+header in =header=. =typed= preserves the form when it assigns types to
+the branches' slots.
+
+templ's =fallthrough= is not supported yet. The parser handles its node
+like any other unsupported node and reports
+=*parser.Fallthrough is not supported yet=.
+
+#+name: livegen-consume-switch
+#+begin_src go :tangle generator/templ.go
+// consumeSwitch opens a cond slot with a branch for each case.
+func (mp *markupParser) consumeSwitch(n *parser.SwitchExpression, next parser.Node) error {
+	sw, err := gosrc.ParseSwitch(n.Expression.Value)
+	if err != nil {
+		return err
+	}
+	for _, v := range sw.Vars {
+		if v == mp.state || v == mp.lv {
+			return fmt.Errorf("switch %s: the name %s shadows the template's parameter", n.Expression.Value, v)
+		}
+	}
+	locals := append(slices.Clone(mp.locals), sw.Vars...)
+	orElse, err := mp.parseBranch(excerpt{}, nil, locals, next)
+	if err != nil {
+		return err
+	}
+	var cases []condBranch
+	for _, c := range n.Cases {
+		if strings.HasPrefix(c.Expression.Value, "default") {
+			if orElse, err = mp.parseBranch(excerpt{}, c.Children, locals, next); err != nil {
+				return err
+			}
+			continue
+		}
+		b, err := mp.parseBranch(caseList(c.Expression), c.Children, locals, next)
+		if err != nil {
+			return err
+		}
+		cases = append(cases, b)
+	}
+	mp.openSlot(newSwitchSlot(excerptOf(n.Expression), cases, orElse))
+	return nil
+}
+
+// caseList extracts a case's expressions and their source position, excluding the keyword and colon.
+func caseList(clause parser.Expression) excerpt {
+	list := strings.TrimLeft(strings.TrimPrefix(clause.Value, "case"), " \t")
+	at := clause.Range.From
+	at.Index += int64(len(clause.Value) - len(list))
+	at.Col += uint32(len(clause.Value) - len(list))
+	return newExcerpt(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(list, " \t"), ":"), " \t"), at)
 }
 #+end_src
 
@@ -9452,9 +9591,32 @@ rendered, including statics, when that rendered's fingerprint changes.
 Its client replaces a nested rendered whenever the incoming one includes
 statics.
 
+For a switch, =set= calls =setSwitch= to emit =switch= with its header,
+a =case= with its expressions for each non-default case, then =default:=
+with the default branch or the empty one, and the closing brace. Each
+branch uses the same emitter as an =if= branch. The default is always
+last: Go selects it only when no case matches, wherever it appears, and
+evaluates the case expressions in their order either way. Moving the
+default therefore preserves the switch's meaning. Its diff follows the
+same rule as an =if='s: a case with different statics arrives as a whole
+tree, including those statics.
+
+The header and each case's expressions pass through =marked= so compile
+errors point to the template. A case's marker goes after the =case=
+keyword, around only the expressions. livegen runs =format.Source=
+before =PlaceDirectives= turns markers into line directives. For a case
+other than the first, the formatter moves a comment before the whole
+clause to the end of the preceding line. A directive at that position
+would point the clause one line too far. Marking the expressions avoids
+that shift.
+
 #+name: livegen-cond-slot-set
 #+begin_src go :tangle generator/slots_qudy.go
 func (s condSlot) set(g *liveGenerator, tree string, i int) {
+	if s.switched {
+		s.setSwitch(g, tree, i)
+		return
+	}
 	for k, b := range s.branches {
 		cond := g.marked(b.excerpt)
 		if k == 0 {
@@ -9465,6 +9627,19 @@ func (s condSlot) set(g *liveGenerator, tree string, i int) {
 		b.set(g, tree, i)
 	}
 	//`} else {
+	s.orElse.set(g, tree, i)
+	//`}
+}
+
+func (s condSlot) setSwitch(g *liveGenerator, tree string, i int) {
+	header := g.marked(s.header)
+	//`switch ~header {
+	for _, b := range s.branches {
+		list := g.marked(b.excerpt)
+		//`case ~list:
+		b.set(g, tree, i)
+	}
+	//`default:
 	s.orElse.set(g, tree, i)
 	//`}
 }
@@ -9486,18 +9661,23 @@ func (b condBranch) set(g *liveGenerator, tree string, i int) {
 
 =TestConds= checks fragments of the generated code for each state type
 and template: a branch sets its own tree, an =if= with an =else if= keeps
-its init statement, and a code block runs inside its branch. These checks
-keep branch construction and Go's scope rules visible in the generated
-code.
+its init statement, and a code block runs inside its branch. A switch
+without a default gets an empty default whose branch sets an empty tree.
+These checks keep branch construction and Go's scope rules visible in
+the generated code, including the branch for a switch with no matching
+case.
 
 =TestCondRejects= checks both rejection and the reason in the error for
-three cases: an init name that shadows the state parameter, a stream
-inside an =if=, and a =break= or =continue= inside an =if= in a row. These
-protect parameter analysis, stream rows and agreement with templ's
-rendering, respectively.
+seven cases. The three =if= cases cover an init name that shadows the
+state parameter, a stream inside an =if=, and a =break= or =continue=
+inside an =if= in a row. They protect parameter analysis, stream rows
+and agreement with templ's rendering, respectively. The four switch
+cases check the same constraints: an init name and a type switch guard's
+name that shadow the state parameter, a stream inside a switch, and a
+=break= inside a case.
 
 =TestRenderMatchesTempl= compares templ's output with the tree's output
-for fifteen conditional cases, each with a zero state and a full state.
+for 29 conditional cases, each with a zero state and a full state.
 Nine cover an =if= with an =else=, an =if= without one, an =else if= with
 an init statement, spaces beside an =if=, text around a branch, a nested
 =if=, a code block in a branch, a handler in a branch and a =phx-value=
@@ -9506,13 +9686,24 @@ directly inside a branch without an enclosing element, a branch inside a
 row, a handler with a loop variable in a branch inside a row, a component
 inside a branch, and a component in a branch inside a row. The case of a
 component inside a branch calls =cell= on =Left= in one branch and on
-=Right= in the =else=. Together these cases check that nesting preserves
-templ's output.
+=Right= in the =else=.
 
-=TestComponentIDs= runs its two conditional cases: a call inside an =if=,
-and an =if= and an =else= calling on the same field. The latter checks
-that both calls route to =Left=. =TestMarkupParser= uses a =switch= for
-its unsupported-node case, since =switch= support belongs to stage 3.
+The fourteen switch cases cover a switch with a default, one without a
+default, one without a tag, one with an init statement, a type switch,
+a default before a case, spaces beside a switch, an =if= inside a case,
+a switch inside an =if= branch, a switch inside a row, a loop directly
+inside a case, a component inside a case, a handler in a case and a code
+block in a case. Together the conditional cases check that branch
+selection, whitespace and nesting preserve templ's output.
+
+=TestComponentIDs= runs three conditional cases: a call inside an =if=,
+an =if= and an =else= calling on the same field, and a switch with a call
+in a case and a call in the default on the same field. Both calls route
+to =Left= in each of the latter two cases, checking that conditional
+branches preserve the component's route.
+
+=TestMarkupParser= uses =fallthrough= for its unsupported-node case,
+checking the rejection of a templ node that livegen cannot render.
 
 #+name: livegen-conds-cases
 #+header: :tangle generator/testdata/testcases/conds.yaml
@@ -9522,6 +9713,7 @@ its unsupported-node case, since =switch= support belongs to stage 3.
 | a branch sets its own tree            | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<b>{ b.Name }</b>\n\t}\n}~                                                          | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tbranch_qd2.Set(0, tree.Text(b.Name))\n\t\tt_qd1.Set(0, branch_qd2)\n\t} else {\n\t\tbranch_qd3 := tree.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)~ |
 | an else if keeps its init statement   | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif n := len(b.Name); n > 1 {\n\t\t<b>{ b.Name }</b>\n\t} else if b.On {\n\t\t<i>on</i>\n\t}\n}~ | ~n := len(b.Name); n > 1~ |
 | a code block runs in its branch       | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ n := len(b.Name) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                    | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tn := len(b.Name)\n\t\tbranch_qd2.Set(0, tree.Text(strconv.Itoa(n)))~ |
+| a switch gets an empty default        | ~type B struct{ Mode string }~                | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.Mode {\n\tcase "a":\n\t\t<b>a</b>\n\t}\n}~ | ~default:\n\t\tbranch_qd3 := tree.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)\n\t}~ |
 
 #+name: livegen-cond-rejects-cases
 #+header: :tangle generator/testdata/testcases/cond-rejects.yaml
@@ -9530,7 +9722,11 @@ its unsupported-node case, since =switch= support belongs to stage 3.
 |----------------------------------------+------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
 | an init name like the state parameter  | ~type B struct{ On bool }~                     | ~templ p(lv live.Ctx, b *B) {\n\tif b := 1; b > 0 {\n\t\t<b>x</b>\n\t}\n}~                                                     | shadows the template's parameter                |
 | a stream inside an if                  | ~type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\tif t.On {\n\t\t<tbody id="users" phx-update="stream">\n\t\t\tfor id, u := range t.Users.Items() {\n\t\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t\t}\n\t\t</tbody>\n\t}\n}~ | the client drops the stream's rows with the branch |
-| a break inside an if in a row          | ~type B struct{ On bool; Items []string }~     | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\tif b.On {\n\t\t\t{{ continue }}\n\t\t}\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~ | a break or continue inside an if in a row |
+| a break inside an if in a row          | ~type B struct{ On bool; Items []string }~     | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\tif b.On {\n\t\t\t{{ continue }}\n\t\t}\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~ | a break or continue inside an if or a switch in a row |
+| a switch init name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := 1; b {\n\tcase 1:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
+| a type switch name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := any(b).(type) {\n\tcase *B:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
+| a stream inside a switch | ~type T struct{ On bool; Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\tswitch t.On {\n\tcase true:\n\t\t<tbody id="users" phx-update="stream">\n\t\t\tfor id, u := range t.Users.Items() {\n\t\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t\t}\n\t\t</tbody>\n\t}\n}~ | the client drops the stream's rows with the branch |
+| a break inside a switch case | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ break }}\n\t\t<b>x</b>\n\t}\n}~ | ends its branch early |
 
 #+begin_src go :tangle generator/conds_test.go :exports none
 package generator_test
@@ -9665,7 +9861,6 @@ test('cond: a component inside a branch keeps its state', async ({ page }) => {
 
 // A switch renders the matching case or the default.
 test('cond: a switch picks its case', async ({ page }) => {
-  waits(3);
   await page.goto('/cond');
   await syncLV(page);
   await expect(page.locator('#sw-a')).toHaveText('sw a');
@@ -10200,6 +10395,36 @@ type T struct{ Name string }
 func (t *T) Pick(lv live.Ctx, n int) {}
 #+end_src
 
+The cases fixture names a missing field in the second case of a =switch=.
+The compiler reports it at the expression's line and column in the
+template, =p.templ:11:10=. This checks the marker's position after =case=,
+where formatting cannot move it to the preceding line. The template's
+line count includes the two banner lines written by the tangle.
+
+#+caption: generator/testdata/cases/p.templ
+#+begin_src go :tangle generator/testdata/cases/p.templ
+package fixture
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, t *T) {
+	switch t.Mode {
+		case "a":
+			<b>a</b>
+		case t.Missing:
+			<i>b</i>
+	}
+}
+#+end_src
+
+#+caption: generator/testdata/cases/state.go
+#+begin_src go :tangle generator/testdata/cases/state.go
+package fixture
+
+// T has a mode and no Missing field.
+type T struct{ Mode string }
+#+end_src
+
 A fixture directory holds a template and the Go source it names.
 =fixtureModule= copies it, with its subdirectories, into a module of its own,
 and =makeModule= writes the module's go.mod, which replaces live-templ with this
@@ -10343,7 +10568,10 @@ Each test case of =TestCompileContract= pairs a fixture with one of the
 compiler's messages for it: for =missing=, an undefined method, and for
 =mismatch=, a string in place of an int, reported at the template's line and
 column. The undefined method of =mismatch= appears there too, since the event
-name slot names it, and again at its line in the dispatch table.
+name slot names it, and again at its line in the dispatch table. For
+=cases=, the missing field in the second switch case is reported at
+=p.templ:11:10=, checking that the case expression retains its template
+location through formatting and directive placement.
 
 #+name: compile-cases
 #+header: :tangle generator/testdata/testcases/compile.yaml
@@ -10354,6 +10582,7 @@ name slot names it, and again at its line in the dispatch table.
 | mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]~ |
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
 | mismatch | ~p_live.go:33:6: t.Missing undefined~                                                                 |
+| cases    | ~p.templ:11:10: t.Missing undefined~                                                                  |
 
 #+name: TestCompileContract
 #+begin_src go :tangle generator/generator_test.go :exports none

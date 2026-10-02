@@ -57,7 +57,7 @@ type markupParser struct {
 	locals []string
 	// row is set while the parser reads a loop body.
 	row bool
-	// branch marks a parser reading an if branch.
+	// branch marks a parser reading a branch of an if or a switch.
 	branch bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
@@ -171,6 +171,10 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			if err := mp.consumeIf(n, after); err != nil {
 				return err
 			}
+		case *parser.SwitchExpression:
+			if err := mp.consumeSwitch(n, after); err != nil {
+				return err
+			}
 		case *parser.Text:
 			mp.append(n.Value)
 		case *parser.StringExpression:
@@ -211,19 +215,24 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		mp.stream = stream
 		return nil
 	}
-	if mp.row {
-		if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
-			mp.loops[len(mp.loops)-1].keyExpr = expr
+	if mp.row || mp.branch {
+		if mp.row {
+			if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+				mp.loops[len(mp.loops)-1].keyExpr = expr
+			}
 		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)
 		if err != nil {
 			return fmt.Errorf("{{ %s }}: %w", n.Expression.Value, err)
 		}
-		if branch && mp.loops[len(mp.loops)-1].stream != "" {
+		if branch && mp.row && mp.loops[len(mp.loops)-1].stream != "" {
 			return fmt.Errorf("{{ %s }}: a stream row renders every pending insert, so break and continue are rejected", n.Expression.Value)
 		}
+		if branch && mp.branch && mp.row {
+			return fmt.Errorf("{{ %s }}: a break or continue inside an if or a switch in a row, so write the guard as a code block before the row's markup", n.Expression.Value)
+		}
 		if branch && mp.branch {
-			return fmt.Errorf("{{ %s }}: a break or continue inside an if in a row, so write the guard as a code block before the row's markup", n.Expression.Value)
+			return fmt.Errorf("{{ %s }}: a break or continue inside an if or a switch ends its branch early, so put the markup after it in an if", n.Expression.Value)
 		}
 		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
 			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
@@ -283,7 +292,7 @@ func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
 		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression:
+	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression, *parser.SwitchExpression:
 		return true
 	}
 	return false
@@ -567,8 +576,50 @@ func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []
 	return newCondBranch(cond, statics, slots, codes), nil
 }
 
-// branchParser creates a parser for an if branch.
-// locals supplies the names declared before the branch.
+// branchParser creates a branch's parser, with locals in scope.
 func (mp *markupParser) branchParser(locals []string) markupParser {
 	return markupParser{lv: mp.lv, state: mp.state, outside: mp.outside, locals: locals, loops: mp.loops, row: mp.row, branch: true}
+}
+
+// consumeSwitch opens a cond slot with a branch for each case.
+func (mp *markupParser) consumeSwitch(n *parser.SwitchExpression, next parser.Node) error {
+	sw, err := gosrc.ParseSwitch(n.Expression.Value)
+	if err != nil {
+		return err
+	}
+	for _, v := range sw.Vars {
+		if v == mp.state || v == mp.lv {
+			return fmt.Errorf("switch %s: the name %s shadows the template's parameter", n.Expression.Value, v)
+		}
+	}
+	locals := append(slices.Clone(mp.locals), sw.Vars...)
+	orElse, err := mp.parseBranch(excerpt{}, nil, locals, next)
+	if err != nil {
+		return err
+	}
+	var cases []condBranch
+	for _, c := range n.Cases {
+		if strings.HasPrefix(c.Expression.Value, "default") {
+			if orElse, err = mp.parseBranch(excerpt{}, c.Children, locals, next); err != nil {
+				return err
+			}
+			continue
+		}
+		b, err := mp.parseBranch(caseList(c.Expression), c.Children, locals, next)
+		if err != nil {
+			return err
+		}
+		cases = append(cases, b)
+	}
+	mp.openSlot(newSwitchSlot(excerptOf(n.Expression), cases, orElse))
+	return nil
+}
+
+// caseList extracts a case's expressions and their source position, excluding the keyword and colon.
+func caseList(clause parser.Expression) excerpt {
+	list := strings.TrimLeft(strings.TrimPrefix(clause.Value, "case"), " \t")
+	at := clause.Range.From
+	at.Index += int64(len(clause.Value) - len(list))
+	at.Col += uint32(len(clause.Value) - len(list))
+	return newExcerpt(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(list, " \t"), ":"), " \t"), at)
 }
