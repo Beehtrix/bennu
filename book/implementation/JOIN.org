@@ -429,13 +429,18 @@ render tree.
 
 =handleFrame= handles each frame for =Serve=. It sends joins through
 =joinClaims= and then =spawnJoin=. A join whose tokens, topic or view fail
-gets the empty reply and a log line starting with =join:=, including a view
-the engine does not know. A successful join starts the topic's process,
-which answers the join. Every join is a view's join, devtools' included. A
+gets an empty reply that does not expose the verification error and a log
+line starting with =join:=, including a view the engine does not know. A
+successful join starts the topic's process, which answers the join. Every join is a view's join, devtools' included. A
 heartbeat on =phoenix= gets the empty reply. A =phx_leave= closes the topic's
 process and gets the empty reply. For other frames, =messageOf= decodes a
-client event for the topic's process. An invalid event payload ends that
-process with =phx_error=.
+client event for the topic's process. A payload that does not decode is a
+failed client event, so it crashes the view just as a failed handler does.
+=handleFrame= logs the error as =event on= followed by the topic and calls
+=crashTopic= with phase "client event". The process receives a =Failure=
+after its queued messages, replies =phx_error= and reports the crash to its
+monitors, devtools among them. The report gives devtools the decoding error.
+Without it, the error would appear only in the server log.
 
 The processes communicate using messages without depending on the wire
 format. The interpreter supplies the effects, and the process layer adds
@@ -462,11 +467,18 @@ writer has stopped. Invalid frame JSON returns an error starting with
 =bad frame= and ends the connection with a log line starting
 =socket: bad frame:=. A reply that fails to translate or encode instead
 crashes its view alone: its worker replies with =phx_error= and reports the
-crash to its monitors. =handleFrame= runs no view code. Its work is parsing,
-checking tokens, building the interpreter and delivering messages, so only
-a library bug can panic there. =Serve= turns that panic into an internal
-error. A panic in the loop, read or write ends this connection with an
-internal error while other connections keep running.
+crash to its monitors. =handleFrame= runs no view code: it parses payloads,
+checks tokens, builds the interpreter and delivers messages. A panic there
+therefore means a library bug, such as a parser failing on odd client input.
+=serveFrame= calls =handleFrame= through =safe.Run= for each parsed frame.
+It logs a recovered panic as =frame on= followed by the topic and calls
+=crashTopic= with phase "internal". Recovering each frame confines the bug
+to that topic, so one client's frame does not end the whole connection and
+devtools with it. An error returned by =handleFrame=, such as a failed
+write, still ends the connection. The loop parses the frame before this
+recovery: an unparseable frame names no topic to crash. A panic in the read,
+in the reply pump, or in the loop outside a frame's handling ends this
+connection with an internal error while other connections keep running.
 
 On return, =Serve= closes the native connection, ending every process and
 the replies, then cancels its context. The caller must close the client
@@ -503,14 +515,15 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs one connection's views, reading frames from in and writing
-// each frame to out in one Write. The loop and reply pump write concurrently
-// without an engine lock, so the caller must supply a concurrency-safe out.
-// Cancellation, malformed frame JSON, and read or write errors end Serve.
-// A panic in the loop, read or write returns an internal error. An encoding
-// failure crashes only its view. Returning ends the native connection's
-// processes. The caller must then close the client connection to release
-// any pending read.
+// Serve runs the views on one connection, reading from in and writing each
+// frame to out in one Write. Supply a concurrency-safe out: the loop and
+// reply pump write concurrently without an engine lock. Cancellation,
+// malformed frame JSON, and read or write errors end Serve. Recovery confines
+// a panic during frame handling to its topic and an encoding failure to its
+// view. A panic outside that recovery in the loop, reader or reply pump
+// returns an internal error. On return, all native connection processes end.
+// The caller must close the client connection afterwards to release any
+// pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 	return safe.Run(func() error { return e.serve(ctx, in, out) })
 }
@@ -534,7 +547,11 @@ func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 		case err := <-readDone:
 			return err
 		case data := <-reads:
-			if err := e.handleFrame(procs, out, data); err != nil {
+			var f wire.Frame
+			if err := json.Unmarshal(data, &f); err != nil {
+				return fmt.Errorf("bad frame: %w", err)
+			}
+			if err := e.serveFrame(procs, out, f); err != nil {
 				return err
 			}
 		}
@@ -557,15 +574,23 @@ func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 	}
 }
 
-// handleFrame routes joins and events to view processes, using writeFrame
-// for replies to out. Heartbeats, leaves and rejected joins get empty replies.
-// An invalid event ends its process with phx_error. Malformed frame JSON
-// and failed writes return errors to Serve.
-func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data []byte) error {
-	var f wire.Frame
-	if err := json.Unmarshal(data, &f); err != nil {
-		return fmt.Errorf("bad frame: %w", err)
+// serveFrame recovers panics from handleFrame and crashes f's topic.
+// Returned errors propagate to Serve and end the connection.
+func (e *Engine) serveFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
+	err := safe.Run(func() error { return e.handleFrame(procs, out, f) })
+	var panicked *safe.PanicError
+	if errors.As(err, &panicked) {
+		log.Printf("frame on %s: %v", f.Topic, err)
+		return e.crashTopic(procs, out, f, interpreter.PhaseInternal, err)
 	}
+	return err
+}
+
+// handleFrame routes a parsed frame to view processes or replies through
+// writeFrame. Heartbeats, leaves and rejected joins receive empty replies.
+// A payload decoding failure crashes the view through crashTopic. A failed
+// write returns an error to Serve.
+func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
 	empty := json.RawMessage(`{}`)
 	switch {
 	case f.Event == "phx_join":
@@ -588,14 +613,37 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data [
 	default:
 		m, err := messageOf(f)
 		if err != nil {
-			// An invalid event payload ends the process, like a handler error.
 			log.Printf("event on %s: %v", f.Topic, err)
-			procs.CloseSession(f.Topic)
-			return writeFrame(out, wire.Crashed(f.Topic, f.JoinRef))
+			return e.crashTopic(procs, out, f, interpreter.PhaseClientEvent, err)
 		}
 		procs.Deliver(m)
 		return nil
 	}
+}
+
+// crashTopic sends f's process a Failure with phase and err, so its normal
+// crash path replies phx_error and notifies its monitors. For a join or a
+// failed delivery, crashTopic closes the topic and writes the reply itself.
+// That direct reply produces no monitor report.
+func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewFailure(phase, err))) {
+		return nil
+	}
+	procs.CloseSession(f.Topic)
+	if f.Event == "phx_join" {
+		phase = interpreter.PhaseJoin
+	}
+	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []interpreter.Effect{interpreter.NewCrashOf(phase, err)})
+	frames, err := framesOf(reply, e.suppressJoinCrash(f.Topic))
+	if err != nil {
+		return err
+	}
+	for _, frame := range frames {
+		if err := writeFrame(out, frame); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 #+end_src
 
@@ -620,9 +668,22 @@ A write failure or panic ends the connection because the writer is shared.
 result channel reports the function's error or a recovered panic.
 =readAll= returns read errors through this route, leaving the =reads=
 channel for data alone. =Serve= also calls its own loop, =serve=, through
-=safe.Run=, so a panic in =handleFrame= becomes an internal error with the
-stack. A panic in any of these paths makes =Serve= return an internal
-error and ends that connection's processes. Other connections keep running.
+=safe.Run=. A panic outside the recovery around =handleFrame=, including a
+panic while writing the recovered frame's crash reply, becomes an internal
+error with the stack. =Serve= returns that error and ends the connection's
+processes. This outer recovery covers failures that cannot be confined to
+one frame's handling. Other connections keep running.
+
+=crashTopic(procs, out, f, phase, err)= delivers an =interpreter.Failure=
+with the phase and error to the process on =f='s topic. Using the process's
+usual crash path gives the client its =phx_error= and the monitors,
+including devtools, their crash report. A join frame, or a topic with no
+process or a full mailbox, needs a reply from =crashTopic= itself. It closes
+the topic, builds a crash of the phase, translates it through =framesOf=
+with =suppressJoinCrash= for that topic, and writes the frames. For a join,
+it uses phase "join" to select the join's failure reply, an empty page in
+development mode. Any other frame gets =phx_error=. This direct crash
+reaches no monitor, since no process holds it.
 
 #+name: frame-writer
 #+caption: engine/serve.go
@@ -729,6 +790,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -916,11 +978,16 @@ func TestAPanicWhileEncodingCrashesItsView(t *testing.T) {
 }
 #+end_src
 
-The two tests check recovery in separate execution paths.
-=TestServeEndsOnAPanicWhileReading= uses a socket whose read panics in the
-reader goroutine. =TestServeEndsOnAPanicInItsLoop= sends a heartbeat and
-makes the writer panic while =Serve='s loop writes the reply. Both require
+The recovery tests distinguish a failed frame from a failed connection.
+=TestServeEndsOnAPanicWhileReading= makes the socket panic in the reader
+goroutine. =TestServeEndsOnAPanicInItsLoop= sends a heartbeat to a writer
+that panics on every write: frame recovery catches the first panic, but
+writing the crash reply panics outside that recovery. Both tests require
 =Serve= to return an internal error.
+=TestServeRecoversAPanicWhileHandlingAFrame= uses =panicOnce= to fail only
+the first write. It requires =phx_error= on the heartbeat's topic, a reply
+to a second heartbeat, and =io.EOF= when the socket closes. The second
+reply proves that frame recovery leaves the connection able to serve.
 
 #+name: TestServeEndsOnAPanicWhileReading
 #+caption: engine/serve_test.go
@@ -965,6 +1032,44 @@ func TestServeEndsOnAPanicInItsLoop(t *testing.T) {
 	go func() { served <- newEngine().Serve(t.Context(), sock, panicWriter{}) }()
 	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
 	wantInternalError(t, served)
+}
+#+end_src
+
+#+name: TestServeRecoversAPanicWhileHandlingAFrame
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// panicOnce fails the first Write with a panic, then writes to sink.
+type panicOnce struct {
+	sink     frameSink
+	panicked atomic.Bool
+}
+
+func (w *panicOnce) Write(p []byte) (int, error) {
+	if w.panicked.CompareAndSwap(false, true) {
+		panic("write failed once")
+	}
+	return w.sink.Write(p)
+}
+
+// TestServeRecoversAPanicWhileHandlingAFrame requires a topic error after
+// one write panics, then a reply to the next heartbeat on the same connection.
+// Closing the socket must end Serve with io.EOF.
+func TestServeRecoversAPanicWhileHandlingAFrame(t *testing.T) {
+	sock, sink := newFakeSocket(), newFrameSink()
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), sock, &panicOnce{sink: sink}) }()
+	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "phoenix" {
+		t.Fatalf("the panicked frame got %s on %s, want phx_error on its topic", f.Event, f.Topic)
+	}
+	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_reply" || f.Ref != "2" {
+		t.Fatalf("the second heartbeat got %s with ref %s, want its reply", f.Event, f.Ref)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
+	}
 }
 #+end_src
 

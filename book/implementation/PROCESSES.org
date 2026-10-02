@@ -501,12 +501,15 @@ func (w *topicWorker) serverEvent(from string, payload any) message.Message {
 	return message.NewMessage(w.topic, w.joinRef, "", interpreter.NewServerEvent(from, payload))
 }
 
-// offer queues a message immediately or logs a drop if the mailbox is full.
-func (w *topicWorker) offer(m message.Message) {
+// offer reports whether m entered the mailbox without waiting for space.
+// A full mailbox drops m, logs the drop and returns false.
+func (w *topicWorker) offer(m message.Message) bool {
 	select {
 	case w.mbox <- m:
+		return true
 	default:
 		log.Printf("native: mailbox full on %s, dropping %T", w.topic, m.Msg)
+		return false
 	}
 }
 
@@ -550,18 +553,24 @@ func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, moni
 }
 #+end_src
 
-Deliver enqueues messages. A full mailbox drops the message and logs the drop,
-because blocking would let one busy topic stall the whole connection.
+=Deliver= enqueues messages without waiting for mailbox space: blocking on
+a full mailbox would let one busy topic stall the whole connection. It
+returns false for an unknown topic or a full mailbox, and a full mailbox
+also logs the dropped message. The result tells the engine whether a
+process can handle a failure message. If delivery fails, the engine must
+send the crash reply itself, since no process will handle that failure.
 
 #+name: native-deliver
 #+caption: native/native.go
 #+begin_src go :tangle no
-// Deliver queues m for its topic without waiting for mailbox space.
-// It drops messages for unknown topics or full mailboxes.
-func (c *Conn[T]) Deliver(m message.Message) {
+// Deliver returns true when m enters its topic's mailbox without waiting.
+// It returns false and drops m when the topic is unknown or its mailbox
+// is full.
+func (c *Conn[T]) Deliver(m message.Message) bool {
 	if w, ok := c.worker(m.Topic); ok {
-		w.offer(m)
+		return w.offer(m)
 	}
+	return false
 }
 
 // worker looks up the registered worker for topic.
@@ -1120,7 +1129,9 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Deliver(eventOf("nowhere"))
+	if c.Deliver(eventOf("nowhere")) {
+		t.Fatal("Deliver queued a message for an unknown topic")
+	}
 }
 #+end_src
 

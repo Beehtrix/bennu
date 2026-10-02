@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -206,4 +207,38 @@ func TestServeEndsOnAPanicInItsLoop(t *testing.T) {
 	go func() { served <- newEngine().Serve(t.Context(), sock, panicWriter{}) }()
 	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
 	wantInternalError(t, served)
+}
+
+// panicOnce fails the first Write with a panic, then writes to sink.
+type panicOnce struct {
+	sink     frameSink
+	panicked atomic.Bool
+}
+
+func (w *panicOnce) Write(p []byte) (int, error) {
+	if w.panicked.CompareAndSwap(false, true) {
+		panic("write failed once")
+	}
+	return w.sink.Write(p)
+}
+
+// TestServeRecoversAPanicWhileHandlingAFrame requires a topic error after
+// one write panics, then a reply to the next heartbeat on the same connection.
+// Closing the socket must end Serve with io.EOF.
+func TestServeRecoversAPanicWhileHandlingAFrame(t *testing.T) {
+	sock, sink := newFakeSocket(), newFrameSink()
+	served := make(chan error, 1)
+	go func() { served <- newEngine().Serve(t.Context(), sock, &panicOnce{sink: sink}) }()
+	sock.in <- []byte(`["1","1","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "phoenix" {
+		t.Fatalf("the panicked frame got %s on %s, want phx_error on its topic", f.Event, f.Topic)
+	}
+	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
+	if f := sink.next(t); f.Event != "phx_reply" || f.Ref != "2" {
+		t.Fatalf("the second heartbeat got %s with ref %s, want its reply", f.Event, f.Ref)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
+	}
 }

@@ -269,6 +269,25 @@ func TestDevtoolsShowsAnEncodingCrash(t *testing.T) {
 	}
 }
 
+// TestDevtoolsShowsAnInvalidEvent requires a page crash for an undecodable
+// form value and a devtools diff identifying the error and client event phase.
+func TestDevtoolsShowsAnInvalidEvent(t *testing.T) {
+	srv := devServer(t, false, devtool.Enable())
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"form","event":"DevProbe:Warn","value":"%%zz"}]`, topic))
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the invalid event answered %s, want phx_error", f.Event)
+	}
+	f := next(t, conn, devTopic)
+	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "event form value") || !strings.Contains(p, "client event") {
+		t.Fatalf("devtools got %s %s, want a diff with the decoding error", f.Event, f.Payload)
+	}
+}
+
 // TestDevtoolsJoinCrashStaysAnError checks that devtools' own failed join
 // still gets the error reply, so the client rejoins it.
 func TestDevtoolsJoinCrashStaysAnError(t *testing.T) {

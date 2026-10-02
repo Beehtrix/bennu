@@ -188,12 +188,15 @@ func (w *topicWorker) serverEvent(from string, payload any) message.Message {
 	return message.NewMessage(w.topic, w.joinRef, "", interpreter.NewServerEvent(from, payload))
 }
 
-// offer queues a message immediately or logs a drop if the mailbox is full.
-func (w *topicWorker) offer(m message.Message) {
+// offer reports whether m entered the mailbox without waiting for space.
+// A full mailbox drops m, logs the drop and returns false.
+func (w *topicWorker) offer(m message.Message) bool {
 	select {
 	case w.mbox <- m:
+		return true
 	default:
 		log.Printf("native: mailbox full on %s, dropping %T", w.topic, m.Msg)
+		return false
 	}
 }
 
@@ -236,12 +239,14 @@ func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, moni
 	w.mbox <- m
 }
 
-// Deliver queues m for its topic without waiting for mailbox space.
-// It drops messages for unknown topics or full mailboxes.
-func (c *Conn[T]) Deliver(m message.Message) {
+// Deliver returns true when m enters its topic's mailbox without waiting.
+// It returns false and drops m when the topic is unknown or its mailbox
+// is full.
+func (c *Conn[T]) Deliver(m message.Message) bool {
 	if w, ok := c.worker(m.Topic); ok {
-		w.offer(m)
+		return w.offer(m)
 	}
+	return false
 }
 
 // worker looks up the registered worker for topic.

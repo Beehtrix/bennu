@@ -24,14 +24,15 @@ type socket interface {
 	ReadMessage() (int, []byte, error)
 }
 
-// Serve runs one connection's views, reading frames from in and writing
-// each frame to out in one Write. The loop and reply pump write concurrently
-// without an engine lock, so the caller must supply a concurrency-safe out.
-// Cancellation, malformed frame JSON, and read or write errors end Serve.
-// A panic in the loop, read or write returns an internal error. An encoding
-// failure crashes only its view. Returning ends the native connection's
-// processes. The caller must then close the client connection to release
-// any pending read.
+// Serve runs the views on one connection, reading from in and writing each
+// frame to out in one Write. Supply a concurrency-safe out: the loop and
+// reply pump write concurrently without an engine lock. Cancellation,
+// malformed frame JSON, and read or write errors end Serve. Recovery confines
+// a panic during frame handling to its topic and an encoding failure to its
+// view. A panic outside that recovery in the loop, reader or reply pump
+// returns an internal error. On return, all native connection processes end.
+// The caller must close the client connection afterwards to release any
+// pending read.
 func (e *Engine) Serve(ctx context.Context, in socket, out io.Writer) error {
 	return safe.Run(func() error { return e.serve(ctx, in, out) })
 }
@@ -55,7 +56,11 @@ func (e *Engine) serve(ctx context.Context, in socket, out io.Writer) error {
 		case err := <-readDone:
 			return err
 		case data := <-reads:
-			if err := e.handleFrame(procs, out, data); err != nil {
+			var f wire.Frame
+			if err := json.Unmarshal(data, &f); err != nil {
+				return fmt.Errorf("bad frame: %w", err)
+			}
+			if err := e.serveFrame(procs, out, f); err != nil {
 				return err
 			}
 		}
@@ -78,15 +83,23 @@ func readAll(in socket, reads chan<- []byte, done <-chan struct{}) error {
 	}
 }
 
-// handleFrame routes joins and events to view processes, using writeFrame
-// for replies to out. Heartbeats, leaves and rejected joins get empty replies.
-// An invalid event ends its process with phx_error. Malformed frame JSON
-// and failed writes return errors to Serve.
-func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data []byte) error {
-	var f wire.Frame
-	if err := json.Unmarshal(data, &f); err != nil {
-		return fmt.Errorf("bad frame: %w", err)
+// serveFrame recovers panics from handleFrame and crashes f's topic.
+// Returned errors propagate to Serve and end the connection.
+func (e *Engine) serveFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
+	err := safe.Run(func() error { return e.handleFrame(procs, out, f) })
+	var panicked *safe.PanicError
+	if errors.As(err, &panicked) {
+		log.Printf("frame on %s: %v", f.Topic, err)
+		return e.crashTopic(procs, out, f, interpreter.PhaseInternal, err)
 	}
+	return err
+}
+
+// handleFrame routes a parsed frame to view processes or replies through
+// writeFrame. Heartbeats, leaves and rejected joins receive empty replies.
+// A payload decoding failure crashes the view through crashTopic. A failed
+// write returns an error to Serve.
+func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame) error {
 	empty := json.RawMessage(`{}`)
 	switch {
 	case f.Event == "phx_join":
@@ -109,14 +122,37 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, data [
 	default:
 		m, err := messageOf(f)
 		if err != nil {
-			// An invalid event payload ends the process, like a handler error.
 			log.Printf("event on %s: %v", f.Topic, err)
-			procs.CloseSession(f.Topic)
-			return writeFrame(out, wire.Crashed(f.Topic, f.JoinRef))
+			return e.crashTopic(procs, out, f, interpreter.PhaseClientEvent, err)
 		}
 		procs.Deliver(m)
 		return nil
 	}
+}
+
+// crashTopic sends f's process a Failure with phase and err, so its normal
+// crash path replies phx_error and notifies its monitors. For a join or a
+// failed delivery, crashTopic closes the topic and writes the reply itself.
+// That direct reply produces no monitor report.
+func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewFailure(phase, err))) {
+		return nil
+	}
+	procs.CloseSession(f.Topic)
+	if f.Event == "phx_join" {
+		phase = interpreter.PhaseJoin
+	}
+	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []interpreter.Effect{interpreter.NewCrashOf(phase, err)})
+	frames, err := framesOf(reply, e.suppressJoinCrash(f.Topic))
+	if err != nil {
+		return err
+	}
+	for _, frame := range frames {
+		if err := writeFrame(out, frame); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeFrame encodes f, then calls out.Write once without taking a lock.

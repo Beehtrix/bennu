@@ -291,3 +291,4 @@
 - Fixed the crash panel of a failed dead render vanishing when devtools joins.
 - Fixed devtools missing a crash of the page's connected mount.
 - Fixed a panic while encoding a view's reply ending the whole connection.
+- Frame decoding errors end up in devtools.

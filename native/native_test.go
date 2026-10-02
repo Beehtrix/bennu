@@ -353,7 +353,9 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Deliver(eventOf("nowhere"))
+	if c.Deliver(eventOf("nowhere")) {
+		t.Fatal("Deliver queued a message for an unknown topic")
+	}
 }
 
 // TestMonitorGetsTheCrashReport checks that a monitor receives a Down

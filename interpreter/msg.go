@@ -46,6 +46,18 @@ type Down struct{ Crash *CrashReport }
 // NewDown creates a process termination notice with an optional crash report.
 func NewDown(crash *CrashReport) Down { return Down{Crash: crash} }
 
+// Failure asks a process to crash for an engine failure outside the view:
+// an undecodable event payload or a panic during frame handling.
+// Phase identifies the failed operation.
+type Failure struct {
+	Phase string
+	Err   error
+}
+
+// NewFailure creates a failure message with the operation's phase and error.
+func NewFailure(phase string, err error) Failure { return Failure{Phase: phase, Err: err} }
+
 func (Join) isMsg()        {}
 func (ClientEvent) isMsg() {}
 func (ServerEvent) isMsg() {}
+func (Failure) isMsg()     {}

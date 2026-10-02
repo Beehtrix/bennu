@@ -3,6 +3,7 @@
 package interpreter_test
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -53,6 +54,25 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+
+// TestAFailureCrashesTheProcess requires a terminal crash with the failure's
+// phase, error text and mounted state, followed by no reply to a server event.
+func TestAFailureCrashesTheProcess(t *testing.T) {
+	s := interpreter.New(&panicPage{Left: 2})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	effects, ended := s.Handle(interpreter.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
+	if len(effects) != 1 || !ended {
+		t.Fatalf("the failure replied %#v, %v, want one crash that ends the process", effects, ended)
+	}
+	c, ok := effects[0].(interpreter.Crash)
+	if !ok || c.Report.Phase != interpreter.PhaseClientEvent || c.Report.Message != "bad payload" ||
+		!strings.Contains(c.Report.State, "Left:2") {
+		t.Fatalf("the failure replied %#v, want a client event crash with the state", effects[0])
+	}
+	if effects, ended := s.Handle(interpreter.NewServerEvent("x", nil)); effects != nil || !ended {
+		t.Fatalf("the dead process replied %#v, %v", effects, ended)
 	}
 }
 

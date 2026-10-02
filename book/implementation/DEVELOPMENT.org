@@ -851,6 +851,11 @@ failure must reach devtools over the connection that serves the broken
 page. On receiving =phx_error= during a join, the bundled Phoenix client
 resets the join and rejoins a second later without reloading the page,
 so devtools stays up to display the report.
+=TestDevtoolsShowsAnInvalidEvent= sends the probe the form value =%zz=,
+which cannot decode. It requires =phx_error= on the page's topic and a
+=diff= for devtools containing the error prefix "event form value" and
+phase "client event". This checks that a decoding failure reaches devtools
+as a view crash, with the error available beyond the server log.
 =TestDevtoolsJoinCrashStaysAnError= gives the app a devtools view whose
 mount fails when connected, and checks that devtools' join still gets the
 "join crashed" reply.
@@ -1125,6 +1130,25 @@ func TestDevtoolsShowsAnEncodingCrash(t *testing.T) {
 	}
 }
 
+// TestDevtoolsShowsAnInvalidEvent requires a page crash for an undecodable
+// form value and a devtools diff identifying the error and client event phase.
+func TestDevtoolsShowsAnInvalidEvent(t *testing.T) {
+	srv := devServer(t, false, devtool.Enable())
+	conn := dial(t, srv)
+	devTopic := joinDevtools(t, srv, conn, fetch(t, srv.URL+"/probe"))
+	next(t, conn, devTopic)
+	topic := joinProbe(t, srv, conn)
+	next(t, conn, topic)
+	send(t, conn, fmt.Sprintf(`["2","3",%q,"event",{"type":"form","event":"DevProbe:Warn","value":"%%zz"}]`, topic))
+	if f := next(t, conn, topic); f.Event != "phx_error" {
+		t.Fatalf("the invalid event answered %s, want phx_error", f.Event)
+	}
+	f := next(t, conn, devTopic)
+	if p := string(f.Payload); f.Event != "diff" || !strings.Contains(p, "event form value") || !strings.Contains(p, "client event") {
+		t.Fatalf("devtools got %s %s, want a diff with the decoding error", f.Event, f.Payload)
+	}
+}
+
 // TestDevtoolsJoinCrashStaysAnError checks that devtools' own failed join
 // still gets the error reply, so the client rejoins it.
 func TestDevtoolsJoinCrashStaysAnError(t *testing.T) {
@@ -1208,6 +1232,12 @@ func TestWarnReachesTheEffects(t *testing.T) {
 =TestCrashReportDescribesAPanic= checks that a handler's panic produces a
 report with phase "client event", the event's name and values, the error's
 text, the state and an app frame in the test's own file.
+=TestAFailureCrashesTheProcess= mounts a page, then sends a =Failure= with
+phase "client event" and error "bad payload". It requires exactly one
+=Crash= that ends the process and reports that phase, error text and mounted
+state. A later server event must produce no reply. These checks establish
+that an engine failure uses the process's crash path, preserving its state
+for the report and preventing further message handling.
 
 =TestConsumeWarnsBelowMinusOne= counts the warnings of consuming a stream,
 so a missing or a repeated warning fails it. The test runs without a skip.
@@ -1217,6 +1247,7 @@ Consuming a stream warns once per insert at a position below =-1=.
 package interpreter_test
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -1267,6 +1298,25 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 	if !app {
 		t.Fatalf("no app frame in this file: %+v", r.Frames)
+	}
+}
+
+// TestAFailureCrashesTheProcess requires a terminal crash with the failure's
+// phase, error text and mounted state, followed by no reply to a server event.
+func TestAFailureCrashesTheProcess(t *testing.T) {
+	s := interpreter.New(&panicPage{Left: 2})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	effects, ended := s.Handle(interpreter.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
+	if len(effects) != 1 || !ended {
+		t.Fatalf("the failure replied %#v, %v, want one crash that ends the process", effects, ended)
+	}
+	c, ok := effects[0].(interpreter.Crash)
+	if !ok || c.Report.Phase != interpreter.PhaseClientEvent || c.Report.Message != "bad payload" ||
+		!strings.Contains(c.Report.State, "Left:2") {
+		t.Fatalf("the failure replied %#v, want a client event crash with the state", effects[0])
+	}
+	if effects, ended := s.Handle(interpreter.NewServerEvent("x", nil)); effects != nil || !ended {
+		t.Fatalf("the dead process replied %#v, %v", effects, ended)
 	}
 }
 #+end_src

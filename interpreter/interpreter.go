@@ -73,6 +73,8 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
+	case Failure:
+		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false

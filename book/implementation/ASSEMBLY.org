@@ -616,6 +616,8 @@ package tree
 <<TestServeEndsOnAPanicWhileReading>>
 
 <<TestServeEndsOnAPanicInItsLoop>>
+
+<<TestServeRecoversAPanicWhileHandlingAFrame>>
 #+end_src
 
 #+begin_src go :tangle native/native.go :noweb yes :exports none

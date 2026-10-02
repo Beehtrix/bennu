@@ -788,10 +788,29 @@ type Down struct{ Crash *CrashReport }
 // NewDown creates a process termination notice with an optional crash report.
 func NewDown(crash *CrashReport) Down { return Down{Crash: crash} }
 
+// Failure asks a process to crash for an engine failure outside the view:
+// an undecodable event payload or a panic during frame handling.
+// Phase identifies the failed operation.
+type Failure struct {
+	Phase string
+	Err   error
+}
+
+// NewFailure creates a failure message with the operation's phase and error.
+func NewFailure(phase string, err error) Failure { return Failure{Phase: phase, Err: err} }
+
 func (Join) isMsg()        {}
 func (ClientEvent) isMsg() {}
 func (ServerEvent) isMsg() {}
+func (Failure) isMsg()     {}
 #+end_src
+
+A =Failure= reaches a process through its mailbox, after the messages queued
+before it. Delivery as a message lets =Handle= use the same crash path as a
+failed handler: it logs the crash and produces a report with the phase,
+the error's text and the process's state. The process handles no later
+message. This gives the client and devtools the usual crash notification
+even when the engine detects the failure outside the view.
 
 
 ** Results of an evaluation
@@ -847,11 +866,14 @@ func NewMorph(c tree.Change) Morph { return Morph{Change: c} }
 
 func NewCrash(r CrashReport) Crash { return Crash{Report: r} }
 
+// NewCrashOf creates a Crash whose report holds phase and err's text, with no frames.
+func NewCrashOf(phase string, err error) Crash {
+	return NewCrash(CrashReport{Phase: phase, Message: err.Error()})
+}
+
 // NewInternalCrash builds a Crash with PhaseInternal and err's text.
 // The phase identifies a library panic outside the view's code.
-func NewInternalCrash(err error) Crash {
-	return NewCrash(CrashReport{Phase: PhaseInternal, Message: err.Error()})
-}
+func NewInternalCrash(err error) Crash { return NewCrashOf(PhaseInternal, err) }
 
 func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload} }
 
@@ -977,6 +999,8 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
+	case Failure:
+		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
 		return nil, false
