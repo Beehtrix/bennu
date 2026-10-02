@@ -1,0 +1,17 @@
+{
+  "eventName": "Users.Items()[users-2]/thirdState:Toggle",
+  "before": [
+    "inactive",
+    "inactive"
+  ],
+  "afterRow2": [
+    "inactive",
+    "active"
+  ],
+  "afterThree": [
+    "active",
+    "inactive"
+  ],
+  "connected": 1,
+  "errors": []
+}

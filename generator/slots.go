@@ -83,6 +83,9 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 			nested.slots = typeSlots(nested.slots, arguments)
 			typed[i] = nested
 			continue
+		case condSlot:
+			typed[i] = nested.typed(arguments)
+			continue
 		}
 		b, ok := arguments[s.source().at]
 		if !ok {

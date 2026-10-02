@@ -1,0 +1,52 @@
+
+=== list after the bulk insert
+<ul id="rows" phx-update="stream"><li id="rows-4" data-phx-stream="0"><div data-phx-id="c4-phx-F1" data-phx-component="4" data-phx-view="phx-F1" class="counter"><span class="n">40</span></div></li><li id="rows-5" data-phx-stream="0"><div data-phx-id="c5-phx-F1" data-phx-component="5" data-phx-view="phx-F1" class="counter"><span class="n">50</span></div></li></ul>
+
+=== frames the client sent so far
+[
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        1
+      ]
+    }
+  ],
+  [
+    "cids_destroyed",
+    {
+      "cids": [
+        1
+      ]
+    }
+  ]
+]
+
+=== list after row 2 came back with an unchanged component
+<ul id="rows" phx-update="stream"><li id="rows-4" data-phx-stream="0"><div data-phx-id="c4-phx-F1" data-phx-component="4" data-phx-view="phx-F1" class="counter"><span class="n">40</span></div></li><li id="rows-5" data-phx-stream="0"><div data-phx-id="c5-phx-F1" data-phx-component="5" data-phx-view="phx-F1" class="counter"><span class="n">50</span></div></li><li id="rows-2" data-phx-stream="0"><div data-phx-id="c2-phx-F1" data-phx-component="2" data-phx-view="phx-F1" data-phx-skip=""></div></li></ul>
+
+=== frames the client sent
+[
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        1
+      ]
+    }
+  ],
+  [
+    "cids_destroyed",
+    {
+      "cids": [
+        1
+      ]
+    }
+  ]
+]
+
+=== page errors
+[]
+
+=== console
+[]

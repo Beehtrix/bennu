@@ -1,0 +1,338 @@
+package generator_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestReviewShapes runs livegen over the shapes of the review and prints its answers.
+func TestReviewShapes(t *testing.T) {
+	type testCase struct {
+		name, state, template string
+		wants                 []string // substrings of the generated file
+		rejects               string   // a substring of the error, or "" for an accepted template
+	}
+	child := "templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }\n"
+	cases := []testCase{
+		{
+			name:  "two components in one row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; A C; B C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }><td>@child(lv, &row.A)</td><td>@child(lv, &row.B)</td></tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`component.RowKeys(id, "Users.Items()")`, `component.RowKeys(id, "Users.Items()~2")`, `return &row.A, true`, `return &row.B, true`},
+		},
+		{
+			name:  "a component in a keyed loop nested in the row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; Tags []*C }; type C struct{ ID, N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>
+				for _, tag := range row.Tags {
+					<td key={ tag.ID }>@child(lv, tag)</td>
+				}
+			</tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`len(keys) == 2`, `t.Users.Resend(keys[0])`, `component.MatchKey(keys[1], func() any { return tag.ID })`, `return tag, true`},
+		},
+		{
+			name:  "a cached stream inside a nested component",
+			state: "type T struct{ List L }; type L struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ inner(lv live.Ctx, l *L) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range l.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+}
+templ p(lv live.Ctx, t *T) {
+	<div>@inner(lv, &t.List)</div>
+}`,
+			wants: []string{`func (l *L) DispatchTarget(id string) (any, bool)`, `l.Users.Resend(keys[0])`, `func (t *T) DispatchTarget(id string) (any, bool)`, `case "List":`, `return &t.List, true`},
+		},
+		{
+			name:  "a cached stream of a row type without a component",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string }; func (t *T) Pick(lv live.Ctx, id string) {}",
+			template: `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }><td phx-click={ t.Pick(id) }>{ row.Name }</td></tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`t.Users.Consume(lv)`, `live.Arg[string](id)`, `"T:Pick":`},
+		},
+		{
+			name:  "a plain stream beside a cached stream",
+			state: "type T struct{ Users *stream.CachedStream[Row]; Log *stream.Stream[Entry] }; type Row struct{ Name string; C C }; type Entry struct{ Text string }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+	<ul id="log" phx-update="stream">
+		for id, e := range t.Log.Items() {
+			<li id={ id }>{ e.Text }</li>
+		}
+	</ul>
+}`,
+			wants: []string{`t.Users.Consume(lv)`, `t.Log.Consume(lv)`, `t.Users.Resend(keys[0])`},
+		},
+		{
+			name:  "a component in a plain stream's row is rejected",
+			state: "type T struct{ Log *stream.Stream[Entry] }; type Entry struct{ Text string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<ul id="log" phx-update="stream">
+		for id, e := range t.Log.Items() {
+			<li id={ id }>@child(lv, &e.C)</li>
+		}
+	</ul>
+}`,
+			rejects: "a stream row cannot hold a live component",
+		},
+		{
+			name:  "a plain stream nested in a cached row keeps the rejection",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; Log *stream.Stream[Entry] }; type Entry struct{ Text string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>
+				<ul id={ id + "-log" } phx-update="stream">
+					for eid, e := range row.Log.Items() {
+						<li id={ eid }>@child(lv, &e.C)</li>
+					}
+				</ul>
+			</tr>
+		}
+	</tbody>
+}`,
+			rejects: "a stream row cannot hold a live component",
+		},
+		{
+			name:  "a cached stream loop outside a container is rejected",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string }",
+			template: `templ p(lv live.Ctx, t *T) {
+	<tbody id="users">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>{ row.Name }</tr>
+		}
+	</tbody>
+}`,
+			rejects: "the one child of an element",
+		},
+		{
+			name:  "a cached stream held by a loop variable",
+			state: "type T struct{ Groups []*G }; type G struct{ ID int; Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	for _, g := range t.Groups {
+		<section key={ g.ID }>
+			<ul id={ "g" } phx-update="stream">
+				for id, row := range g.Users.Items() {
+					<li id={ id }>@child(lv, &row.C)</li>
+				}
+			</ul>
+		</section>
+	}
+}`,
+			rejects: "",
+		},
+		{
+			name:  "a cached stream through a nested struct field",
+			state: "type T struct{ Inner In }; type In struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Inner.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`t.Inner.Users.Resend(keys[0])`},
+		},
+		{
+			name:  "a cached stream field held by value",
+			state: "type T struct{ Users stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+		{
+			name:  "a cached stream under an import alias",
+			state: "type T struct{ Users *st.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+		{
+			name:  "a component with the template's state in a cached row",
+			state: "type T struct{ Users *stream.CachedStream[Row]; Shared C }; type Row struct{ Name string }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>{ row.Name } @child(lv, &t.Shared)</tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`return &t.Shared, true`},
+		},
+		{
+			name:  "the row itself as the component's state",
+			state: "type T struct{ Users *stream.CachedStream[C] }; type C struct{ Name string; N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv, row)</tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`return row, true`},
+		},
+		{
+			name:  "a handler on the row's item in a cached row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string }; func (r *Row) Toggle(lv live.Ctx) {}",
+			template: `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }><td phx-click={ row.Toggle }>{ row.Name }</td></tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+		{
+			name:  "a break in a cached row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string }",
+			template: `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			{{ if row.Name == "" { break } }}
+			<tr id={ id }>{ row.Name }</tr>
+		}
+	</tbody>
+}`,
+			rejects: "renders every pending insert",
+		},
+		{
+			name:  "an explicit id on a component in a cached row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv.WithID("x"), &row.C)</tr>
+		}
+	</tbody>
+}`,
+			rejects: "gets its id from the row's key",
+		},
+		{
+			name:  "a component before the row's id is read",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			@child(lv, &row.C)
+			<tr id={ id }>{ row.Name }</tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+		{
+			name:  "the loop's id variable named keys",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; Tags []*C }; type C struct{ ID, N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for keys, row := range t.Users.Items() {
+			<tr id={ keys }>
+				for _, tag := range row.Tags {
+					<td key={ tag.ID }>@child(lv, tag)</td>
+				}
+			</tr>
+		}
+	</tbody>
+}`,
+			wants: []string{`if keys, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {`},
+		},
+		{
+			name:  "a cached stream nested in a cached row",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; Notes *stream.CachedStream[Note] }; type Note struct{ Text string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>
+				<ul id={ id + "-notes" } phx-update="stream">
+					for nid, n := range row.Notes.Items() {
+						<li id={ nid }>@child(lv, &n.C)</li>
+					}
+				</ul>
+			</tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+		{
+			name:  "two templates on one state with different loop variables",
+			state: "type T struct{ Users *stream.CachedStream[Row] }; type Row struct{ Name string; C C }; type C struct{ N int }; func (c *C) Inc(lv live.Ctx) {}",
+			template: child + `templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, row := range t.Users.Items() {
+			<tr id={ id }>@child(lv, &row.C)</tr>
+		}
+	</tbody>
+}
+templ q(lv live.Ctx, t *T) {
+	<tbody id="users2" phx-update="stream">
+		for rid, r := range t.Users.Items() {
+			<tr id={ rid }>@child(lv, &r.C)</tr>
+		}
+	</tbody>
+}`,
+			rejects: "",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := livegenWith(t, c.state, c.template)
+			if c.rejects != "" {
+				if err == nil || !strings.Contains(err.Error(), c.rejects) {
+					t.Fatalf("livegen answered %v, want a rejection naming %s", err, c.rejects)
+				}
+				t.Logf("rejected as expected: %v", err)
+				return
+			}
+			if err != nil {
+				t.Logf("REJECTED: %v", err)
+				return
+			}
+			clean := withoutDirectives(out)
+			for _, w := range c.wants {
+				if !strings.Contains(clean, w) {
+					t.Errorf("livegen wrote\n%s\nwant %s", clean, w)
+				}
+			}
+			if i := strings.Index(clean, "// DispatchTarget"); i >= 0 {
+				t.Logf("DispatchTarget:\n%s", clean[i:])
+			} else {
+				t.Logf("no DispatchTarget")
+			}
+		})
+	}
+}

@@ -1,0 +1,33 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ condPage(lv live.Ctx, c *cond) {
+	<div id="cond">
+		<button id="mode-a" phx-click={ c.ModeA }>a</button>
+		<button id="mode-b" phx-click={ c.ModeB }>b</button>
+		<button id="mode-none" phx-click={ c.ModeNone }>none</button>
+		<button id="inc" phx-click={ c.Inc }>+</button>
+		<button id="toggle" phx-click={ c.Toggle }>toggle</button>
+		<div id="branch">
+			if c.Mode == "a" {
+				<p id="a">A <span id="a-count">{ strconv.Itoa(c.Count) }</span></p>
+			} else if n := len(c.Mode); n == 1 {
+				<p id="b">B { c.Mode } { strconv.Itoa(n) }</p>
+			} else {
+				<p id="none">none</p>
+			}
+		</div>
+		<div id="maybe">
+			if c.On {
+				<em id="on">on</em>
+			}
+		</div>
+	</div>
+}

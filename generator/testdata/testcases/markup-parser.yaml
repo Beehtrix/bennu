@@ -226,9 +226,10 @@
   rejects: |-
 
 - name: |-
-    an if
+    a switch
   body: |-
-    if s != "" {
+    switch s {
+    	case "a":
     		<b>x</b>
     	}
   statics: |-
@@ -236,4 +237,4 @@
   slots: |-
 
   rejects: |-
-    IfExpression is not supported yet
+    SwitchExpression is not supported yet

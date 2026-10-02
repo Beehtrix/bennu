@@ -1,0 +1,91 @@
+
+########## /same
+
+=== rows after the join
+{
+  "left": [
+    [
+      "users-1",
+      "ada",
+      "inactive"
+    ],
+    [
+      "users-2",
+      "grace",
+      "inactive"
+    ]
+  ],
+  "right": [
+    [
+      "users-1",
+      "linus",
+      "inactive"
+    ]
+  ]
+}
+
+=== rows after a click on remove in the right panel
+{
+  "left": [
+    [
+      "users-2",
+      "grace",
+      "inactive"
+    ]
+  ],
+  "right": [
+    [
+      "users-1",
+      "linus",
+      "inactive"
+    ]
+  ]
+}
+
+=== page errors
+[]
+
+########## /distinct
+
+=== rows after the join
+{
+  "left": [
+    [
+      "left-1",
+      "ada",
+      "inactive"
+    ],
+    [
+      "left-2",
+      "grace",
+      "inactive"
+    ]
+  ],
+  "right": [
+    [
+      "right-1",
+      "linus",
+      "inactive"
+    ]
+  ]
+}
+
+=== rows after a click on remove in the right panel
+{
+  "left": [
+    [
+      "left-1",
+      "ada",
+      "inactive"
+    ],
+    [
+      "left-2",
+      "grace",
+      "inactive"
+    ]
+  ],
+  "right": []
+}
+
+=== page errors
+[]

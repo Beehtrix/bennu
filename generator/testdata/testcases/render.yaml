@@ -280,3 +280,74 @@
     a template of another package
   body: |-
     <div>@ui.Counter(lv, &s.UI)</div>
+- name: |-
+    an if with an else
+  body: |-
+    if s.On {
+    	<b>on { s.Name }</b>
+    } else {
+    	<i>off</i>
+    }
+- name: |-
+    an if without an else
+  body: |-
+    <p>if s.On {
+    	<b>on</b>
+    }</p>
+- name: |-
+    an else if with an init statement
+  body: |-
+    if s.Count > 5 {
+    	<b>big</b>
+    } else if n := len(s.Name); n > 0 {
+    	<i>{ strconv.Itoa(n) }</i>
+    } else {
+    	<u>none</u>
+    }
+- name: |-
+    spaces beside an if
+  body: |-
+    <b>a</b>
+    if s.On {
+    	<i>b</i>
+    }
+    <u>c</u>
+- name: |-
+    text around a branch
+  body: |-
+    <p>
+    	x
+    	if s.On {
+    		y { s.Name } z
+    	}
+    	w
+    </p>
+- name: |-
+    a nested if
+  body: |-
+    if s.On {
+    	if s.Count > 0 {
+    		<b>n</b>
+    	} else {
+    		<i>z</i>
+    	}
+    }
+- name: |-
+    a code block in a branch
+  body: |-
+    if s.On {
+    	{{ n := len(s.Name) }}
+    	<b>{ strconv.Itoa(n) }</b>
+    }
+- name: |-
+    a handler in a branch
+  body: |-
+    if s.On {
+    	<button phx-click={ s.Inc }>+</button>
+    }
+- name: |-
+    a phx-value in a branch
+  body: |-
+    if s.On {
+    	<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>
+    }

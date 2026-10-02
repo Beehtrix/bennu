@@ -1,0 +1,30 @@
+package main
+
+import "github.com/bilus/live-templ/live"
+
+templ rowPage(lv live.Ctx, p *page) {
+	<main id="page">
+		<table>
+			<tbody id="items" phx-update="stream">
+				for id, it := range p.Items.Items() {
+					<tr id={ id }>
+						<td class="name">{ it.Name }</td>
+						<td class="status">{ status(it) }</td>
+						<td><button class="toggle" phx-click={ p.Toggle(it.ID) }>toggle</button></td>
+						<td><button class="swap" phx-click={ p.Swap(it.ID) }>swap</button></td>
+						<td><button class="js" phx-click="[[&quot;toggle_class&quot;,{&quot;names&quot;:[&quot;open&quot;],&quot;to&quot;:{&quot;closest&quot;:&quot;tr&quot;}}]]">details</button></td>
+						<td><details class="native"><summary>more</summary><p>text</p></details></td>
+						<td><input class="note" name="note"/></td>
+						<td>
+							<ul class="tags">
+								for _, tag := range it.Tags {
+									<li key={ tag.ID } class="tag">{ tag.Label }</li>
+								}
+							</ul>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</main>
+}

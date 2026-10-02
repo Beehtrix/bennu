@@ -1,0 +1,100 @@
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ jsButton(cmd string) {
+	<button class="viaplain" phx-click={ cmd }>details</button>
+}
+
+templ jsPage(lv live.Ctx, t *jsState) {
+	<table>
+		<tbody id="users" phx-update="stream">
+			for id, u := range t.Users.Items() {
+				<tr id={ id }>
+					<td class="name">{ u.Name }</td>
+					<td>
+						<button class="viaconst" phx-click="[[&quot;toggle_class&quot;,{&quot;names&quot;:[&quot;open&quot;],&quot;to&quot;:{&quot;closest&quot;:&quot;tr&quot;}}]]">const</button>
+						@jsButton(toggleJS())
+						<button class="touch" phx-click={ t.Touch(u.ID) }>touch</button>
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ nestedPage(lv live.Ctx, t *nestedState) {
+	<table>
+		<tbody id="users" phx-update="stream">
+			for id, u := range t.Users.Items() {
+				<tr id={ id }>
+					<td class="name">{ u.Name }</td>
+					<td class="tags">
+						for _, tag := range u.Tags {
+							<span class="tag" key={ tag }>{ tag }</span>
+						}
+					</td>
+					<td><button class="addtag" phx-click={ t.AddTag(u.ID) }>add tag</button></td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ formPage(lv live.Ctx, t *formState) {
+	<table>
+		<tbody id="users" phx-update="stream">
+			for id, u := range t.Users.Items() {
+				<tr id={ id }>
+					<td class="name">{ u.Name }</td>
+					<td>
+						<form class="rename" for={ live.For(lv, t.Rename) } phx-submit={ t.Save }>
+							<input type="hidden" name="id" value={ strconv.Itoa(u.ID) }/>
+							<input name="name" value={ u.Name }/>
+							<button type="submit">save</button>
+						</form>
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	<p id="last">{ t.Last }</p>
+}
+
+templ panel(lv live.Ctx, p *panelState) {
+	<ul id={ "users-" + lv.ID().String() } phx-update="stream">
+		for id, u := range p.Users.Items() {
+			<li id={ id }><span class="name">{ u.Name }</span> <span class="status">{ status(u) }</span> <button class="toggle" phx-click={ p.Toggle(u.ID) }>toggle</button></li>
+		}
+	</ul>
+}
+
+templ panelPage(lv live.Ctx, t *panelsState) {
+	<div id="panels">
+		@panel(lv, &t.Left)
+		@panel(lv, &t.Right)
+	</div>
+}
+
+templ rowButtons(toggle string, id int) {
+	<button class="toggle" phx-click={ toggle } phx-value-id={ strconv.Itoa(id) }>toggle</button>
+}
+
+templ plainPage(lv live.Ctx, t *plainState) {
+	<table>
+		<tbody id="users" phx-update="stream">
+			for id, u := range t.Users.Items() {
+				<tr id={ id }>
+					<td class="name">{ u.Name }</td>
+					<td class="status">{ status(u) }</td>
+					<td>@rowButtons(live.On(lv, t.Toggle), u.ID)</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	<button id="first" phx-click={ t.Toggle(1) }>toggle the first</button>
+}

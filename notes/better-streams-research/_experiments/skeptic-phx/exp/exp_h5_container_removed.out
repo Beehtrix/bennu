@@ -1,0 +1,34 @@
+
+=== page after join
+<main id="m"><ul id="rows" phx-update="stream"><li id="rows-1" data-phx-stream="0"><div data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" class="counter"><span class="n">10</span></div></li><li id="rows-2" data-phx-stream="0"><div data-phx-id="c2-phx-F1" data-phx-component="2" data-phx-view="phx-F1" class="counter"><span class="n">20</span></div></li></ul></main>
+
+=== page after the patch
+<main id="m"><p id="gone">no list</p></main>
+
+=== frames the client sent
+[
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        1,
+        2
+      ]
+    }
+  ],
+  [
+    "cids_destroyed",
+    {
+      "cids": [
+        1,
+        2
+      ]
+    }
+  ]
+]
+
+=== page errors
+[]
+
+=== console
+[]

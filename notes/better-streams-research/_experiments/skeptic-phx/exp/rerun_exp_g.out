@@ -1,0 +1,22 @@
+
+=== ids after an insert with limit -2
+[
+  "rows-3",
+  "rows-4"
+]
+
+=== ids after a delete of rows-3
+[
+  "rows-4"
+]
+
+=== ids after a reset to rows-9
+[
+  "rows-9"
+]
+
+=== frames the client sent after the join
+[]
+
+=== page errors
+[]

@@ -1,0 +1,57 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a loop inside an if
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	if b.On {
+    		for _, s := range b.Items {
+    			<b key={ s }>{ s }</b>
+    		}
+    	}
+    }
+  rejects: |-
+    a loop inside an if is not supported yet
+- name: |-
+    a component call inside an if
+  state: |-
+    type B struct{ On bool; C C }; type C struct{ N int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	if b.On {
+    		@child(lv, &b.C)
+    	}
+    }
+  rejects: |-
+    a component call inside an if is not supported yet
+- name: |-
+    an if inside a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>
+    			if b.On {
+    				<b>{ s }</b>
+    			}
+    		</li>
+    	}
+    }
+  rejects: |-
+    an if inside a for loop is not supported yet
+- name: |-
+    an init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	if b := 1; b > 0 {
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter

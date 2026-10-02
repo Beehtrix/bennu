@@ -297,3 +297,4 @@
 - An open tab reloads after a server restart.
 - Devtools keeps the last 100 warnings.
 - Conditionals: Playwright specs.
+- Conditionals: if, else if and else.

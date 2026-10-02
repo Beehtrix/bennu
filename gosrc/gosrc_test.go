@@ -311,6 +311,24 @@ func TestDeclaredNames(t *testing.T) {
 	}
 }
 
+func TestParseIf(t *testing.T) {
+	type testCase struct{ Description, Header, ExpectedVars string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-if.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			f, err := gosrc.ParseIf(c.Header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(f.Vars, ", "); got != c.ExpectedVars {
+				t.Errorf("ParseIf(%s) = %q, want %q", c.Header, got, c.ExpectedVars)
+			}
+		})
+	}
+	if _, err := gosrc.ParseIf("x :="); err == nil {
+		t.Fatal("text that is not an if header was accepted")
+	}
+}
+
 func TestParseFor(t *testing.T) {
 	type testCase struct{ Description, Header, ExpectedVars, ExpectedValue, ExpectedRange string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {

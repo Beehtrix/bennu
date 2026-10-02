@@ -635,6 +635,32 @@ func newFor(vars []string, value, rangeOf string) For {
 	return For{Vars: vars, Value: value, Range: rangeOf}
 }
 
+// ParseIf parses an if header and returns the names declared by its init statement.
+func ParseIf(header string) (If, error) {
+	parsed, err := goparser.ParseExpr("func() {\nif " + header + " {\n}\n}")
+	if err != nil {
+		return If{}, fmt.Errorf("if %s: %w", header, err)
+	}
+	s, ok := parsed.(*goast.FuncLit).Body.List[0].(*goast.IfStmt)
+	if !ok {
+		return If{}, fmt.Errorf("if %s: not an if", header)
+	}
+	var vars []string
+	if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
+		for _, e := range init.Lhs {
+			if id, ok := e.(*goast.Ident); ok && id.Name != "_" {
+				vars = append(vars, id.Name)
+			}
+		}
+	}
+	return newIf(vars), nil
+}
+
+// If holds the names declared by an if header's init statement.
+type If struct{ Vars []string }
+
+func newIf(vars []string) If { return If{Vars: vars} }
+
 // HasBranch reports whether the statements leave or continue the loop around them.
 func HasBranch(stmts string) (bool, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")

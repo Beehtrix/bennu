@@ -1,0 +1,216 @@
+
+
+##################################################
+VARIANT: nested tree with r:1, root without id, inline statics
+
+=== row 1 after join
+<li data-phx-id="m1-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m2-phx-F1" class="counter" data-row="rows-1"><span class="n">10</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== row 1 after an update-only insert
+<li data-phx-id="m7-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m8-phx-F1" class="counter" data-row="rows-1"><span class="n">11</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== node identity after the update
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": false,
+  "sameInputNode": false,
+  "inputValue": ""
+}
+
+=== list after a reset with rows 4 and 1
+<ul id="rows" phx-update="stream"><li data-phx-id="m9-phx-F1" id="rows-4" data-phx-stream="0"><span class="name">zed</span><div data-phx-id="m10-phx-F1" class="counter" data-row="rows-4"><span class="n">40</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-4">inc</button><input class="note"></div></li><li data-phx-id="m11-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m12-phx-F1" class="counter" data-row="rows-1"><span class="n">12</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li></ul>
+
+=== node identity after the reset
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": false
+}
+
+=== frames the client sent (without heartbeats and join)
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "Rows/counter:Inc",
+      "value": {
+        "key": "rows-1",
+        "value": ""
+      }
+    }
+  ]
+]
+
+=== client cache of the stream after the renders
+{"s":["",""],"k":{"kc":0}}
+
+=== diagnostics
+[]
+
+=== page errors
+[]
+
+=== console
+[]
+
+
+##################################################
+VARIANT: nested tree without r, root without id, inline statics
+
+=== row 1 after join
+<li data-phx-id="m1-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div class="counter" data-row="rows-1"><span class="n">10</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== row 1 after an update-only insert
+<li data-phx-id="m4-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div class="counter" data-row="rows-1"><span class="n">11</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== node identity after the update
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": true,
+  "sameInputNode": true,
+  "inputValue": ""
+}
+
+=== list after a reset with rows 4 and 1
+<ul id="rows" phx-update="stream"><li data-phx-id="m5-phx-F1" id="rows-4" data-phx-stream="0"><span class="name">zed</span><div class="counter" data-row="rows-4"><span class="n">40</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-4">inc</button><input class="note"></div></li><li data-phx-id="m6-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div class="counter" data-row="rows-1"><span class="n">12</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li></ul>
+
+=== node identity after the reset
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": true
+}
+
+=== frames the client sent (without heartbeats and join)
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "Rows/counter:Inc",
+      "value": {
+        "key": "rows-1",
+        "value": ""
+      }
+    }
+  ]
+]
+
+=== client cache of the stream after the renders
+{"s":["",""],"k":{"kc":0}}
+
+=== diagnostics
+[]
+
+=== page errors
+[]
+
+=== console
+[]
+
+
+##################################################
+VARIANT: nested tree with r:1, root with id, inline statics
+
+=== row 1 after join
+<li data-phx-id="m1-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m2-phx-F1" id="rows-1-counter" class="counter"><span class="n">10</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== row 1 after an update-only insert
+<li data-phx-id="m7-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m8-phx-F1" id="rows-1-counter" class="counter"><span class="n">11</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== node identity after the update
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": true,
+  "sameInputNode": true,
+  "inputValue": ""
+}
+
+=== list after a reset with rows 4 and 1
+<ul id="rows" phx-update="stream"><li data-phx-id="m9-phx-F1" id="rows-4" data-phx-stream="0"><span class="name">zed</span><div data-phx-id="m10-phx-F1" id="rows-4-counter" class="counter"><span class="n">40</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-4">inc</button><input class="note"></div></li><li data-phx-id="m11-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m12-phx-F1" id="rows-1-counter" class="counter"><span class="n">12</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li></ul>
+
+=== node identity after the reset
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": true
+}
+
+=== frames the client sent (without heartbeats and join)
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "Rows/counter:Inc",
+      "value": {
+        "key": "rows-1",
+        "value": ""
+      }
+    }
+  ]
+]
+
+=== client cache of the stream after the renders
+{"s":["",""],"k":{"kc":0}}
+
+=== diagnostics
+[]
+
+=== page errors
+[]
+
+=== console
+[]
+
+
+##################################################
+VARIANT: nested tree with r:1, root without id, statics in root "p"
+
+=== row 1 after join
+<li data-phx-id="m1-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m2-phx-F1" class="counter" data-row="rows-1"><span class="n">10</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== row 1 after an update-only insert
+<li data-phx-id="m7-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m8-phx-F1" class="counter" data-row="rows-1"><span class="n">11</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li>
+
+=== node identity after the update
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": false,
+  "sameInputNode": false,
+  "inputValue": ""
+}
+
+=== list after a reset with rows 4 and 1
+<ul id="rows" phx-update="stream"><li data-phx-id="m9-phx-F1" id="rows-4" data-phx-stream="0"><span class="name">zed</span><div data-phx-id="m10-phx-F1" class="counter" data-row="rows-4"><span class="n">40</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-4">inc</button><input class="note"></div></li><li data-phx-id="m11-phx-F1" id="rows-1" data-phx-stream="0"><span class="name">ada</span><div data-phx-id="m12-phx-F1" class="counter" data-row="rows-1"><span class="n">12</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button><input class="note"></div></li></ul>
+
+=== node identity after the reset
+{
+  "sameRowNode": true,
+  "sameNestedRootNode": false
+}
+
+=== frames the client sent (without heartbeats and join)
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "Rows/counter:Inc",
+      "value": {
+        "key": "rows-1",
+        "value": ""
+      }
+    }
+  ]
+]
+
+=== client cache of the stream after the renders
+{"s":["",""],"k":{"kc":0}}
+
+=== diagnostics
+[]
+
+=== page errors
+[]
+
+=== console
+[]

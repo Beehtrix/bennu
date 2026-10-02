@@ -1,0 +1,118 @@
+{
+  "lockfile_version": "1",
+  "packages": {
+    "github:NixOS/nixpkgs/nixpkgs-unstable": {
+      "last_modified": "2026-09-28T13:04:38Z",
+      "resolved": "github:NixOS/nixpkgs/f45c6f04c2f013f004bf94e284e95d72898d9393?lastModified=1790600678&narHash=sha256-6k3n7X2UsZ6tAlWTz99RimiZab%2B17tMUrw9sRUcELiA%3D"
+    },
+    "github:NixOS/nixpkgs/nixpkgs-unstable#go_1_27": {
+      "last_modified": "2026-09-28T13:04:38Z",
+      "resolved": "github:NixOS/nixpkgs/f45c6f04c2f013f004bf94e284e95d72898d9393?lastModified=1790600678&narHash=sha256-6k3n7X2UsZ6tAlWTz99RimiZab%2B17tMUrw9sRUcELiA%3D#go_1_27"
+    },
+    "github:NixOS/nixpkgs/nixpkgs-unstable#tinygo": {
+      "last_modified": "2026-09-28T13:04:38Z",
+      "resolved": "github:NixOS/nixpkgs/f45c6f04c2f013f004bf94e284e95d72898d9393?lastModified=1790600678&narHash=sha256-6k3n7X2UsZ6tAlWTz99RimiZab%2B17tMUrw9sRUcELiA%3D#tinygo"
+    },
+    "nodejs@latest": {
+      "last_modified": "2026-08-27T23:47:58Z",
+      "plugin_version": "0.0.4",
+      "resolved": "github:NixOS/nixpkgs/7d1a7c21a4c00ea653fc7ed5c083d261340f185f#nodejs_26",
+      "source": "devbox-search",
+      "version": "26.8.1",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/szf4xdpd4znb3hzprlyivq6nd507hyas-nodejs-26.8.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/szf4xdpd4znb3hzprlyivq6nd507hyas-nodejs-26.8.1"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/s3azam32y3bmwd6b2zynqqg9yv99lnam-nodejs-26.8.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/s3azam32y3bmwd6b2zynqqg9yv99lnam-nodejs-26.8.1"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/ymlp5q9l64224b9jqpqwp298bgbjv7p9-nodejs-26.8.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/ymlp5q9l64224b9jqpqwp298bgbjv7p9-nodejs-26.8.1"
+        }
+      }
+    },
+    "wasmtime@latest": {
+      "last_modified": "2026-08-27T07:16:00Z",
+      "resolved": "github:NixOS/nixpkgs/c27cdad491a991b11ed731760aa2ef8db0cb0410#wasmtime",
+      "source": "devbox-search",
+      "version": "48.0.0",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/cxygvh1605mx2apz8p0dncn0wc8k0z1p-wasmtime-48.0.0",
+              "default": true
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/irzmx79lvdlb7kbyk79jir5a0ng66jvz-wasmtime-48.0.0-dev"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/h4xmm24vrkdyyj0ghsqyhgixl3i8s6gl-wasmtime-48.0.0-lib"
+            }
+          ],
+          "store_path": "/nix/store/cxygvh1605mx2apz8p0dncn0wc8k0z1p-wasmtime-48.0.0"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1dfyk3gc0nv63pfdw3a834qwvx949l65-wasmtime-48.0.0",
+              "default": true
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/z0prh9y4vq6m19mkbij0hscvh8srjlzg-wasmtime-48.0.0-dev"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/a5965dc34ivs8pxcsdwq3j4pgmg4i8sp-wasmtime-48.0.0-lib"
+            }
+          ],
+          "store_path": "/nix/store/1dfyk3gc0nv63pfdw3a834qwvx949l65-wasmtime-48.0.0"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/yajzg0b7sp9r30ql6wggsld90cmraf9s-wasmtime-48.0.0",
+              "default": true
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/jrqxad974ahz55ka8dq2xr618mx51x4a-wasmtime-48.0.0-lib"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/zk67k91by6w8h0al8dd764qhl3rgq2g6-wasmtime-48.0.0-dev"
+            }
+          ],
+          "store_path": "/nix/store/yajzg0b7sp9r30ql6wggsld90cmraf9s-wasmtime-48.0.0"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+const { chromium } = require('/Users/bilus/dev/bilus/live-templ2/e2e/node_modules/playwright');
+const base = process.argv[2];
+const sync = async (page) => {
+  await page.waitForSelector('.phx-connected', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelectorAll('.phx-click-loading, .phx-submit-loading, .phx-change-loading').length === 0, null, { timeout: 5000 });
+  await page.waitForTimeout(150);
+};
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.goto(base + '/third');
+  await sync(page);
+  const r = {};
+  r.eventName = await page.locator('#users-2 .toggle').getAttribute('phx-click');
+  r.before = await page.locator('#users .status').allTextContents();
+  await page.locator('#users-2 .toggle').click();
+  await sync(page);
+  r.afterRow2 = await page.locator('#users .status').allTextContents();
+  await page.locator('#users-1 .toggle').click();
+  await sync(page);
+  await page.locator('#users-2 .toggle').click();
+  await sync(page);
+  r.afterThree = await page.locator('#users .status').allTextContents();
+  r.connected = await page.locator('.phx-connected').count();
+  r.errors = errors;
+  console.log(JSON.stringify(r, null, 2));
+  await browser.close();
+})().catch((e) => { console.error('FAILED', e); process.exit(1); });

@@ -1,0 +1,15 @@
+package exp
+
+import "github.com/bilus/live-templ/live"
+
+templ p(lv live.Ctx, t *T) {
+	<tbody id="users" phx-update="stream">
+		for id, u := range t.Users.Items() {
+			<tr id={ id } class={ t.mode(u.ID) }>
+				<td>{ u.Name }</td>
+				<td><button class="quiet" phx-click={ t.EditQuiet(u.ID) }>quiet</button></td>
+				<td><button class="edit" phx-click={ t.Edit(u.ID) }>edit</button></td>
+			</tr>
+		}
+	</tbody>
+}

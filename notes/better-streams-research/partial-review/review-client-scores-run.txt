@@ -1,0 +1,15 @@
+
+Running 10 tests using 1 worker
+
+  ✓   1 tests/scores.spec.js:30:1 › scores: the dead render lists the rows with their counters (147ms)
+  ✓   2 tests/scores.spec.js:38:1 › scores: each row's counter counts its own clicks (150ms)
+  ✓   3 tests/scores.spec.js:50:1 › scores: a click patches the row and its component in place (112ms)
+  ✓   4 tests/scores.spec.js:66:1 › scores: an upsert keeps the row's count (204ms)
+  ✓   5 tests/scores.spec.js:78:1 › scores: an insert of a known key starts the count from zero (201ms)
+  ✓   6 tests/scores.spec.js:89:1 › scores: a click after a move reaches the same row (197ms)
+  ✓   7 tests/scores.spec.js:101:1 › scores: an event for a row that is gone is a no-op (179ms)
+  ✓   8 tests/scores.spec.js:114:1 › scores: a reset loses the counts (213ms)
+  ✓   9 tests/scores.spec.js:127:1 › scores: a reconnect starts the counts from zero (173ms)
+  ✓  10 tests/scores.spec.js:142:1 › scores: a row trimmed by a limit keeps its count (175ms)
+
+  10 passed (2.2s)

@@ -9,7 +9,6 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 // The dead render selects the first true branch. An if without an else
 // renders nothing when its condition is false.
 test('cond: the dead render picks the first true branch', async ({ page }) => {
-  waits(1);
   const resp = await page.goto('/cond');
   expect(resp.status()).toBe(200);
   await expect(page.locator('#a')).toHaveText('A 0');
@@ -20,7 +19,6 @@ test('cond: the dead render picks the first true branch', async ({ page }) => {
 
 // Rendering the tree on join preserves the branches from the dead render.
 test('cond: the join changes nothing', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   const before = await page.locator('#cond').innerHTML();
   await syncLV(page);
@@ -29,7 +27,6 @@ test('cond: the join changes nothing', async ({ page }) => {
 
 // Switching branches replaces the visible markup with the new branch.
 test('cond: another branch replaces the one shown', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await page.click('#mode-b');
@@ -44,7 +41,6 @@ test('cond: another branch replaces the one shown', async ({ page }) => {
 
 // Updating the visible branch preserves its DOM node.
 test('cond: a change inside a branch keeps its nodes', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await markNode(page.locator('#a'));
@@ -56,7 +52,6 @@ test('cond: a change inside a branch keeps its nodes', async ({ page }) => {
 // An if without an else renders its markup when the condition is true
 // and removes it when the condition is false.
 test('cond: an if without an else adds and removes its markup', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await page.click('#toggle');

@@ -1201,6 +1201,8 @@ type markupParser struct {
 	locals []string
 	// row is set while the parser reads a loop body.
 	row bool
+	// branch marks a parser reading an if branch.
+	branch bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
 	// stream holds the stream the next loop consumes, from the marker before it.
@@ -1331,7 +1333,14 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 			}
 			continue // templ writes nothing for a code block
 		case *parser.ForExpression:
+			if mp.branch {
+				return fmt.Errorf("for %s: a loop inside an if is not supported yet", n.Expression.Value)
+			}
 			if err := mp.consumeFor(n, after); err != nil {
+				return err
+			}
+		case *parser.IfExpression:
+			if err := mp.consumeIf(n, after); err != nil {
 				return err
 			}
 		case *parser.Text:
@@ -1339,6 +1348,9 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 		case *parser.StringExpression:
 			mp.openSlot(newTextSlot(excerptOf(n.Expression)))
 		case *parser.TemplElementExpression:
+			if mp.branch {
+				return fmt.Errorf("@%s: a component call inside an if is not supported yet", n.Expression.Value)
+			}
 			if err := mp.consumeComponentCall(n); err != nil {
 				return err
 			}
@@ -1493,7 +1505,7 @@ func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
 		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression, *parser.ForExpression:
+	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression:
 		return true
 	}
 	return false
@@ -2571,7 +2583,7 @@ instead.
 | an HTML comment                   | ~<!-- note -->\n\t<b>x</b>~                     | ~"<!-- note --><b>x</b>"~        |        |                                    |
 | a Go comment                      | ~// note\n\t<b>x</b>~                           | ~"<b>x</b>"~                     |        |                                    |
 | a Go block comment                | ~/* note */\n\t<b>x</b>~                        | ~"<b>x</b>"~                     |        |                                    |
-| an if                             | ~if s != "" {\n\t\t<b>x</b>\n\t}~               |                                  |        | IfExpression is not supported yet  |
+| a switch                          | ~switch s {\n\tcase "a":\n\t\t<b>x</b>\n\t}~ |                                  |        | SwitchExpression is not supported yet |
 
 #+name: TestMarkupParser
 #+begin_src go :tangle generator/generator_test.go :exports none
@@ -3528,6 +3540,9 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 		case rootSlot:
 			nested.slots = typeSlots(nested.slots, arguments)
 			typed[i] = nested
+			continue
+		case condSlot:
+			typed[i] = nested.typed(arguments)
 			continue
 		}
 		b, ok := arguments[s.source().at]
@@ -6460,6 +6475,15 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a loop over the elements' fields         | ~for _, c := range s.Cells {\n\t<b key={ c.N }>{ strconv.Itoa(c.N) }</b>\n}~ |
 | a loop over an index                     | ~for i := range s.Cells {\n\t<b key={ i }>{ strconv.Itoa(s.Cells[i].N) }</b>\n}~ |
 | a template of another package            | ~<div>@ui.Counter(lv, &s.UI)</div>~                                       |
+| an if with an else                       | ~if s.On {\n\t<b>on { s.Name }</b>\n} else {\n\t<i>off</i>\n}~ |
+| an if without an else                    | ~<p>if s.On {\n\t<b>on</b>\n}</p>~ |
+| an else if with an init statement        | ~if s.Count > 5 {\n\t<b>big</b>\n} else if n := len(s.Name); n > 0 {\n\t<i>{ strconv.Itoa(n) }</i>\n} else {\n\t<u>none</u>\n}~ |
+| spaces beside an if                      | ~<b>a</b>\nif s.On {\n\t<i>b</i>\n}\n<u>c</u>~ |
+| text around a branch                     | ~<p>\n\tx\n\tif s.On {\n\t\ty { s.Name } z\n\t}\n\tw\n</p>~ |
+| a nested if                              | ~if s.On {\n\tif s.Count > 0 {\n\t\t<b>n</b>\n\t} else {\n\t\t<i>z</i>\n\t}\n}~ |
+| a code block in a branch                 | ~if s.On {\n\t{{ n := len(s.Name) }}\n\t<b>{ strconv.Itoa(n) }</b>\n}~ |
+| a handler in a branch                    | ~if s.On {\n\t<button phx-click={ s.Inc }>+</button>\n}~ |
+| a phx-value in a branch                  | ~if s.On {\n\t<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>\n}~ |
 
 The templates render one state type, =S=, whose slices feed the loops. The
 full state gives every field a
@@ -9079,6 +9103,340 @@ Stage 3 adds a =switch= on =Mode= inside =div#switch=. Case "a" shows
 =i#sw-a= with "sw a", case "b" shows =i#sw-b= with "sw b", and =default=
 shows =i#sw-other= with "sw other".
 
+Stage 1 implements the =cond= state with =Mode=, =Count= and =On=, the
+buttons that update them, and the conditionals in =div#branch= and
+=div#maybe=. =mountCond= starts the page in mode "a". The handlers set
+=Mode=, increment =Count= and flip =On=, and the template binds them with
+handler sugar such as =phx-click={ c.ModeA }=. The five stage 1 specs run
+without =fixme= marks and pass. The other four await stages 2 and 3.
+
+#+begin_src go :tangle e2e/support/cond.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// cond holds the conditionals page's state.
+type cond struct {
+	Mode  string
+	Count int
+	On    bool
+}
+
+// mountCond initializes the page with mode "a".
+func mountCond(live.Ctx) (*cond, error) { return &cond{Mode: "a"}, nil }
+
+// ModeA selects the first branch.
+func (c *cond) ModeA(lv live.Ctx) { c.Mode = "a" }
+
+// ModeB selects the else if branch.
+func (c *cond) ModeB(lv live.Ctx) { c.Mode = "b" }
+
+// ModeNone selects the else branch.
+func (c *cond) ModeNone(lv live.Ctx) { c.Mode = "" }
+
+// Inc increments the count displayed in the first branch.
+func (c *cond) Inc(lv live.Ctx) { c.Count++ }
+
+// Toggle flips On for the if without an else.
+func (c *cond) Toggle(lv live.Ctx) { c.On = !c.On }
+
+func condComponent(lv live.Ctx, c *cond) live.Component {
+	return component.Must(component.New(
+		func(context.Context) (*tree.Tree, error) { return condPageTree(lv, c) },
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/cond.templ
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ condPage(lv live.Ctx, c *cond) {
+	<div id="cond">
+		<button id="mode-a" phx-click={ c.ModeA }>a</button>
+		<button id="mode-b" phx-click={ c.ModeB }>b</button>
+		<button id="mode-none" phx-click={ c.ModeNone }>none</button>
+		<button id="inc" phx-click={ c.Inc }>+</button>
+		<button id="toggle" phx-click={ c.Toggle }>toggle</button>
+		<div id="branch">
+			if c.Mode == "a" {
+				<p id="a">A <span id="a-count">{ strconv.Itoa(c.Count) }</span></p>
+			} else if n := len(c.Mode); n == 1 {
+				<p id="b">B { c.Mode } { strconv.Itoa(n) }</p>
+			} else {
+				<p id="none">none</p>
+			}
+		</div>
+		<div id="maybe">
+			if c.On {
+				<em id="on">on</em>
+			}
+		</div>
+	</div>
+}
+#+end_src
+
+*** Parsing a conditional
+
+templ preserves the parts of an =if= in one node: the condition as
+written, including its init statement, the =then= nodes, each =else if=
+with its own condition and nodes, and the =else= nodes. Each branch needs
+its own statics, slots and code blocks. =consumeIf= therefore uses a
+separate parser for each branch, just as for a loop's row, and opens a
+=condSlot= with all the branches and the =else=. When the template has no =else=, the slot
+uses an empty branch whose statics contain one empty string.
+
+=gosrc.ParseIf= extracts the names declared by each header's init
+statement. livegen rejects a name that matches the state parameter or
+=lv=, just as it rejects a loop variable with either name: its analysis
+treats every use of those names as a reference to the template's
+parameters. A header's declarations are visible in its branch and all
+later branches, following Go's scope rules. Each branch parser therefore
+receives the names from preceding code blocks and the init declarations
+in scope at that branch.
+
+Whitespace must match templ's output. templ removes whitespace at the
+edges of each branch and treats the node after the =if= as the next node
+for the branch's last node. The parser follows both rules. templ also
+counts an =if= as inline when deciding whether to keep an adjacent space,
+and =inlineOrText= makes the same decision.
+
+A branch contributes its source elements to the template, so handlers
+inside branches use the usual binding rules. =typeSlots= reaches
+=phx-value= slots in every branch through =condSlot.typed=.
+
+In stage 1, livegen rejects loops and component calls inside branches,
+and an =if= inside a loop row, as not supported yet. Stage 2 adds these
+combinations.
+
+#+begin_src go :tangle generator/cond_slot.go :exports none
+package generator
+#+end_src
+
+#+name: livegen-cond-slot
+#+begin_src go :tangle generator/cond_slot.go
+// condSlot renders the first true if branch as a nested tree with its
+// own statics, or the else branch when no condition holds.
+type condSlot struct {
+	branches []condBranch // the if and its else ifs, in order
+	orElse   condBranch   // the else, or an empty branch without one
+}
+
+func newCondSlot(branches []condBranch, orElse condBranch) condSlot {
+	return condSlot{branches: branches, orElse: orElse}
+}
+
+// condBranch holds a branch's condition, statics, slots and code blocks.
+// An else branch has no condition.
+type condBranch struct {
+	excerpt // the condition as written, with any init statement
+	statics []string
+	slots   []slot
+	codes   []codeBlock
+}
+
+func newCondBranch(cond excerpt, statics []string, slots []slot, codes []codeBlock) condBranch {
+	return condBranch{excerpt: cond, statics: statics, slots: slots, codes: codes}
+}
+
+// source returns an empty excerpt because the cond slot itself binds no value.
+func (s condSlot) source() excerpt { return excerpt{} }
+
+// typed returns a cond slot with types assigned to every branch's phx-value slots.
+func (s condSlot) typed(arguments map[position]valueBinding) condSlot {
+	branches := make([]condBranch, len(s.branches))
+	for k, b := range s.branches {
+		branches[k] = newCondBranch(b.excerpt, b.statics, typeSlots(b.slots, arguments), b.codes)
+	}
+	orElse := newCondBranch(s.orElse.excerpt, s.orElse.statics, typeSlots(s.orElse.slots, arguments), s.orElse.codes)
+	return newCondSlot(branches, orElse)
+}
+#+end_src
+
+#+name: livegen-consume-if
+#+begin_src go :tangle generator/templ.go
+// consumeIf parses each branch separately and opens a cond slot.
+// It supplies an empty else branch when the if has none.
+func (mp *markupParser) consumeIf(n *parser.IfExpression, next parser.Node) error {
+	if mp.row {
+		return fmt.Errorf("if %s: an if inside a for loop is not supported yet", n.Expression.Value)
+	}
+	conds := []parser.Expression{n.Expression}
+	thens := [][]parser.Node{n.Then}
+	for _, e := range n.ElseIfs {
+		conds = append(conds, e.Expression)
+		thens = append(thens, e.Then)
+	}
+	locals := slices.Clone(mp.locals)
+	branches := make([]condBranch, 0, len(conds))
+	for k, cond := range conds {
+		f, err := gosrc.ParseIf(cond.Value)
+		if err != nil {
+			return err
+		}
+		for _, v := range f.Vars {
+			if v == mp.state || v == mp.lv {
+				return fmt.Errorf("if %s: the name %s shadows the template's parameter", cond.Value, v)
+			}
+		}
+		locals = append(locals, f.Vars...)
+		b, err := mp.parseBranch(excerptOf(cond), thens[k], locals, next)
+		if err != nil {
+			return err
+		}
+		branches = append(branches, b)
+	}
+	orElse, err := mp.parseBranch(excerpt{}, n.Else, locals, next)
+	if err != nil {
+		return err
+	}
+	mp.openSlot(newCondSlot(branches, orElse))
+	return nil
+}
+
+// parseBranch parses the branch with its own parser and the names in scope.
+// It adds the branch's source elements to the template so that handlers
+// inside the branch use the usual binding rules.
+func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []string, next parser.Node) (condBranch, error) {
+	branch := mp.branchParser(slices.Clone(locals))
+	if err := branch.parse(withoutEdgeWhitespace(nodes), next); err != nil {
+		return condBranch{}, err
+	}
+	statics, slots, sources, codes := branch.done()
+	mp.sources = append(mp.sources, sources...)
+	return newCondBranch(cond, statics, slots, codes), nil
+}
+
+// branchParser creates a parser for an if branch.
+// locals supplies the names declared before the branch.
+func (mp *markupParser) branchParser(locals []string) markupParser {
+	return markupParser{lv: mp.lv, state: mp.state, outside: mp.outside, locals: locals, loops: mp.loops, row: mp.row, branch: true}
+}
+#+end_src
+
+*** Rendering the branches
+
+The cond slot emits Go's =if=, =else if= and final =else= in the tree
+rendering function. It passes each condition unchanged through =marked=,
+so compile errors in a condition point to the template. Each branch
+builds a tree from its own statics, runs its code blocks, sets its slots
+and places the tree in the cond slot. Using Go's conditional statements
+preserves Go's scope for names declared in init statements and code blocks.
+
+The diff depends on the statics of the rendered branch. An update within
+the visible branch keeps the same statics, so only changed slots need to
+be sent. Switching to a branch with different statics sends the whole new
+tree, including its statics, and the client replaces the branch's markup.
+If two branches share the same statics, switching between them produces
+the same kind of diff as an update within one branch.
+
+LiveView 1.2.8 follows the same rule. Its diff sends a whole nested
+rendered, including statics, when that rendered's fingerprint changes.
+Its client replaces a nested rendered whenever the incoming one includes
+statics.
+
+#+name: livegen-cond-slot-set
+#+begin_src go :tangle generator/slots_qudy.go
+func (s condSlot) set(g *liveGenerator, tree string, i int) {
+	for k, b := range s.branches {
+		cond := g.marked(b.excerpt)
+		if k == 0 {
+			//`if ~cond {
+		} else {
+			//`} else if ~cond {
+		}
+		b.set(g, tree, i)
+	}
+	//`} else {
+	s.orElse.set(g, tree, i)
+	//`}
+}
+
+func (b condBranch) set(g *liveGenerator, tree string, i int) {
+	branch := qudyGensym("branch")
+	statics := g.statics.ref(b.statics)
+	//`~branch := tree.New(~statics)
+	for j, slot := range b.slots {
+		g.writeCodeBlocks(b.codes, j)
+		slot.set(g, branch, j)
+	}
+	g.writeCodeBlocks(b.codes, len(b.slots))
+	//`~{tree}.Set(~i, ~branch)
+}
+#+end_src
+
+*** Tests
+
+=TestConds= checks fragments of the generated code for each state type
+and template: a branch sets its own tree, an =if= with an =else if= keeps
+its init statement, and a code block runs inside its branch.
+=TestCondRejects= checks both rejection and the reason in the error for
+four cases: a loop inside an =if=, a component call inside an =if=, an
+=if= inside a loop row, and an init name that shadows the state parameter.
+
+=TestRenderMatchesTempl= compares templ's output with the tree's output
+for nine conditional cases, each with a zero state and a full state.
+They cover an =if= with an =else=, an =if= without one, an =else if= with
+an init statement, spaces beside an =if=, text around a branch, a nested
+=if=, a code block in a branch, a handler in a branch and a =phx-value=
+in a branch. =TestMarkupParser= uses a =switch= for its unsupported-node
+case, since =switch= support belongs to stage 3.
+
+#+name: livegen-conds-cases
+#+header: :tangle generator/testdata/testcases/conds.yaml
+#+caption: =TestConds=
+| name                                  | state                                         | template                                                                                                                            | want    |
+|---------------------------------------+-----------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------+---------|
+| a branch sets its own tree            | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<b>{ b.Name }</b>\n\t}\n}~                                                          | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tbranch_qd2.Set(0, tree.Text(b.Name))\n\t\tt_qd1.Set(0, branch_qd2)\n\t} else {\n\t\tbranch_qd3 := tree.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)~ |
+| an else if keeps its init statement   | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif n := len(b.Name); n > 1 {\n\t\t<b>{ b.Name }</b>\n\t} else if b.On {\n\t\t<i>on</i>\n\t}\n}~ | ~n := len(b.Name); n > 1~ |
+| a code block runs in its branch       | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ n := len(b.Name) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                    | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tn := len(b.Name)\n\t\tbranch_qd2.Set(0, tree.Text(strconv.Itoa(n)))~ |
+
+#+name: livegen-cond-rejects-cases
+#+header: :tangle generator/testdata/testcases/cond-rejects.yaml
+#+caption: =TestCondRejects=
+| name                                   | state                                          | template                                                                                                                       | rejects                                         |
+|----------------------------------------+------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
+| a loop inside an if                    | ~type B struct{ On bool; Items []string }~     | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\tfor _, s := range b.Items {\n\t\t\t<b key={ s }>{ s }</b>\n\t\t}\n\t}\n}~      | a loop inside an if is not supported yet        |
+| a component call inside an if          | ~type B struct{ On bool; C C }; type C struct{ N int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t@child(lv, &b.C)\n\t}\n}~ | a component call inside an if is not supported yet |
+| an if inside a row                     | ~type B struct{ On bool; Items []string }~     | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>\n\t\t\tif b.On {\n\t\t\t\t<b>{ s }</b>\n\t\t\t}\n\t\t</li>\n\t}\n}~ | an if inside a for loop is not supported yet    |
+| an init name like the state parameter  | ~type B struct{ On bool }~                     | ~templ p(lv live.Ctx, b *B) {\n\tif b := 1; b > 0 {\n\t\t<b>x</b>\n\t}\n}~                                                     | shadows the template's parameter                |
+
+#+begin_src go :tangle generator/conds_test.go :exports none
+package generator_test
+
+import "testing"
+#+end_src
+
+#+name: TestConds
+#+begin_src go :tangle generator/conds_test.go
+// TestConds checks the generated conditional code against each case's expected fragment.
+func TestConds(t *testing.T) {
+	runTestCases(t, "conds", func(t *testing.T, c livegenCase) {
+		out, err := livegenWith(t, c.State, c.Template)
+		checkGenerated(t, c, withoutDirectives(out), err)
+	})
+}
+
+// TestCondRejects checks each conditional rejection and its stated reason.
+func TestCondRejects(t *testing.T) {
+	runTestCases(t, "cond-rejects", func(t *testing.T, c livegenCase) {
+		_, err := livegenWith(t, c.State, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+#+end_src
+
 *** The specs
 
 The specs in =cond.spec.js= cover each stage. Stage 1 checks the dead
@@ -9098,7 +9456,6 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 // The dead render selects the first true branch. An if without an else
 // renders nothing when its condition is false.
 test('cond: the dead render picks the first true branch', async ({ page }) => {
-  waits(1);
   const resp = await page.goto('/cond');
   expect(resp.status()).toBe(200);
   await expect(page.locator('#a')).toHaveText('A 0');
@@ -9109,7 +9466,6 @@ test('cond: the dead render picks the first true branch', async ({ page }) => {
 
 // Rendering the tree on join preserves the branches from the dead render.
 test('cond: the join changes nothing', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   const before = await page.locator('#cond').innerHTML();
   await syncLV(page);
@@ -9118,7 +9474,6 @@ test('cond: the join changes nothing', async ({ page }) => {
 
 // Switching branches replaces the visible markup with the new branch.
 test('cond: another branch replaces the one shown', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await page.click('#mode-b');
@@ -9133,7 +9488,6 @@ test('cond: another branch replaces the one shown', async ({ page }) => {
 
 // Updating the visible branch preserves its DOM node.
 test('cond: a change inside a branch keeps its nodes', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await markNode(page.locator('#a'));
@@ -9145,7 +9499,6 @@ test('cond: a change inside a branch keeps its nodes', async ({ page }) => {
 // An if without an else renders its markup when the condition is true
 // and removes it when the condition is false.
 test('cond: an if without an else adds and removes its markup', async ({ page }) => {
-  waits(1);
   await page.goto('/cond');
   await syncLV(page);
   await page.click('#toggle');

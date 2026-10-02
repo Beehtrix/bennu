@@ -1,0 +1,29 @@
+TinyGo 0.41.1 (go1.26.7, LLVM 20.1.8), -target=wasm, on 2026-09-29.
+With go.mod at go 1.27, TinyGo stops: "requires go version 1.19 through 1.26, got go1.27".
+The results below come from a copy of the repository with go.mod lowered to go 1.26.
+"net/http error" is: net/http/roundtrip_js.go:73:12: t.roundTrip undefined
+(type *Transport has no field or method roundTrip, but does have method RoundTrip)
+
+tree                           ok
+wire                           ok
+component                      ok
+stream                         ok
+form                           ok
+read                           ok
+token                          ok
+message                        ok
+interpreter                    ok
+engine                         ok
+native                         ok
+devchannel                     ok
+gosrc                          ok
+live                           FAIL net/http error
+templsrc                       FAIL net/http error
+transform                      FAIL net/http error
+generator                      FAIL net/http error
+github.com/a-h/templ           FAIL net/http error
+github.com/a-h/templ/runtime   FAIL net/http error
+github.com/gorilla/websocket   FAIL net/http error
+net/http                       FAIL net/http error
+encoding/json                  ok
+html/template                  ok

@@ -1,0 +1,200 @@
+=== RUN   TestReviewShapes
+=== RUN   TestReviewShapes/two_components_in_one_row
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return &row.A, true
+        		}
+        		return nil, true
+        	}
+        	if keys := component.RowKeys(id, "Users.Items()~2"); len(keys) == 1 {
+        		if id, row, ok_qd2 := t.Users.Resend(keys[0]); ok_qd2 {
+        			_ = id
+        			_ = row
+        			return &row.B, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_component_in_a_keyed_loop_nested_in_the_row
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 2 {
+        		if id, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			for _, tag := range row.Tags {
+        				if !component.MatchKey(keys[1], func() any { return tag.ID }) {
+        					continue
+        				}
+        				return tag, true
+        			}
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_cached_stream_inside_a_nested_component
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (l *L) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := l.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return &row.C, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+        
+        func pTree(lv live.Ctx, t *T) (*tree.Tree, error) {
+        	t_qd1 := tree.New([]string{"<div>", "</div>"})
+        	child_qd2, err_qd3 := innerTree(lv.WithID("List"), &t.List)
+        	if err_qd3 != nil {
+        		return nil, err_qd3
+        	}
+        	t_qd1.Set(0, child_qd2)
+        	return t_qd1, nil
+        }
+        
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	switch id {
+        	case "List":
+        		return &t.List, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_cached_stream_of_a_row_type_without_a_component
+    review_shapes_test.go:334: no DispatchTarget
+=== RUN   TestReviewShapes/a_plain_stream_beside_a_cached_stream
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return &row.C, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_component_in_a_plain_stream's_row_is_rejected
+    review_shapes_test.go:318: rejected as expected: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_component_in_a_plain_streams_row_is_rejected3742831386/001/p.templ: template p: 9:19: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/a_plain_stream_nested_in_a_cached_row_keeps_the_rejection
+    review_shapes_test.go:318: rejected as expected: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_plain_stream_nested_in_a_cached_row_keeps_the2931300889/001/p.templ: template p: 12:23: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/a_cached_stream_loop_outside_a_container_is_rejected
+    review_shapes_test.go:318: rejected as expected: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_cached_stream_loop_outside_a_container_is_rej748160607/001/p.templ: transform keys: for id, row := range t.Users.Items(): a loop over a stream is the one child of an element with phx-update="stream"
+=== RUN   TestReviewShapes/a_cached_stream_held_by_a_loop_variable
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_cached_stream_held_by_a_loop_variable3538754932/001/p.templ: template p: 11:21: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/a_cached_stream_through_a_nested_struct_field
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Inner.Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := t.Inner.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return &row.C, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_cached_stream_field_held_by_value
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_cached_stream_field_held_by_value3589288221/001/p.templ: template p: 9:19: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/a_cached_stream_under_an_import_alias
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_cached_stream_under_an_import_alias1834770367/001/p.templ: template p: 9:19: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/a_component_with_the_template's_state_in_a_cached_row
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return &t.Shared, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/the_row_itself_as_the_component's_state
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 1 {
+        		if id, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = id
+        			_ = row
+        			return row, true
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_handler_on_the_row's_item_in_a_cached_row
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_handler_on_the_rows_item_in_a_cached_row1458412077/001/p.templ: template p: live.On(lv, row.Toggle): want a method of t, the state parameter
+=== RUN   TestReviewShapes/a_break_in_a_cached_row
+    review_shapes_test.go:318: rejected as expected: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_break_in_a_cached_row1886318210/001/p.templ: template p: {{ if row.Name == "" { break } }}: a stream row renders every pending insert, so break and continue are rejected
+=== RUN   TestReviewShapes/an_explicit_id_on_a_component_in_a_cached_row
+    review_shapes_test.go:318: rejected as expected: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesan_explicit_id_on_a_component_in_a_cached_row1084925084/001/p.templ: template p: 9:19: @child(lv.WithID("#x"), &row.C): a component call in a row gets its id from the row's key, so write lv alone
+=== RUN   TestReviewShapes/a_component_before_the_row's_id_is_read
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_component_before_the_rows_id_is_read2751547498/001/p.templ: transform keys: for id, row := range t.Users.Items(): a stream row is one element
+=== RUN   TestReviewShapes/the_loop's_id_variable_named_keys
+    review_shapes_test.go:332: DispatchTarget:
+        // DispatchTarget is the nested component an id names, for the dispatch walk.
+        func (t *T) DispatchTarget(id string) (any, bool) {
+        	if keys := component.RowKeys(id, "Users.Items()"); len(keys) == 2 {
+        		if keys, row, ok_qd1 := t.Users.Resend(keys[0]); ok_qd1 {
+        			_ = keys
+        			_ = row
+        			for _, tag := range row.Tags {
+        				if !component.MatchKey(keys[1], func() any { return tag.ID }) {
+        					continue
+        				}
+        				return tag, true
+        			}
+        		}
+        		return nil, true
+        	}
+        	return nil, false
+        }
+=== RUN   TestReviewShapes/a_cached_stream_nested_in_a_cached_row
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapesa_cached_stream_nested_in_a_cached_row584379781/001/p.templ: template p: 12:23: @child: a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key, or keep the rows in a field of the type *stream.CachedStream
+=== RUN   TestReviewShapes/two_templates_on_one_state_with_different_loop_variables
+    review_shapes_test.go:322: REJECTED: /var/folders/tt/ygr4q7x574j3d_y8hm979k7w0000gn/T/TestReviewShapestwo_templates_on_one_state_with_different_loop_3230862223/001/p.templ: template q: the row id Users.Items() replays another loop in p
+--- PASS: TestReviewShapes (0.05s)
+    --- PASS: TestReviewShapes/two_components_in_one_row (0.00s)
+    --- PASS: TestReviewShapes/a_component_in_a_keyed_loop_nested_in_the_row (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_inside_a_nested_component (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_of_a_row_type_without_a_component (0.00s)
+    --- PASS: TestReviewShapes/a_plain_stream_beside_a_cached_stream (0.00s)
+    --- PASS: TestReviewShapes/a_component_in_a_plain_stream's_row_is_rejected (0.00s)
+    --- PASS: TestReviewShapes/a_plain_stream_nested_in_a_cached_row_keeps_the_rejection (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_loop_outside_a_container_is_rejected (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_held_by_a_loop_variable (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_through_a_nested_struct_field (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_field_held_by_value (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_under_an_import_alias (0.00s)
+    --- PASS: TestReviewShapes/a_component_with_the_template's_state_in_a_cached_row (0.00s)
+    --- PASS: TestReviewShapes/the_row_itself_as_the_component's_state (0.00s)
+    --- PASS: TestReviewShapes/a_handler_on_the_row's_item_in_a_cached_row (0.00s)
+    --- PASS: TestReviewShapes/a_break_in_a_cached_row (0.00s)
+    --- PASS: TestReviewShapes/an_explicit_id_on_a_component_in_a_cached_row (0.00s)
+    --- PASS: TestReviewShapes/a_component_before_the_row's_id_is_read (0.00s)
+    --- PASS: TestReviewShapes/the_loop's_id_variable_named_keys (0.00s)
+    --- PASS: TestReviewShapes/a_cached_stream_nested_in_a_cached_row (0.00s)
+    --- PASS: TestReviewShapes/two_templates_on_one_state_with_different_loop_variables (0.00s)
+PASS
+ok  	github.com/bilus/live-templ/generator	0.393s

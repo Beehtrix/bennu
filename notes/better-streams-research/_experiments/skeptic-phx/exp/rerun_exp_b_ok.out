@@ -1,0 +1,78 @@
+
+=== DOM after join
+<ul id="rows" phx-update="stream"><li id="rows-1" data-phx-stream="0"><div data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" class="counter"><span class="n">10</span><button class="targeted" phx-click="inc" phx-target="1" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li><li id="rows-2" data-phx-stream="0"><div data-phx-id="c2-phx-F1" data-phx-component="2" data-phx-view="phx-F1" class="counter"><span class="n">20</span><button class="targeted" phx-click="inc" phx-target="2" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li><li id="rows-3" data-phx-stream="0"><div data-phx-id="c3-phx-F1" data-phx-component="3" data-phx-view="phx-F1" class="counter"><span class="n">30</span><button class="targeted" phx-click="inc" phx-target="3" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li></ul>
+
+=== DOM of row 1 after the component-only diff
+<li id="rows-1" data-phx-stream="0"><div data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" class="counter"><span class="n">bumped</span><button class="targeted" phx-click="inc" phx-target="1" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li>
+
+=== DOM after delete of rows-2
+<ul id="rows" phx-update="stream"><li id="rows-1" data-phx-stream="0"><div data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" class="counter"><span class="n">bumped</span><button class="targeted" phx-click="inc" phx-target="1" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li><li id="rows-3" data-phx-stream="0"><div data-phx-id="c3-phx-F1" data-phx-component="3" data-phx-view="phx-F1" class="counter"><span class="n">30</span><button class="targeted" phx-click="inc" phx-target="3" phx-value-by="2">inc</button><button class="untargeted" phx-click="inc">inc</button></div></li></ul>
+
+=== frames the client sent (without heartbeats and join)
+[
+  {
+    "joinRef": "4",
+    "ref": "8",
+    "topic": "lv:phx-F1",
+    "event": "event",
+    "payload": {
+      "type": "click",
+      "event": "inc",
+      "value": {
+        "by": "2",
+        "value": ""
+      },
+      "cid": 1
+    }
+  },
+  {
+    "joinRef": "4",
+    "ref": "9",
+    "topic": "lv:phx-F1",
+    "event": "event",
+    "payload": {
+      "type": "click",
+      "event": "inc",
+      "value": {
+        "value": ""
+      }
+    }
+  },
+  {
+    "joinRef": "4",
+    "ref": "10",
+    "topic": "lv:phx-F1",
+    "event": "cids_will_destroy",
+    "payload": {
+      "cids": [
+        2
+      ]
+    }
+  },
+  {
+    "joinRef": "4",
+    "ref": "11",
+    "topic": "lv:phx-F1",
+    "event": "cids_destroyed",
+    "payload": {
+      "cids": [
+        2
+      ]
+    }
+  }
+]
+
+=== client component cache keys
+[
+  "1",
+  "3"
+]
+
+=== diagnostics
+[]
+
+=== page errors
+[]
+
+=== console
+[]

@@ -1,0 +1,8 @@
+{
+  "packages": [
+    "github:NixOS/nixpkgs/nixpkgs-unstable#tinygo",
+    "github:NixOS/nixpkgs/nixpkgs-unstable#go_1_27",
+    "nodejs@latest",
+    "wasmtime@latest"
+  ]
+}

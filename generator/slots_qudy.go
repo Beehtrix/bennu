@@ -121,3 +121,30 @@ func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	g.writeCodeBlocks(s.codes, len(s.slots))
 	//`~{tree}.Set(~i, ~root)
 }
+
+func (s condSlot) set(g *liveGenerator, tree string, i int) {
+	for k, b := range s.branches {
+		cond := g.marked(b.excerpt)
+		if k == 0 {
+			//`if ~cond {
+		} else {
+			//`} else if ~cond {
+		}
+		b.set(g, tree, i)
+	}
+	//`} else {
+	s.orElse.set(g, tree, i)
+	//`}
+}
+
+func (b condBranch) set(g *liveGenerator, tree string, i int) {
+	branch := qudyGensym("branch")
+	statics := g.statics.ref(b.statics)
+	//`~branch := tree.New(~statics)
+	for j, slot := range b.slots {
+		g.writeCodeBlocks(b.codes, j)
+		slot.set(g, branch, j)
+	}
+	g.writeCodeBlocks(b.codes, len(b.slots))
+	//`~{tree}.Set(~i, ~branch)
+}

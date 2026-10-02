@@ -1,0 +1,25 @@
+package fixture
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ p(lv live.Ctx, t *T) {
+	<main>
+		<p id="count">{ strconv.Itoa(t.Count) }</p>
+		<button id="noop" phx-click={ t.Noop }>noop</button>
+		<table>
+			<tbody id="items" phx-update="stream">
+				for id, it := range t.Items.Items() {
+					<tr id={ id }>
+						<td class="name">{ it.Name }</td>
+						<td class="status">{ status(it) }</td>
+						<td><button phx-click={ t.Toggle(it.ID) }>toggle</button></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</main>
+}

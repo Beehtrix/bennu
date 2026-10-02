@@ -57,6 +57,8 @@ type markupParser struct {
 	locals []string
 	// row is set while the parser reads a loop body.
 	row bool
+	// branch marks a parser reading an if branch.
+	branch bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
 	// stream holds the stream the next loop consumes, from the marker before it.
@@ -162,7 +164,14 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			}
 			continue // templ writes nothing for a code block
 		case *parser.ForExpression:
+			if mp.branch {
+				return fmt.Errorf("for %s: a loop inside an if is not supported yet", n.Expression.Value)
+			}
 			if err := mp.consumeFor(n, after); err != nil {
+				return err
+			}
+		case *parser.IfExpression:
+			if err := mp.consumeIf(n, after); err != nil {
 				return err
 			}
 		case *parser.Text:
@@ -170,6 +179,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.StringExpression:
 			mp.openSlot(newTextSlot(excerptOf(n.Expression)))
 		case *parser.TemplElementExpression:
+			if mp.branch {
+				return fmt.Errorf("@%s: a component call inside an if is not supported yet", n.Expression.Value)
+			}
 			if err := mp.consumeComponentCall(n); err != nil {
 				return err
 			}
@@ -274,7 +286,7 @@ func inlineOrText(n parser.Node) bool {
 	switch n := n.(type) {
 	case *parser.Element:
 		return !n.IsBlockElement()
-	case *parser.Text, *parser.StringExpression, *parser.ForExpression:
+	case *parser.Text, *parser.StringExpression, *parser.ForExpression, *parser.IfExpression:
 		return true
 	}
 	return false
@@ -507,4 +519,62 @@ func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 		nodes = nodes[:len(nodes)-1]
 	}
 	return nodes
+}
+
+// consumeIf parses each branch separately and opens a cond slot.
+// It supplies an empty else branch when the if has none.
+func (mp *markupParser) consumeIf(n *parser.IfExpression, next parser.Node) error {
+	if mp.row {
+		return fmt.Errorf("if %s: an if inside a for loop is not supported yet", n.Expression.Value)
+	}
+	conds := []parser.Expression{n.Expression}
+	thens := [][]parser.Node{n.Then}
+	for _, e := range n.ElseIfs {
+		conds = append(conds, e.Expression)
+		thens = append(thens, e.Then)
+	}
+	locals := slices.Clone(mp.locals)
+	branches := make([]condBranch, 0, len(conds))
+	for k, cond := range conds {
+		f, err := gosrc.ParseIf(cond.Value)
+		if err != nil {
+			return err
+		}
+		for _, v := range f.Vars {
+			if v == mp.state || v == mp.lv {
+				return fmt.Errorf("if %s: the name %s shadows the template's parameter", cond.Value, v)
+			}
+		}
+		locals = append(locals, f.Vars...)
+		b, err := mp.parseBranch(excerptOf(cond), thens[k], locals, next)
+		if err != nil {
+			return err
+		}
+		branches = append(branches, b)
+	}
+	orElse, err := mp.parseBranch(excerpt{}, n.Else, locals, next)
+	if err != nil {
+		return err
+	}
+	mp.openSlot(newCondSlot(branches, orElse))
+	return nil
+}
+
+// parseBranch parses the branch with its own parser and the names in scope.
+// It adds the branch's source elements to the template so that handlers
+// inside the branch use the usual binding rules.
+func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []string, next parser.Node) (condBranch, error) {
+	branch := mp.branchParser(slices.Clone(locals))
+	if err := branch.parse(withoutEdgeWhitespace(nodes), next); err != nil {
+		return condBranch{}, err
+	}
+	statics, slots, sources, codes := branch.done()
+	mp.sources = append(mp.sources, sources...)
+	return newCondBranch(cond, statics, slots, codes), nil
+}
+
+// branchParser creates a parser for an if branch.
+// locals supplies the names declared before the branch.
+func (mp *markupParser) branchParser(locals []string) markupParser {
+	return markupParser{lv: mp.lv, state: mp.state, outside: mp.outside, locals: locals, loops: mp.loops, row: mp.row, branch: true}
 }

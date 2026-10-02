@@ -1,0 +1,139 @@
+{
+  "js": {
+    "attrConst": "[[\"toggle_class\",{\"names\":[\"open\"],\"to\":{\"closest\":\"tr\"}}]]",
+    "attrPlain": "[[\"toggle_class\",{\"names\":[\"open\"],\"to\":{\"closest\":\"tr\"}}]]",
+    "row1ClassAfterConst": "open",
+    "row2ClassAfterPlain": "open",
+    "row1NameAfterTouch": "ada!",
+    "row1ClassAfterTouch": "open",
+    "errors": []
+  },
+  "nested": {
+    "joined": {
+      "users-1": [
+        "a"
+      ],
+      "users-2": [
+        "g",
+        "h"
+      ]
+    },
+    "rowOrder": [
+      "users-1",
+      "users-2"
+    ],
+    "afterFirstAdd": {
+      "users-1": [
+        "a"
+      ],
+      "users-2": [
+        "n2",
+        "g",
+        "h"
+      ]
+    },
+    "afterSecondAdd": {
+      "users-1": [
+        "a"
+      ],
+      "users-2": [
+        "n3",
+        "n2",
+        "g",
+        "h"
+      ]
+    },
+    "afterAddOnRow1": {
+      "users-1": [
+        "n1",
+        "a"
+      ],
+      "users-2": [
+        "n3",
+        "n2",
+        "g",
+        "h"
+      ]
+    },
+    "html": "<tr id=\"users-1\" data-phx-id=\"m15-phx-59357833\" data-phx-stream=\"0\"><td class=\"name\">ada</td><td class=\"tags\"><span data-phx-id=\"m16-phx-59357833\" class=\"tag\">n1</span><span data-phx-id=\"m17-phx-59357833\" class=\"tag\">a</span></td><td><button class=\"addtag\" phx-click=\"nestedState:AddTag\" phx-value-id=\"1\">add tag</button></td></tr><tr id=\"users-2\" data-phx-id=\"m10-phx-59357833\" data-phx-stream=\"0\"><td class=\"name\">grace</td><td class=\"tags\"><span data-phx-id=\"m11-phx-59357833\" class=\"tag\">n3</span><span data-phx-id=\"m12-phx-59357833\" class=\"tag\">n2</span><span data-phx-id=\"m13-phx-59357833\" class=\"tag\">g</span><span data-phx-id=\"m14-phx-59357833\" class=\"tag\">h</span></td><td><button class=\"addtag\" phx-click=\"nestedState:AddTag\" phx-value-id=\"2\">add tag</button></td></tr>",
+    "errors": []
+  },
+  "form": {
+    "names": [
+      "ada",
+      "hopper"
+    ],
+    "last": "2=hopper",
+    "row1Input": "ada",
+    "row2Input": "hopper",
+    "namesAfterSecond": [
+      "lovelace",
+      "hopper"
+    ],
+    "lastAfterSecond": "1=lovelace",
+    "errors": []
+  },
+  "/panels": {
+    "joinedLeft": [
+      "left-1:ada:inactive",
+      "left-2:grace:inactive"
+    ],
+    "joinedRight": [
+      "right-1:linus:inactive"
+    ],
+    "afterLeftToggle": {
+      "left": [
+        "left-1:ada:inactive",
+        "left-2:grace:active"
+      ],
+      "right": [
+        "right-1:linus:inactive"
+      ]
+    },
+    "afterRightToggle": {
+      "left": [
+        "left-1:ada:inactive",
+        "left-2:grace:active"
+      ],
+      "right": [
+        "right-1:linus:active"
+      ]
+    },
+    "errors": []
+  },
+  "/panels-dup": {
+    "joinedLeft": [
+      "users-1:ada:inactive",
+      "users-2:grace:inactive"
+    ],
+    "joinedRight": [
+      "users-1:linus:inactive"
+    ],
+    "afterLeftToggle": {
+      "left": [
+        "users-1:ada:inactive",
+        "users-2:grace:active"
+      ],
+      "right": [
+        "users-1:linus:inactive"
+      ]
+    },
+    "afterRightToggle": {
+      "left": [
+        "users-1:ada:inactive",
+        "users-2:grace:active"
+      ],
+      "right": [
+        "users-1:linus:active"
+      ]
+    },
+    "errors": []
+  },
+  "plain": {
+    "status": [
+      "inactive",
+      "active"
+    ],
+    "errors": []
+  }
+}

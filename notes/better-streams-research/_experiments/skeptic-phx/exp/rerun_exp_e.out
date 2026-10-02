@@ -1,0 +1,92 @@
+
+########## E1: a component under "c" without "r":1
+
+=== row 1 after join
+<li id="rows-1" data-phx-stream="0"><div class="counter"><span class="n">10</span><button phx-click="inc" phx-target="1">inc</button></div></li>
+
+=== row 1 after a component-only diff
+<li id="rows-1" data-phx-stream="0"><div class="counter"><span class="n">10</span><button phx-click="inc" phx-target="1">inc</button></div></li>
+
+=== frames the client sent
+[]
+
+=== console
+[
+  "[error] no component found matching phx-target of 1 {target: 1}"
+]
+
+=== page errors
+[]
+
+########## E2: a plain nested tree whose markup carries data-phx-component itself, no "c" key
+
+=== row 1 after join
+<li data-phx-id="m1-phx-F1" id="rows-1" data-phx-stream="0"><div data-phx-component="7" data-phx-view="phx-F1" class="counter"><span class="n">10</span><button phx-click="Rows/counter:Inc" phx-value-key="rows-1">inc</button></div></li>
+
+=== frames the client sent
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "Rows/counter:Inc",
+      "value": {
+        "key": "rows-1",
+        "value": ""
+      }
+    }
+  ],
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        7
+      ]
+    }
+  ],
+  [
+    "cids_destroyed",
+    {
+      "cids": [
+        7
+      ]
+    }
+  ]
+]
+
+=== console
+[]
+
+=== page errors
+[]
+
+########## E3: a view button in a row, next to a component in the same row
+
+=== frames the client sent
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "users:Remove",
+      "value": {
+        "id": "1",
+        "value": ""
+      }
+    }
+  ],
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "users:Remove",
+      "value": {
+        "id": "1",
+        "value": ""
+      }
+    }
+  ]
+]
+
+=== page errors
+[]

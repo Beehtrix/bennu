@@ -1,0 +1,30 @@
+
+=== frames right after the delete
+[
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        2
+      ]
+    }
+  ]
+]
+
+=== page navigations after the delete
+{
+  "before": 2,
+  "after": 3,
+  "reloadedAfterMs": 37576
+}
+
+=== joins seen by the fake server
+2
+
+=== console
+[
+  "[error] Failed to push components destroyed {error: push timeout, cids: Array(1)}"
+]
+
+=== page errors
+[]

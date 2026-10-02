@@ -1,0 +1,43 @@
+== on, TinyGo 0.42.0
+runtime.FuncForPC name: ""
+panic: live: On: : not a method value
+wasm://wasm/main-0042a37a:1
+RuntimeError: unreachable
+Node.js v26.8.1
+== on, go1.27.1
+runtime.FuncForPC name: "main.(*clicker).Click"
+recovered: live: On: main.(*clicker).Click: not a method value
+== counter, TinyGo 0.42.0
+phx_join  (7.33 ms): [["1","1","lv:phx-counter","phx_reply",{"status":"ok","response":{"rendered":{"s":["\u003cdiv id=\"counter\"\u003e\u003cspan class=\"count\"\u003e","\u003c/span\u003e \u003cbutton phx-click=\"","\"\u003e-\u003c/button\u003e \u003cbutton phx-click=\"","\"\u003e+\u003c/button\u003e\u003c/div\u003e"],"0":"0","1":"counter:Dec","2":"counter:Inc"},"liveview_version":"1.2.8"}}]]
+event counter:Inc (0.66 ms): [["1","2","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]]
+event counter:Inc (0.59 ms): [["1","3","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"2"}}}]]
+event counter:Dec (0.08 ms): [["1","4","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]]
+html: <div id="counter"><span class="count">0</span> <button phx-click="counter:Dec">-</button> <button phx-click="counter:Inc">+</button></div>
+== counter, go1.27.1
+phx_join  (9.73 ms): [["1","1","lv:phx-counter","phx_reply",{"status":"ok","response":{"rendered":{"s":["\u003cdiv id=\"counter\"\u003e\u003cspan class=\"count\"\u003e","\u003c/span\u003e \u003cbutton phx-click=\"","\"\u003e-\u003c/button\u003e \u003cbutton phx-click=\"","\"\u003e+\u003c/button\u003e\u003c/div\u003e"],"0":"0","1":"counter:Dec","2":"counter:Inc"},"liveview_version":"1.2.8"}}]]
+event counter:Inc (0.98 ms): [["1","2","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]]
+event counter:Inc (0.10 ms): [["1","3","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"2"}}}]]
+event counter:Dec (0.08 ms): [["1","4","lv:phx-counter","phx_reply",{"status":"ok","response":{"diff":{"0":"1"}}}]]
+html: <div id="counter"><span class="count">0</span> <button phx-click="counter:Dec">-</button> <button phx-click="counter:Inc">+</button></div>
+== core, TinyGo 0.42.0
+rendered: {"s":["<span class=\"count\">","</span>"],"0":"0"}
+inc: {"0":"1"}
+inc: {"0":"2"}
+== core, go1.27.1
+rendered: {"s":["<span class=\"count\">","</span>"],"0":"0"}
+inc: {"0":"1"}
+inc: {"0":"2"}
+== on, go1.27.1, no inlining
+runtime.FuncForPC name: "main.(*clicker).Click-fm"
+live.On returned clicker:Click
+== on, native, TinyGo
+runtime.FuncForPC name: ""
+recovered: live: On: : not a method value
+== on, native, go1.27.1
+runtime.FuncForPC name: "main.(*clicker).Click-fm"
+live.On returned clicker:Click
+== sizes in bytes
+counter-go.wasm      raw  7729986  gzip -9  2115773
+counter-tinygo.wasm  raw  1683770  gzip -9   607843
+core-go.wasm         raw  4571494  gzip -9  1248524
+core-tinygo.wasm     raw  1035338  gzip -9   378940

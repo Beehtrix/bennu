@@ -1,0 +1,48 @@
+
+=== list after join
+<ul id="rows" phx-update="stream"><li data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" id="rows-1" data-phx-stream="0"><span class="n">10</span><button phx-click="inc" phx-target="1">inc</button></li><li data-phx-id="c2-phx-F1" data-phx-component="2" data-phx-view="phx-F1" id="rows-2" data-phx-stream="0"><span class="n">20</span><button phx-click="inc" phx-target="2">inc</button></li><li data-phx-id="c3-phx-F1" data-phx-component="3" data-phx-view="phx-F1" id="rows-3" data-phx-stream="0"><span class="n">30</span><button phx-click="inc" phx-target="3">inc</button></li></ul>
+
+=== list after the reset
+<ul id="rows" phx-update="stream"><li data-phx-id="c4-phx-F1" data-phx-component="4" data-phx-view="phx-F1" id="rows-4" data-phx-stream="0"><span class="n">40</span><button phx-click="inc" phx-target="4">inc</button></li><li data-phx-id="c1-phx-F1" data-phx-component="1" data-phx-view="phx-F1" id="rows-1" data-phx-stream="0"><span class="n">bumped</span><button phx-click="inc" phx-target="1">inc</button></li></ul>
+
+=== row 1 is the same node
+true
+
+=== frames the client sent
+[
+  [
+    "event",
+    {
+      "type": "click",
+      "event": "inc",
+      "value": {
+        "value": ""
+      },
+      "cid": 1
+    }
+  ],
+  [
+    "cids_will_destroy",
+    {
+      "cids": [
+        2,
+        3
+      ]
+    }
+  ],
+  [
+    "cids_destroyed",
+    {
+      "cids": [
+        2,
+        3
+      ]
+    }
+  ]
+]
+
+=== page errors
+[]
+
+=== console
+[]

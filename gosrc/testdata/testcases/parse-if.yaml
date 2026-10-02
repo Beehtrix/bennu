@@ -1,0 +1,32 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a condition alone
+  header: |-
+    b.On
+  expectedVars: |-
+
+- description: |-
+    an init statement
+  header: |-
+    n := len(b.Name); n > 0
+  expectedVars: |-
+    n
+- description: |-
+    two names
+  header: |-
+    v, ok := b.M["k"]; ok
+  expectedVars: |-
+    v, ok
+- description: |-
+    a blank name
+  header: |-
+    _, ok := b.M["k"]; ok
+  expectedVars: |-
+    ok
+- description: |-
+    an assignment, not a declaration
+  header: |-
+    b.N = 1; b.N > 0
+  expectedVars: |-
+
