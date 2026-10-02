@@ -98,7 +98,7 @@ func (s *Interpreter) join(j Join) []Effect {
 			return err
 		}
 		s.state = state
-		t, err := s.view.Render(s.lv, state)
+		t, err := render(s.view, s.lv, state)
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any,
 			return err
 		}
 		s.state = state
-		next, err := s.view.Render(s.lv, state)
+		next, err := render(s.view, s.lv, state)
 		if err != nil {
 			return err
 		}
@@ -187,4 +187,18 @@ func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any,
 		return s.crash(during, m, err)
 	}
 	return effects
+}
+
+// render calls v.Render and prefixes any error with "render:".
+// It rejects a nil tree with an error that names the state's type, before a
+// tree visitor can dereference it.
+func render(v View, lv Ctx, state any) (*tree.Tree, error) {
+	t, err := v.Render(lv, state)
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+	if t == nil {
+		return nil, fmt.Errorf("render: Render returned a nil tree with no error, for state %T", state)
+	}
+	return t, nil
 }

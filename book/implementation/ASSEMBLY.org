@@ -562,6 +562,8 @@ package tree
 <<interp-close>>
 
 <<interp-handle>>
+
+<<interp-render>>
 #+end_src
 
 #+begin_src go :tangle interpreter/join_test.go :noweb yes :exports none

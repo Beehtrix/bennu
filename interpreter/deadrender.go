@@ -2,10 +2,7 @@
 
 package interpreter
 
-import (
-	"fmt"
-	"log"
-)
+import "log"
 
 // DeadRender mounts v with disconnected lv and renders HTML.
 // The handlers' panic recovery guards both steps. Any failure is logged.
@@ -19,9 +16,9 @@ func DeadRender(v View, lv Ctx) (string, *CrashReport) {
 		if state, err = v.Mount(lv); err != nil {
 			return err
 		}
-		t, err := v.Render(lv, state)
+		t, err := render(v, lv, state)
 		if err != nil {
-			return fmt.Errorf("render: %w", err)
+			return err
 		}
 		html = string(t.MarshalHTML())
 		return nil

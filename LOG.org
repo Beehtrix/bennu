@@ -292,3 +292,4 @@
 - Fixed devtools missing a crash of the page's connected mount.
 - Fixed a panic while encoding a view's reply ending the whole connection.
 - Frame decoding errors end up in devtools.
+- A nil tree from Render crashes the view with an error naming the state's type.

@@ -57,6 +57,62 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 	}
 }
 
+// treelessPage returns no tree after a client event or whenever Treeless
+// is set. Until then, it renders a tree.
+type treelessPage struct{ Treeless bool }
+
+func (p *treelessPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+
+func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+	if p.Treeless {
+		return nil, nil
+	}
+	return tree.New([]string{"<p>x</p>"}), nil
+}
+
+func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+	p.Treeless = true
+	return state, nil
+}
+
+func (p *treelessPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+	return state, nil
+}
+
+// TestRenderWithoutATreeCrashes requires the nil tree's error and the matching
+// phase for a nil tree from Render during a dead render, join or client event.
+func TestRenderWithoutATreeCrashes(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	if _, r := interpreter.DeadRender(&treelessPage{Treeless: true}, lv); r == nil ||
+		r.Phase != interpreter.PhaseDeadRender || r.Message != noTree {
+		t.Fatalf("the dead render reported %+v", r)
+	}
+	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	wantNoTree(t, joined, interpreter.PhaseJoin)
+	s := interpreter.New(&treelessPage{})
+	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	method, err := component.ParseMethod("treelessPage:Clear")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handled, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, nil)))
+	wantNoTree(t, handled, interpreter.PhaseClientEvent)
+}
+
+// noTree is the error of treelessPage's nil tree.
+const noTree = "render: Render returned a nil tree with no error, for state *interpreter_test.treelessPage"
+
+// wantNoTree requires exactly one effect: a crash with phase and noTree.
+func wantNoTree(t *testing.T, effects []interpreter.Effect, phase string) {
+	t.Helper()
+	if len(effects) != 1 {
+		t.Fatalf("got %#v, want one crash", effects)
+	}
+	if c, ok := effects[0].(interpreter.Crash); !ok || c.Report.Phase != phase || c.Report.Message != noTree {
+		t.Fatalf("got %#v, want a %s crash for a nil tree", effects[0], phase)
+	}
+}
+
 // TestAFailureCrashesTheProcess requires a terminal crash with the failure's
 // phase, error text and mounted state, followed by no reply to a server event.
 func TestAFailureCrashesTheProcess(t *testing.T) {

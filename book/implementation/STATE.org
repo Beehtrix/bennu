@@ -1055,7 +1055,7 @@ if err != nil {
 	return err
 }
 s.state = state
-t, err := s.view.Render(s.lv, state)
+t, err := render(s.view, s.lv, state)
 if err != nil {
 	return err
 }
@@ -1359,13 +1359,48 @@ if err != nil {
 	return err
 }
 s.state = state
-next, err := s.view.Render(s.lv, state)
+next, err := render(s.view, s.lv, state)
 if err != nil {
 	return err
 }
 change, _ := tree.Compare(s.tree, next)
 s.tree = next
 effects = append(effects, NewMorph(change))
+#+end_src
+
+The join, =handle= and =DeadRender= call the view's =Render= through
+=render= so that every path reports render errors the same way. The helper
+prefixes an error with =render:= and rejects a nil tree with the error
+"render: Render returned a nil tree with no error, for state" followed by the state's type, since the type points at the page. That
+error crashes the view under the phase of the
+render: "join", "client event", "server event" or "dead render".
+
+livegen's code never returns a nil tree. A component written by hand can:
+=component.New= checks only that its function is not nil, and the function
+can return a nil tree with no error. A view that implements
+=interpreter.View= directly can do the same.
+
+The check in =render= identifies the cause before =tree.Compare=, the
+encoder or =MarshalHTML= dereferences the nil tree. Without the check, the
+crash reports a nil pointer. In a join, the encoder's panic becomes an
+internal crash, with the whole stack in devtools' header.
+
+#+name: interp-render
+#+caption: interpreter/interpreter.go
+#+begin_src go :tangle no
+// render calls v.Render and prefixes any error with "render:".
+// It rejects a nil tree with an error that names the state's type, before a
+// tree visitor can dereference it.
+func render(v View, lv Ctx, state any) (*tree.Tree, error) {
+	t, err := v.Render(lv, state)
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+	if t == nil {
+		return nil, fmt.Errorf("render: Render returned a nil tree with no error, for state %T", state)
+	}
+	return t, nil
+}
 #+end_src
 
 The event contains its name and the values from the element's =phx-value=

@@ -387,10 +387,7 @@ func (e *Engine) view(name string) (interpreter.View, bool) {
 #+begin_src go :tangle no :exports none
 package interpreter
 
-import (
-	"fmt"
-	"log"
-)
+import "log"
 #+end_src
 
 #+name: render-helper
@@ -427,8 +424,10 @@ failure is logged as =interpreter: dead render crashed: ...=, with the stack
 for a panic, and returns a crash report instead of HTML. The report holds
 =PhaseDeadRender= ("dead render"), the error's text, the state after =Mount=
 and, for a panic, its stack frames. A mount error keeps the =mount:= prefix
-from =Mount=. A render error gets =render:=. Either error prevents a
-successful HTTP response.
+from =Mount=. The interpreter's =render= prefixes render errors with
+=render:= and rejects a nil tree with an error naming the state's type, so a missing tree
+is reported before =MarshalHTML= can dereference it. Either a mount error
+or a render error prevents a successful HTTP response.
 
 On the dashboard example with 400 issues, =GET /dashboard= through the
 handler measures 0.78 ms, 2.74 MB and 25.8k allocations with tree rendering.
@@ -442,9 +441,9 @@ var err error
 if state, err = v.Mount(lv); err != nil {
 	return err
 }
-t, err := v.Render(lv, state)
+t, err := render(v, lv, state)
 if err != nil {
-	return fmt.Errorf("render: %w", err)
+	return err
 }
 html = string(t.MarshalHTML())
 return nil
