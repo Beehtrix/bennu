@@ -2,6 +2,8 @@
 
 package generator
 
+import "slices"
+
 // condSlot renders the first true if branch as a nested tree with its
 // own statics, or the else branch when no condition holds.
 type condSlot struct {
@@ -28,6 +30,9 @@ func newCondBranch(cond excerpt, statics []string, slots []slot, codes []codeBlo
 
 // source returns an empty excerpt because the cond slot itself binds no value.
 func (s condSlot) source() excerpt { return excerpt{} }
+
+// all returns every branch, with the else last.
+func (s condSlot) all() []condBranch { return append(slices.Clone(s.branches), s.orElse) }
 
 // typed returns a cond slot with types assigned to every branch's phx-value slots.
 func (s condSlot) typed(arguments map[position]valueBinding) condSlot {

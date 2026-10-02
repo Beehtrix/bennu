@@ -1023,6 +1023,11 @@ livegen names the variable the same way, through =KeyVar=, and adds each row
 under it. The transform rejects a loop without a key, with two, or with a
 constant one, which every row would share.
 
+The transform calls =rewriteLoops= on a template's nodes, an element's
+children and a loop's body. Its hook for =if= does the same for every
+branch: =branchesOf= lists their nodes with the =else= last. This gives a
+loop directly inside a branch its key even when no element encloses it.
+
 A stream's loop, see [[file:implementation/STREAMS.org::#streams-package][Streams]],
 is the one child of an element marked =phx-update="stream"=, which needs an
 =id=, and ranges over the stream's =Items()=, which yields each row's DOM id
@@ -1036,6 +1041,10 @@ loop consumes. It rejects a =key= on a stream row, a row whose id is another
 expression or missing, a loop without the id variable, any other node in the
 container, a plain loop in it, and, where the scan shows the range as a
 =*stream.Stream=, a stream loop outside such a container.
+
+The transform also rejects an element with =phx-update="stream"= anywhere
+inside an =if=. When the branch disappears, the client drops the stream's
+rows, and the server keeps none to send again when the branch returns.
 
 #+begin_src go :tangle transform/keys.go :exports none
 package transform
@@ -1066,8 +1075,23 @@ func Keys() Transform {
 			}
 			return walkTemplate(n)
 		}
+		ifs := 0
+		walkIf := v.IfExpression
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
+					return err
+				}
+			}
+			ifs++
+			defer func() { ifs-- }()
+			return walkIf(n)
+		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
+			if ifs > 0 && current.lv != "" && isStreamContainer(n) {
+				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
+			}
 			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err
 			}
@@ -1082,6 +1106,15 @@ func Keys() Transform {
 		}
 		return tf.Visit(v)
 	})
+}
+
+// branchesOf returns each branch's nodes, with the else last.
+func branchesOf(n *parser.IfExpression) []*[]parser.Node {
+	branches := []*[]parser.Node{&n.Then}
+	for i := range n.ElseIfs {
+		branches = append(branches, &n.ElseIfs[i].Then)
+	}
+	return append(branches, &n.Else)
 }
 
 // DeadRenderOnly opens a code block the tree render skips.

@@ -15,6 +15,9 @@ templ condPage(lv live.Ctx, c *cond) {
 		<button id="mode-none" phx-click={ c.ModeNone }>none</button>
 		<button id="inc" phx-click={ c.Inc }>+</button>
 		<button id="toggle" phx-click={ c.Toggle }>toggle</button>
+		<button id="add" phx-click={ c.Add }>add</button>
+		<button id="toggle-items" phx-click={ c.ToggleItems }>items</button>
+		<button id="toggle-counter" phx-click={ c.ToggleCounter }>counter</button>
 		<div id="branch">
 			if c.Mode == "a" {
 				<p id="a">A <span id="a-count">{ strconv.Itoa(c.Count) }</span></p>
@@ -27,6 +30,32 @@ templ condPage(lv live.Ctx, c *cond) {
 		<div id="maybe">
 			if c.On {
 				<em id="on">on</em>
+			}
+		</div>
+		<div id="list-box">
+			if c.ShowItems {
+				<ul id="items">
+					for _, item := range c.Items {
+						<li key={ item }>{ item }</li>
+					}
+				</ul>
+			}
+		</div>
+		<ul id="picks">
+			for _, item := range c.Items {
+				<li key={ item }>
+					if item == c.Selected {
+						<strong class="picked">{ item }</strong>
+					} else {
+						<span class="plain">{ item }</span>
+					}
+					<button class="pick" phx-click={ c.Pick } phx-value-item={ item }>pick</button>
+				</li>
+			}
+		</ul>
+		<div id="counter-box">
+			if c.ShowCounter {
+				@rowCounter(lv, &c.Counter)
 			}
 		</div>
 	</div>

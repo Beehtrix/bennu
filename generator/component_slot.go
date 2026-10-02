@@ -39,6 +39,10 @@ func componentSlots(slots []slot) []componentSlot {
 			calls = append(calls, componentSlots(s.slots)...)
 		case rootSlot:
 			calls = append(calls, componentSlots(s.slots)...)
+		case condSlot:
+			for _, b := range s.all() {
+				calls = append(calls, componentSlots(b.slots)...)
+			}
 		}
 	}
 	return calls

@@ -19,25 +19,81 @@ func condPageTree(lv live.Ctx, c *cond) (*tree.Tree, error) {
 	t_qd1.Set(2, tree.Text(/*line cond.templ:15:38*/live.On(lv, c.ModeNone)/*line cond_live.go:19:101*/))
 	t_qd1.Set(3, tree.Text(/*line cond.templ:16:32*/live.On(lv, c.Inc)/*line cond_live.go:20:95*/))
 	t_qd1.Set(4, tree.Text(/*line cond.templ:17:35*/live.On(lv, c.Toggle)/*line cond_live.go:21:98*/))
-	if/*line cond.templ:19:7*/c.Mode == "a"/*line cond_live.go:22:68*/{
+	t_qd1.Set(5, tree.Text(/*line cond.templ:18:32*/live.On(lv, c.Add)/*line cond_live.go:22:95*/))
+	t_qd1.Set(6, tree.Text(/*line cond.templ:19:41*/live.On(lv, c.ToggleItems)/*line cond_live.go:23:104*/))
+	t_qd1.Set(7, tree.Text(/*line cond.templ:20:43*/live.On(lv, c.ToggleCounter)/*line cond_live.go:24:106*/))
+	if/*line cond.templ:22:7*/c.Mode == "a"/*line cond_live.go:25:68*/{
 		branch_qd2 := tree.New(condPageTreeStatics[1])
-		branch_qd2.Set(0, tree.Text(/*line cond.templ:20:38*/strconv.Itoa(c.Count)/*line cond_live.go:24:105*/))
-		t_qd1.Set(5, branch_qd2)
-	} else if/*line cond.templ:21:14*/n := len(c.Mode); n == 1/*line cond_live.go:26:87*/{
+		branch_qd2.Set(0, tree.Text(/*line cond.templ:23:38*/strconv.Itoa(c.Count)/*line cond_live.go:27:105*/))
+		t_qd1.Set(8, branch_qd2)
+	} else if/*line cond.templ:24:14*/n := len(c.Mode); n == 1/*line cond_live.go:29:87*/{
 		branch_qd3 := tree.New(condPageTreeStatics[2])
-		branch_qd3.Set(0, tree.Text(/*line cond.templ:22:19*/c.Mode/*line cond_live.go:28:89*/))
-		branch_qd3.Set(1, tree.Text(/*line cond.templ:22:30*/strconv.Itoa(n)/*line cond_live.go:29:98*/))
-		t_qd1.Set(5, branch_qd3)
+		branch_qd3.Set(0, tree.Text(/*line cond.templ:25:19*/c.Mode/*line cond_live.go:31:89*/))
+		branch_qd3.Set(1, tree.Text(/*line cond.templ:25:30*/strconv.Itoa(n)/*line cond_live.go:32:98*/))
+		t_qd1.Set(8, branch_qd3)
 	} else {
 		branch_qd4 := tree.New(condPageTreeStatics[3])
-		t_qd1.Set(5, branch_qd4)
+		t_qd1.Set(8, branch_qd4)
 	}
-	if/*line cond.templ:28:7*/c.On/*line cond_live.go:35:59*/{
+	if/*line cond.templ:31:7*/c.On/*line cond_live.go:38:59*/{
 		branch_qd5 := tree.New(condPageTreeStatics[4])
-		t_qd1.Set(6, branch_qd5)
+		t_qd1.Set(9, branch_qd5)
 	} else {
 		branch_qd6 := tree.New(condPageTreeStatics[5])
-		t_qd1.Set(6, branch_qd6)
+		t_qd1.Set(9, branch_qd6)
+	}
+	if/*line cond.templ:36:7*/c.ShowItems/*line cond_live.go:45:66*/{
+		branch_qd7 := tree.New(condPageTreeStatics[6])
+		rows_qd9 := tree.NewList(condPageTreeStatics[7])
+		for/*line cond.templ:38:10*/_, item := range c.Items/*line cond_live.go:48:82*/{
+			row_qd8 := rows_qd9.Row()
+			/*line cond.templ:39:17*/_key37_9 := item/*line cond_live.go:50:72*/
+			root_qd10 := tree.NewRoot(condPageTreeStatics[8])
+			root_qd10.Set(0, tree.Text(/*line cond.templ:39:26*/item/*line cond_live.go:52:87*/))
+			row_qd8.Set(0, root_qd10)
+			if err_qd11 := row_qd8.Add(_key37_9); err_qd11 != nil {
+				return nil, err_qd11
+			}
+		}
+		branch_qd7.Set(0, rows_qd9)
+		t_qd1.Set(10, branch_qd7)
+	} else {
+		branch_qd12 := tree.New(condPageTreeStatics[9])
+		t_qd1.Set(10, branch_qd12)
+	}
+	rows_qd14 := tree.NewList(condPageTreeStatics[10])
+	for/*line cond.templ:45:8*/_, item := range c.Items/*line cond_live.go:65:80*/{
+		row_qd13 := rows_qd14.Row()
+		/*line cond.templ:46:15*/_key44_7 := item/*line cond_live.go:67:71*/
+		root_qd15 := tree.NewRoot(condPageTreeStatics[11])
+		if/*line cond.templ:47:9*/item == c.Selected/*line cond_live.go:69:74*/{
+			branch_qd16 := tree.New(condPageTreeStatics[12])
+			branch_qd16.Set(0, tree.Text(/*line cond.templ:48:32*/item/*line cond_live.go:71:89*/))
+			root_qd15.Set(0, branch_qd16)
+		} else {
+			branch_qd17 := tree.New(condPageTreeStatics[13])
+			branch_qd17.Set(0, tree.Text(/*line cond.templ:50:29*/item/*line cond_live.go:75:89*/))
+			root_qd15.Set(0, branch_qd17)
+		}
+		root_qd15.Set(1, tree.Text(/*line cond.templ:52:39*/live.On(lv, c.Pick)/*line cond_live.go:78:102*/))
+		root_qd15.Set(2, tree.Text(live.Arg[string](/*line cond.templ:52:65*/item/*line cond_live.go:79:104*/)))
+		row_qd13.Set(0, root_qd15)
+		if err_qd18 := row_qd13.Add(_key44_7); err_qd18 != nil {
+			return nil, err_qd18
+		}
+	}
+	t_qd1.Set(11, rows_qd14)
+	if/*line cond.templ:57:7*/c.ShowCounter/*line cond_live.go:86:68*/{
+		branch_qd19 := tree.New(condPageTreeStatics[14])
+		child_qd20, err_qd21 := rowCounterTree(/*line cond.templ:58:17*/lv.WithID("Counter"), &c.Counter/*line cond_live.go:88:127*/)
+		if err_qd21 != nil {
+			return nil, err_qd21
+		}
+		branch_qd19.Set(0, child_qd20)
+		t_qd1.Set(12, branch_qd19)
+	} else {
+		branch_qd22 := tree.New(condPageTreeStatics[15])
+		t_qd1.Set(12, branch_qd22)
 	}
 	return t_qd1, nil
 }
@@ -45,11 +101,21 @@ func condPageTree(lv live.Ctx, c *cond) (*tree.Tree, error) {
 // condPageTreeStatics holds the statics of the trees that condPageTree builds. Every render
 // shares them, and none changes them.
 var condPageTreeStatics = [][]string{
-	{"<div id=\"cond\"><button id=\"mode-a\" phx-click=\"", "\">a</button> <button id=\"mode-b\" phx-click=\"", "\">b</button> <button id=\"mode-none\" phx-click=\"", "\">none</button> <button id=\"inc\" phx-click=\"", "\">+</button> <button id=\"toggle\" phx-click=\"", "\">toggle</button><div id=\"branch\">", "</div><div id=\"maybe\">", "</div></div>"},
+	{"<div id=\"cond\"><button id=\"mode-a\" phx-click=\"", "\">a</button> <button id=\"mode-b\" phx-click=\"", "\">b</button> <button id=\"mode-none\" phx-click=\"", "\">none</button> <button id=\"inc\" phx-click=\"", "\">+</button> <button id=\"toggle\" phx-click=\"", "\">toggle</button> <button id=\"add\" phx-click=\"", "\">add</button> <button id=\"toggle-items\" phx-click=\"", "\">items</button> <button id=\"toggle-counter\" phx-click=\"", "\">counter</button><div id=\"branch\">", "</div><div id=\"maybe\">", "</div><div id=\"list-box\">", "</div><ul id=\"picks\">", "</ul><div id=\"counter-box\">", "</div></div>"},
 	{"<p id=\"a\">A <span id=\"a-count\">", "</span></p>"},
 	{"<p id=\"b\">B ", " ", "</p>"},
 	{"<p id=\"none\">none</p>"},
 	{"<em id=\"on\">on</em>"},
+	{""},
+	{"<ul id=\"items\">", "</ul>"},
+	{"", ""},
+	{"<li>", "</li>"},
+	{""},
+	{"", ""},
+	{"<li>", "<button class=\"pick\" phx-click=\"", "\" phx-value-item=\"", "\">pick</button></li>"},
+	{"<strong class=\"picked\">", "</strong> "},
+	{"<span class=\"plain\">", "</span> "},
+	{"", ""},
 	{""},
 }
 
@@ -57,6 +123,10 @@ var condPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *cond) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
+		"cond:Add": func(lv live.Ctx, _ live.Event) error {
+			c.Add(lv)
+			return nil
+		},
 		"cond:Inc": func(lv live.Ctx, _ live.Event) error {
 			c.Inc(lv)
 			return nil
@@ -73,9 +143,39 @@ func (c *cond) DispatchTable() live.DispatchTable {
 			c.ModeNone(lv)
 			return nil
 		},
+		"cond:Pick": func(lv live.Ctx, e_qd1 live.Event) error {
+			item_qd2, err_qd3 := live.Param[string](e_qd1, "item")
+			if err_qd3 != nil {
+				return err_qd3
+			}
+			c.Pick(lv, item_qd2)
+			return nil
+		},
 		"cond:Toggle": func(lv live.Ctx, _ live.Event) error {
 			c.Toggle(lv)
 			return nil
 		},
+		"cond:ToggleCounter": func(lv live.Ctx, _ live.Event) error {
+			c.ToggleCounter(lv)
+			return nil
+		},
+		"cond:ToggleItems": func(lv live.Ctx, _ live.Event) error {
+			c.ToggleItems(lv)
+			return nil
+		},
+		"Counter/counter:Inc": func(lv live.Ctx, _ live.Event) error {
+			c := &c.Counter
+			c.Inc(lv.WithID("Counter"))
+			return nil
+		},
 	}
+}
+
+// DispatchTarget is the nested component an id names, for the dispatch walk.
+func (c *cond) DispatchTarget(id string) (any, bool) {
+	switch id {
+	case "Counter":
+		return &c.Counter, true
+	}
+	return nil, false
 }

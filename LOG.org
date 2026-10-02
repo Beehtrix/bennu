@@ -298,3 +298,4 @@
 - Devtools keeps the last 100 warnings.
 - Conditionals: Playwright specs.
 - Conditionals: if, else if and else.
+- Conditionals: loops and components in branches, branches in loop rows.

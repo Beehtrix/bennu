@@ -164,9 +164,6 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			}
 			continue // templ writes nothing for a code block
 		case *parser.ForExpression:
-			if mp.branch {
-				return fmt.Errorf("for %s: a loop inside an if is not supported yet", n.Expression.Value)
-			}
 			if err := mp.consumeFor(n, after); err != nil {
 				return err
 			}
@@ -179,9 +176,6 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		case *parser.StringExpression:
 			mp.openSlot(newTextSlot(excerptOf(n.Expression)))
 		case *parser.TemplElementExpression:
-			if mp.branch {
-				return fmt.Errorf("@%s: a component call inside an if is not supported yet", n.Expression.Value)
-			}
 			if err := mp.consumeComponentCall(n); err != nil {
 				return err
 			}
@@ -227,6 +221,9 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 		}
 		if branch && mp.loops[len(mp.loops)-1].stream != "" {
 			return fmt.Errorf("{{ %s }}: a stream row renders every pending insert, so break and continue are rejected", n.Expression.Value)
+		}
+		if branch && mp.branch {
+			return fmt.Errorf("{{ %s }}: a break or continue inside an if in a row, so write the guard as a code block before the row's markup", n.Expression.Value)
 		}
 		if branch && (mp.cur.Len() > 0 || len(mp.slots) > 0) {
 			return fmt.Errorf("{{ %s }}: a break or continue after the row's first markup, which templ has written by then", n.Expression.Value)
@@ -524,9 +521,6 @@ func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 // consumeIf parses each branch separately and opens a cond slot.
 // It supplies an empty else branch when the if has none.
 func (mp *markupParser) consumeIf(n *parser.IfExpression, next parser.Node) error {
-	if mp.row {
-		return fmt.Errorf("if %s: an if inside a for loop is not supported yet", n.Expression.Value)
-	}
 	conds := []parser.Expression{n.Expression}
 	thens := [][]parser.Node{n.Then}
 	for _, e := range n.ElseIfs {

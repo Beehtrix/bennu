@@ -25,8 +25,23 @@ func Keys() Transform {
 			}
 			return walkTemplate(n)
 		}
+		ifs := 0
+		walkIf := v.IfExpression
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				if err := rewriteLoops(nodes, current, nil, pkg); err != nil {
+					return err
+				}
+			}
+			ifs++
+			defer func() { ifs-- }()
+			return walkIf(n)
+		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
+			if ifs > 0 && current.lv != "" && isStreamContainer(n) {
+				return fmt.Errorf("<%s phx-update=\"stream\"> inside an if: the client drops the stream's rows with the branch, and the server keeps none to send again", n.Name)
+			}
 			if err := rewriteLoops(&n.Children, current, n, pkg); err != nil {
 				return err
 			}
@@ -41,6 +56,15 @@ func Keys() Transform {
 		}
 		return tf.Visit(v)
 	})
+}
+
+// branchesOf returns each branch's nodes, with the else last.
+func branchesOf(n *parser.IfExpression) []*[]parser.Node {
+	branches := []*[]parser.Node{&n.Then}
+	for i := range n.ElseIfs {
+		branches = append(branches, &n.ElseIfs[i].Then)
+	}
+	return append(branches, &n.Else)
 }
 
 // DeadRenderOnly opens a code block the tree render skips.

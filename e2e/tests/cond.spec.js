@@ -63,7 +63,6 @@ test('cond: an if without an else adds and removes its markup', async ({ page })
 // A loop renders its rows inside the branch and renders them again
 // when the branch reappears.
 test('cond: a loop inside a branch renders its rows', async ({ page }) => {
-  waits(2);
   await page.goto('/cond');
   await syncLV(page);
   await expect(page.locator('#items li')).toHaveText(['x', 'y']);
@@ -77,7 +76,6 @@ test('cond: a loop inside a branch renders its rows', async ({ page }) => {
 
 // Each loop row selects its branch using that row's condition.
 test('cond: a branch inside a row follows its row', async ({ page }) => {
-  waits(2);
   await page.goto('/cond');
   await syncLV(page);
   await page.locator('#picks li', { hasText: 'y' }).locator('button.pick').click();
@@ -88,7 +86,6 @@ test('cond: a branch inside a row follows its row', async ({ page }) => {
 // The page's field retains the component's state while its branch is absent.
 // When the branch returns, the component shows the same count.
 test('cond: a component inside a branch keeps its state', async ({ page }) => {
-  waits(2);
   await page.goto('/cond');
   await syncLV(page);
   await page.click('#counter-box .inc');

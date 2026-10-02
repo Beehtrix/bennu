@@ -351,3 +351,63 @@
     if s.On {
     	<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>
     }
+- name: |-
+    a loop inside a branch
+  body: |-
+    if s.On {
+    	<ul>
+    		for _, n := range s.Names {
+    			<li key={ n }>{ n }</li>
+    		}
+    	</ul>
+    }
+- name: |-
+    a loop right inside a branch
+  body: |-
+    if s.On {
+    	for _, n := range s.Names {
+    		<b key={ n }>{ n }</b>
+    	}
+    }
+- name: |-
+    a branch inside a row
+  body: |-
+    for _, n := range s.Names {
+    	<li key={ n }>
+    		if n == "y" {
+    			<b>{ n }</b>
+    		} else {
+    			<i>{ n }</i>
+    		}
+    	</li>
+    }
+- name: |-
+    a handler in a branch inside a row
+  body: |-
+    for i, n := range s.Names {
+    	<li key={ n }>
+    		if n == "y" {
+    			<button phx-click={ s.Add } phx-value-n={ i }>{ n }</button>
+    		} else {
+    			<i>{ n }</i>
+    		}
+    	</li>
+    }
+- name: |-
+    a component inside a branch
+  body: |-
+    if s.On {
+    	<div>@cell(lv, &s.Left)</div>
+    } else {
+    	<div>@cell(lv, &s.Right)</div>
+    }
+- name: |-
+    a component in a branch inside a row
+  body: |-
+    for i := range s.Cells {
+    	<div key={ i }>
+    		if s.On {
+    			@cell(lv, &s.Cells[i])
+    		}
+    	</div>
+    }

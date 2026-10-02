@@ -65,6 +65,14 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 			}
 			continue
 		}
+		if c, ok := s.(condSlot); ok {
+			for _, b := range c.all() {
+				if err := checkLoopSlots(b.slots, state, pkg); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if c, ok := s.(componentSlot); ok && c.rowName != "" {
 			if err := checkRowElement(c, state, pkg); err != nil {
 				return err
