@@ -1,6 +1,6 @@
 export DFD_ARGS := --theme plex --background ffffff
 
-CHECK_EXTRA = -x .lit -x .ci -x .github -x .dockerignore -x Dockerfile -x todo.org -x ROADMAP.org -x DEPRECATED_PROCESS.md -x REVIEW.md -x LOG.org -x tools -x .projectile -x .dir-locals.el -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go' -x '*_live.go' -x '*_gen.go' -x qudy_runtime.go
+CHECK_EXTRA = -x .lit -x .ci -x .github -x .dockerignore -x Dockerfile -x todo.org -x ROADMAP.org -x DEPRECATED_PROCESS.md -x REVIEW.md -x LOG.org -x tools -x .projectile -x .dir-locals.el -x .claude -x .devbox -x .envrc -x .venv -x devbox.json -x devbox.lock -x node_modules -x package.json -x package-lock.json -x test-results -x diagrams -x assets -x '*_templ.go' -x '*_live.go' -x '*_gen.go' -x qudy_runtime.go -x bench.txt
 # A checkout has no lit/: the toolchain is vendored, not committed. Make
 # remakes a missing include and restarts, so any target bootstraps it.
 lit/lit.mk:
@@ -26,9 +26,26 @@ after_tangle::
 generate:
 	go run ./cmd/livegen .
 
+# test runs the examples' tests too: each example is a module of its own,
+# which go test ./... leaves out. A directory that starts with _ holds a
+# sketch outside the book, with no generated files in the tree.
 test: generate
 	go test ./...
+	@for d in examples/[!_]*/; do echo "go test: $$d"; ( cd "$$d" && go test ./... ) || exit 1; done
 	cd e2e && npx playwright test
+
+# bench compares the dashboard's benchmarks with the baseline in
+# examples/dashboard/testdata/bench.txt, which bench-baseline records. Run
+# both on one machine: a baseline from another machine compares nothing.
+BENCHSTAT = go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260929162123-406019bb8b68
+BENCH = go test -run '^$$' -bench . -count 10
+
+.PHONY: bench bench-baseline
+bench:
+	@out=$$(mktemp); cd examples/dashboard && $(BENCH) > $$out && $(BENCHSTAT) baseline=testdata/bench.txt now=$$out; rm -f $$out
+
+bench-baseline:
+	cd examples/dashboard && $(BENCH) > testdata/bench.txt
 
 # lit.mk's setup bootstraps a fresh template and refuses once BOOK.org
 # exists; shadow it only when invoked so the override warning stays

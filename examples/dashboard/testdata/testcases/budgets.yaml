@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- path: |-
+    tree
+  issues: |-
+    400
+  allocs: |-
+    23100
+  bytes: |-
+    1115000
+- path: |-
+    join
+  issues: |-
+    400
+  allocs: |-
+    32600
+  bytes: |-
+    1290000
+- path: |-
+    event
+  issues: |-
+    400
+  allocs: |-
+    26700
+  bytes: |-
+    1010000

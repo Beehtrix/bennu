@@ -557,7 +557,24 @@ output with the render tree stitched into HTML by ~MarshalHTML~.
 
 ~BenchmarkDeadRender~ compares those two ways of producing HTML at 25,
 100, and 400 issues. Run ~go test -bench DeadRender~ in
-~examples/dashboard~ to run the benchmark.
+~examples/dashboard~ to run the benchmark. ~BenchmarkLiveRender~ measures
+the join and an event at the same issue counts. The join builds the tree
+and writes its JSON through ~wire.Rendered~. The event calls an issue's
+~Select~ handler, builds a new tree, compares it with the previous tree
+through ~tree.Compare~, and writes the diff's JSON through ~wire.Diff~.
+
+Both benchmarks and the allocation tests share ~renderPath~, so their
+measurements cover the same work for each path. It returns a function
+that renders the dashboard once: ~tree~ stitches the tree into HTML with
+~MarshalHTML~, while ~join~ and ~event~ perform the work described above.
+Each render gets a fresh templ context, as a real render does.
+
+Run ~make bench~ to run both benchmarks ten times and compare the results
+with ~examples/dashboard/testdata/bench.txt~ through ~benchstat~.
+~make bench-baseline~ records that baseline. Record and compare on the
+same machine: time depends on the machine and its load, so a baseline
+from another machine gives no meaningful comparison. Even two consecutive
+runs of the same code differed by up to 2% in time.
 
 #+name: dashboard-test
 #+caption: examples/dashboard/dashboard_test.go
@@ -573,6 +590,8 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/wire"
 )
 
 // TestDashboardTreeMatchesRender compares HTML from both renderers
@@ -609,17 +628,170 @@ func BenchmarkDeadRender(b *testing.B) {
 			}
 		})
 		b.Run(fmt.Sprintf("issues=%d/tree", issues), func(b *testing.B) {
+			run := renderPath(b, "tree", d)
 			b.ReportAllocs()
 			for b.Loop() {
-				tlv := lv.WithContext(templ.InitializeContext(lv))
-				tr, err := dashboardPageTree(tlv, d)
-				if err != nil {
-					b.Fatal(err)
-				}
-				_ = tr.MarshalHTML()
+				run()
 			}
 		})
 	}
+}
+
+// BenchmarkLiveRender measures the join and an event at 25, 100, and 400 issues.
+func BenchmarkLiveRender(b *testing.B) {
+	for _, issues := range []int{25, 100, 400} {
+		for _, path := range []string{"join", "event"} {
+			b.Run(fmt.Sprintf("issues=%d/%s", issues, path), func(b *testing.B) {
+				run := renderPath(b, path, newDashboard(issues))
+				b.ReportAllocs()
+				for b.Loop() {
+					run()
+				}
+			})
+		}
+	}
+}
+
+// renderPath returns a function for one render along the tree, join or event path.
+func renderPath(tb testing.TB, path string, d *Dashboard) func() {
+	lv := interpreter.NewCtx(tb.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, path != "tree")
+	render := func() *tree.Tree {
+		t, err := dashboardPageTree(lv.WithContext(templ.InitializeContext(lv)), d)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		return t
+	}
+	switch path {
+	case "tree":
+		return func() { _ = render().MarshalHTML() }
+	case "join":
+		return func() {
+			if _, err := wire.Rendered(render()); err != nil {
+				tb.Fatal(err)
+			}
+		}
+	case "event":
+		old := render()
+		return func() {
+			d.Issues[5].Select(lv)
+			t := render()
+			c, changed := tree.Compare(old, t)
+			if !changed {
+				tb.Fatal("selecting an issue changed nothing")
+			}
+			if _, err := wire.Diff(c); err != nil {
+				tb.Fatal(err)
+			}
+			old = t
+		}
+	}
+	tb.Fatalf("no render path %q", path)
+	return nil
+}
+#+end_src
+
+~TestDashboardBudgets~ checks allocation counts and bytes so the test
+suite can catch increases on any machine. Allocation counts depend on
+the code alone: repeated runs gave the same counts, and Go 1.26 and
+Go 1.27 differed by at most three allocations. A time limit would instead
+fail at random as machine load changed. At 400 issues, each path must
+stay within both limits in its table row. Each budget sits about 5% above
+the measurements from both Go versions. A change that needs more must
+raise the budget in the table, making the increase visible in review.
+
+~TestDashboardScales~ checks growth as well as totals. Each path's
+allocation count at 400 issues must stay within 4.2 times its count at
+100 issues. The counts currently grow about 3.5 times, in line with the
+number of rows. Work that grows faster than the rows fails this test
+once it exceeds the ratio, regardless of the absolute budgets. Both
+tests use ~runtime.MemStats~ to average twenty runs after a warm-up,
+on one processor.
+
+#+name: dashboard-budgets
+#+header: :tangle examples/dashboard/testdata/testcases/budgets.yaml
+#+caption: =TestDashboardBudgets=
+| path  | issues | allocs | bytes   |
+|-------+--------+--------+---------|
+| tree  |    400 |  23100 | 1115000 |
+| join  |    400 |  32600 | 1290000 |
+| event |    400 |  26700 | 1010000 |
+
+#+name: TestDashboardBudgets
+#+begin_src go :tangle examples/dashboard/budgets_test.go :exports none
+package main
+
+import (
+	"os"
+	"runtime"
+	"strconv"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// TestDashboardBudgets requires each render path to stay within its allocation budget.
+func TestDashboardBudgets(t *testing.T) {
+	type testCase struct{ Path, Issues, Allocs, Bytes string }
+	for _, c := range readCases[testCase](t, "testdata/testcases/budgets.yaml") {
+		t.Run(c.Path, func(t *testing.T) {
+			issues, allocs, bytes := atoi(t, c.Issues), atoi(t, c.Allocs), atoi(t, c.Bytes)
+			gotAllocs, gotBytes := measure(renderPath(t, c.Path, newDashboard(issues)))
+			if gotAllocs > float64(allocs) || gotBytes > float64(bytes) {
+				t.Errorf("%s at %d issues: %.0f allocations and %.0f bytes, over the budget of %d and %d",
+					c.Path, issues, gotAllocs, gotBytes, allocs, bytes)
+			}
+		})
+	}
+}
+
+// TestDashboardScales requires each render path's allocations to grow linearly with the issues.
+func TestDashboardScales(t *testing.T) {
+	for _, path := range []string{"tree", "join", "event"} {
+		small, _ := measure(renderPath(t, path, newDashboard(100)))
+		large, _ := measure(renderPath(t, path, newDashboard(400)))
+		if large > 4.2*small {
+			t.Errorf("%s: %.0f allocations at 400 issues, %.1f times those at 100", path, large, large/small)
+		}
+	}
+}
+
+// measure returns a run's average allocations and bytes over twenty runs, after a warm-up.
+func measure(run func()) (allocs, bytes float64) {
+	const runs = 20
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	run()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		run()
+	}
+	runtime.ReadMemStats(&after)
+	return float64(after.Mallocs-before.Mallocs) / runs, float64(after.TotalAlloc-before.TotalAlloc) / runs
+}
+
+// readCases returns the test cases of a YAML file written by the tangle.
+func readCases[T any](t *testing.T, path string) []T {
+	t.Helper()
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []T
+	if err := yaml.Unmarshal(src, &cases); err != nil {
+		t.Fatal(err)
+	}
+	return cases
+}
+
+// atoi returns the integer of a table cell.
+func atoi(t *testing.T, cell string) int {
+	t.Helper()
+	n, err := strconv.Atoi(cell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 #+end_src
 

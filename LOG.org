@@ -305,3 +305,4 @@
 - Documented where conditionals differ from templ.
 - Fixed an early return in a code block producing Go that does not compile.
 - Added edge-case specs for conditionals.
+- Added allocation budgets and a benchmark baseline for the dashboard.
