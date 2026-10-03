@@ -57,31 +57,3 @@ func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
 var boardPageTreeStatics = [][]string{
 	{"<div id=\"board\"><div id=\"left\">", "</div><div id=\"right\">", "</div></div>"},
 }
-
-// DispatchTable maps the template's event names to the functions that
-// bind their values and call their methods.
-func (b *board) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Left/cell:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Left
-			c.Inc(lv.WithID("Left"))
-			return nil
-		},
-		"Right/cell:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Right
-			c.Inc(lv.WithID("Right"))
-			return nil
-		},
-	}
-}
-
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (b *board) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	return nil, false
-}

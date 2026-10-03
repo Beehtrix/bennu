@@ -244,8 +244,8 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	}
 	if mp.row || mp.branch {
 		if mp.row {
-			if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
-				mp.loops[len(mp.loops)-1].keyExpr = expr
+			if _, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+				mp.loops[len(mp.loops)-1].keyRead = true
 			}
 		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)

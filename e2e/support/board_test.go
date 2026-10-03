@@ -27,17 +27,3 @@ func TestBoardTreeMatchesRender(t *testing.T) {
 		t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
 	}
 }
-
-// TestBoardDispatchTargetNamesTheCells checks that the generated method on the
-// board returns =&b.Right= for ="Right"= and does not return a cell for
-// ="Middle"=. Without it the method could return the wrong field, and the walk
-// would run a handler on the wrong component.
-func TestBoardDispatchTargetNamesTheCells(t *testing.T) {
-	b := &board{}
-	if right, ok := b.DispatchTarget("Right"); !ok || right != &b.Right {
-		t.Fatalf("DispatchTarget(Right) = %v, %v, want the right cell", right, ok)
-	}
-	if _, ok := b.DispatchTarget("Middle"); ok {
-		t.Fatal("DispatchTarget(Middle) found a cell")
-	}
-}

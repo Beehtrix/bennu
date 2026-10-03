@@ -58,10 +58,6 @@ definition links to its own entry.
 - <<term-row-id>> row id :: the id of a component called in a loop row, formed
   from the collection's name and the row's key in brackets, as in =Items[3]=.
   The row's render records the component under this id.
-- <<term-inlined-entry>> inlined entry :: an entry of a view's
-  [[term-dispatch-table][dispatch table]] for a nested component's handler,
-  under the full [[term-event-name][event name]], written when livegen can
-  read the component's template.
 - <<term-session-token>> session token :: the signed payload naming the [[term-view][view]],
   the URL, and the session, placed in =data-phx-session= and echoed back at
   the [[term-join][join]].

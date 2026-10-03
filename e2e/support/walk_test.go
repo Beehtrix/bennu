@@ -12,15 +12,12 @@ import (
 	"github.com/bilus/live-templ/live"
 )
 
-// TestWalkPageHasNoTable checks the generated page state has =DispatchTarget=
-// and no table, so an event to the hand walks.
+// TestWalkPageHasNoTable checks that the generated page state has no dispatch
+// table, so an event for the hand must reach it through the component lookup.
 func TestWalkPageHasNoTable(t *testing.T) {
 	var state any = &walk{}
 	if _, ok := state.(interface{ DispatchTable() live.DispatchTable }); ok {
-		t.Fatal("the walk page has a table, so nothing walks")
-	}
-	if _, ok := state.(interface{ DispatchTarget(string) (any, bool) }); !ok {
-		t.Fatal("the walk page has no DispatchTarget")
+		t.Fatal("the walk page has a table, so nothing goes through the lookup")
 	}
 }
 

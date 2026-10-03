@@ -539,32 +539,20 @@ func TestWithIDRejectsASeparator(t *testing.T) {
 :CUSTOM_ID: row-keys
 :END:
 
-A component call inside a =for= of a live template gets its id from the row:
-the name of the loop's collection and the row's key, =Items[3]=, so a click
-in that row sends the event =Items[3]/counter:Inc= (see
-[[file:GENERATION.org::#loops-components][Components in loops]]). The key
-is a Go value the template chose, an id or a title, and =NewID= rejects a
-slash and a colon in a segment. =KeySegment= formats the key with
-=fmt.Sprint= and percent-encodes the characters an id or a row id reads as
-structure: the slash, the colon, the percent sign itself and the two
-brackets. Nothing decodes: the render builds the id from the escaped key, and
-the replay compares the escaped key with the segment. An empty key gives an
-empty segment, which =WithID= rejects, since a zero-value id is a data bug.
-
-=RowKeys= reads a row id back: the name of the loop's collection, then one
-bracketed key per loop around the call, =Rows[2][5]= for a cell of a grid.
-It returns the keys, or nil for a segment of another shape or another name.
-
-An event for a row reaches the =DispatchTarget= method of the state around
-the loop, which runs the loop again over the state and compares the key of
-each element with the segment through =MatchKey=. The loop body's guards do
-not run again, so the key of an element the render skipped may panic,
-=it.Owner.Name= for an item without an owner. =MatchKey= evaluates the key
-under a =recover=, treats a panic as no match, and logs it at debug level, so
-a guarded element cannot break the routing of its siblings. The cost is one
-recovered panic per such element per event, and a wrong key stays silent.
-The state expression of the matched element stays outside the =recover=, so
-a panic there still crashes the process, as any handler panic does.
+A component inside a live template's =for= gets its id from the row and
+any field path after the element. With collection =Items=, key =3= and
+field =Counter=, a click sends =Items[3]/Counter/counter:Inc= (see
+[[file:GENERATION.org::#loops-components][Components in loops]]). =RowID=
+combines the name with the enclosing loops' keys, formatting each key
+through =KeySegment=. That function uses =fmt.Sprint= and percent-encodes
+only the slash, colon and percent sign: the slash separates component id
+segments, the colon precedes the method, and the percent sign introduces
+an escape. Brackets remain unchanged because nothing parses a row id:
+the render records the state under that id, and dispatch compares its
+text. An empty key produces an empty =KeySegment=, which =WithID= rejects
+as a standalone id segment. Inside a row id, the empty key sits between
+brackets, as in =Items[]=. =live.RowID= forwards to =component.RowID= so the
+sugar transform can write the call using the template's =live= import.
 
 #+name: component-row-imports
 #+begin_src go :tangle no :exports none
@@ -572,7 +560,6 @@ package component
 
 import (
 	"fmt"
-	"log/slog"
 	"strings"
 )
 #+end_src
@@ -580,50 +567,28 @@ import (
 #+name: component-row
 #+caption: component/row.go
 #+begin_src go :tangle no
-// KeySegment formats a row's key as an id segment, with the structural characters escaped.
+// RowID builds a row id from the name and keys formatted by KeySegment.
+func RowID(name string, keys ...any) string {
+	var b strings.Builder
+	b.WriteString(name)
+	for _, key := range keys {
+		b.WriteString("[" + KeySegment(key) + "]")
+	}
+	return b.String()
+}
+
+// KeySegment formats a key and escapes only slashes, colons and percent signs.
 func KeySegment(key any) string {
 	return keyEscaper.Replace(fmt.Sprint(key))
 }
 
-// keyEscaper percent-encodes the characters an id or a row id reads as structure.
-var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A", "[", "%5B", "]", "%5D")
-
-// RowKeys reads the keys out of a row id, or nil for another segment.
-func RowKeys(segment, name string) []string {
-	rest, ok := strings.CutPrefix(segment, name)
-	if !ok || rest == "" {
-		return nil
-	}
-	var keys []string
-	for rest != "" {
-		if !strings.HasPrefix(rest, "[") {
-			return nil
-		}
-		key, after, closed := strings.Cut(rest[1:], "]")
-		if !closed {
-			return nil
-		}
-		keys = append(keys, key)
-		rest = after
-	}
-	return keys
-}
-
-// MatchKey evaluates of under a recover and compares its escaped value with key.
-func MatchKey(key string, of func() any) (matched bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Debug("live: a row's key panicked in the dispatch walk", "key", key, "panic", r)
-		}
-	}()
-	return KeySegment(of()) == key
-}
+// keyEscaper percent-encodes slashes, colons and percent signs, leaving brackets unchanged.
+var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A")
 #+end_src
 
 Each test case of =TestKeySegment= escapes one key. =TestKeySegmentFormatsAnInt=
-checks a key that is not a string. Each test case of =TestRowKeys= reads a
-segment as a row id of the loop with the given name, or refuses to. =TestMatchKey= compares
-a matching key, another key and a key that panics.
+checks a key that is not a string. =TestRowIDJoinsTheKeys= checks that a
+row id joins two keys and escapes the slash in one of them.
 
 #+name: component-key-segment-cases
 #+header: :tangle component/testdata/testcases/key-segment.yaml
@@ -634,28 +599,13 @@ a matching key, another key and a key that panics.
 | a slash        | ~a/b~  | ~a%2Fb~    |
 | a colon        | ~a:b~  | ~a%3Ab~    |
 | a percent sign | ~50%~  | ~50%25~    |
-| brackets       | ~x[1]~ | ~x%5B1%5D~ |
-
-#+name: component-row-keys-cases
-#+header: :tangle component/testdata/testcases/row-keys.yaml
-#+caption: =TestRowKeys=
-| description                      | segment        | name    | expectedKeys |
-|----------------------------------+----------------+---------+--------------|
-| one key                          | ~Items[3]~     | ~Items~ | ~3~          |
-| a key per loop                   | ~Rows[2][5]~   | ~Rows~  | ~2, 5~       |
-| an escaped bracket in a key      | ~Items[a%5Db]~ | ~Items~ | ~a%5Db~      |
-| another loop over the collection | =Items~2[3]=   | ~Items~ | ~none~       |
-| the name alone                   | ~Items~        | ~Items~ | ~none~       |
-| another name                     | ~Left~         | ~Items~ | ~none~       |
-| text after the keys              | ~Items[3]x~    | ~Items~ | ~none~       |
-| an unclosed key                  | ~Items[3~      | ~Items~ | ~none~       |
+| brackets       | ~x[1]~ | ~x[1]~     |
 
 #+name: component-row-test-imports
 #+begin_src go :tangle no :exports none
 package component_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/bilus/live-templ/component"
@@ -677,50 +627,17 @@ func TestKeySegment(t *testing.T) {
 	}
 }
 
+// TestRowIDJoinsTheKeys checks two joined keys and a slash escaped within one.
+func TestRowIDJoinsTheKeys(t *testing.T) {
+	if got := component.RowID("Rows", 2, "a/b"); got != "Rows[2][a%2Fb]" {
+		t.Fatalf("RowID gave %q, want Rows[2][a%%2Fb]", got)
+	}
+}
+
 // TestKeySegmentFormatsAnInt checks a key that is not a string.
 func TestKeySegmentFormatsAnInt(t *testing.T) {
 	if got := component.KeySegment(42); got != "42" {
 		t.Fatalf("KeySegment(42) = %q, want 42", got)
-	}
-}
-#+end_src
-
-#+name: TestRowKeys
-#+begin_src go :tangle no :exports none
-// TestRowKeys reads each segment as a row id, or refuses it.
-func TestRowKeys(t *testing.T) {
-	type testCase struct{ Description, Segment, Name, ExpectedKeys string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/row-keys.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			keys := component.RowKeys(c.Segment, c.Name)
-			got := "none"
-			if keys != nil {
-				got = strings.Join(keys, ", ")
-			}
-			if got != c.ExpectedKeys {
-				t.Errorf("RowKeys(%q, %q) = %s, want %s", c.Segment, c.Name, got, c.ExpectedKeys)
-			}
-		})
-	}
-}
-#+end_src
-
-#+name: TestMatchKey
-#+begin_src go :tangle no :exports none
-// TestMatchKey compares a matching key, another key, and a key that panics.
-func TestMatchKey(t *testing.T) {
-	if !component.MatchKey("3", func() any { return 3 }) {
-		t.Error("the key 3 did not match its segment")
-	}
-	if !component.MatchKey("a%2Fb", func() any { return "a/b" }) {
-		t.Error("the key a/b did not match its escaped segment")
-	}
-	if component.MatchKey("3", func() any { return 4 }) {
-		t.Error("the key 4 matched the segment 3")
-	}
-	var owner *struct{ Name string }
-	if component.MatchKey("ann", func() any { return owner.Name }) {
-		t.Error("a key that panics matched")
 	}
 }
 #+end_src

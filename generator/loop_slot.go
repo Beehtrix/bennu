@@ -44,7 +44,7 @@ type loopScope struct {
 	value   string   // the variable holding the element, or nothing
 	rangeOf string   // the ranged expression
 	key     string   // the variable holding the row's key
-	keyExpr string   // the key as written, once its value block is read
+	keyRead bool     // the key's value block came before the parsed node
 	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 }
 

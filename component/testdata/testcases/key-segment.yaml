@@ -29,4 +29,4 @@
   key: |-
     x[1]
   expected: |-
-    x%5B1%5D
+    x[1]

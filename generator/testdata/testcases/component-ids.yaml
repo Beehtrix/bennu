@@ -181,18 +181,6 @@
   skip: |-
 
 - name: |-
-    state from another template parameter
-  template: |-
-    templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(lv, extra)</div> }
-  events: |-
-
-  routes: |-
-
-  rejects: |-
-    extra
-  skip: |-
-
-- name: |-
     the page's own state
   template: |-
     templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }

@@ -374,9 +374,7 @@ field path joins the field names with dots, so two fields with the same last
 name get different ids, and a slash still separates a component from a
 component inside it. A state argument that is the state parameter itself, or
 starts elsewhere, gives =@= and the callee's name, =lv.WithID("@cell")=, and
-so does a text with a slash, a colon or a line break. livegen rejects a state
-argument that starts elsewhere afterwards, see
-[[#state-argument][The state argument starts at the state]]. When two calls of one
+so does a text with a slash, a colon or a line break. When two calls of one
 template get the same id, the later ones get =~2=, =~3= and so on. So a
 nested component needs no =WithID= by hand, and two calls never share an id.
 An id written
@@ -1970,20 +1968,21 @@ func KeyExpr(code, keyVar string) (string, bool) {
 }
 #+end_src
 
-livegen replays a loop with component calls in =DispatchTarget=, and compares
-each element's key with the event's segment, so it needs the key expression
-as written. =KeyExpr= reads it back out of the value block.
+livegen must recognize the key's value block to enforce the ordering of
+component calls in a row. The row id uses the key variable, so a component
+call must follow the keyed element. =KeyExpr= identifies the value block
+by the key variable's name, allowing livegen to track when it has read that
+block.
 
 The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
 imports already, and =live.RowID= builds a row id from a loop's name and the
-keys of the loops around a call, each escaped by =component.KeySegment=.
+keys of the loops around a call, through =component.RowID= (see
+[[file:implementation/STATE.org::#row-keys][A component in a row]]).
 
 #+begin_src go :tangle live/keys.go :exports none
 package live
 
 import (
-	"strings"
-
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
 )
@@ -1996,15 +1995,8 @@ func NewKeys() *tree.Keys { return tree.NewKeys() }
 #+end_src
 
 #+begin_src go :tangle live/keys.go
-// RowID joins the loop's name and the escaped keys into a row id.
-func RowID(name string, keys ...any) string {
-	var b strings.Builder
-	b.WriteString(name)
-	for _, key := range keys {
-		b.WriteString("[" + component.KeySegment(key) + "]")
-	}
-	return b.String()
-}
+// RowID forwards the name and keys to component.RowID.
+func RowID(name string, keys ...any) string { return component.RowID(name, keys...) }
 #+end_src
 
 Each test case of =TestKeys= gives a template and its transformed version. The

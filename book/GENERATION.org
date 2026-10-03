@@ -205,8 +205,9 @@ func generateFile(templatePath string, names *gosrc.Names) (err error) {
 declaration: the sugar transform reads a handler's parameter names from the
 scan. =parseTemplate= parses a template and applies every transform to it
 with that scan. =generateFile= calls =parseTemplate=, and so does
-=packageTemplates=, the parse of the package's templates for inlining, so
-both read the transformed tree.
+=packageTemplates=, the parse of the package's templates for the groups on
+a state type and the handlers on recorded receivers, so both read the
+transformed tree.
 
 #+name: parse-template
 #+begin_src go :tangle generator/generator.go
@@ -386,7 +387,6 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/tree"
@@ -400,8 +400,8 @@ type liveGenerator struct {
 	templPath string // the template, as livegen was given it
 	livePath  string // the file this generator writes
 	pkg       gosrc.Package
-	names     *gosrc.Names    // import names shared across the run
-	inliner   dispatchInliner // lists what a page's table gets for its nested components
+	names     *gosrc.Names     // import names shared across the run
+	templates templsrc.Package // the package's live templates, as the transforms leave them
 	buf       bytes.Buffer
 	err       error                        // the first error of an emitter
 	statics   staticsTable                 // statics slices for the current tree function
@@ -494,7 +494,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 #+end_src
@@ -517,11 +516,11 @@ change line numbers, so =run= writes the line directives after formatting.
 // run generates the file for a parsed template file that has live
 // templates.
 func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	inliner, err := newDispatchInliner(g.pkg)
+	templates, err := packageTemplates(g.pkg)
 	if err != nil {
 		return nil, err
 	}
-	g.inliner = inliner
+	g.templates = templates
 	for _, n := range tf.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
@@ -596,9 +595,7 @@ each with its path and alias. The imports always include =tree= because
 every tree function uses it. A template
 file can name =templ=, as in =templ.KV=, without importing it, since the Go
 file templ generates always imports templ. So =usedImports= adds templ's
-import whenever the generated body names =templ.=. It adds the =component=
-import the same way when the body names =component.=: a
-=DispatchTarget= that replays a loop uses it. When the body calls
+import whenever the generated body names =templ.=. When the body calls
 =form.Decode(=, it adds the form package's import. The dispatch entry livegen
 writes for a handler that fills a form field of the state uses =form.Decode=
 to decode the event into that field, and the template file need not import
@@ -650,14 +647,8 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
 	}
-	if componentName.MatchString(body) {
-		add(gosrc.NewImport(reflect.TypeFor[component.ID]().PkgPath(), ""))
-	}
 	return used, nil
 }
-
-// componentName matches a use of the component package's name.
-var componentName = regexp.MustCompile(`\bcomponent\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -695,7 +686,7 @@ func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	if err := g.generateDispatchTable(group); err != nil {
 		return err
 	}
-	if err := g.generateDispatchTarget(group); err != nil {
+	if err := g.checkComponentIDs(group); err != nil {
 		return err
 	}
 	tables, err := g.receiverTables(templ)
@@ -711,7 +702,7 @@ func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 // checkChildren rejects children for a callee without a template in the package.
 func (g *liveGenerator) checkChildren(t liveTempl) error {
 	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.inliner.templates.Lookup(c.callee); c.children && !ok {
+		if _, ok := g.templates.Lookup(c.callee); c.children && !ok {
 			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
 		}
 	}
@@ -1537,8 +1528,8 @@ func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	}
 	if mp.row || mp.branch {
 		if mp.row {
-			if expr, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
-				mp.loops[len(mp.loops)-1].keyExpr = expr
+			if _, ok := transform.KeyExpr(n.Expression.Value, mp.loops[len(mp.loops)-1].key); ok {
+				mp.loops[len(mp.loops)-1].keyRead = true
 			}
 		}
 		branch, err := gosrc.HasBranch(n.Expression.Value)
@@ -2808,20 +2799,19 @@ generated file of each test case below.
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
-| a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }~                                                  | ~case "#Left":\n\t\treturn b.Pick(func() *C { return &b.Left }), true~
-| the DispatchTarget method                              | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }~                                | <<generate-the-dispatchtarget-method-want>> |
-| an inlined entry for a callee in the file              | ~templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~  | <<generate-an-inlined-entry-for-a-callee-in-the-file-want>> |
+| a state argument with a function literal               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }~                                                  | ~childTree(lv.WithID("#Left"), b.Pick(func() *C { return &b.Left }))~ |
 | a method call as the state gets its text as the id    | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | ~child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())~                                                                                                                                            |
-| a method call's text names the DispatchTarget case     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }~                                                 | <<generate-a-method-call-s-text-names-the-dispatchtarget-case-want>> |
-| two method calls of one type get two ids               | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | <<generate-two-method-calls-of-one-type-get-two-ids-want>> |
+| two method calls of one type get two ids               | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }~ | ~childTree(lv.WithID("Other()"), b.Other())~ |
 | one call twice gets a count                            | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }~ | <<generate-one-call-twice-gets-a-count-want>> |
-| a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~                                               | <<generate-a-nested-field-s-path-names-the-component-want>> |
-| a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~          | <<generate-a-written-id-and-a-field-s-id-side-by-side-want>> |
+| a nested field's path names the component              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }~                                               | ~childTree(lv.WithID("Left.Inner"), &b.Left.Inner)~ |
+| a written id and a field's id side by side             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }~          | ~childTree(lv.WithID("Left"), &b.Left)~ |
 | two templates on one state type share one table        | ~templ cell(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv live.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }~               | <<generate-two-templates-on-one-state-type-share-one-table-want>> |
-| two templates on one state type share one DispatchTarget | ~templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(lv, &s.Right)</div> }~ | <<generate-two-templates-on-one-state-type-share-one-dispatchtarget-want>> |
-| a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~                                                 | <<generate-a-field-in-parentheses-gets-the-field-s-id-want>> |
-| an id from an expression gives a case by its value     | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | <<generate-an-id-from-an-expression-gives-a-case-by-its-value-want>> |
+| a field in parentheses gets the field's id             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }~                                                 | ~childTree(lv.WithID("Left"), &(b.Left))~ |
+| an id from an expression passes as written             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }~                                | ~childTree(lv.WithID("#"+b.Name), &b.Left)~ |
 | a call with children to a template of the file         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }~                                    | ~childTree(lv.WithID("Left"), &b.Left)~ |
+| a state from a function call                           | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | ~childTree(lv.WithID("@child"), pick(b))~ |
+| a state from a code block                              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | ~childTree(lv.WithID("@child"), l)~ |
+| a state from another parameter                         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | ~childTree(lv.WithID("@child"), extra)~ |
 | a template from another package keeps its package      | ~templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithID("UI"), &b.UI)~ |
 | a plain call renders the callee's markup               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }~                                                            | ~markup_qd2, err_qd3 := live.Markup(lv, badge(3))~ |
 
@@ -2843,62 +2833,9 @@ child_qd2, err_qd3 := childTree(lv.WithID("#Left"), &b.Left)
 	t_qd1.Set(0, child_qd2)
 #+end_src
 
-#+name: generate-the-dispatchtarget-method-want
-#+begin_src go -i :exports none
-func (b *B) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "#Left":
-		return &b.Left, true
-	case "#Right":
-		return &b.Right, true
-	}
-	return nil, false
-}
-#+end_src
-
-#+name: generate-an-inlined-entry-for-a-callee-in-the-file-want
-#+begin_src go -i :exports none
-"#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Left
-			c.Inc(lv.WithID("#Left"))
-			return nil
-		},
-#+end_src
-
-#+name: generate-a-method-call-s-text-names-the-dispatchtarget-case-want
-#+begin_src go -i :exports none
-case "Cell()":
-		return b.Cell(), true
-#+end_src
-
-#+name: generate-two-method-calls-of-one-type-get-two-ids-want
-#+begin_src go -i :exports none
-case "Cell()":
-		return b.Cell(), true
-	case "Other()":
-		return b.Other(), true
-#+end_src
-
 #+name: generate-one-call-twice-gets-a-count-want
 #+begin_src go -i :exports none
-case "Left":
-		return &b.Left, true
-	case "Left~2":
-		return &b.Left, true
-#+end_src
-
-#+name: generate-a-nested-field-s-path-names-the-component-want
-#+begin_src go -i :exports none
-case "Left.Inner":
-		return &b.Left.Inner, true
-#+end_src
-
-#+name: generate-a-written-id-and-a-field-s-id-side-by-side-want
-#+begin_src go -i :exports none
-case "#Left":
-		return &b.Right, true
-	case "Left":
-		return &b.Left, true
+childTree(lv.WithID("Left~2"), &b.Left)
 #+end_src
 
 #+name: generate-two-templates-on-one-state-type-share-one-table-want
@@ -2913,28 +2850,6 @@ func (c *C) DispatchTable() live.DispatchTable {
 		},
 		"C:Dec": func(lv live.Ctx, _ live.Event) error {
 			c.Dec(lv)
-#+end_src
-
-#+name: generate-two-templates-on-one-state-type-share-one-dispatchtarget-want
-#+begin_src go -i :exports none
-func (b *B) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-#+end_src
-
-#+name: generate-a-field-in-parentheses-gets-the-field-s-id-want
-#+begin_src go -i :exports none
-case "Left":
-		return &(b.Left), true
-#+end_src
-
-#+name: generate-an-id-from-an-expression-gives-a-case-by-its-value-want
-#+begin_src go -i :exports none
-case "#" + b.Name:
-		return &b.Left, true
 #+end_src
 
 #+name: check-generated
@@ -2989,12 +2904,8 @@ message that contains =rejects=.
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
 | a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | pass the value in a data attribute |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
-| a state from a function call             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | must start at the state parameter b |
-| a state from a code block                | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | from a Go code block |
-| a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |
 | an id with a slash                       | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }~                                                              | slash                            |
 | the same id twice                        | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }~               | used twice                       |
-| one event, two handlers in two templates | ~templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | has another handler |
 | one id, two states in two templates      | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }~ | names another state |
 | a component call without a state         | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"))</div> }~                                                                      | the state                        |
 | a component call with children           | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left) { <b>x</b> }</div> }~                                                | not supported yet                |
@@ -3413,8 +3324,8 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 =generateDispatchTable= writes one table for a state type, from the entries of
 every template on the type, which =tableEntries= collects (see
 [[#one-table][One table per state type]]). It writes nothing when no template
-on the type has handlers of its own or inlined entries, which
-[[#dispatch-inlining][Dispatch inlining]] adds for nested components.
+on the type has handlers of its own and no handler of the package has a
+receiver of the type.
 =collectHandlerBindings= rejects a template that binds one method on two form
 fields of one type. The generator writes the tree rendering function first.
 When the generator types that function's slots, it rejects a template that
@@ -3447,7 +3358,7 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, e := range entries {
-		g.generateDispatchEntry(e.target, e.recv, e.h)
+		g.generateDispatchEntry(e.recv, e.h)
 	}
 	//`	}
 	//`}
@@ -3469,7 +3380,7 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, r := range list {
-		g.generateDispatchEntry(pageTarget(), recv, r.h)
+		g.generateDispatchEntry(recv, r.h)
 	}
 	//`	}
 	//`}
@@ -3480,9 +3391,8 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 An entry maps an event's name to a function that reads the method's parameters
 from the event and calls the method. The client sends strings, so =live.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
-the live page process. The dispatch target is the page itself for the page's
-own handlers, and [[#dispatch-inlining][Dispatch inlining]] describes the
-target of a nested component's. For a handler on a form field, the entry calls
+the live page process. The entry calls the method on the table's receiver,
+the state the lookup found. For a handler on a form field, the entry calls
 the method on that field, after the fill [[#forms-generation][Forms]]
 describes.
 
@@ -3500,40 +3410,27 @@ entry: the entry's own =lv=, with a =WithID= call for each segment of the id. A
 chain of calls is no list with commas, so no splice fits, and =nestedLv= runs
 its output lines inside =qudyCapture=, which returns them as a string.
 
-#+name: livegen-entry-helpers
-#+begin_src go :tangle generator/live_qudy.go
-// nestedLv returns the lv of the component with id, over lv.
-func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
-	return qudyCapture(func() {
-		//`~lv\
-		for _, segment := range id.Segments() {
-			//`.WithID(~"segment)\
-		}
-	})
-}
-#+end_src
-
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live_qudy.go
-// generateDispatchEntry writes the table's entry for a handler, called on recv.
+// generateDispatchEntry writes a table entry that calls the handler on recv.
 //
 //	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
 //	 ^^^^^^^^                     ^^^^^
 //	 h.method.At(target.id)       the event, named once a parameter reads it
 //		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
 //		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
-func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
+func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := h.method.At(target.id)
+	key := h.method.Key()
 	//`~"key: func(lv live.Ctx, ~event live.Event) error {
 	var args []string
 	if h.lv {
-		args = append(args, g.nestedLv("lv", target.id))
+		args = append(args, "lv")
 	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
@@ -3542,9 +3439,6 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 		//`		return err#
 		//`	}
 		args = append(args, local)
-	}
-	if target.state != "" {
-		//`	~recv := ~target.state
 	}
 	formField := ""
 	if h.fill != "" {
@@ -3571,10 +3465,6 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	//`},
 }
 #+end_src
-
-{{{missing(One template per state type\, for now: two templates over the same
-type would both declare =DispatchTable= and =DispatchTarget=\, and the package
-would not compile.)}}}
 
 ** Event handler parameters
 :PROPERTIES:
@@ -3993,12 +3883,11 @@ A template calls another template with templ's =@= syntax, and a live template
 passes it =lv= and a state: =@cellPanel(lv, &b.Cell)=. A call without =lv= is
 a plain templ call. Before livegen reads a live call, the sugar transform
 ([[file:TRANSFORMS.org::#sugar][=lv=, written once]]) gives it the field's
-name as the component's id: =@cellPanel(lv.WithID("Cell"), &b.Cell)=. The
-cell's button holds
-=Cell/cell:Inc=, and
-[[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]
-reaches the cell by that id, through a =DispatchTarget= method on the page's
-state.
+name as the component's id: =@cellPanel(lv.WithID("Cell"), &b.Cell)=.
+The cell's button holds =Cell/cell:Inc=. During the render, the cell's
+tree function records its state under =Cell=, and dispatch uses that id to find
+the state (see
+[[file:implementation/DYNAMICS.org::#dynamic-dispatch][Dispatch to nested components]]).
 
 A component slot holds the call, the callee, the literal id and the state
 argument, and its excerpt is the argument list at its position in the
@@ -4088,24 +3977,20 @@ with =WithID= and an id, a literal or an expression. The sugar transform has
 put a =#= in front of a written id, and has given every call with =lv= alone
 an id from its state argument, so a written id never equals a derived one
 (see
-[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). livegen writes a literal
-id into the generated code and checks that the id is unique within the
-template. An id from an expression gets its value at run time, so
-=DispatchTarget= compares the walk's segment with the expression, and the
-page's table gets no inlined entries for the component. Every call has an id
-by then, so livegen never names a component after its type. The second
-argument is the state, copied into the generated code as written. The dispatch
-methods see only the template's state parameter. So livegen rejects a state
-argument that uses another parameter or a variable of a Go code block, and a
-state argument that starts anywhere but at the state parameter, such as
-=pick(b)=. =ParsePrimary= reads the name at the start. See
-[[#state-argument][The state argument starts at the state]].
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]).
+livegen writes a literal id into the generated code and checks its
+uniqueness within the template. An id expression gets its value at run
+time, when the render records the component under that id. Every call has
+an id, so livegen never names a component after its type. The second
+argument supplies the state and is copied as written. It may be any
+expression: a field path, a Go code block's variable, another parameter or
+a call such as =pick(b)=. The callee's tree function records the pointer
+it receives.
 
 A template from another package, =@ui.Counter(lv, &b.UI)=, works the same
 way. Its tree rendering function carries the package, =ui.CounterTree=, and
-the generated file keeps the template file's import of =ui=. livegen reads no
-templates of other packages, so the page's table gets no inlined entries for
-such a component, and the walk reaches it through =DispatchTarget=. A callee
+the generated file keeps the template file's import of =ui=, and that
+function records the component's state like one of this package. A callee
 with more than one dot is rejected. livegen also rejects a call with children
 unless the callee is a template of the package. A template cannot render
 ={ children... }= yet, so such a callee renders no children, and neither does
@@ -4142,20 +4027,6 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 	return call.Args[0], call.Args[1], call.Args[2:], true
 }
 
-// rejectNames fails when the state argument uses one of the names, which what describes.
-func rejectNames(state string, names []string, what string) error {
-	for _, name := range names {
-		used, err := gosrc.UsesIdent(state, name)
-		if err != nil {
-			return err
-		}
-		if used {
-			return fmt.Errorf("the state argument uses %s, but the dispatch methods see only the state", fmt.Sprintf(what, name))
-		}
-	}
-	return nil
-}
-
 // consumeComponentCall opens a slot for a call of another template.
 //
 //	<div>@cellPanel(lv.WithID("Left"), &b.Left)</div>
@@ -4182,15 +4053,6 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
-	}
-	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if p, err := gosrc.ParsePrimary(state); mp.state != "" && (err != nil || p.Name != mp.state) {
-		return fmt.Errorf("@%s: the state argument must start at the state parameter %s", expr, mp.state)
 	}
 	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {
@@ -4234,8 +4096,8 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if !ok || !slices.Equal(keys, mp.keyVars()) {
 		return fmt.Errorf("%s: @%s: a component call in a row gets its id from the row's key, so write %s alone", lineCol(n.Expression.Range.From), expr, mp.lv)
 	}
-	if err := mp.checkRowCall(state); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
+	if l := mp.loops[len(mp.loops)-1]; !l.keyRead {
+		return fmt.Errorf("@%s: for %s: a component call in a row must follow the element with the key", expr, l.header.text)
 	}
 	open := strings.IndexByte(expr, '(')
 	at := n.Expression.Range.From
@@ -4350,39 +4212,6 @@ func (mp *markupParser) elementTypePath(name string) ([]string, error) {
 	return append(outer, fields...), nil
 }
 
-// checkRowCall rejects a row call the dispatch walk could not replay.
-func (mp *markupParser) checkRowCall(state string) error {
-	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
-		return err
-	}
-	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
-		return err
-	}
-	if p, err := gosrc.ParsePrimary(state); err != nil || (p.Name != mp.state && !mp.isLoopVar(p.Name)) {
-		return fmt.Errorf("the state argument must start at the state parameter %s or at a loop variable", mp.state)
-	}
-	var seen []string
-	for _, l := range mp.loops {
-		if p, err := gosrc.ParsePrimary(l.rangeOf); err != nil || (p.Name != mp.state && !slices.Contains(seen, p.Name)) {
-			return fmt.Errorf("for %s: the range does not start at the state parameter %s, so an event could not find the row again", l.header.text, mp.state)
-		}
-		if l.keyExpr == "" {
-			return fmt.Errorf("for %s: a component call in a row must follow the element with the key", l.header.text)
-		}
-		for _, name := range slices.Concat(mp.outside, mp.locals) {
-			used, err := gosrc.UsesIdent(l.keyExpr, name)
-			if err != nil {
-				return err
-			}
-			if used {
-				return fmt.Errorf("for %s: the key uses %s, which the dispatch walk cannot see, so write the key from the loop variables and the state", l.header.text, name)
-			}
-		}
-		seen = append(seen, l.vars...)
-	}
-	return nil
-}
-
 // isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
 //
 //	cellPanel(lv, &b.Left)                  live
@@ -4446,90 +4275,19 @@ of the join chapter allows:
 	t_qd1.Set(0, child_qd2)
 #+end_src
 
-=generateDispatchTarget= writes the method from the template's component
-slots, which =componentSlots= picks out of the slots, each with the callee,
-the literal id and the state argument. For a template without calls it
-writes nothing.
+=generateTemplateCode= runs =checkComponentIDs= after generating the tree
+function and the table. Within a template, each component call must have a
+unique id. Across the templates on one state type, an id must refer to the
+same state, or one render could overwrite another component's recorded
+state. =renameState= replaces each template's state parameter name with the
+first template's state parameter name before comparison, so =&b.Left= and
+=&s.Left= compare equal. A template with component calls needs a state parameter after =lv=:
+a pointer to a type in this package, for the table and the recording.
 
-=generateTemplateCode= calls it for every template, after the tree rendering
-function and the table, so a nested component's state type gets the method,
-like the page's.
-
-A template with calls needs a state parameter after =lv=, a pointer to a
-type of this package: the method's receiver is that parameter. livegen fails
-with the template's name in the error when the template does not have the
-parameter.
-
-The receiver is the state parameter of the type's first template, under its
-own name and type. Each case quotes the id and copies the state argument. For the one call above, livegen
-writes this:
-
-#+caption: A page state's DispatchTarget for one nested component
-#+begin_src go :tangle no
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (b *board) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	}
-	return nil, false
-}
-#+end_src
-
-#+name: livegen-generate-dispatch-target
-#+begin_src go :tangle generator/live_qudy.go
-// generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
-func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
-	cases, rows, err := g.targetCases(group)
-	if err != nil || len(cases)+len(rows) == 0 {
-		return err
-	}
-	state, err := group[0].State()
-	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].Name, err)
-	}
-	defer qudyScope()()
-	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
-	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
-	if len(cases) > 0 {
-		//`	switch id {
-		for _, c := range cases {
-			//`	case ~{c.label()}:
-			//`		return ~c.state, true
-		}
-		//`	}
-	}
-	for _, r := range rows {
-		g.generateRowCase(r)
-	}
-	//`	return nil, false
-	//`}
-	//`
-	return nil
-}
-#+end_src
-
-=targetName= names a call's component for the dispatch walk: the call's literal
-id, or its key expression.
-
-#+name: livegen-target-name
-#+begin_src go :tangle generator/live.go
-// targetName returns the id or the key naming a call's component.
-func targetName(c componentSlot) (string, error) {
-	if c.key != "" {
-		return c.key, nil
-	}
-	if c.id.IsEmpty() {
-		return "", fmt.Errorf("@%s: the call has no id", c.callee)
-	}
-	return c.id.String(), nil
-}
-#+end_src
-
-=TestGenerate= checks both outputs for one call, in its test cases "a component
-call nests the callee's tree" and "the DispatchTarget method", and
-=TestGenerateRejects= checks the rejections. =TestParameters= checks the
-directives around the arguments.
+=TestGenerate= checks the call in its test case "a component call nests the
+callee's tree", and =TestGenerateRejects= checks the rejections, with "one id,
+two states in two templates" for the check across templates. =TestParameters=
+checks the directives around the arguments.
 
 *** Plain calls
 :PROPERTIES:
@@ -4735,25 +4493,19 @@ func boardComponent(lv live.Ctx, b *board) live.Component {
 }
 #+end_src
 
-=DispatchTarget= gets a case per call, and nothing else tells the components
-apart:
+The two calls pass =Left= and =Right= to the cell's tree function, which
+records =&b.Left= and =&b.Right= under their respective ids. These ids alone
+distinguish the two components:
 
-#+caption: The board's DispatchTarget method, as livegen writes it into e2e/support/board_live.go
+#+caption: The board's two calls, as livegen writes them into e2e/support/board_live.go
 #+begin_src go :tangle no
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (b *board) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	return nil, false
-}
+	child_qd2, err_qd3 := cellPanelTree(lv.WithID("Left"), &b.Left)
+	...
+	child_qd4, err_qd5 := cellPanelTree(lv.WithID("Right"), &b.Right)
 #+end_src
 
-The board's tests check the tree against templ's render, byte for byte, as the
-counter's does, and that =DispatchTarget= answers with the cell an id names.
+The board's test checks the tree against templ's render, byte for byte, as
+the counter's does.
 
 #+begin_src go :tangle e2e/support/board_test.go :exports none
 package main
@@ -4789,24 +4541,6 @@ func TestBoardTreeMatchesRender(t *testing.T) {
 }
 #+end_src
 
-TestBoardDispatchTargetNamesTheCells checks that the generated method on the
-board returns =&b.Right= for ="Right"= and does not return a cell for
-="Middle"=. Without it the method could return the wrong field, and the walk
-would run a handler on the wrong component.
-
-#+name: TestBoardDispatchTargetNamesTheCells
-#+begin_src go :tangle e2e/support/board_test.go :comments org
-func TestBoardDispatchTargetNamesTheCells(t *testing.T) {
-	b := &board{}
-	if right, ok := b.DispatchTarget("Right"); !ok || right != &b.Right {
-		t.Fatalf("DispatchTarget(Right) = %v, %v, want the right cell", right, ok)
-	}
-	if _, ok := b.DispatchTarget("Middle"); ok {
-		t.Fatal("DispatchTarget(Middle) found a cell")
-	}
-}
-#+end_src
-
 The spec clicks the right cell's button and checks the count moves on the
 right and not on the left.
 
@@ -4830,396 +4564,42 @@ test('board: a click reaches the component it names', async ({ page }) => {
 });
 #+end_src
 
-** Dispatch inlining
+** A component of another package
 :PROPERTIES:
 :CUSTOM_ID: dispatch-inlining
 :END:
 
-Do we have to walk the component tree each time? Not when livegen can read
-the callee's template. The walk does all its checks at runtime. It finds a
-missing =DispatchTarget=, id, table or method only when an event needs it,
-and the error crashes the live page process.
+=packageTemplates= loads the package's templates once per run for three
+uses: grouping templates by state type (see [[#one-table][One table per state type]]),
+finding callees with children, and collecting handlers on recorded receivers
+across the package. For the id check across a type's templates, =renameState=
+rewrites each state expression to use the same parameter name. A callee in
+another package is absent from this collection. Its own generated file
+records its state during the render, so dispatch reaches it through the
+same lookup as any other component.
 
-When livegen can read the callee's template, and the callee does not reach
-itself, livegen writes an entry for each of the callee's handlers into the
-page's own table, under the full event name, =Left/cell:Inc=. This section calls
-such an entry an inlined entry. The package's templates, below, defines a
-readable template: a live template in a file of the page's directory. A file
-that templ's parser or a transform rejects fails the whole package.
+*** The package's templates
 
-Such an entry reaches the component's state through a local =c= declared as
-=&b.Left= and calls =c.Inc=, the cell's hand-written method. It does not use
-the cell's table.
-
-The compiler checks the field and the method, so a wrong field or a missing
-method fails the build.
-
-The entry does not depend on the callee's own generated file.
-
-=dispatch= finds such an entry at its first lookup and never calls
-=dispatchNested= for it.
-
-livegen writes =DispatchTarget= for every template with component calls,
-inlined entries or not, and gives no inlined entries to a callee missing from
-the package's templates.
-
-Such a callee's events go through the walk, with the =DispatchTarget= the page
-has for all its calls.
-
-A template that reaches itself does not get inlined entries either: its
-components can nest to any depth, and a table holds a fixed set of names, so
-only the walk covers every depth.
-
-A callee whose state parameter is missing after =lv=, or is not a pointer
-to a type of this package, does not get inlined entries either: an entry
-declares the component under that parameter's name, and the handlers'
-signatures come from its type.
-
-{{{missing(A callee in another package is not inlined either: the parser of
-Nested components rejects such a call. livegen could read the callee's
-template too\, by locating the other package's source files.)}}}
-
-{{{missing(livegen7 will add keyed loops\, a loop over items with
-WithID(item.ID). Such an id is a value at render time\, so it cannot be a key
-in the table\, and those handlers will need the walk.)}}}
-
-*** The board's table
-
-The board template does not call =live.On= itself, so both entries in its
-table are inlined, =Left/cell:Inc= and =Right/cell:Inc=, one entry per call, since the
-cell has one handler. Each entry declares =c= as the call's state argument,
-=&b.Left= or =&b.Right=, and calls =Inc= on it.
-
-The name =c= is the state parameter's name in the cell's own template,
-=cellPanel(lv live.Ctx, c *cell)=.
-
-Each entry calls the handler with the =lv= for its id, =lv.WithID("Left")= in
-the left cell's entry. That is the same =lv= the walk would derive for the id,
-so the handler gets the same id whether the entry or the walk runs it.
-
-#+caption: The board's dispatch table, as livegen writes it into e2e/support/board_live.go
-#+begin_src go :tangle no
-// DispatchTable maps the template's event names to the functions that
-// bind their values and call their methods.
-func (b *board) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Left/cell:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Left
-			c.Inc(lv.WithID("Left"))
-			return nil
-		},
-		"Right/cell:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Right
-			c.Inc(lv.WithID("Right"))
-			return nil
-		},
-	}
-}
-#+end_src
-
-*** Dispatch targets and entries
-
-A =dispatchTarget= is a dispatch target as livegen resolves it, when the walk
-would resolve it at run time: the component id, and the state as an expression
-over the page's state. The page itself is a target too, with its own id and
-without a state expression, since the table's receiver is the page's state.
-
-A call's state argument names the state parameter of the template around the
-call. For a call in the page's own template that parameter is the table's
-receiver, so livegen writes the argument into the entry without a change,
-=&b.Left=. A call one level down passes =&c.Inner=, and the page's entry
-declares no =c=. So =nested= puts the outer target's state in the place of
-that name, in parentheses, and the leaf's state becomes =&(&b.Left).Inner=.
-=ReplaceIdent=, from [[file:PKG.org::#gosrc][gosrc]], rejects an argument that
-holds a function literal, a composite literal or a type literal, and such a
-call gets no target. The id of the nested target is the outer id plus the
-call's own, through =Plus= of the =component= package.
-
-An =inlinedEntry= is a handler with its target, the name of the entry's local,
-and its handler binding from
-[[#dispatch-table][The event dispatch table]]. The local has the name of the
-callee's state parameter. livegen lists a page's inlined entries as such
-values before it writes them.
-
-#+name: livegen-dispatch-target
-#+begin_src go :tangle no
-// dispatchTarget is the state that a dispatch entry calls its handler on.
-type dispatchTarget struct {
-	id    component.ID // the component id, empty for the page: Left/Inner
-	state string       // the state, as an expression over the page's state: &(&b.Left).Inner
-}
-
-func newDispatchTarget(id component.ID, state string) dispatchTarget {
-	return dispatchTarget{id: id, state: state}
-}
-
-// pageTarget returns the page itself, whose state is the table's receiver.
-func pageTarget() dispatchTarget {
-	return newDispatchTarget(component.NoID(), "")
-}
-
-// nested returns the target of a component call, where param names the outer state.
-func (d dispatchTarget) nested(c componentSlot, param string) (dispatchTarget, error) {
-	state := c.state
-	if d.state != "" {
-		replaced, err := gosrc.ReplaceIdent(c.state, param, "("+d.state+")")
-		if err != nil {
-			return dispatchTarget{}, err
-		}
-		state = replaced
-	}
-	return newDispatchTarget(d.id.Plus(c.id), state), nil
-}
-
-// inlinedEntry is a nested component's handler, in the page's table under
-// the prefixed event name.
-type inlinedEntry struct {
-	target dispatchTarget
-	local  string // the entry's local for the target's state: c
-	h      handlerBinding
-}
-
-func newInlinedEntry(target dispatchTarget, local string, h handlerBinding) inlinedEntry {
-	return inlinedEntry{target: target, local: local, h: h}
-}
-#+end_src
-
-*** Writing the table
-
-livegen needs the callee's template for an inlined entry: it reads the
-handlers from the =live.On= calls there, and the scan of the package's Go
-source gives their signatures from the state parameter's type, as for the
-page's own handlers in The event dispatch table.
-
-=generateDispatchTable=, from that section, gets the entries from the
-generator's =dispatchInliner=, which =run= builds from the package's =.templ=
-files and its Go types, so the generator itself never reads the package's
-templates. It gets the entries before it decides whether to write a table at
-all, so a page without handlers of its own still gets a table for its
-components' handlers. It writes the page's own entries first, with the page
-itself as the target, and the inlined entries after them.
-
-#+caption: generateDispatchTable, with the inlined entries after the page's own
-#+begin_src go :tangle no :noweb yes inline
-<<generate-dispatch-table-func>>
-#+end_src
-
-*** Writing an entry
-
-An entry for the page itself is the page's own handler, as the counter's table
-has it: the receiver is the page's state, and =lv= goes to the method as it
-came.
-
-#+caption: The counter's entry for Inc, on the page's own state
-#+begin_src go :tangle no
-		"counter:Inc": func(lv live.Ctx, _ live.Event) error {
-			c.Inc(lv)
-			return nil
-		},
-#+end_src
-
-The same handler on a nested component gets a local first. The entry declares
-the component's state under the callee's own parameter name, and calls the
-handler on that local, with the =lv= for the id:
-
-#+caption: The board's entry for the left cell's Inc, with a local for the cell
-#+begin_src go :tangle no
-		"Left/cell:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &b.Left
-			c.Inc(lv.WithID("Left"))
-			return nil
-		},
-#+end_src
-
-Without that entry the same click goes through the walk. =dispatch=, from the
-event handling chapter, misses the full name in the board's table and hands
-the event to =dispatchNested=, which reaches the cell through
-=DispatchTarget= and runs =Inc= from the cell's own table.
-
-#+caption: dispatch, from the event handling chapter
-#+begin_src go :tangle no
-// dispatch runs the entry the event's name has in the page's table, or
-// the handler of the nested component the name leads to.
-func dispatch(lv Ctx, state any, e Event) error {
-	if handler, ok := entry(state, e.Name); ok {
-		return handler(lv, e)
-	}
-	return dispatchNested(lv, state, e)
-}
-#+end_src
-
-=generateDispatchEntry= writes both kinds of entry. An entry first reads the
-values of the handler's parameters from the event. For a nested component the
-entry then declares a local for the component's state, under the parameter
-name of the component's template, and that local is the receiver. For the
-page itself the receiver is the receiver of =DispatchTable=. The entry calls
-the method on the receiver, or on the receiver's form field. As =lv=, the
-entry passes =lv= with a =WithID= call for each segment of the target's id.
-A handler whose first parameter is not =live.Ctx= gets none. A handler missing
-from the scan gets =lv=. If the method takes no =lv= or does not exist,
-the compiler rejects the call.
-
-The entry for a component below the first level declares no local for the
-component in between. In the two-level case a page =p= calls =mid= under
-=Left=, and =mid= calls =leaf= under =Inner=. Both state parameters are named
-=c=. The leaf's argument, =&c.Inner=, means the =c= of =mid=.
-
-#+caption: Three templates: a page with a mid component and a leaf inside it, where mid and leaf name their state parameters c
-#+begin_src go :tangle no
-templ leaf(lv live.Ctx, c *L) {
-	<b phx-click={ live.On(lv, c.Open) }>x</b>
-}
-
-templ mid(lv live.Ctx, c *M) {
-	<div>@leaf(lv.WithID("Inner"), &c.Inner)</div>
-}
-
-templ p(lv live.Ctx, b *B) {
-	<div>@mid(lv.WithID("Left"), &b.Left)</div>
-}
-#+end_src
-
-The page's entry for the leaf's handler declares =c= as =&(&b.Left).Inner=,
-the leaf's argument with the state of =mid= in the place of =c=. It calls
-=c.Open(lv.WithID("#Left").WithID("#Inner"))=, with the same =lv= as the leaf
-gets from =WithID= at render.
-
-#+caption: The page's entry for the leaf's handler, as livegen writes it
-#+begin_src go :tangle no
-		"#Left/#Inner/L:Open": func(lv live.Ctx, _ live.Event) error {
-			c := &(&b.Left).Inner
-			c.Open(lv.WithID("#Left").WithID("#Inner"))
-			return nil
-		},
-#+end_src
-
-#+caption: generateDispatchEntry, with a local for a nested component
-#+begin_src go :tangle no :noweb yes inline
-<<generate-dispatch-entry>>
-#+end_src
-
-*** Listing the entries
-
-The inliner's =entries= lists the entries for a template by going through its
-component calls, recursively. For a callee among the package's templates it
-takes the callee's state parameter, gets the handlers through
-=collectHandlerBindings=, and calls =nested= on the target of the template
-around the call. =nested= returns the target for that call. =entries= adds an
-entry per handler, and =generateDispatchEntry= later takes its key from the
-handler's method at the target's id, through =At=. Then =entries= recurses
-into the callee's own calls from the nested target, so a leaf under =Inner=
-under =Left= gets =Left/Inner/L:Open=.
-
-The chain is the templates on the path from the page to this call.
-=entries= skips a callee already on the chain, since that callee
-reaches itself. The chain does not hold every callee seen so far, so the
-board's two calls of =cellPanel= both get entries.
-
-=entries= also skips a callee missing from the package, and a callee for
-which =State= returns an error: a template without a parameter after the
-=lv=, or with a parameter that is not a pointer to a type of this package. It
-skips a callee whose markup livegen rejects, a callee with handlers that fail
-the checks of =collectHandlerBindings=, and a call whose state argument
-=nested= rejects. The callee's own file reports the first two.
+=packageTemplates= loads the package's live templates through
+=templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live
+templates]]), using =parseTemplate= to parse and transform each template.
+The collection therefore holds the transformed templates. Their names are
+Go function names, so each name identifies one template in the package.
+=run= loads the package once, before generating any template. If templ's
+parser or a transform rejects a file, =Load= fails and prevents generation
+of every file in the package, and the error names the broken file's path.
+Callees absent from the directory's files are absent from the collection,
+as are plain templates: the collection contains live templates only.
 
 #+begin_src go :tangle generator/inline.go :exports none
 package generator
 
 import (
-	"slices"
-
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
-
-#+name: livegen-inlined-entries
-#+begin_src go :tangle generator/inline.go :noweb yes inline
-<<livegen-dispatch-target>>
-
-// dispatchInliner lists what a page's table gets for its nested components,
-// from the package's templates and types.
-type dispatchInliner struct {
-	templates templsrc.Package // the package's live templates
-	pkg       gosrc.Package
-}
-
-// newDispatchInliner loads the package's templates from its path.
-func newDispatchInliner(pkg gosrc.Package) (dispatchInliner, error) {
-	templates, err := packageTemplates(pkg)
-	if err != nil {
-		return dispatchInliner{}, err
-	}
-	return dispatchInliner{templates: templates, pkg: pkg}, nil
-}
-
-// entries lists the entries for the handlers of every nested component a
-// template reaches.
-func (in dispatchInliner) entries(t liveTempl) []inlinedEntry {
-	var list []inlinedEntry
-	var expand func(t liveTempl, from dispatchTarget, chain []string)
-	expand = func(t liveTempl, from dispatchTarget, chain []string) {
-		param := ""
-		// A page without a state parameter has no state for an argument to name.
-		if p, err := t.State(); err == nil {
-			param = p.Name
-		}
-		for _, c := range componentSlots(t.slots) {
-			found, ok := in.templates.Lookup(c.callee)
-			if !ok || c.key != "" || c.rowName != "" || slices.Contains(chain, c.callee) {
-				continue
-			}
-			state, err := found.State()
-			if err != nil {
-				continue
-			}
-			callee, err := parseLiveTemplate(found)
-			if err != nil {
-				continue
-			}
-			bindings, err := collectHandlerBindings(callee, in.pkg)
-			if err != nil {
-				continue
-			}
-			target, err := from.nested(c, param)
-			if err != nil {
-				continue
-			}
-			for _, h := range bindings {
-				list = append(list, newInlinedEntry(target, state.Name, h))
-			}
-			expand(callee, target, append(slices.Clone(chain), c.callee))
-		}
-	}
-	expand(t, pageTarget(), []string{t.Name})
-	return list
-}
-#+end_src
-
-*** The package's templates
-
-=packageTemplates= loads the package's live templates through =templsrc.Load=
-(see [[file:PKG.org::#templsrc-package][A package's live templates]]), with
-=parseTemplate= as the parse, so the package holds the templates as the
-transforms leave them. Template names are Go function names, so a name picks
-one template of the package.
-
-=newDispatchInliner= loads the package once, when =run=, shown in
-[[#generating-code][Generating static and dynamic code]], creates the inliner
-before it generates any template, so a callee in any file of the package is
-reachable, including the page's own file.
-
-A file that templ's parser or a transform rejects fails =Load=, and with it
-the generation of every file in the package, with the broken file's path in
-the message. So a page never gets a table that lacks a sibling's handlers
-without a word. A callee undefined in the directory's files is missing from
-the package, and so is a plain template, since the package holds live
-templates alone. The
-package holds each template with its signature and its node. The inliner
-parses a callee's markup when it reaches a call, and skips a callee whose
-markup livegen rejects, since that callee's own file reports the error.
 
 #+name: livegen-package-templates
 #+begin_src go :tangle generator/inline.go
@@ -5230,29 +4610,17 @@ func packageTemplates(pkg gosrc.Package) (templsrc.Package, error) {
 }
 #+end_src
 
-*** Tests
-
-TestInliningReachesASiblingFile checks that a callee in another file of the
-directory gets its handlers inlined into the page's table. Without it livegen
-could read only the page's own file.
-
-#+name: TestInliningReachesASiblingFile
-#+begin_src go :tangle generator/generator_test.go :comments org
-func TestInliningReachesASiblingFile(t *testing.T) {
-	dir := t.TempDir()
-	child := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "child.templ"), []byte(child), 0o644); err != nil {
-		t.Fatal(err)
+#+begin_src go :tangle generator/inline.go
+// renameState replaces the name from with to in a state expression.
+func renameState(expr, from, to string) (string, error) {
+	if expr == "" || from == to {
+		return expr, nil
 	}
-	out, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "\"#Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"#Left\"))"; !strings.Contains(out, want) {
-		t.Fatalf("livegen wrote %s, want %s", out, want)
-	}
+	return gosrc.ReplaceIdent(expr, from, to)
 }
 #+end_src
+
+*** Tests
 
 TestABrokenSiblingFailsThePage puts a file templ's parser rejects beside the
 page, and checks that the page's generation fails with the sibling's name in
@@ -5274,71 +4642,12 @@ func TestABrokenSiblingFailsThePage(t *testing.T) {
 }
 #+end_src
 
-TestInliningNestsTwoLevels checks that a component inside a component gets its
-entry under both ids, with its state as an expression over the page's state.
-Without it livegen could leave out a second level, or write an entry that
-names the state parameter of the template in between, which the entry does not
-declare.
-
-#+name: TestInliningNestsTwoLevels
-#+begin_src go :tangle generator/generator_test.go :comments org
-func TestInliningNestsTwoLevels(t *testing.T) {
-	out, err := livegen(t, "templ leaf(lv live.Ctx, c *L) {\n\t<b phx-click={ live.On(lv, c.Open) }>x</b>\n}\n\ntempl mid(lv live.Ctx, c *M) {\n\t<div>@leaf(lv.WithID(\"Inner\"), &c.Inner)</div>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@mid(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "\"#Left/#Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"#Left\").WithID(\"#Inner\"))\n\t\t\treturn nil\n\t\t},"
-	if !strings.Contains(out, want) {
-		t.Fatalf("livegen wrote %s, want %s", out, want)
-	}
-}
-#+end_src
-
-TestInliningStopsAtAnUnknownCallee checks that a page with a callee missing
-from the package does not get a table, and gets =DispatchTarget= for the
-walk. Without it such a page could get an empty table, or lack the method for
-the walk.
-
-#+name: TestInliningStopsAtAnUnknownCallee
-#+begin_src go :tangle generator/generator_test.go :comments org
-func TestInliningStopsAtAnUnknownCallee(t *testing.T) {
-	out, err := livegen(t, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "DispatchTable()") {
-		t.Fatalf("livegen wrote a table for a page without reachable handlers:\n%s", out)
-	}
-	if !strings.Contains(out, "DispatchTarget(id string)") {
-		t.Fatalf("livegen wrote no DispatchTarget:\n%s", out)
-	}
-}
-#+end_src
-
-TestInliningStopsAtACycle checks that a template that calls itself does not
-get an inlined entry, and gets =DispatchTarget=. Without it the recursion in
-=entries= would run without end.
-
-#+name: TestInliningStopsAtACycle
-#+begin_src go :tangle generator/generator_test.go :comments org
-func TestInliningStopsAtACycle(t *testing.T) {
-	out, err := livegen(t, "templ node(lv live.Ctx, n *N) {\n\t<div><b phx-click={ live.On(lv, n.Open) }>x</b>@node(lv.WithID(\"Child\"), n.Child)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "Child/N:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
-		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
-	}
-}
-#+end_src
-
-The walk page tests runtime dispatch to a component from another package.
-Its call to =remote.Panel= requires the walk because =packageTemplates=
-reads only the page's package: livegen cannot inline the callee's handlers
-into the page's table. Instead, the page's generated =DispatchTarget=
-leads to the table for =remote.Hand=. The page state holds that state in
-=w.Hand=, so the sugar transform adds the id =Hand= to the call's =lv=
-argument.
+The walk page tests dispatch to a component in another package.
+=packageTemplates= reads only the page's package, so livegen knows
+=remote.Panel= only through its call. The page holds the hand's state in
+=w.Hand=, and the sugar transform adds =Hand= to the call's =lv= argument.
+The generated file in package =remote= records that state under =Hand=
+during the render, allowing dispatch to find the hand and its table.
 
 #+name: walk-templ
 #+begin_src go :tangle e2e/support/walk.templ
@@ -5373,8 +4682,7 @@ templ Panel(lv live.Ctx, h *Hand) {
 
 #+name: walk-remote-state
 #+begin_src go :tangle e2e/support/remote/remote.go
-// Package remote defines the component for the walk test.
-// Its separate package prevents inlining into the page's table.
+// Package remote holds the walk test's component, recorded by its own generated file.
 package remote
 
 import "github.com/bilus/live-templ/live"
@@ -5432,18 +4740,15 @@ import (
 )
 #+end_src
 
-TestWalkPageHasNoTable checks the generated page state has =DispatchTarget=
-and no table, so an event to the hand walks.
+TestWalkPageHasNoTable checks that the generated page state has no dispatch
+table, so an event for the hand must reach it through the component lookup.
 
 #+name: TestWalkPageHasNoTable
 #+begin_src go :tangle e2e/support/walk_test.go :comments org
 func TestWalkPageHasNoTable(t *testing.T) {
 	var state any = &walk{}
 	if _, ok := state.(interface{ DispatchTable() live.DispatchTable }); ok {
-		t.Fatal("the walk page has a table, so nothing walks")
-	}
-	if _, ok := state.(interface{ DispatchTarget(string) (any, bool) }); !ok {
-		t.Fatal("the walk page has no DispatchTarget")
+		t.Fatal("the walk page has a table, so nothing goes through the lookup")
 	}
 }
 #+end_src
@@ -5492,96 +4797,34 @@ test('walk: a click reaches a component of another package', async ({ page }) =>
 });
 #+end_src
 
-=inlinedBoard=, a page state of the live package's tests, has a table with
-=Right/pinger:Ping= as livegen inlines it, and no =DispatchTarget=.
-
-#+name: inlined-board-fixture
-#+begin_src go :tangle live/join_test.go
-// inlinedBoard is a page state whose table holds an entry for a nested
-// component under the prefixed name, as livegen inlines it, and no
-// DispatchTarget.
-type inlinedBoard struct{ Right pinger }
-
-func (b *inlinedBoard) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"Right/pinger:Ping": func(lv live.Ctx, _ live.Event) error {
-		p := &b.Right
-		p.Ping(lv.WithID("Right"))
-		return nil
-	}}
-}
-
-func inlinedBoardPage(live.Ctx, *inlinedBoard) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
-}
-#+end_src
-
-TestAnInlinedEntryRunsWithoutAWalk checks that an event whose full name has
-an entry in the page's table runs there, with the component's =lv=, and that
-the page does not need =DispatchTarget= for it. Without it =dispatch= could
-walk before its lookup of the full name, and the inlined entry would be dead
-code.
-
-#+name: TestAnInlinedEntryRunsWithoutAWalk
-#+begin_src go :tangle live/join_test.go :comments org
-func TestAnInlinedEntryRunsWithoutAWalk(t *testing.T) {
-	ran := make(chan string, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", inlinedBoardPage, func(live.Ctx) (*inlinedBoard, error) {
-		return &inlinedBoard{Right: pinger{ran: ran}}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-ran; got != "Right" {
-		t.Fatalf("the handler ran under id %q, want Right", got)
-	}
-}
-#+end_src
-
 ** One table per state type
 :PROPERTIES:
 :CUSTOM_ID: one-table
 :END:
 
-=DispatchTable= and =DispatchTarget= are methods of a state type, and two
-templates may render one state type: a panel and a summary of one counter, or
-a page and a child that shows the page's own state. If each template wrote
-its own methods, the type would get each method twice, and the compiler
-rejects a second declaration. So the first template on a type writes both
-methods, with the entries and cases of every template on the type, and the
-other templates write only their tree rendering functions. The first
-template comes from the file with the first name in sorted order, at its
-position in that file. The methods follow that template's tree rendering
-function in its =_live.go=, so a state type with one template keeps the same
-output.
+=DispatchTable= is one method per state type, even when several templates
+render that type: a panel and a summary of one counter, for example, or a
+page and a child showing the page's own state. Generating the method for
+each template would produce duplicate declarations. Instead, the first
+template generates the method with entries from every template on the
+type, and the others generate only their tree functions. File names in sorted
+order, then template positions within each file, determine which template
+comes first. The method follows that template's tree function in its
+=_live.go= file. A type with one template therefore keeps the same output.
 
-The receiver of both methods is the first template's state parameter. The
-state expressions in another template's entries and cases use that
-template's parameter name, so =renameState= replaces it with the receiver's
-name, as =nested= does for a component inside a component.
+The receiver of the method is the first template's state parameter. The
+component calls of another template name that template's parameter in their
+state arguments, so =renameState= replaces it with the receiver's name
+before =checkComponentIDs= compares them.
 
-Two templates may give the same entry, when both render one nested component
-or bind one handler, and the table keeps the first copy. Two templates may
-also give one event name two handlers, or one id two states. livegen rejects
-both, since the walk could reach only one of them.
+Two templates may give the same entry, when both bind one handler, and the
+table keeps the first copy. Two templates may also give one event name two
+handlers, or one id two states. livegen rejects both, since the type has one
+table and the render records one state under an id.
 
 A state type's first template may sit in another file, whose =_live.go= then
-holds the methods. So that file depends on every template on the type, as a
-page's table depends on its callees' templates, and livegen regenerates the
-package's files together.
+holds the method. So that file depends on every template on the type, and
+livegen regenerates the package's files together.
 
 =liveGroup= asks the package for the templates whose state parameter has
 the template's state type, through =FindByStateParam=, in the package's
@@ -5600,7 +4843,7 @@ func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
 	if err != nil {
 		return []liveTempl{t}
 	}
-	found := g.inliner.templates.FindByStateParam(state)
+	found := g.templates.FindByStateParam(state)
 	if !slices.ContainsFunc(found, func(u templsrc.Template) bool { return u.Name == t.Name }) {
 		return []liveTempl{t}
 	}
@@ -5618,25 +4861,6 @@ func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
 }
 #+end_src
 
-#+caption: generator/inline.go
-#+begin_src go :tangle generator/inline.go
-// renamed returns the target with the name from replaced by to in its state.
-func (d dispatchTarget) renamed(from, to string) (dispatchTarget, error) {
-	state, err := renameState(d.state, from, to)
-	if err != nil {
-		return dispatchTarget{}, err
-	}
-	return newDispatchTarget(d.id, state), nil
-}
-
-// renameState replaces the name from with to in a state expression.
-func renameState(expr, from, to string) (string, error) {
-	if expr == "" || from == to {
-		return expr, nil
-	}
-	return gosrc.ReplaceIdent(expr, from, to)
-}
-#+end_src
 
 A =tableEntry= keeps an entry's template for error messages. Two entries are
 copies when they answer one event name with one handler on one state. A page
@@ -5648,36 +4872,27 @@ page's own state.
 #+begin_src go :tangle generator/live.go
 // tableEntry is one entry of a state type's dispatch table, from one template.
 type tableEntry struct {
-	template string         // the template the entry comes from: cell
-	target   dispatchTarget // the state the entry calls its handler on
-	recv     string         // the name of that state in the entry: c
+	template string // the template the entry comes from: cell
+	recv     string // the name of the state in the entry: c
 	h        handlerBinding
 }
 
-func newTableEntry(template string, target dispatchTarget, recv string, h handlerBinding) tableEntry {
-	return tableEntry{template: template, target: target, recv: recv, h: h}
+func newTableEntry(template, recv string, h handlerBinding) tableEntry {
+	return tableEntry{template: template, recv: recv, h: h}
 }
 
 // key returns the event name the entry answers.
-func (e tableEntry) key() string { return e.h.method.At(e.target.id).String() }
-
-// state returns the expression of the state the entry calls its handler on.
-func (e tableEntry) state() string {
-	if e.target.state == "" {
-		return e.recv
-	}
-	return e.target.state
-}
+func (e tableEntry) key() string { return e.h.method.Key() }
 
 // sameHandler reports whether two entries call one handler on one state.
 func (e tableEntry) sameHandler(o tableEntry) bool {
-	return e.state() == o.state() && e.h.field == o.h.field && e.h.fill == o.h.fill
+	return e.recv == o.recv && e.h.field == o.h.field && e.h.fill == o.h.fill
 }
 #+end_src
 
-=tableEntries= goes through the group in order. For each template it takes
-the page's own handlers, bound on the receiver, then the inlined entries,
-with their states renamed to the receiver's name.
+=tableEntries= visits the group's templates in order, collecting each
+template's handlers on the state and binding them to the table's receiver.
+It then adds the package's handlers on recorded receivers of that type.
 
 #+caption: generator/live.go
 #+begin_src go :tangle generator/live.go
@@ -5689,33 +4904,18 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 	}
 	var list []tableEntry
 	for _, t := range group {
-		inlined := g.inliner.entries(t)
-		if len(t.sources) == 0 && len(inlined) == 0 {
+		if len(t.sources) == 0 {
 			continue
-		}
-		state, err := t.State()
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		bindings, err := collectHandlerBindings(t, g.pkg)
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
-		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
 		for _, h := range bindings {
-			if !h.receiverRecorded {
-				entries = append(entries, newTableEntry(t.Name, pageTarget(), owner, h))
+			if h.receiverRecorded {
+				continue
 			}
-		}
-		for _, in := range inlined {
-			target, err := in.target.renamed(state.Name, owner)
-			if err != nil {
-				return nil, fmt.Errorf("template %s: %w", t.Name, err)
-			}
-			entries = append(entries, newTableEntry(t.Name, target, in.local, in.h))
-		}
-		for _, e := range entries {
-			if list, err = addEntry(list, e); err != nil {
+			if list, err = addEntry(list, newTableEntry(t.Name, owner, h)); err != nil {
 				return nil, err
 			}
 		}
@@ -5728,11 +4928,50 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 		return nil, err
 	}
 	for _, r := range recorded[group[0].stateTypeName()] {
-		if list, err = addEntry(list, newTableEntry(r.template, pageTarget(), owner, r.h)); err != nil {
+		if list, err = addEntry(list, newTableEntry(r.template, owner, r.h)); err != nil {
 			return nil, err
 		}
 	}
 	return list, nil
+}
+
+// checkComponentIDs rejects a repeated id in a template, or one id over two states.
+func (g *liveGenerator) checkComponentIDs(group []liveTempl) error {
+	owner := ""
+	if state, err := group[0].State(); err == nil {
+		owner = state.Name
+	}
+	states := map[string]string{}    // each id's state, over the owner
+	templates := map[string]string{} // the template that gave the id its state
+	for _, t := range group {
+		state, err := t.State()
+		if err != nil {
+			continue
+		}
+		var names []string
+		for _, c := range componentSlots(t.slots) {
+			if c.rowName != "" {
+				continue
+			}
+			name := c.key
+			if name == "" {
+				name = c.id.String()
+			}
+			if slices.Contains(names, name) {
+				return fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
+			}
+			names = append(names, name)
+			nested, err := renameState(c.state, state.Name, owner)
+			if err != nil {
+				return fmt.Errorf("template %s: %w", t.Name, err)
+			}
+			if prev, ok := states[name]; ok && prev != nested {
+				return fmt.Errorf("template %s: the id %s names another state in %s", t.Name, name, templates[name])
+			}
+			states[name], templates[name] = nested, t.Name
+		}
+	}
+	return nil
 }
 
 // addEntry adds an entry, skips a copy, and rejects another handler for its name.
@@ -5764,7 +5003,7 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 		return g.recorded, nil
 	}
 	g.recorded = map[string][]recordedBinding{}
-	for _, u := range g.inliner.templates.Templates() {
+	for _, u := range g.templates.Templates() {
 		t, err := parseLiveTemplate(u)
 		if err != nil {
 			continue
@@ -5801,7 +5040,7 @@ func (g *liveGenerator) receiverTables(t liveTempl) ([]string, error) {
 
 // hasTemplates reports whether the package has a template with the given state type.
 func (g *liveGenerator) hasTemplates(typeName string) bool {
-	for _, u := range g.inliner.templates.Templates() {
+	for _, u := range g.templates.Templates() {
 		if s, err := u.State(); err == nil && s.Type.Name == typeName {
 			return true
 		}
@@ -5818,109 +5057,16 @@ func andList(names []string) string {
 }
 #+end_src
 
-A =targetCase= is one case of the =DispatchTarget= switch. Each template still
-rejects two of its own calls under one name, as before. Across templates, a
-repeated case with the same state is a copy.
-
-#+caption: generator/live.go
-#+begin_src go :tangle generator/live.go
-// targetCase is one case of a state type's DispatchTarget, from one template.
-type targetCase struct {
-	template string // the template the call is in: boardPage
-	name     string // the segment the case answers, Left, or a key, "#" + b.Key
-	key      bool   // the name is a key expression
-	state    string // the nested state, over the receiver: &b.Left
-}
-
-func newTargetCase(template, name string, key bool, state string) targetCase {
-	return targetCase{template: template, name: name, key: key, state: state}
-}
-
-// label returns the quoted name, or the key expression itself.
-func (c targetCase) label() string {
-	if c.key {
-		return c.name
-	}
-	return strconv.Quote(c.name)
-}
-
-// targetCases lists a state type's literal and row DispatchTarget cases from its templates.
-func (g *liveGenerator) targetCases(group []liveTempl) ([]targetCase, []rowCase, error) {
-	owner := ""
-	if state, err := group[0].State(); err == nil {
-		owner = state.Name
-	}
-	var list []targetCase
-	var rows []rowCase
-	for _, t := range group {
-		calls := componentSlots(t.slots)
-		if len(calls) == 0 {
-			continue
-		}
-		state, err := t.State()
-		if err != nil {
-			return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
-		}
-		var names []string
-		for _, c := range calls {
-			if c.rowName != "" {
-				row, err := g.rowCase(t.Name, c, state, owner)
-				if err != nil {
-					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
-				}
-				if rows, err = addRowCase(rows, row); err != nil {
-					return nil, nil, err
-				}
-				continue
-			}
-			name, err := targetName(c)
-			if err != nil {
-				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
-			}
-			if slices.Contains(names, name) {
-				return nil, nil, fmt.Errorf("template %s: @%s: two components share the id %s", t.Name, c.callee, name)
-			}
-			names = append(names, name)
-			nested, err := renameState(c.state, state.Name, owner)
-			if err != nil {
-				return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
-			}
-			if c.key != "" {
-				if name, err = renameState(name, state.Name, owner); err != nil {
-					return nil, nil, fmt.Errorf("template %s: %w", t.Name, err)
-				}
-			}
-			if list, err = addCase(list, newTargetCase(t.Name, name, c.key != "", nested)); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-	if err := checkRowShapedIDs(list, rows); err != nil {
-		return nil, nil, err
-	}
-	return list, rows, nil
-}
-
-// addCase adds a case, skips a copy, and rejects another state for its name.
-func addCase(list []targetCase, c targetCase) ([]targetCase, error) {
-	i := slices.IndexFunc(list, func(o targetCase) bool { return o.name == c.name })
-	if i < 0 {
-		return append(list, c), nil
-	}
-	if list[i].state != c.state {
-		return nil, fmt.Errorf("template %s: the id %s names another state in %s", c.template, c.name, list[i].template)
-	}
-	return list, nil
-}
-#+end_src
+=checkComponentIDs= applies two rules to the group's component calls. An
+id may occur only once within a template. Across the group's templates,
+the same id may recur with the same state, but a different state for that
+id is rejected.
 
 *** Tests
 
-=TestGenerate= checks the shared table and the shared =DispatchTarget= in its
-test cases "two templates on one state type share one table" and "two
-templates on one state type share one DispatchTarget". =TestGenerateRejects=
-checks the rejections in its test cases "one event, two handlers in two
-templates" and "one id, two states in two templates". The test case "two
+=TestGenerate= checks the shared table in its test case "two templates on
+one state type share one table". =TestGenerateRejects= checks the rejection
+in its test case "one id, two states in two templates". The test case "two
 callees on one state type" of [[#component-ids][Component ids, case by case]]
 compiles and runs such a page.
 
@@ -6023,7 +5169,6 @@ livegen fails with an error containing the rejection text of the test case.
 | slice element                                      | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }~                                                                    | ~Items[0]/C:Inc~ | ~Items.0~                                |         |          |
 | field in parentheses                               | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }~                                                                      | ~Left/C:Inc~                             | ~Left~                                   |         |          |
 | map element                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }~                                                                       | ~M["k"]/C:Inc~ | ~M.k~                                    |         |          |
-| state from another template parameter              | ~templ page(lv live.Ctx, b *B, extra *C) { <div>@cell(lv, extra)</div> }~                                                                |                                          |                                          | extra   |          |
 | the page's own state                               | ~templ page(lv live.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }~                                         | ~B:Save, @summary/B:Save~ | ~b, b~                                   |         |          |
 | a handler promoted from an embedded type          | ~templ page(lv live.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }~ | ~Base:Clear~ | ~Base~ |         |          |
 | an empty id                                        | ~templ page(lv live.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }~                                                         |                                          |                                          | empty   |          |
@@ -6874,7 +6019,6 @@ func duplicate(names []string) (string, bool) {
 	}
 	return "", false
 }
-
 #+end_src
 
 ** The tree renders what templ renders
@@ -7325,7 +6469,7 @@ type loopScope struct {
 	value   string   // the variable holding the element, or nothing
 	rangeOf string   // the ranged expression
 	key     string   // the variable holding the row's key
-	keyExpr string   // the key as written, once its value block is read
+	keyRead bool     // the key's value block came before the parsed node
 	stream  string   // the stream the loop consumes, or nothing for a keyed loop
 }
 
@@ -7628,240 +6772,25 @@ the row's key determines its id. A hand-written row id with other keys
 is also rejected. The state argument may start at a loop variable or
 the state parameter: =&it.Counter= selects a field of the element =it=.
 
-=DispatchTarget= finds the row by running the loop again over the state and
-comparing each element's key with the segment, so =checkRowCall= rejects what
-the replay could not reproduce: a range that does not start at the state
-parameter or at an outer loop's variable, a call before the element with
-the key, whose expression the parser has not read yet, and a key that uses
-a Go code block's variable or another parameter. The replay repeats no guard,
-so a hidden element's key runs too, under =component.MatchKey=, which
-recovers a panicking key as a no-match (see
-[[file:implementation/STATE.org::#row-keys][A component in a row]]). A
-range over pointers gets a nil check before the key, where livegen can see
-the element type, which spares the panic for a nil element. The user
-documentation asks for keys unique across the whole collection, hidden rows
-included, for the same reason.
+A row's keyed element must come before its component call. The keys
+transform declares the key variable before that element, and the row id
+uses the variable. =consumeCode= sets the loop's =keyRead= flag when it
+reads the key's value block, and =consumeRowCall= checks that flag and rejects
+a call before the keyed element. This ordering check imposes no other
+restriction on the row's computations. The loop may range over anything,
+including another parameter or a method's result, and both the key and the
+state argument may use a Go code block's variable. The render records the
+component under the resulting row id.
 
 The address of a loop variable is a trap: since Go 1.22 each iteration has
 a variable of its own, so for =[]Item= the argument =&it= is the address of
 a copy, and the handler would change the copy. =checkRowElement= rejects
 =&it= where the scan shows elements that are not pointers, with =checkLoops=.
 
-A row call gets no inlined entry, like a call whose id is an expression,
-since the rows exist at render time and the page's table is fixed. The walk
-reaches the
-component through =DispatchTarget= alone, and a row that is gone by the
-time its click arrives returns nil and true, which the walk takes as a
-no-op.
-
-A =rowCase= is the =DispatchTarget= block for one row call: the row id's
-name, the loops to replay, the outermost first, each with its variables,
-range and key over the receiver's name, and the call's state argument. Two
-templates on one state type may give one name, when both render the same
-loop with the same call, and the block is written once. Two different
-replays under one name are rejected, like two states under one id. A literal
-id shaped like a row id of one of the loops, =Items[0]= from a call on
-=&b.Items[0]=, would shadow that row in the walk, so it is rejected too.
-
-#+name: livegen-row-case
-#+begin_src go :tangle generator/live.go
-// rowCase is one template's DispatchTarget block for a component call in a row.
-type rowCase struct {
-	template string
-	name     string    // the row id's name: Items
-	loops    []rowLoop // the loops to replay, the outermost first
-	state    string    // the call's state argument, over the receiver: &it.Counter
-}
-
-func newRowCase(template, name string, loops []rowLoop, state string) rowCase {
-	return rowCase{template: template, name: name, loops: loops, state: state}
-}
-
-// sameReplay reports whether two row cases replay the same loops to the same state.
-func (c rowCase) sameReplay(o rowCase) bool {
-	return c.state == o.state && slices.EqualFunc(c.loops, o.loops, rowLoop.equal)
-}
-
-// rowLoop is one loop of a row case, replayed as written over the receiver.
-type rowLoop struct {
-	lhs     string // the header before the range expression, as written: _, it := range
-	rangeOf string
-	keyExpr string
-	nilVar  string   // the element to skip when nil, for a visible pointer type
-	unread  []string // the loop's variables without a read in the replay
-}
-
-func newRowLoop(lhs, rangeOf, keyExpr, nilVar string, unread []string) rowLoop {
-	return rowLoop{lhs: lhs, rangeOf: rangeOf, keyExpr: keyExpr, nilVar: nilVar, unread: unread}
-}
-
-// equal reports whether two loops replay alike.
-func (l rowLoop) equal(o rowLoop) bool {
-	return l.lhs == o.lhs && l.rangeOf == o.rangeOf && l.keyExpr == o.keyExpr &&
-		l.nilVar == o.nilVar && slices.Equal(l.unread, o.unread)
-}
-
-// header returns the loop's header as the replay writes it.
-func (l rowLoop) header() string { return l.lhs + l.rangeOf }
-
-// rowCase builds a row call's case with owner as the receiver's name.
-func (g *liveGenerator) rowCase(template string, c componentSlot, state gosrc.Param, owner string) (rowCase, error) {
-	nested, err := renameState(c.state, state.Name, owner)
-	if err != nil {
-		return rowCase{}, err
-	}
-	loops := make([]rowLoop, len(c.loops))
-	reads := []string{nested}
-	for i := len(c.loops) - 1; i >= 0; i-- {
-		l := c.loops[i]
-		if owner != state.Name && slices.Contains(l.vars, owner) {
-			return rowCase{}, fmt.Errorf("for %s: the loop variable %s is the name of another template's state parameter, which the shared DispatchTarget uses", l.header.text, owner)
-		}
-		rangeOf, err := renameState(l.rangeOf, state.Name, owner)
-		if err != nil {
-			return rowCase{}, err
-		}
-		keyExpr, err := renameState(l.keyExpr, state.Name, owner)
-		if err != nil {
-			return rowCase{}, err
-		}
-		nilVar := ""
-		if typ, ok := fieldTypeOf(g.pkg, state, l.rangeOf); ok && l.value != "" && pointerElements(typ.Text) {
-			nilVar = l.value
-		}
-		reads = append(reads, keyExpr)
-		unread, err := unreadVars(l.vars, nilVar, reads)
-		if err != nil {
-			return rowCase{}, fmt.Errorf("for %s: %w", l.header.text, err)
-		}
-		loops[i] = newRowLoop(strings.TrimSuffix(l.header.text, l.rangeOf), rangeOf, keyExpr, nilVar, unread)
-		reads = append(reads, rangeOf)
-	}
-	return newRowCase(template, c.rowName, loops, nested), nil
-}
-
-// unreadVars lists the variables without a read in the expressions or the nil check.
-func unreadVars(vars []string, nilVar string, reads []string) ([]string, error) {
-	var unread []string
-	for _, v := range vars {
-		read := v == nilVar
-		for _, expr := range reads {
-			if read {
-				break
-			}
-			uses, err := gosrc.UsesIdent(expr, v)
-			if err != nil {
-				return nil, err
-			}
-			read = uses
-		}
-		if !read {
-			unread = append(unread, v)
-		}
-	}
-	return unread, nil
-}
-
-// addRowCase adds a row case, skips a copy, and rejects another replay.
-func addRowCase(list []rowCase, c rowCase) ([]rowCase, error) {
-	i := slices.IndexFunc(list, func(o rowCase) bool { return o.name == c.name })
-	if i < 0 {
-		return append(list, c), nil
-	}
-	if !list[i].sameReplay(c) {
-		return nil, fmt.Errorf("template %s: the row id %s replays another loop in %s", c.template, c.name, list[i].template)
-	}
-	return list, nil
-}
-
-// checkRowShapedIDs rejects a literal id the walk would read as a row.
-func checkRowShapedIDs(cases []targetCase, rows []rowCase) error {
-	for _, c := range cases {
-		for _, r := range rows {
-			if !c.key && component.RowKeys(c.name, r.name) != nil {
-				return fmt.Errorf("template %s: the id %s reads as a row of the loop %s, so give the call an id with WithID", c.template, c.name, r.name)
-			}
-		}
-	}
-	return nil
-}
-#+end_src
-
-The block reads the keys out of the segment with =component.RowKeys=, one
-per loop, and replays the loops from the outermost in, each with its header
-as written, the nil check where the type allows one, and the key comparison.
-The innermost loop returns the call's state argument. When no element
-matches, the block returns nil and true: the segment is a row of this loop,
-and the row is gone.
-
-The row's markup may read a loop variable, and the replay reads only the
-keys, the nil checks, the inner loops' ranges and the state argument. Go
-rejects a declared variable without a read, so the replay assigns such a
-variable to the blank identifier, =_ = i=, right after the header. =rowCase=
-builds the loops from the innermost outward, since any loop inside another
-may read that loop's variables, and =unreadVars= checks each variable against
-the expressions inside its loop.
-
-A loop variable of the template may also be named =keys= or =component=, and
-inside the loops such a variable would hide the block's keys or the component
-package. So the block binds the keys and =component.MatchKey= to generated
-names before the first loop, and the loops call only those.
-
-#+name: livegen-row-case-set
-#+begin_src go :tangle generator/live_qudy.go
-// generateRowCase writes the DispatchTarget block that replays a row case's loops.
-func (g *liveGenerator) generateRowCase(c rowCase) {
-	keys, match := qudyGensym("keys"), qudyGensym("match")
-	//`	if ~keys := component.RowKeys(id, ~"c.name); len(~{keys}) == ~{len(c.loops)} {
-	//`		~match := component.MatchKey
-	g.generateRowLoops(c, 0, keys, match)
-	//`		return nil, true
-	//`	}
-}
-
-// generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
-func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
-	if i == len(c.loops) {
-		//`		return ~c.state, true
-		return
-	}
-	l := c.loops[i]
-	//`		for ~{l.header()} {
-	for _, v := range l.unread {
-		//`			_ = ~v
-	}
-	if l.nilVar != "" {
-		//`			if ~l.nilVar == nil {
-		//`				continue
-		//`			}
-	}
-	//`			if !~{match}(~{keys}[~i], func() any { return ~l.keyExpr }) {
-	//`				continue
-	//`			}
-	g.generateRowLoops(c, i+1, keys, match)
-	//`		}
-}
-#+end_src
-
-For the rows page of the e2e tests, livegen writes this block for =ul#first=,
-whose items are pointers:
-
-#+caption: A row case in e2e/support/rows_live.go
-#+begin_src go :tangle no
-	if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
-		match_qd2 := component.MatchKey
-		for _, it := range r.Items {
-			if it == nil {
-				continue
-			}
-			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
-				continue
-			}
-			return &it.Counter, true
-		}
-		return nil, true
-	}
-#+end_src
+A row that is gone by the time its click arrives has no entry in the table
+of the last render, and the lookup takes the event as a no-op, with a
+warning (see [[file:implementation/DYNAMICS.org::#render-targets][The
+targets of a render]]).
 
 *** Tests
 
@@ -7884,12 +6813,13 @@ nested loop, a guard and a stale row.
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
 | a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
-| a row's DispatchTarget replays the loop | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {\n\t\tmatch_qd2 := component.MatchKey\n\t\tfor _, it := range b.Items {\n\t\t\tif it == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !match_qd2(keys_qd1[0], func() any { return it.ID }) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn it, true~ |
-| a loop variable read only by the markup | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor i, it := range b.Items {\n\t\t<div key={ it.ID }>{ i }@child(lv, it)</div>\n\t}\n}~ | ~for i, it := range b.Items {\n\t\t\t_ = i\n\t\t\tif it == nil {~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
 | a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |
 | a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
+| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
+| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("xs", _key6_5)), it)~ |
+| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("Items", _key6_5)), c)~ |
 | a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Bump": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 | a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"S:Hit": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 | a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv live.Ctx) {}; func (c *C) Dec(lv live.Ctx) {}~ | ~templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
@@ -7904,12 +6834,9 @@ nested loop, a guard and a stale row.
 | a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID(live.RowID("Items", it.ID)), it)</div>\n\t}\n}~ | gets its id from the row's key |
 | the address of a copy of the element    | ~type B struct{ Items []C }; type C struct{ ID int }~         | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, &it)</div>\n\t}\n}~ | address of a copy of the element |
 | a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
-| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | the key uses k |
-| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | does not start at the state parameter |
 | a break in a stream row                 | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t{{ if u.Name == "" { break } }}\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | renders every pending insert |
 | a component call in a stream row        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ child(lv live.Ctx, c *User) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@child(lv, &u)</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component, since the server keeps no state for a row |
 | a component call in a loop nested in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string; Tags []*Tag }; type Tag struct{ ID int }~ | ~templ child(lv live.Ctx, c *Tag) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>\n\t\t\t\tfor _, tag := range u.Tags {\n\t\t\t\t\t<td key={ tag.ID }>@child(lv, tag)</td>\n\t\t\t\t}\n\t\t\t</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component |
-| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c from a Go code block |
 | a hand-written On on a field | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ live.On(lv, b.Stats.Hit) }>x</button> }~ | write b.Stats.Hit without live.On |
 | a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
@@ -9025,11 +7952,11 @@ state list the same rows when the dead render goes first.
 
 A stream row renders every pending insert, since the client gets an insert
 for each, so a =break= or =continue= in the row is rejected. A live
-component call in the row is rejected too, also inside a keyed loop of the
-row: the dispatch walk finds a row by
-replaying its loop over the state, and a stream has no rows in the state.
-=consumeRowCall= reports the call's position and callee, and the way out: a
-handler of the template's state with the row's key, as in
+component call is also rejected anywhere in a stream row, including
+inside a keyed loop within that row. The server keeps no state for a
+stream's row, so a recorded component would refer to a value consumed by
+the render. =consumeRowCall= reports the call's position and callee and
+suggests a handler on the template's state with the row's key, as in
 [[file:TEMPL.org::#stream-row-component][A stream row holds no live component]].
 
 *** The fixture page
@@ -10260,7 +9187,7 @@ The branch's tree sits inside the row, so its statics go into the payload's
 the row changes branches. The browser spec for a branch inside a row
 checks that change.
 
-=componentSlots= descends into every branch so dispatch, inlining and
+=componentSlots= descends into every branch so the id checks and
 component ids include calls inside branches. =checkLoopSlots= descends
 too, so its checks of map ranges and row elements apply there as well.
 Both use =condSlot.all=, which lists every branch with the =else= last.
@@ -11639,11 +10566,6 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 }
 #+end_src
 
-An inlined entry fills and calls the field of the component's local. For a
-panel in =b.Left= with the form field =MyForm=, the entry declares =s= as
-=&b.Left=, decodes into =s.MyForm= and calls
-=s.MyForm.Validate(lv.WithID("#Left"))=.
-
 When a template binds one method on two form fields of one type, as in
 =s.A.Validate= and =s.B.Validate=, =live.On= gives both calls the same event
 name. A table has one entry per name, so =collectHandlerBindings= rejects such a
@@ -11760,7 +10682,6 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | an entry under the form's type fills the form and calls the method on the field | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
-| an inlined entry fills the local's field and calls its method                   | ~templ panel(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> } templ p(lv live.Ctx, b *B) { <div>@panel(lv.WithID("Left"), &b.Left)</div> }~ | <<forms-an-inlined-entry-fills-the-local-s-field-and-calls-its-method-want>> |
 | a page handler fills the form for names                                         | ~templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }~                                                              | <<forms-a-page-handler-fills-the-form-for-names-want>> |
 | a page handler without for fills nothing                                        | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }~                                                                                             | <<forms-a-page-handler-without-for-fills-nothing-want>> |
 | the generated file imports form for the fill                                    | ~templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/live-templ/form"~                                                                                                                                                                                                    |
@@ -11781,21 +10702,6 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 				s.MyForm.Validate(lv)
 			})
 		},
-#+end_src
-
-#+name: forms-an-inlined-entry-fills-the-local-s-field-and-calls-its-method-want
-#+begin_src go -i :exports none
-"#Left/Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
-			s := &b.Left
-			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
-				return err_qd2
-			}
-			if err_qd3 := form.Validate(&s.MyForm); err_qd3 != nil {
-				return err_qd3
-			}
-			return form.Update(&s.MyForm, func() {
-				s.MyForm.Validate(lv.WithID("#Left"))
-			})
 #+end_src
 
 #+name: forms-a-page-handler-fills-the-form-for-names-want

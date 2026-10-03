@@ -317,3 +317,4 @@
 - Recorded targets: lookup.
 - Recorded targets: specs for handlers on any receiver.
 - Recorded targets: handlers on a arbitrary fields.
+- Recorded targets: the replay, the inlining and their checks removed; RowID in component.

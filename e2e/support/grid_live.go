@@ -3,7 +3,6 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 	"strconv"
@@ -17,16 +16,16 @@ func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 	lv.Target(g)
 	t_qd1 := tree.New(gridPageTreeStatics[0])
 	rows_qd3 := tree.NewList(gridPageTreeStatics[1])
-	for/*line grid.templ:15:9*/_, row := range g.Rows/*line grid_live.go:20:78*/{
+	for/*line grid.templ:15:9*/_, row := range g.Rows/*line grid_live.go:19:78*/{
 		row_qd2 := rows_qd3.Row()
-		/*line grid.templ:16:16*/_key14_8 := row.ID/*line grid_live.go:22:73*/
+		/*line grid.templ:16:16*/_key14_8 := row.ID/*line grid_live.go:21:73*/
 		root_qd4 := tree.NewRoot(gridPageTreeStatics[2])
 		rows_qd6 := tree.NewList(gridPageTreeStatics[3])
-		for/*line grid.templ:17:11*/_, c := range row.Cells/*line grid_live.go:25:81*/{
+		for/*line grid.templ:17:11*/_, c := range row.Cells/*line grid_live.go:24:81*/{
 			row_qd5 := rows_qd6.Row()
-			/*line grid.templ:18:18*/_key16_10 := c.ID/*line grid_live.go:27:73*/
+			/*line grid.templ:18:18*/_key16_10 := c.ID/*line grid_live.go:26:73*/
 			root_qd7 := tree.NewRoot(gridPageTreeStatics[4])
-			child_qd8, err_qd9 := gridCellTree(/*line grid.templ:18:35*/lv.WithID(live.RowID("Rows", _key14_8, _key16_10)), c/*line grid_live.go:29:145*/)
+			child_qd8, err_qd9 := gridCellTree(/*line grid.templ:18:35*/lv.WithID(live.RowID("Rows", _key14_8, _key16_10)), c/*line grid_live.go:28:145*/)
 			if err_qd9 != nil {
 				return nil, err_qd9
 			}
@@ -43,10 +42,10 @@ func gridPageTree(lv live.Ctx, g *grid) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	t_qd1.Set(1, tree.Text(/*line grid.templ:24:36*/live.On(lv, g.AddRow)/*line grid_live.go:46:98*/))
-	t_qd1.Set(2, tree.Text(/*line grid.templ:25:36*/live.On(lv, g.AddCol)/*line grid_live.go:47:98*/))
-	t_qd1.Set(3, tree.Text(/*line grid.templ:26:33*/live.On(lv, g.Bump)/*line grid_live.go:48:96*/))
-	t_qd1.Set(4, tree.Text(/*line grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line grid_live.go:49:104*/))
+	t_qd1.Set(1, tree.Text(/*line grid.templ:24:36*/live.On(lv, g.AddRow)/*line grid_live.go:45:98*/))
+	t_qd1.Set(2, tree.Text(/*line grid.templ:25:36*/live.On(lv, g.AddCol)/*line grid_live.go:46:98*/))
+	t_qd1.Set(3, tree.Text(/*line grid.templ:26:33*/live.On(lv, g.Bump)/*line grid_live.go:47:96*/))
+	t_qd1.Set(4, tree.Text(/*line grid.templ:27:41*/live.On(lv, g.ReverseRows)/*line grid_live.go:48:104*/))
 	return t_qd1, nil
 }
 
@@ -83,34 +82,11 @@ func (g *grid) DispatchTable() live.DispatchTable {
 	}
 }
 
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (g *grid) DispatchTarget(id string) (any, bool) {
-	if keys_qd1 := component.RowKeys(id, "Rows"); len(keys_qd1) == 2 {
-		match_qd2 := component.MatchKey
-		for _, row := range g.Rows {
-			if row == nil {
-				continue
-			}
-			if !match_qd2(keys_qd1[0], func() any { return row.ID }) {
-				continue
-			}
-			for _, c := range row.Cells {
-				if !match_qd2(keys_qd1[1], func() any { return c.ID }) {
-					continue
-				}
-				return c, true
-			}
-		}
-		return nil, true
-	}
-	return nil, false
-}
-
 func gridCellTree(lv live.Ctx, c *gcell) (*tree.Tree, error) {
 	lv.Target(c)
 	t_qd1 := tree.New(gridCellTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line grid.templ:32:20*/strconv.Itoa(c.N)/*line grid_live.go:112:95*/))
-	t_qd1.Set(1, tree.Text(/*line grid.templ:33:34*/live.On(lv, c.Inc)/*line grid_live.go:113:96*/))
+	t_qd1.Set(0, tree.Text(/*line grid.templ:32:20*/strconv.Itoa(c.N)/*line grid_live.go:88:94*/))
+	t_qd1.Set(1, tree.Text(/*line grid.templ:33:34*/live.On(lv, c.Inc)/*line grid_live.go:89:95*/))
 	return t_qd1, nil
 }
 

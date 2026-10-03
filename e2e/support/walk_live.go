@@ -28,12 +28,3 @@ func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
 var walkPageTreeStatics = [][]string{
 	{"<div id=\"walk\">", "</div>"},
 }
-
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (w *walk) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Hand":
-		return &w.Hand, true
-	}
-	return nil, false
-}

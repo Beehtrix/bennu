@@ -113,9 +113,6 @@
 
 <<TestKeySegment>>
 
-<<TestRowKeys>>
-
-<<TestMatchKey>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none

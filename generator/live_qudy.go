@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
 )
 
@@ -122,7 +121,7 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, e := range entries {
-		g.generateDispatchEntry(e.target, e.recv, e.h)
+		g.generateDispatchEntry(e.recv, e.h)
 	}
 	//`	}
 	//`}
@@ -144,42 +143,32 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
 	//`	return live.DispatchTable{
 	for _, r := range list {
-		g.generateDispatchEntry(pageTarget(), recv, r.h)
+		g.generateDispatchEntry(recv, r.h)
 	}
 	//`	}
 	//`}
 	//`
 }
 
-// nestedLv returns the lv of the component with id, over lv.
-func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
-	return qudyCapture(func() {
-		//`~lv\
-		for _, segment := range id.Segments() {
-			//`.WithID(~"segment)\
-		}
-	})
-}
-
-// generateDispatchEntry writes the table's entry for a handler, called on recv.
+// generateDispatchEntry writes a table entry that calls the handler on recv.
 //
 //	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
 //	 ^^^^^^^^                     ^^^^^
 //	 h.method.At(target.id)       the event, named once a parameter reads it
 //		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
 //		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
-func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
+func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := h.method.At(target.id)
+	key := h.method.Key()
 	//`~"key: func(lv live.Ctx, ~event live.Event) error {
 	var args []string
 	if h.lv {
-		args = append(args, g.nestedLv("lv", target.id))
+		args = append(args, "lv")
 	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
@@ -188,9 +177,6 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 		//`		return err#
 		//`	}
 		args = append(args, local)
-	}
-	if target.state != "" {
-		//`	~recv := ~target.state
 	}
 	formField := ""
 	if h.fill != "" {
@@ -215,67 +201,4 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 		//`	return nil
 	}
 	//`},
-}
-
-// generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
-func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
-	cases, rows, err := g.targetCases(group)
-	if err != nil || len(cases)+len(rows) == 0 {
-		return err
-	}
-	state, err := group[0].State()
-	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].Name, err)
-	}
-	defer qudyScope()()
-	//`// DispatchTarget is the nested component an id names, for the dispatch walk.
-	//`func (~state.Name ~state.Type.Text) DispatchTarget(id string) (any, bool) {
-	if len(cases) > 0 {
-		//`	switch id {
-		for _, c := range cases {
-			//`	case ~{c.label()}:
-			//`		return ~c.state, true
-		}
-		//`	}
-	}
-	for _, r := range rows {
-		g.generateRowCase(r)
-	}
-	//`	return nil, false
-	//`}
-	//`
-	return nil
-}
-
-// generateRowCase writes the DispatchTarget block that replays a row case's loops.
-func (g *liveGenerator) generateRowCase(c rowCase) {
-	keys, match := qudyGensym("keys"), qudyGensym("match")
-	//`	if ~keys := component.RowKeys(id, ~"c.name); len(~{keys}) == ~{len(c.loops)} {
-	//`		~match := component.MatchKey
-	g.generateRowLoops(c, 0, keys, match)
-	//`		return nil, true
-	//`	}
-}
-
-// generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
-func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
-	if i == len(c.loops) {
-		//`		return ~c.state, true
-		return
-	}
-	l := c.loops[i]
-	//`		for ~{l.header()} {
-	for _, v := range l.unread {
-		//`			_ = ~v
-	}
-	if l.nilVar != "" {
-		//`			if ~l.nilVar == nil {
-		//`				continue
-		//`			}
-	}
-	//`			if !~{match}(~{keys}[~i], func() any { return ~l.keyExpr }) {
-	//`				continue
-	//`			}
-	g.generateRowLoops(c, i+1, keys, match)
-	//`		}
 }

@@ -1,7 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package remote defines the component for the walk test.
-// Its separate package prevents inlining into the page's table.
+// Package remote holds the walk test's component, recorded by its own generated file.
 package remote
 
 import "github.com/bilus/live-templ/live"

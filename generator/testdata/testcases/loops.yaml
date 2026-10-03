@@ -111,43 +111,6 @@
   want: |-
     child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)
 - name: |-
-    a row's DispatchTarget replays the loop
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> }
-    templ p(lv live.Ctx, b *B) {
-    	for _, it := range b.Items {
-    		<div key={ it.ID }>@child(lv, it)</div>
-    	}
-    }
-  want: |-
-    if keys_qd1 := component.RowKeys(id, "Items"); len(keys_qd1) == 1 {
-    		match_qd2 := component.MatchKey
-    		for _, it := range b.Items {
-    			if it == nil {
-    				continue
-    			}
-    			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
-    				continue
-    			}
-    			return it, true
-- name: |-
-    a loop variable read only by the markup
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> }
-    templ p(lv live.Ctx, b *B) {
-    	for i, it := range b.Items {
-    		<div key={ it.ID }>{ i }@child(lv, it)</div>
-    	}
-    }
-  want: |-
-    for i, it := range b.Items {
-    			_ = i
-    			if it == nil {
-- name: |-
     a stream loop consumes the batch
   state: |-
     type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
@@ -202,6 +165,47 @@
     }
   want: |-
     root_qd4.Set(1, tree.Text(live.Arg[int](i)))
+- name: |-
+    a key from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ k := it.ID }}
+    		<div key={ k }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(live.RowID("Items", _key6_5)), it)
+- name: |-
+    a loop over another parameter
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B, xs []*C) {
+    	for _, it := range xs {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(live.RowID("xs", _key6_5)), it)
+- name: |-
+    a state argument from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> }
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ c := it }}
+    		<div key={ it.ID }>@child(lv, c)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(live.RowID("Items", _key6_5)), c)
 - name: |-
     a handler on the element gets its type's table
   state: |-

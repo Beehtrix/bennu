@@ -67,24 +67,6 @@
   rejects: |-
     not supported yet
 - name: |-
-    a state from a function call
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
-  rejects: |-
-    must start at the state parameter b
-- name: |-
-    a state from a code block
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
-  rejects: |-
-    from a Go code block
-- name: |-
-    a state from another parameter
-  template: |-
-    templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
-  rejects: |-
-    uses the parameter extra
-- name: |-
     an id with a slash
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("a/b"), &b.Left)</div> }
@@ -96,12 +78,6 @@
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Left"), &b.Right)</div> }
   rejects: |-
     used twice
-- name: |-
-    one event, two handlers in two templates
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Left)</div> } templ q(lv live.Ctx, b *B) { <div>@child(lv.WithID("X"), &b.Right)</div> }
-  rejects: |-
-    has another handler
 - name: |-
     one id, two states in two templates
   template: |-

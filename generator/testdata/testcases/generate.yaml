@@ -321,32 +321,7 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), b.Pick(func() *C { return &b.Left }))</div> }
   want: |-
-    case "#Left":
-    		return b.Pick(func() *C { return &b.Left }), true
-- name: |-
-    the DispatchTarget method
-  template: |-
-    templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div><div>@child(lv.WithID("Right"), &b.Right)</div> }
-  want: |-
-    func (b *B) DispatchTarget(id string) (any, bool) {
-    	switch id {
-    	case "#Left":
-    		return &b.Left, true
-    	case "#Right":
-    		return &b.Right, true
-    	}
-    	return nil, false
-    }
-- name: |-
-    an inlined entry for a callee in the file
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }
-  want: |-
-    "#Left/C:Inc": func(lv live.Ctx, _ live.Event) error {
-    			c := &b.Left
-    			c.Inc(lv.WithID("#Left"))
-    			return nil
-    		},
+    childTree(lv.WithID("#Left"), b.Pick(func() *C { return &b.Left }))
 - name: |-
     a method call as the state gets its text as the id
   template: |-
@@ -354,46 +329,29 @@
   want: |-
     child_qd2, err_qd3 := childTree(lv.WithID("Cell()"), b.Cell())
 - name: |-
-    a method call's text names the DispatchTarget case
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div> }
-  want: |-
-    case "Cell()":
-    		return b.Cell(), true
-- name: |-
     two method calls of one type get two ids
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, b.Cell())</div><div>@child(lv, b.Other())</div> }
   want: |-
-    case "Cell()":
-    		return b.Cell(), true
-    	case "Other()":
-    		return b.Other(), true
+    childTree(lv.WithID("Other()"), b.Other())
 - name: |-
     one call twice gets a count
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    case "Left":
-    		return &b.Left, true
-    	case "Left~2":
-    		return &b.Left, true
+    childTree(lv.WithID("Left~2"), &b.Left)
 - name: |-
     a nested field's path names the component
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left.Inner)</div> }
   want: |-
-    case "Left.Inner":
-    		return &b.Left.Inner, true
+    childTree(lv.WithID("Left.Inner"), &b.Left.Inner)
 - name: |-
     a written id and a field's id side by side
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Right)</div><div>@child(lv, &b.Left)</div> }
   want: |-
-    case "#Left":
-    		return &b.Right, true
-    	case "Left":
-    		return &b.Left, true
+    childTree(lv.WithID("Left"), &b.Left)
 - name: |-
     two templates on one state type share one table
   template: |-
@@ -410,36 +368,41 @@
     		"C:Dec": func(lv live.Ctx, _ live.Event) error {
     			c.Dec(lv)
 - name: |-
-    two templates on one state type share one DispatchTarget
-  template: |-
-    templ child(lv live.Ctx, x *X) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> } templ q(lv live.Ctx, s *B) { <div>@child(lv, &s.Right)</div> }
-  want: |-
-    func (b *B) DispatchTarget(id string) (any, bool) {
-    	switch id {
-    	case "Left":
-    		return &b.Left, true
-    	case "Right":
-    		return &b.Right, true
-- name: |-
     a field in parentheses gets the field's id
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &(b.Left))</div> }
   want: |-
-    case "Left":
-    		return &(b.Left), true
+    childTree(lv.WithID("Left"), &(b.Left))
 - name: |-
-    an id from an expression gives a case by its value
+    an id from an expression passes as written
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID(b.Name), &b.Left)</div> }
   want: |-
-    case "#" + b.Name:
-    		return &b.Left, true
+    childTree(lv.WithID("#"+b.Name), &b.Left)
 - name: |-
     a call with children to a template of the file
   template: |-
     templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left) { <i>y</i> }</div> }
   want: |-
     childTree(lv.WithID("Left"), &b.Left)
+- name: |-
+    a state from a function call
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }
+  want: |-
+    childTree(lv.WithID("@child"), pick(b))
+- name: |-
+    a state from a code block
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }
+  want: |-
+    childTree(lv.WithID("@child"), l)
+- name: |-
+    a state from another parameter
+  template: |-
+    templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }
+  want: |-
+    childTree(lv.WithID("@child"), extra)
 - name: |-
     a template from another package keeps its package
   template: |-

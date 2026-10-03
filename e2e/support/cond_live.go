@@ -178,19 +178,5 @@ func (c *cond) DispatchTable() live.DispatchTable {
 			c.ToggleItems(lv)
 			return nil
 		},
-		"Counter/counter:Inc": func(lv live.Ctx, _ live.Event) error {
-			c := &c.Counter
-			c.Inc(lv.WithID("Counter"))
-			return nil
-		},
 	}
-}
-
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (c *cond) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Counter":
-		return &c.Counter, true
-	}
-	return nil, false
 }

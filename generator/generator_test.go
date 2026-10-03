@@ -125,24 +125,6 @@ func TestAPlainTemplateGetsNoTreeFunction(t *testing.T) {
 	}
 }
 
-// TestInliningReachesASiblingFile checks that a callee in another file of the
-// directory gets its handlers inlined into the page's table. Without it livegen
-// could read only the page's own file.
-func TestInliningReachesASiblingFile(t *testing.T) {
-	dir := t.TempDir()
-	child := "package main\n\nimport \"github.com/bilus/live-templ/live\"\n\ntempl child(lv live.Ctx, c *C) {\n\t<b phx-click={ live.On(lv, c.Inc) }>x</b>\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "child.templ"), []byte(child), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "\"#Left/C:Inc\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &b.Left\n\t\t\tc.Inc(lv.WithID(\"#Left\"))"; !strings.Contains(out, want) {
-		t.Fatalf("livegen wrote %s, want %s", out, want)
-	}
-}
-
 // TestABrokenSiblingFailsThePage checks that the error names the sibling that does not parse.
 func TestABrokenSiblingFailsThePage(t *testing.T) {
 	dir := t.TempDir()
@@ -153,52 +135,6 @@ func TestABrokenSiblingFailsThePage(t *testing.T) {
 	_, err := livegenIn(t, dir, "templ p(lv live.Ctx, b *B) {\n\t<div>x</div>\n}")
 	if err == nil || !strings.Contains(err.Error(), "broken.templ") {
 		t.Fatalf("livegen answered %v, want a rejection naming broken.templ", err)
-	}
-}
-
-// TestInliningNestsTwoLevels checks that a component inside a component gets its
-// entry under both ids, with its state as an expression over the page's state.
-// Without it livegen could leave out a second level, or write an entry that
-// names the state parameter of the template in between, which the entry does not
-// declare.
-func TestInliningNestsTwoLevels(t *testing.T) {
-	out, err := livegen(t, "templ leaf(lv live.Ctx, c *L) {\n\t<b phx-click={ live.On(lv, c.Open) }>x</b>\n}\n\ntempl mid(lv live.Ctx, c *M) {\n\t<div>@leaf(lv.WithID(\"Inner\"), &c.Inner)</div>\n}\n\ntempl p(lv live.Ctx, b *B) {\n\t<div>@mid(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "\"#Left/#Inner/L:Open\": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc := &(&b.Left).Inner\n\t\t\tc.Open(lv.WithID(\"#Left\").WithID(\"#Inner\"))\n\t\t\treturn nil\n\t\t},"
-	if !strings.Contains(out, want) {
-		t.Fatalf("livegen wrote %s, want %s", out, want)
-	}
-}
-
-// TestInliningStopsAtAnUnknownCallee checks that a page with a callee missing
-// from the package does not get a table, and gets =DispatchTarget= for the
-// walk. Without it such a page could get an empty table, or lack the method for
-// the walk.
-func TestInliningStopsAtAnUnknownCallee(t *testing.T) {
-	out, err := livegen(t, "templ p(lv live.Ctx, b *B) {\n\t<div>@child(lv.WithID(\"Left\"), &b.Left)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "DispatchTable()") {
-		t.Fatalf("livegen wrote a table for a page without reachable handlers:\n%s", out)
-	}
-	if !strings.Contains(out, "DispatchTarget(id string)") {
-		t.Fatalf("livegen wrote no DispatchTarget:\n%s", out)
-	}
-}
-
-// TestInliningStopsAtACycle checks that a template that calls itself does not
-// get an inlined entry, and gets =DispatchTarget=. Without it the recursion in
-// =entries= would run without end.
-func TestInliningStopsAtACycle(t *testing.T) {
-	out, err := livegen(t, "templ node(lv live.Ctx, n *N) {\n\t<div><b phx-click={ live.On(lv, n.Open) }>x</b>@node(lv.WithID(\"Child\"), n.Child)</div>\n}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "Child/N:Open") || !strings.Contains(out, "DispatchTarget(id string)") {
-		t.Fatalf("livegen wrote %s, want no inlined entry and a DispatchTarget", out)
 	}
 }
 

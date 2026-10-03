@@ -27,20 +27,6 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 	return call.Args[0], call.Args[1], call.Args[2:], true
 }
 
-// rejectNames fails when the state argument uses one of the names, which what describes.
-func rejectNames(state string, names []string, what string) error {
-	for _, name := range names {
-		used, err := gosrc.UsesIdent(state, name)
-		if err != nil {
-			return err
-		}
-		if used {
-			return fmt.Errorf("the state argument uses %s, but the dispatch methods see only the state", fmt.Sprintf(what, name))
-		}
-	}
-	return nil
-}
-
 // consumeComponentCall opens a slot for a call of another template.
 //
 //	<div>@cellPanel(lv.WithID("Left"), &b.Left)</div>
@@ -67,15 +53,6 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
 		return fmt.Errorf("@%s: want %s, alone or with WithID, and the state as arguments", expr, mp.lv)
-	}
-	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
-	}
-	if p, err := gosrc.ParsePrimary(state); mp.state != "" && (err != nil || p.Name != mp.state) {
-		return fmt.Errorf("@%s: the state argument must start at the state parameter %s", expr, mp.state)
 	}
 	id, key, err := componentID(lvArg, mp.lv)
 	if err != nil {
@@ -119,8 +96,8 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if !ok || !slices.Equal(keys, mp.keyVars()) {
 		return fmt.Errorf("%s: @%s: a component call in a row gets its id from the row's key, so write %s alone", lineCol(n.Expression.Range.From), expr, mp.lv)
 	}
-	if err := mp.checkRowCall(state); err != nil {
-		return fmt.Errorf("@%s: %w", expr, err)
+	if l := mp.loops[len(mp.loops)-1]; !l.keyRead {
+		return fmt.Errorf("@%s: for %s: a component call in a row must follow the element with the key", expr, l.header.text)
 	}
 	open := strings.IndexByte(expr, '(')
 	at := n.Expression.Range.From
@@ -233,39 +210,6 @@ func (mp *markupParser) elementTypePath(name string) ([]string, error) {
 		return nil, err
 	}
 	return append(outer, fields...), nil
-}
-
-// checkRowCall rejects a row call the dispatch walk could not replay.
-func (mp *markupParser) checkRowCall(state string) error {
-	if err := rejectNames(state, mp.outside, "the parameter %s"); err != nil {
-		return err
-	}
-	if err := rejectNames(state, mp.locals, "%s from a Go code block"); err != nil {
-		return err
-	}
-	if p, err := gosrc.ParsePrimary(state); err != nil || (p.Name != mp.state && !mp.isLoopVar(p.Name)) {
-		return fmt.Errorf("the state argument must start at the state parameter %s or at a loop variable", mp.state)
-	}
-	var seen []string
-	for _, l := range mp.loops {
-		if p, err := gosrc.ParsePrimary(l.rangeOf); err != nil || (p.Name != mp.state && !slices.Contains(seen, p.Name)) {
-			return fmt.Errorf("for %s: the range does not start at the state parameter %s, so an event could not find the row again", l.header.text, mp.state)
-		}
-		if l.keyExpr == "" {
-			return fmt.Errorf("for %s: a component call in a row must follow the element with the key", l.header.text)
-		}
-		for _, name := range slices.Concat(mp.outside, mp.locals) {
-			used, err := gosrc.UsesIdent(l.keyExpr, name)
-			if err != nil {
-				return err
-			}
-			if used {
-				return fmt.Errorf("for %s: the key uses %s, which the dispatch walk cannot see, so write the key from the loop variables and the state", l.header.text, name)
-			}
-		}
-		seen = append(seen, l.vars...)
-	}
-	return nil
 }
 
 // isLiveCall reports whether a call passes the template's lv first, alone or with WithID.

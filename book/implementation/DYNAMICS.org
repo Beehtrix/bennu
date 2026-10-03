@@ -555,14 +555,12 @@ the way it formats every slot, and =Param= reads it back.
 
 =Ctx= contains =context.Context=, canceled when the live page's process ends.
 
-An event name for a nested component names its type, and its id where the type
-repeats, =Left/cell:Inc=. When livegen could read the component's template, the
-page's table holds an entry under that full name, and =dispatch= runs it at
-once. Otherwise =dispatchNested= looks the id up among the components of the
-last render. [[#dynamic-dispatch][Dispatch to nested components]] explains
-how events reach nested components, and
-[[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]] how livegen
-writes a nested component's entries into the page's table.
+A nested component's event name includes its id and type, as in
+=Left/cell:Inc=. The page's own handlers have no id, and =dispatch= finds
+them in the page's table. For a nested component, =dispatchNested= looks up
+the id among the components recorded during the last render.
+[[#dynamic-dispatch][Dispatch to nested components]] explains how that
+lookup reaches the handler.
 
 #+name: live-dispatch
 #+caption: live/event.go
@@ -997,14 +995,12 @@ has no matching entry, =dispatch= calls =dispatchNested=. It looks up the
 event's id in the recorded targets and runs the entry under the method's
 key in the component's own table.
 
-The page's table can also contain entries under full names such as
-=Left/cell:Inc=. The e2e board has two such entries, so clicks on that
-board never reach the target lookup. livegen writes these entries when it
-can read the callee's template, as described in
-[[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]]. It also
-still writes =DispatchTarget=, which found a component's state by running
-the template's loops again at event time. Dispatch no longer calls this
-method. A later cleanup stage removes it along with the inlined entries.
+The page's table contains only its own handlers, under names without an
+id, such as =board:Clear=. Each nested component's handlers belong to its
+own type's table, which dispatch reaches through the recorded state. The
+same lookup reaches a component from another package, even though livegen
+does not read that package's template when generating the page (see
+[[file:GENERATION.org::#dispatch-inlining][A component of another package]]).
 
 *** The targets of a render
 :PROPERTIES:

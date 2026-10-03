@@ -54,33 +54,6 @@
   rejects: |-
     must follow the element with the key
 - name: |-
-    a key from a code block
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> }
-    templ p(lv live.Ctx, b *B) {
-    	for _, it := range b.Items {
-    		{{ k := it.ID }}
-    		<div key={ k }>@child(lv, it)</div>
-    	}
-    }
-  rejects: |-
-    the key uses k
-- name: |-
-    a loop over another parameter
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> }
-    templ p(lv live.Ctx, b *B, xs []*C) {
-    	for _, it := range xs {
-    		<div key={ it.ID }>@child(lv, it)</div>
-    	}
-    }
-  rejects: |-
-    does not start at the state parameter
-- name: |-
     a break in a stream row
   state: |-
     type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
@@ -129,20 +102,6 @@
     }
   rejects: |-
     a stream row cannot hold a live component
-- name: |-
-    a state argument from a code block
-  state: |-
-    type B struct{ Items []*C }; type C struct{ ID int }
-  template: |-
-    templ child(lv live.Ctx, c *C) { <b>x</b> }
-    templ p(lv live.Ctx, b *B) {
-    	for _, it := range b.Items {
-    		{{ c := it }}
-    		<div key={ it.ID }>@child(lv, c)</div>
-    	}
-    }
-  rejects: |-
-    c from a Go code block
 - name: |-
     a hand-written On on a field
   state: |-

@@ -45,21 +45,6 @@ extend this support. For a handler in markup from a patch, use
 =templ.JSFuncCall= with a function from a standalone file. It carries no
 definition, so it works in any patch.
 
-** The state argument starts at the state
-:PROPERTIES:
-:CUSTOM_ID: state-argument
-:END:
-
-templ passes any expression to a component. In a live component call,
-livetempl requires the state argument to start at the template's state
-parameter: =@cell(lv, &b.Left)=, =@cell(lv, b.Cell())= or =@cell(lv, b)=. An
-event reaches the component by evaluating the argument again, from the page's
-state, after the render. A variable of a Go code block, ={{ l := &b.Left }}=
-and then =@cell(lv, l)=, no longer exists then, and neither does another
-parameter of the template. A function call, =@cell(lv, pick(b))=, might return
-another value when it runs again for an event. livegen rejects all three.
-Write the path from the state in the call instead.
-
 ** A handler's receiver
 :PROPERTIES:
 :CUSTOM_ID: handler-receiver
@@ -85,13 +70,12 @@ without =live.On= so the sugar can record the receiver, since a hand-written
 
 templ repeats a =for= body as it is. livetempl needs to know which row is
 which between two renders, so every loop gives its rows a key: a =key={ expr }=
-attribute on one of the body's top-level elements, with a value unique
-across the whole collection, such as the item's id. Unique among the hidden
-rows too: an event for a component in a row visits every element, not only
-the rendered ones. livetempl reads the key and drops the attribute, so it
-never reaches the page, and it rejects a loop without a key. Two rows with
-one key fail the render. A row that moves then costs its old position on the
-wire and nothing else.
+attribute on one of the body's top-level elements. Its value, such as the
+item's id, must be unique among the rendered rows. A row skipped with
+=continue= needs no key of its own. livetempl reads the key and removes the
+attribute before it reaches the page, and rejects a loop without a key.
+Two rendered rows with the same key fail the render. A row that moves costs
+only its old position on the wire.
 
 A row whose body is one element keeps that element's DOM node through a
 move, with its inputs and its focus, since the client tracks the element by
