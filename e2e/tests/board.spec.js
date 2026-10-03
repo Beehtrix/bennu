@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // Two components of one type on a page: a click on the right
 // one reaches the right one and nothing else.

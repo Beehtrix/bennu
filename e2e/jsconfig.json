@@ -1,0 +1,9 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+{
+  "compilerOptions": {
+    "paths": {
+      "livetempl-e2e/*": ["helpers/*"]
+    }
+  }
+}

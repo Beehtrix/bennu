@@ -2078,8 +2078,8 @@ style elements, so a new style replaces the old one.
 
 #+name: bar-spec
 #+begin_src js :tangle e2e/tests/bar.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // A click changes barWidth's argument, and the element takes the new style.
 test('bar: a css argument that changes restyles the element', async ({ page }) => {
@@ -2228,8 +2228,8 @@ test reads the value of the code block's variable before and after a click.
 
 #+name: raw-spec
 #+begin_src js :tangle e2e/tests/raw.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // The style's media and the script's data-count follow the state through a click.
 test('raw: attributes of style and script elements follow the state', async ({ page }) => {
@@ -2375,8 +2375,8 @@ function comes with the dead render, and the new call with the patch.
 
 #+name: greet-spec
 #+begin_src js :tangle e2e/tests/greet.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // The onclick call follows the state, and the dead render's function runs it.
 test('greet: a script attribute calls with the current argument', async ({ page }) => {
@@ -4578,8 +4578,8 @@ right and not on the left.
 
 #+name: board-spec
 #+begin_src js :tangle e2e/tests/board.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // Two components of one type on a page: a click on the right
 // one reaches the right one and nothing else.
@@ -4813,8 +4813,8 @@ and dispatch through the runtime walk.
 
 #+name: walk-spec
 #+begin_src js :tangle e2e/tests/walk.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // Another package's component is not inlined, so its click uses the lookup.
 test('walk: a click reaches a component of another package', async ({ page }) => {
@@ -7445,8 +7445,8 @@ when morphdom kept the node.
 
 #+name: list-spec
 #+begin_src js :tangle e2e/tests/list.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until the stage of the loops plan lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
@@ -7567,8 +7567,8 @@ test('list: a handler value from a code block', async ({ page }) => {
 
 #+name: keyed-spec
 #+begin_src js :tangle e2e/tests/keyed.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until the stage of the loops plan lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
@@ -7682,8 +7682,8 @@ test('keyed: a duplicate key fails the render', async ({ page }) => {
 
 #+name: rows-spec
 #+begin_src js :tangle e2e/tests/rows.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // watchErrors records in window.__phxError whether the client ever showed phx-error after a crash.
 const watchErrors = (page) => page.addInitScript(() => {
@@ -7878,8 +7878,8 @@ test('rows: a break before the markup limits the rows', async ({ page }) => {
 
 #+name: grid-spec
 #+begin_src js :tangle e2e/tests/grid.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until the stage of the loops plan lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
@@ -8331,8 +8331,8 @@ func TestUsersTreeMatchesRender(t *testing.T) {
 
 #+name: users-spec
 #+begin_src js :tangle e2e/tests/users.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until the stage of the streams plan lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
@@ -8643,8 +8643,8 @@ templ twinsPage(lv live.Ctx, t *twins) {
 
 #+name: twins-spec
 #+begin_src js :tangle e2e/tests/twins.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // letters reads a list's letters in page order.
 const letters = (page, list) => page.locator(`#${list} li`).allTextContents();
@@ -9708,8 +9708,8 @@ component inside a branch. The component must retain its count when the
 branch disappears and returns. Stage 3 checks =switch= rendering.
 
 #+begin_src js :tangle e2e/tests/cond.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until its conditionals stage is implemented.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
@@ -9834,8 +9834,8 @@ that the container is empty. It then hides the branch and shows it with
 a reset, which restores both rows. This checks Phoenix's behaviour.
 
 #+begin_src js :tangle e2e/tests/cond-edge.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // Each pair of the three modes, with and without items, shows its branches.
 test('cond edge: all branch transitions with empty and populated loops', async ({ page }) => {
@@ -10322,8 +10322,8 @@ only while its branch renders. A click before the toggle changes nothing.
 After the toggle, the two buttons count to 1 and then to 6.
 
 #+begin_src js :tangle e2e/tests/cond-attrs.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // The dead render picks each conditional attribute's branch for the mounted state.
 test('cond attrs: the dead render picks each branch', async ({ page }) => {

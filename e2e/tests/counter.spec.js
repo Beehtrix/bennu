@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // The same observer as the hello spec: it attaches on
 // DOMContentLoaded and records everything the join changes beyond

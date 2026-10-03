@@ -11,6 +11,8 @@ Phoenix's Playwright suite is in the ~e2e/~ directory:
 e2e/
   package.json          pinned node.js packages
   playwright.config.js  Playwright configuration
+  jsconfig.json         maps the name livetempl-e2e to helpers/
+  helpers/              test-fixtures.js and utils.js, shared with the examples
   tests/                specs
   support/              Go fixture server and restartable.sh, which
                         starts a new server process after each exit
@@ -28,20 +30,53 @@ web server. The config points it at the fixture web server, and defines the
 command starting the server. Playwright kills it automatically, when it's no
 longer needed.
 
-Playwright starts four servers. Three run the same fixture code: port
+Playwright starts three fixture servers, all running the same fixture code: port
 4004 serves =baseURL=, port 4005 runs in development mode for the devtools
 specs, and port 4006 runs under =restartable.sh= for the restart spec.
 The separate port keeps those restarts from affecting the other specs.
-The fourth server runs the welcome guide's thermostat example. Playwright
-starts each server from scratch. With =reuseExistingServer= off, a busy
+Playwright starts each server from scratch. With =reuseExistingServer= off, a busy
 port prevents the tests from starting.
+
+Each example runs its specs as a separate Playwright project. The =examples=
+list gives each example's name and port. From each entry, the config builds a
+project with =testDir= set to the example's =tests= directory and =baseURL= set
+to its address, plus a =webServer= entry that runs =go run .= in the example's
+directory. The first project, =conformance=, runs the conformance specs against
+the fixture server on port 4004. The welcome guide's thermostat is the only
+example so far. To add another, add one line to =examples= and write specs in
+that example's =tests= directory.
 
 #+begin_src js :tangle e2e/playwright.config.js
 const { defineConfig } = require('@playwright/test');
 
+// examples names each example whose specs run with the suite, with its port.
+const examples = [
+  { name: 'thermostat', port: 4000 },
+];
+
+const exampleProject = ({ name, port }) => ({
+  name,
+  testDir: `../examples/${name}/tests`,
+  use: { baseURL: `http://127.0.0.1:${port}` },
+});
+
+const exampleServer = ({ name, port }) => ({
+  command: 'go run .',
+  cwd: `../examples/${name}`,
+  port,
+  reuseExistingServer: false,
+});
+
 module.exports = defineConfig({
-  testDir: './tests',
-  use: { baseURL: 'http://127.0.0.1:4004' },
+  tsconfig: './jsconfig.json',
+  projects: [
+    {
+      name: 'conformance',
+      testDir: './tests',
+      use: { baseURL: 'http://127.0.0.1:4004' },
+    },
+    ...examples.map(exampleProject),
+  ],
   webServer: [
     {
       command: 'go run ./support',
@@ -58,14 +93,27 @@ module.exports = defineConfig({
       port: 4006,
       reuseExistingServer: false,
     },
-    {
-      command: 'go run .',
-      cwd: '../examples/thermostat',
-      port: 4000,
-      reuseExistingServer: false,
-    },
+    ...examples.map(exampleServer),
   ],
 });
+#+end_src
+
+Specs use the name =livetempl-e2e= to require the helpers, regardless of their
+location: =require('livetempl-e2e/utils')=. Node resolves such names through a
+=node_modules= directory, but an example's directory has none. The
+=jsconfig.json= file maps =livetempl-e2e= to the =helpers= directory, and the
+config's =tsconfig= option tells Playwright to use that file for every spec,
+including those in the examples. Playwright resolves the mapped name before
+Node sees it.
+
+#+begin_src js :tangle e2e/jsconfig.json
+{
+  "compilerOptions": {
+    "paths": {
+      "livetempl-e2e/*": ["helpers/*"]
+    }
+  }
+}
 #+end_src
 
 Current versions of the JS packages:
@@ -83,19 +131,17 @@ Current versions of the JS packages:
 
 The thermostat spec is the smoke test for the welcome guide's example. It
 loads a page over one route, clicks the button the template wires with
-=live.On=, and reads the temperature back.
+=live.On=, and reads the temperature back. The spec lives in the example's
+=tests= directory and runs in the thermostat project. That project's =baseURL=
+points to the example's server, so the spec uses paths relative to that address.
 
 #+name: thermostat-spec
-#+begin_src js :tangle e2e/tests/thermostat.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
-
-// The example serves on its own port, so these go to absolute URLs
-// rather than through baseURL.
-const thermostat = 'http://127.0.0.1:4000';
+#+begin_src js :tangle examples/thermostat/tests/thermostat.spec.js
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 test('thermostat: the welcome example goes live and counts up', async ({ page }) => {
-  const resp = await page.goto(`${thermostat}/thermostat`);
+  const resp = await page.goto('/thermostat');
   expect(resp.status()).toBe(200);
   await expect(page.locator('body')).toContainText('Current temperature: 70');
 
@@ -107,7 +153,7 @@ test('thermostat: the welcome example goes live and counts up', async ({ page })
 });
 
 test('thermostat: a preset button sets the temperature', async ({ page }) => {
-  await page.goto(`${thermostat}/thermostat`);
+  await page.goto('/thermostat');
   await syncLV(page);
   await page.click('button[phx-value-degrees="68"]');
   await syncLV(page);
@@ -116,7 +162,7 @@ test('thermostat: a preset button sets the temperature', async ({ page }) => {
 });
 
 test('thermostat: a path value reaches the mount', async ({ page }) => {
-  const resp = await page.goto(`${thermostat}/houses/mine/thermostat`);
+  const resp = await page.goto('/houses/mine/thermostat');
   expect(resp.status()).toBe(200);
   await syncLV(page);
 
@@ -233,14 +279,15 @@ mux.Handle(app.Socket())
 
 The two helpers are adapted from the Phoenix suite. They ensure tests fail if
 there are unhandled JS errors or if a data-phx-skip marker leaks into the final
-DOM.
+DOM. Both helpers live in =e2e/helpers= and are shared with the examples'
+specs through the config's mapping of =livetempl-e2e= to that directory.
 
 #+begin_quote
 Note: Upstream writes ESM. These files use CommonJS until the harness migrates
 to ESM as a whole.
 #+end_quote
 
-#+begin_src js :tangle e2e/test-fixtures.js
+#+begin_src js :tangle e2e/helpers/test-fixtures.js
 const { test: testBase, expect } = require("@playwright/test");
 
 const pageChecks = async (page, ignoreJSErrors) => {
@@ -280,7 +327,7 @@ promise is satisfied when the component reports connected and no loading class
 remains. =markNode= and =isMarked= serve the specs on lists: a patch that
 keeps a DOM node keeps the property set on it.
 
-#+begin_src js :tangle e2e/utils.js
+#+begin_src js :tangle e2e/helpers/utils.js
 const { expect } = require("@playwright/test");
 
 const syncLV = async (page) => {

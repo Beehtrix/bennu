@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 const input = (name) => `#signup input[name=${name}]`;
 const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;

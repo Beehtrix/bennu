@@ -2,9 +2,34 @@
 
 const { defineConfig } = require('@playwright/test');
 
+// examples names each example whose specs run with the suite, with its port.
+const examples = [
+  { name: 'thermostat', port: 4000 },
+];
+
+const exampleProject = ({ name, port }) => ({
+  name,
+  testDir: `../examples/${name}/tests`,
+  use: { baseURL: `http://127.0.0.1:${port}` },
+});
+
+const exampleServer = ({ name, port }) => ({
+  command: 'go run .',
+  cwd: `../examples/${name}`,
+  port,
+  reuseExistingServer: false,
+});
+
 module.exports = defineConfig({
-  testDir: './tests',
-  use: { baseURL: 'http://127.0.0.1:4004' },
+  tsconfig: './jsconfig.json',
+  projects: [
+    {
+      name: 'conformance',
+      testDir: './tests',
+      use: { baseURL: 'http://127.0.0.1:4004' },
+    },
+    ...examples.map(exampleProject),
+  ],
   webServer: [
     {
       command: 'go run ./support',
@@ -21,11 +46,6 @@ module.exports = defineConfig({
       port: 4006,
       reuseExistingServer: false,
     },
-    {
-      command: 'go run .',
-      cwd: '../examples/thermostat',
-      port: 4000,
-      reuseExistingServer: false,
-    },
+    ...examples.map(exampleServer),
   ],
 });

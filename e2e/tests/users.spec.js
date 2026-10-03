@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('../test-fixtures');
-const { syncLV, markNode, isMarked } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
 
 // waits marks a spec as fixme until the stage of the streams plan lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);

@@ -1610,8 +1610,8 @@ the crash panel with "panic: connected mount boom", the phase "join" and a
 frame in =devprobe.go=, and the main container with =phx-connected=.
 
 #+begin_src js :tangle e2e/tests/devtools.spec.js
-const { test, expect } = require('../test-fixtures');
-const { syncLV } = require('../utils');
+const { test, expect } = require('livetempl-e2e/test-fixtures');
+const { syncLV } = require('livetempl-e2e/utils');
 
 // The fixture server on port 4005 runs in development mode, and the one on
 // port 4004 without it.
