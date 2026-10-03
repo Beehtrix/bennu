@@ -68,17 +68,7 @@
   rejects: |-
     ends its branch early
 - name: |-
-    a handler in a conditional attribute
-  state: |-
-    type B struct{ On bool }; func (b *B) Inc(lv live.Ctx) {}
-  template: |-
-    templ p(lv live.Ctx, b *B) {
-    	<button if b.On { phx-click={ b.Inc } }>x</button>
-    }
-  rejects: |-
-    phx-click inside a conditional attribute
-- name: |-
-    a phx-value in a conditional attribute
+    a value in a conditional attribute for a handler outside it
   state: |-
     type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}
   template: |-
@@ -86,7 +76,37 @@
     	<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>
     }
   rejects: |-
-    phx-value-item inside a conditional attribute
+    Pick wants phx-value-item
+- name: |-
+    a value inside a conditional attribute and outside it
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button phx-click={ b.Pick } phx-value-item="x" if b.On { phx-value-item="y" }>x</button>
+    }
+  rejects: |-
+    phx-value-item may render twice
+- name: |-
+    one value in two conditional attributes
+  state: |-
+    type B struct{ On, Big bool }; func (b *B) Pick(lv live.Ctx, item string) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button if b.On { phx-click={ b.Pick(lv, "x") } } if b.Big { phx-dblclick={ b.Pick(lv, "y") } }>x</button>
+    }
+  rejects: |-
+    phx-value-item may render twice
+- name: |-
+    a value no handler in its branch takes
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button if b.On { phx-value-item="x" } else { phx-click={ b.Pick(lv, "y") } }>x</button>
+    }
+  rejects: |-
+    no handler takes phx-value-item
 - name: |-
     a key in a conditional attribute
   state: |-

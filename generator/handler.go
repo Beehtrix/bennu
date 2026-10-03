@@ -4,20 +4,39 @@ package generator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bilus/live-templ/gosrc"
 )
 
-// sourceElement is an element with live.On calls.
+// sourceElement is an element with live.On calls, or a conditional attribute's branch.
 type sourceElement struct {
 	name   string
 	values map[string]phxValue
 	refs   []handlerRef
+	conds  [][2]sourceElement // the then and else branches of each conditional attribute
 }
 
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef) sourceElement {
-	return sourceElement{name: name, values: values, refs: refs}
+// newSourceElement rejects a phx-value key in two lists that may render together.
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement) (sourceElement, error) {
+	at := sourceElement{name: name, values: values, refs: refs, conds: conds}
+	if _, err := at.valueKeys(); err != nil {
+		return sourceElement{}, err
+	}
+	return at, nil
+}
+
+// handlers returns the handlers of the element and of its branches.
+func (at sourceElement) handlers() []handlerRef {
+	refs := slices.Clone(at.refs)
+	for _, c := range at.conds {
+		for _, branch := range c {
+			refs = append(refs, branch.handlers()...)
+		}
+	}
+	return refs
 }
 
 // phxValue is a phx-value attribute's value, a literal or an expression.
@@ -112,6 +131,31 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 func isFormCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
 	return err == nil && strings.HasSuffix(call.Fun, ".For")
+}
+
+// valueKeys returns the element's phx-value keys. Only then and else may share one.
+func (at sourceElement) valueKeys() (map[string]bool, error) {
+	keys := map[string]bool{}
+	for k := range at.values {
+		keys[k] = true
+	}
+	for _, c := range at.conds {
+		inCond := map[string]bool{}
+		for _, branch := range c {
+			branchKeys, err := branch.valueKeys()
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(inCond, branchKeys)
+		}
+		for _, k := range slices.Sorted(maps.Keys(inCond)) {
+			if keys[k] {
+				return nil, fmt.Errorf("<%s>: phx-value-%s may render twice, and the browser keeps only the first", at.name, k)
+			}
+			keys[k] = true
+		}
+	}
+	return keys, nil
 }
 
 // decodeTargetFor is the field for a form event's inputs, nil for other events.

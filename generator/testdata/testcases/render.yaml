@@ -605,3 +605,19 @@
     if s.On {
     	<b if s.Count > 2 { class="big" }>x</b>
     }
+- name: |-
+    a handler in a conditional attribute
+  body: |-
+    <button if s.On { phx-click={ s.Inc } }>x</button>
+- name: |-
+    a handler call in each branch
+  body: |-
+    <button if s.On { phx-click={ s.Add(lv, 5) } } else { phx-click={ s.Add(lv, s.Count) } }>x</button>
+- name: |-
+    a handler in a branch with a value outside it
+  body: |-
+    <button phx-value-n={ s.Count } if s.On { phx-click={ s.Add } }>x</button>
+- name: |-
+    a handler in a nested conditional attribute
+  body: |-
+    <button if s.On { phx-value-n={ s.Count } if s.Count > 2 { phx-click={ s.Add } } }>x</button>

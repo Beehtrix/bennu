@@ -16,6 +16,9 @@ templ condAttrsPage(lv live.Ctx, c *condAttrs) {
 		<button id="attr-disabled" if !c.On { disabled }>disabled while off</button>
 		<a id="attr-link" if c.On { href={ "/cond-attrs?mode=" + c.Mode } }>link</a>
 		<p id="attr-init" if n := len(c.Mode); c.On { data-len={ strconv.Itoa(n) } }>init</p>
+		<p id="count">{ strconv.Itoa(c.Count) }</p>
+		<button id="attr-inc" if c.On { phx-click={ c.Inc } }>inc</button>
+		<button id="attr-add" if c.On { phx-click={ c.Add(lv, 5) } }>add five</button>
 		<ul id="attr-rows">
 			for _, item := range c.Items {
 				<li key={ item } if item == c.Selected { class="sel" }>

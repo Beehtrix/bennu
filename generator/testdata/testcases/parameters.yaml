@@ -122,3 +122,19 @@
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }
   want: |-
     live.Arg[int](
+- name: |-
+    a handler in a conditional attribute gets an entry
+  state: |-
+    type C struct{}; func (c *C) Inc(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Inc) } }>hi</b> }
+  want: |-
+    "C:Inc": func(lv live.Ctx, _ live.Event) error {
+- name: |-
+    a value in a conditional attribute gets a witness
+  state: |-
+    type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }
+  want: |-
+    tree.Text(live.Arg[int](/*line

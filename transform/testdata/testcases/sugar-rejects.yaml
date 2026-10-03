@@ -24,3 +24,11 @@
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }
   expectedError: |-
     both give phx-value-n
+- name: |-
+    the same value from the branch and the call
+  state: |-
+    type C struct{ On bool }; func (c *C) Set(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }
+  expectedError: |-
+    both give phx-value-n

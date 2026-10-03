@@ -47,34 +47,52 @@ func condAttrsPageTree(lv live.Ctx, c *condAttrs) (*tree.Tree, error) {
 		branch_qd9 := tree.New(condAttrsPageTreeStatics[8])
 		t_qd1.Set(5, branch_qd9)
 	}
-	rows_qd11 := tree.NewList(condAttrsPageTreeStatics[9])
-	for/*line cond_attrs.templ:20:8*/_, item := range c.Items/*line cond_attrs_live.go:51:92*/{
-		row_qd10 := rows_qd11.Row()
-		/*line cond_attrs.templ:21:15*/_key19_7 := item/*line cond_attrs_live.go:53:83*/
-		root_qd12 := tree.NewRoot(condAttrsPageTreeStatics[10])
-		if/*line cond_attrs.templ:21:25*/item == c.Selected/*line cond_attrs_live.go:55:87*/{
-			branch_qd13 := tree.New(condAttrsPageTreeStatics[11])
-			root_qd12.Set(0, branch_qd13)
+	t_qd1.Set(6, tree.Text(/*line cond_attrs.templ:19:19*/strconv.Itoa(c.Count)/*line cond_attrs_live.go:50:111*/))
+	if/*line cond_attrs.templ:20:28*/c.On/*line cond_attrs_live.go:51:72*/{
+		branch_qd10 := tree.New(condAttrsPageTreeStatics[9])
+		branch_qd10.Set(0, tree.Text(/*line cond_attrs.templ:20:47*/live.On(lv, c.Inc)/*line cond_attrs_live.go:53:115*/))
+		t_qd1.Set(7, branch_qd10)
+	} else {
+		branch_qd11 := tree.New(condAttrsPageTreeStatics[10])
+		t_qd1.Set(7, branch_qd11)
+	}
+	if/*line cond_attrs.templ:21:28*/c.On/*line cond_attrs_live.go:59:72*/{
+		branch_qd12 := tree.New(condAttrsPageTreeStatics[11])
+		branch_qd12.Set(0, tree.Text(/*line cond_attrs.templ:21:47*/live.On(lv, c.Add)/*line cond_attrs_live.go:61:115*/))
+		branch_qd12.Set(1, tree.Text(live.Arg[int](/*line cond_attrs.templ:21:57*/5/*line cond_attrs_live.go:62:112*/)))
+		t_qd1.Set(8, branch_qd12)
+	} else {
+		branch_qd13 := tree.New(condAttrsPageTreeStatics[12])
+		t_qd1.Set(8, branch_qd13)
+	}
+	rows_qd15 := tree.NewList(condAttrsPageTreeStatics[13])
+	for/*line cond_attrs.templ:23:8*/_, item := range c.Items/*line cond_attrs_live.go:69:92*/{
+		row_qd14 := rows_qd15.Row()
+		/*line cond_attrs.templ:24:15*/_key22_7 := item/*line cond_attrs_live.go:71:83*/
+		root_qd16 := tree.NewRoot(condAttrsPageTreeStatics[14])
+		if/*line cond_attrs.templ:24:25*/item == c.Selected/*line cond_attrs_live.go:73:87*/{
+			branch_qd17 := tree.New(condAttrsPageTreeStatics[15])
+			root_qd16.Set(0, branch_qd17)
 		} else {
-			branch_qd14 := tree.New(condAttrsPageTreeStatics[12])
-			root_qd12.Set(0, branch_qd14)
+			branch_qd18 := tree.New(condAttrsPageTreeStatics[16])
+			root_qd16.Set(0, branch_qd18)
 		}
-		root_qd12.Set(1, tree.Text(/*line cond_attrs.templ:22:8*/item/*line cond_attrs_live.go:62:97*/))
-		root_qd12.Set(2, tree.Text(/*line cond_attrs.templ:23:39*/live.On(lv, c.Pick)/*line cond_attrs_live.go:63:114*/))
-		root_qd12.Set(3, tree.Text(live.Arg[string](/*line cond_attrs.templ:23:65*/item/*line cond_attrs_live.go:64:116*/)))
-		row_qd10.Set(0, root_qd12)
-		if err_qd15 := row_qd10.Add(_key19_7); err_qd15 != nil {
-			return nil, err_qd15
+		root_qd16.Set(1, tree.Text(/*line cond_attrs.templ:25:8*/item/*line cond_attrs_live.go:80:97*/))
+		root_qd16.Set(2, tree.Text(/*line cond_attrs.templ:26:39*/live.On(lv, c.Pick)/*line cond_attrs_live.go:81:114*/))
+		root_qd16.Set(3, tree.Text(live.Arg[string](/*line cond_attrs.templ:26:65*/item/*line cond_attrs_live.go:82:116*/)))
+		row_qd14.Set(0, root_qd16)
+		if err_qd19 := row_qd14.Add(_key22_7); err_qd19 != nil {
+			return nil, err_qd19
 		}
 	}
-	t_qd1.Set(6, rows_qd11)
+	t_qd1.Set(9, rows_qd15)
 	return t_qd1, nil
 }
 
 // condAttrsPageTreeStatics holds the statics of the trees that condAttrsPageTree builds. Every render
 // shares them, and none changes them.
 var condAttrsPageTreeStatics = [][]string{
-	{"<div id=\"cond-attrs\"><button id=\"toggle\" phx-click=\"", "\">toggle</button> <button id=\"mode-b\" phx-click=\"", "\">b</button><p id=\"attr-box\"", ">box</p><button id=\"attr-disabled\"", ">disabled while off</button> <a id=\"attr-link\"", ">link</a><p id=\"attr-init\"", ">init</p><ul id=\"attr-rows\">", "</ul></div>"},
+	{"<div id=\"cond-attrs\"><button id=\"toggle\" phx-click=\"", "\">toggle</button> <button id=\"mode-b\" phx-click=\"", "\">b</button><p id=\"attr-box\"", ">box</p><button id=\"attr-disabled\"", ">disabled while off</button> <a id=\"attr-link\"", ">link</a><p id=\"attr-init\"", ">init</p><p id=\"count\">", "</p><button id=\"attr-inc\"", ">inc</button> <button id=\"attr-add\"", ">add five</button><ul id=\"attr-rows\">", "</ul></div>"},
 	{" class=\"on\" title=\"", "\""},
 	{" class=\"off\""},
 	{" disabled"},
@@ -82,6 +100,10 @@ var condAttrsPageTreeStatics = [][]string{
 	{" href=\"", "\""},
 	{""},
 	{" data-len=\"", "\""},
+	{""},
+	{" phx-click=\"", "\""},
+	{""},
+	{" phx-click=\"", "\" phx-value-n=\"", "\""},
 	{""},
 	{"", ""},
 	{"<li", ">", " <button class=\"pick\" phx-click=\"", "\" phx-value-item=\"", "\">pick</button></li>"},
@@ -93,6 +115,18 @@ var condAttrsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (c *condAttrs) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
+		"condAttrs:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+			n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+			if err_qd3 != nil {
+				return err_qd3
+			}
+			c.Add(lv, n_qd2)
+			return nil
+		},
+		"condAttrs:Inc": func(lv live.Ctx, _ live.Event) error {
+			c.Inc(lv)
+			return nil
+		},
 		"condAttrs:ModeB": func(lv live.Ctx, _ live.Event) error {
 			c.ModeB(lv)
 			return nil

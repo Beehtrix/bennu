@@ -388,7 +388,7 @@ argument that names the template's =lv=, so =c.Inc(lv)= and =c.Inc()= both
 become =live.On(lv, c.Inc)=. The arguments after =lv= fill the handler's
 parameters after =lv=, in order: =c.Set(lv, 345)= becomes
 =live.On(lv, c.Set)=, and the element gains the attribute
-=phx-value-n={ 345 }=, where =n= is the parameter's name in the method's
+~phx-value-n={ 345 }~, where =n= is the parameter's name in the method's
 declaration, from the scan of the package. The value stays in the template's
 markup, and the generator binds the value like any other =phx-value=
 attribute (see [[file:GENERATION.org::#handler-parameters][Event handler parameters]]).
@@ -396,7 +396,13 @@ A handler without an =lv= parameter takes values the same way, as in
 =c.Set(345)=, and the generator calls such a handler without =lv=. The
 transform fails when a call passes values to a method missing from the scan,
 when a call has more values than the method has value parameters, and when
-the element already has a =phx-value= attribute for one of the values.
+the call's own attribute list already has a =phx-value= attribute for one
+of the values. A call inside a conditional attribute gets its values in
+that branch, after its handler: ~if c.On { phx-click={ c.Set(lv, 345) } }~
+becomes ~if c.On { phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 } }~.
+A duplicate value in another list, such as the element's top-level list
+around the branch, is livegen's to reject through =newSourceElement=,
+because those lists may render together.
 
 The transform changes a sugared expression's text and keeps the expression's
 position, so a compile error inside the expression still points at the
@@ -454,6 +460,7 @@ when the transform needs a method's parameters, and the transformed template.
 | two arguments name two parameters                 | ~type C struct{}; func (c *C) Move(lv live.Ctx, x, y int) {}~    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }~                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }~  |
 | a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv live.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }~       |
+| a call in a conditional attribute gives its branch the value | ~type C struct{ On bool }; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }~ |
 
 The transform walks the file. The override for a template reads that
 template's =lv= and parameters, the override for an element rewrites the
@@ -600,22 +607,51 @@ func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
 }
 #+end_src
 
-=desugarHandlers= rewrites each handler attribute of an element. A method
-value becomes a =live.On= call. A call on a template parameter drops a
-leading =lv= argument, and each remaining argument becomes a =phx-value=
-attribute after the handler attribute, named after the parameter in the same
-position. Each value keeps its position in the template, so an error about a
-value points at the argument. A call on anything else, such as
+=desugarHandlers= passes the element's attributes to =desugarAttrs=, which
+rewrites a list of attributes and recursively rewrites the =then= and
+=else= lists of each conditional attribute. A method value becomes a
+=live.On= call. A call on a template parameter drops a leading =lv=
+argument, and each remaining argument becomes a =phx-value= attribute
+after the handler in the same list, named after the parameter in the same
+position. Keeping the values in that list makes them render with the
+handler. Each value keeps its position in the template, so an error about
+a value points at the argument. A call on anything else, such as
 =live.Off(c.Inc)=, becomes the method argument of a =live.On= call, and the
-generator rejects the result.
+generator rejects the result. =hasAttribute= checks the call's own list
+for an existing value attribute, and the keys transform passes this helper an
+element's attributes. =TestSugar= checks that a call in a conditional
+attribute gives its branch the value, and =TestSugarRejects= checks
+rejection when the branch and the call supply the same value.
 
 #+name: sugar-handlers
 #+begin_src go :tangle transform/sugar.go
 // desugarHandlers rewrites the element's handler attributes to live.On calls.
 func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
+	attrs, err := desugarAttrs(e.Attributes, t, pkg)
+	if err != nil {
+		return err
+	}
+	e.Attributes = attrs
+	return nil
+}
+
+// desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
+func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
-	for _, a := range e.Attributes {
+	for _, a := range list {
 		attrs = append(attrs, a)
+		if c, ok := a.(*parser.ConditionalAttribute); ok {
+			then, err := desugarAttrs(c.Then, t, pkg)
+			if err != nil {
+				return nil, err
+			}
+			orElse, err := desugarAttrs(c.Else, t, pkg)
+			if err != nil {
+				return nil, err
+			}
+			c.Then, c.Else = then, orElse
+			continue
+		}
 		x, ok := a.(*parser.ExpressionAttribute)
 		if !ok || !isHandlerKey(x.Key.String()) || isOnCall(x.Expression.Value) {
 			continue
@@ -631,11 +667,11 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 		}
 		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg)
 		if err != nil {
-			return fmt.Errorf("%s: %w", x.Expression.Value, err)
+			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
 		for _, v := range values {
-			if hasAttribute(e, v.Key.String()) {
-				return fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
+			if hasAttribute(list, v.Key.String()) {
+				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
 		x.Expression.Value = desugarOnCall(t.lv, call.Fun)
@@ -643,8 +679,7 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 			attrs = append(attrs, v)
 		}
 	}
-	e.Attributes = attrs
-	return nil
+	return attrs, nil
 }
 
 // desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
@@ -691,9 +726,9 @@ func advance(p parser.Position, text string) parser.Position {
 	return p
 }
 
-// hasAttribute reports whether the element has an attribute with the key.
-func hasAttribute(e *parser.Element, key string) bool {
-	for _, a := range e.Attributes {
+// hasAttribute reports whether a list of attributes holds one with the key.
+func hasAttribute(attrs []parser.Attribute, key string) bool {
+	for _, a := range attrs {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			if a.Key.String() == key {
@@ -931,6 +966,7 @@ error message.
 | more arguments than parameters         | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~      | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }~              | takes 0 values, not 1  |
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
+| the same value from the branch and the call | ~type C struct{ On bool }; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }~ | both give phx-value-n  |
 
 #+name: TestSugarRejects
 #+begin_src go :tangle transform/sugar_test.go :exports none
@@ -1261,7 +1297,7 @@ func isStreamContainer(el *parser.Element) bool {
 
 // checkStreamContainer requires an id on the container and a loop as its one child.
 func checkStreamContainer(el *parser.Element, nodes []parser.Node) error {
-	if !hasAttribute(el, "id") {
+	if !hasAttribute(el.Attributes, "id") {
 		return fmt.Errorf("<%s phx-update=\"stream\">: the element needs an id", el.Name)
 	}
 	loops := 0
@@ -1299,7 +1335,7 @@ func streamRow(f *parser.ForExpression) (string, *parser.Element, parser.Express
 	if !ok {
 		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is one element", header)
 	}
-	if hasAttribute(row, "key") {
+	if hasAttribute(row.Attributes, "key") {
 		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is keyed by its id, so drop key", header)
 	}
 	id, ok := idAttribute(row)

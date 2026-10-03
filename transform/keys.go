@@ -203,7 +203,7 @@ func isStreamContainer(el *parser.Element) bool {
 
 // checkStreamContainer requires an id on the container and a loop as its one child.
 func checkStreamContainer(el *parser.Element, nodes []parser.Node) error {
-	if !hasAttribute(el, "id") {
+	if !hasAttribute(el.Attributes, "id") {
 		return fmt.Errorf("<%s phx-update=\"stream\">: the element needs an id", el.Name)
 	}
 	loops := 0
@@ -241,7 +241,7 @@ func streamRow(f *parser.ForExpression) (string, *parser.Element, parser.Express
 	if !ok {
 		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is one element", header)
 	}
-	if hasAttribute(row, "key") {
+	if hasAttribute(row.Attributes, "key") {
 		return "", nil, parser.Expression{}, fmt.Errorf("for %s: a stream row is keyed by its id, so drop key", header)
 	}
 	id, ok := idAttribute(row)

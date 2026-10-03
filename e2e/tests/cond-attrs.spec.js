@@ -3,9 +3,6 @@
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
-// waits marks a spec as fixme until its stage of conditional attributes lands.
-const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
-
 // The dead render picks each conditional attribute's branch for the mounted state.
 test('cond attrs: the dead render picks each branch', async ({ page }) => {
   const resp = await page.goto('/cond-attrs');
@@ -62,7 +59,6 @@ test('cond attrs: an attribute in a row follows its item', async ({ page }) => {
 
 // A handler inside a conditional attribute works only while its branch renders.
 test('cond attrs: a handler inside a branch', async ({ page }) => {
-  waits(2);
   await page.goto('/cond-attrs');
   await syncLV(page);
   await page.click('#attr-inc');

@@ -294,3 +294,11 @@
     templ p(lv live.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }
   want: |-
     templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }
+- name: |-
+    a call in a conditional attribute gives its branch the value
+  state: |-
+    type C struct{ On bool }; func (c *C) Set(lv live.Ctx, n int) {}
+  template: |-
+    templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }

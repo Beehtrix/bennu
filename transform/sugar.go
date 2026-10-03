@@ -125,9 +125,31 @@ func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
 
 // desugarHandlers rewrites the element's handler attributes to live.On calls.
 func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
+	attrs, err := desugarAttrs(e.Attributes, t, pkg)
+	if err != nil {
+		return err
+	}
+	e.Attributes = attrs
+	return nil
+}
+
+// desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
+func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
-	for _, a := range e.Attributes {
+	for _, a := range list {
 		attrs = append(attrs, a)
+		if c, ok := a.(*parser.ConditionalAttribute); ok {
+			then, err := desugarAttrs(c.Then, t, pkg)
+			if err != nil {
+				return nil, err
+			}
+			orElse, err := desugarAttrs(c.Else, t, pkg)
+			if err != nil {
+				return nil, err
+			}
+			c.Then, c.Else = then, orElse
+			continue
+		}
 		x, ok := a.(*parser.ExpressionAttribute)
 		if !ok || !isHandlerKey(x.Key.String()) || isOnCall(x.Expression.Value) {
 			continue
@@ -143,11 +165,11 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 		}
 		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg)
 		if err != nil {
-			return fmt.Errorf("%s: %w", x.Expression.Value, err)
+			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
 		for _, v := range values {
-			if hasAttribute(e, v.Key.String()) {
-				return fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
+			if hasAttribute(list, v.Key.String()) {
+				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
 		x.Expression.Value = desugarOnCall(t.lv, call.Fun)
@@ -155,8 +177,7 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 			attrs = append(attrs, v)
 		}
 	}
-	e.Attributes = attrs
-	return nil
+	return attrs, nil
 }
 
 // desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
@@ -203,9 +224,9 @@ func advance(p parser.Position, text string) parser.Position {
 	return p
 }
 
-// hasAttribute reports whether the element has an attribute with the key.
-func hasAttribute(e *parser.Element, key string) bool {
-	for _, a := range e.Attributes {
+// hasAttribute reports whether a list of attributes holds one with the key.
+func hasAttribute(attrs []parser.Attribute, key string) bool {
+	for _, a := range attrs {
 		switch a := a.(type) {
 		case *parser.ConstantAttribute:
 			if a.Key.String() == key {

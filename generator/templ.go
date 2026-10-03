@@ -123,11 +123,11 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			styles := mp.openStyleSlots(n)
 			scripts := mp.openScriptsSlot(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n, styles, scripts)
+			el, err := mp.consumeAttrs(n, styles, scripts)
 			if err != nil {
 				return err
 			}
-			if len(el.refs) > 0 {
+			if len(el.handlers()) > 0 {
 				mp.sources = append(mp.sources, el)
 			}
 			mp.append(">")
@@ -259,11 +259,11 @@ func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, c
 	e := &parser.Element{Name: name, Attributes: attrs}
 	scripts := mp.openScriptsSlot(e)
 	mp.append("<" + name)
-	el, err := mp.parseSourceElement(e, nil, scripts)
+	el, err := mp.consumeAttrs(e, nil, scripts)
 	if err != nil {
 		return err
 	}
-	if len(el.refs) > 0 {
+	if len(el.handlers()) > 0 {
 		mp.sources = append(mp.sources, el)
 	}
 	mp.append(">" + contents + "</" + name + ">")
@@ -325,13 +325,14 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
+	var conds [][2]sourceElement
 	var calls []scriptCall
 	target, err := mp.parseDecodeTarget(e)
 	if err != nil {
-		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
+		return sourceElement{}, fmt.Errorf("<%s> for: %w", e.Name, err)
 	}
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
@@ -355,7 +356,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
 				if err != nil {
-					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
@@ -373,26 +374,19 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
 		case *parser.ConditionalAttribute:
-			if err := mp.consumeCondAttr(e, a); err != nil {
-				return nil, nil, err
+			branches, err := mp.consumeCondAttr(e, a, target)
+			if err != nil {
+				return sourceElement{}, err
 			}
+			conds = append(conds, branches)
 		default:
-			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	if scripts >= 0 {
 		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
 	}
-	return values, refs, nil
-}
-
-// parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e, styles, scripts)
-	if err != nil {
-		return sourceElement{}, err
-	}
-	return newSourceElement(e.Name, values, refs), nil
+	return newSourceElement(e.Name, values, refs, conds)
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -635,76 +629,99 @@ func caseList(clause parser.Expression) excerpt {
 	return newExcerpt(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(list, " \t"), ":"), " \t"), at)
 }
 
-// consumeCondAttr opens a cond slot for an if among an element's attributes.
-func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute) error {
+// consumeCondAttr opens a cond slot for an if among the attributes, returning its bindings.
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) ([2]sourceElement, error) {
 	f, err := gosrc.ParseIf(a.Expression.Value)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
 	for _, v := range f.Vars {
 		if v == mp.state || v == mp.lv {
-			return fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+			return [2]sourceElement{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
 		}
 	}
 	locals := append(slices.Clone(mp.locals), f.Vars...)
-	then, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals)
+	then, thenBindings, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals, target)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
-	orElse, err := mp.attrBranch(e, excerpt{}, a.Else, locals)
+	orElse, elseBindings, err := mp.attrBranch(e, excerpt{}, a.Else, locals, target)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
 	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
-	return nil
+	return [2]sourceElement{thenBindings, elseBindings}, nil
 }
 
-// attrBranch parses a branch's attributes with the branch's own parser.
-func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string) (condBranch, error) {
+// attrBranch parses a branch's attributes with its own parser, returning its bindings too.
+func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string, target *decodeTarget) (condBranch, sourceElement, error) {
 	branch := mp.branchParser(locals)
-	for _, a := range attrs {
-		if err := branch.consumeBranchAttr(e, a); err != nil {
-			return condBranch{}, err
-		}
+	bindings, err := branch.consumeBranchAttrs(e, attrs, target)
+	if err != nil {
+		return condBranch{}, sourceElement{}, err
 	}
 	statics, slots, _, codes := branch.done()
-	return newCondBranch(cond, statics, slots, codes), nil
+	return newCondBranch(cond, statics, slots, codes), bindings, nil
 }
 
-// consumeBranchAttr writes an attribute of a conditional attribute's branch.
-func (mp *markupParser) consumeBranchAttr(e *parser.Element, a parser.Attribute) error {
-	switch a := a.(type) {
-	case *parser.ConstantAttribute:
-		key := a.Key.String()
-		if key == "key" || key == "phx-update" || strings.HasPrefix(key, "phx-value-") {
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
-		}
-		mp.append(" " + key + `="` + a.Value + `"`)
-	case *parser.BoolConstantAttribute:
-		mp.append(" " + a.Key.String())
-	case *parser.BoolExpressionAttribute:
-		mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
-	case *parser.ExpressionAttribute:
-		key := a.Key.String()
-		f := excerptOf(a.Expression)
-		switch {
-		case key == "key" || strings.HasPrefix(key, "phx-"):
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
-		case isScriptAttribute(key):
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
-		case key == "class":
-			return fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
-		case key == "style":
-			mp.openAttrSlot(key, newStyleAttrSlot(f))
-		case isURLAttribute(e.Name, key):
-			mp.openAttrSlot(key, newURLSlot(f))
+// consumeBranchAttrs writes the attributes of a conditional attribute's branch.
+// It returns their bindings.
+func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Attribute, target *decodeTarget) (sourceElement, error) {
+	values := map[string]phxValue{}
+	var refs []handlerRef
+	var conds [][2]sourceElement
+	for _, a := range attrs {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			key := a.Key.String()
+			if key == "key" || key == "phx-update" {
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+			}
+			mp.append(" " + key + `="` + a.Value + `"`)
+			if name, ok := strings.CutPrefix(key, "phx-value-"); ok {
+				values[name] = phxLiteral(a.Value)
+			}
+		case *parser.BoolConstantAttribute:
+			mp.append(" " + a.Key.String())
+		case *parser.BoolExpressionAttribute:
+			mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
+		case *parser.ExpressionAttribute:
+			key := a.Key.String()
+			f := excerptOf(a.Expression)
+			switch {
+			case key == "key" || key == "phx-update":
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+			case strings.HasPrefix(key, "phx-value-"):
+				mp.openAttrSlot(key, newTextSlot(f))
+				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+			case strings.HasPrefix(key, "phx-"):
+				event := strings.TrimPrefix(key, "phx-")
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				if err != nil {
+					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+				}
+				refs = append(refs, ref)
+				mp.openAttrSlot(key, newTextSlot(f))
+			case isScriptAttribute(key):
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
+			case key == "class":
+				return sourceElement{}, fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
+			case key == "style":
+				mp.openAttrSlot(key, newStyleAttrSlot(f))
+			case isURLAttribute(e.Name, key):
+				mp.openAttrSlot(key, newURLSlot(f))
+			default:
+				mp.openAttrSlot(key, newTextSlot(f))
+			}
+		case *parser.ConditionalAttribute:
+			branches, err := mp.consumeCondAttr(e, a, target)
+			if err != nil {
+				return sourceElement{}, err
+			}
+			conds = append(conds, branches)
 		default:
-			mp.openAttrSlot(key, newTextSlot(f))
+			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
-	case *parser.ConditionalAttribute:
-		return mp.consumeCondAttr(e, a)
-	default:
-		return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 	}
-	return nil
+	return newSourceElement(e.Name, values, refs, conds)
 }

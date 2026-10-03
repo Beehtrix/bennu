@@ -1292,11 +1292,11 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 			styles := mp.openStyleSlots(n)
 			scripts := mp.openScriptsSlot(n)
 			mp.append("<" + n.Name)
-			el, err := mp.parseSourceElement(n, styles, scripts)
+			el, err := mp.consumeAttrs(n, styles, scripts)
 			if err != nil {
 				return err
 			}
-			if len(el.refs) > 0 {
+			if len(el.handlers()) > 0 {
 				mp.sources = append(mp.sources, el)
 			}
 			mp.append(">")
@@ -1494,11 +1494,11 @@ func (mp *markupParser) parseRawElement(name string, attrs []parser.Attribute, c
 	e := &parser.Element{Name: name, Attributes: attrs}
 	scripts := mp.openScriptsSlot(e)
 	mp.append("<" + name)
-	el, err := mp.parseSourceElement(e, nil, scripts)
+	el, err := mp.consumeAttrs(e, nil, scripts)
 	if err != nil {
 		return err
 	}
-	if len(el.refs) > 0 {
+	if len(el.handlers()) > 0 {
 		mp.sources = append(mp.sources, el)
 	}
 	mp.append(">" + contents + "</" + name + ">")
@@ -1575,8 +1575,7 @@ temporary, and sets itself through =live.Scripts= and each script attribute
 through =tree.Raw=. The function comes with the dead render. A function that
 first appears in a patch never runs, see [[#templ-differences][Differences
 from templ]].
-{{{missing(Spread attributes and conditional attributes are rejected for
-now.)}}}
+{{{missing(Spread attributes are rejected for now.)}}}
 
 A class value can also be a CSS component, from a =css= block. templ writes
 the component's style element in front of the element, and its class name
@@ -2291,12 +2290,14 @@ resolved dynamically. An attribute whose value is a slot opens it between the
 quotes through =openAttrSlot=, whichever kind of slot it is. A =for= attribute with
 a =live.For= call references the form type (see [[#forms-generation][Forms]]).
 
-=parseSourceElement= is the parser's entry for an element. =parseDecodeTarget= reads
-the decode target of a =live.For= call in a form's =for= attribute. A decode target
-is the struct with embedded =live.Form= that will receive form's values.
-=consumeAttrs= writes the attributes into the current static and collects the
-element's =phx-value= attributes and its handlers, each with its event, the name
-after =phx-=. Elements without handlers are skipped.
+=consumeAttrs= is the parser's entry for an element's attributes. It writes
+them into the current static and returns the element's source element,
+collecting its =phx-value= attributes, its handlers with their event names
+(the part after =phx-=), and the source elements of its conditional
+attribute branches. =parseDecodeTarget= reads the decode target of a
+=live.For= call in a form's =for= attribute: the struct with embedded
+=live.Form= that will receive the form's values. The parser skips an
+element only when =handlers= finds no handler in it or its branches.
 
 #+name: livegen-consume-attrs
 #+begin_src go :tangle generator/templ.go
@@ -2320,13 +2321,14 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 }
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
-func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (map[string]phxValue, []handlerRef, error) {
+func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
 	values := map[string]phxValue{}
 	var refs []handlerRef
+	var conds [][2]sourceElement
 	var calls []scriptCall
 	target, err := mp.parseDecodeTarget(e)
 	if err != nil {
-		return nil, nil, fmt.Errorf("<%s> for: %w", e.Name, err)
+		return sourceElement{}, fmt.Errorf("<%s> for: %w", e.Name, err)
 	}
 	for _, a := range e.Attributes {
 		switch a := a.(type) {
@@ -2350,7 +2352,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
 				if err != nil {
-					return nil, nil, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
 				refs = append(refs, ref)
 				mp.openAttrSlot(key, newTextSlot(f))
@@ -2368,26 +2370,19 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
 		case *parser.ConditionalAttribute:
-			if err := mp.consumeCondAttr(e, a); err != nil {
-				return nil, nil, err
+			branches, err := mp.consumeCondAttr(e, a, target)
+			if err != nil {
+				return sourceElement{}, err
 			}
+			conds = append(conds, branches)
 		default:
-			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
 	if scripts >= 0 {
 		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
 	}
-	return values, refs, nil
-}
-
-// parseSourceElement writes an element's attributes and returns its bindings with decode targets.
-func (mp *markupParser) parseSourceElement(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
-	values, refs, err := mp.consumeAttrs(e, styles, scripts)
-	if err != nil {
-		return sourceElement{}, err
-	}
-	return newSourceElement(e.Name, values, refs), nil
+	return newSourceElement(e.Name, values, refs, conds)
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -2971,13 +2966,21 @@ use its event handler methods, =Dec= and =Inc=.
 
 As the generator processes a template, it collects the HTML elements containing
 =phx-= event handlers, called "source elements". A source element has the
-element's name, its =phx-value= attributes and its handlers.
+element's name, its =phx-value= attributes, its handlers and =conds=. Each
+pair in =conds= holds the =then= and =else= branches of one conditional
+attribute. Each branch is a source element with its own values, handlers
+and nested branch pairs. =handlers= returns the handlers of the element
+and all its branches, so an element whose only handler is in a branch is
+also collected. =handlerBindings= reads that same list to give each
+handler an entry in the dispatch table.
 
 #+begin_src go :tangle generator/handler.go :exports none
 package generator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bilus/live-templ/gosrc"
@@ -2986,15 +2989,32 @@ import (
 
 #+name: livegen-source-element
 #+begin_src go :tangle generator/handler.go
-// sourceElement is an element with live.On calls.
+// sourceElement is an element with live.On calls, or a conditional attribute's branch.
 type sourceElement struct {
 	name   string
 	values map[string]phxValue
 	refs   []handlerRef
+	conds  [][2]sourceElement // the then and else branches of each conditional attribute
 }
 
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef) sourceElement {
-	return sourceElement{name: name, values: values, refs: refs}
+// newSourceElement rejects a phx-value key in two lists that may render together.
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement) (sourceElement, error) {
+	at := sourceElement{name: name, values: values, refs: refs, conds: conds}
+	if _, err := at.valueKeys(); err != nil {
+		return sourceElement{}, err
+	}
+	return at, nil
+}
+
+// handlers returns the handlers of the element and of its branches.
+func (at sourceElement) handlers() []handlerRef {
+	refs := slices.Clone(at.refs)
+	for _, c := range at.conds {
+		for _, branch := range c {
+			refs = append(refs, branch.handlers()...)
+		}
+	}
+	return refs
 }
 #+end_src
 
@@ -3137,6 +3157,7 @@ package generator
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 
 	"github.com/bilus/live-templ/component"
@@ -3167,7 +3188,7 @@ func (h handlerBinding) event() string { return h.method.Key() }
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
-	for _, ref := range at.refs {
+	for _, ref := range at.handlers() {
 		typeName, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
@@ -3434,49 +3455,50 @@ func parses(value string, typ gosrc.TypeRef) error {
 }
 #+end_src
 
-All template's bindings are collected by walking all elements with event
-handlers, and =phx-value= attributes and matching them to the corresponding
-methods their parameters.
+The template's value bindings are collected by walking its source elements.
+=bindValues= binds the parameters of the handlers on each element and its
+branches to =phx-value= attributes. A handler's scope contains the values in its own
+attribute list and in the lists around it, up to the element's top-level
+list. Those enclosing lists always render with the branch, so their values
+are on the element whenever the handler is. =valueBindings= uses the
+element's name and the values in that scope to bind the handler's
+parameters.
 
-If a parameter has no corresponding =phx-value=, or if there are =phx-value=
-attributes that correspond to no parameters, an error is reported.
+If a parameter has no corresponding =phx-value= in the handler's scope,
+livegen reports a missing value, such as =Pick wants phx-value-item=. A
+handler cannot take a value from a branch inside its own list or from
+another conditional attribute: that value is absent whenever its branch
+does not render. Conversely, each value must be taken by a handler in its
+own list or a list nested inside it, since only those handlers render with
+it. Otherwise livegen reports =no handler takes phx-value-item=. When a
+handler is missing from the scan, livegen cannot tell which values it
+takes, so every value in that handler's scope counts as taken.
 
 #+name: livegen-value-bindings
 #+begin_src go :tangle generator/bindings.go
-// valueBindings pairs a handler's value parameters with the element's
-// values.
-func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]valueBinding, error) {
+// valueBindings pairs a handler's value parameters with the values in its scope.
+func valueBindings(element string, values map[string]phxValue, method string, sig gosrc.Signature) ([]valueBinding, error) {
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
 		if !bindable(p.Type) {
 			return nil, fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", method, p.Name, p.Type.Text)
 		}
-		v, ok := at.values[p.Name]
+		v, ok := values[p.Name]
 		if !ok {
-			return nil, fmt.Errorf("<%s>: %s wants phx-value-%s", at.name, method, p.Name)
+			return nil, fmt.Errorf("<%s>: %s wants phx-value-%s", element, method, p.Name)
 		}
 		if !v.dynamic {
 			if err := parses(v.literal, p.Type); err != nil {
-				return nil, fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v.literal, method, p.Type.Text)
+				return nil, fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", element, p.Name, v.literal, method, p.Type.Text)
 			}
 		}
-		list = append(list, newValueBinding(at.name, method, p, v))
+		list = append(list, newValueBinding(element, method, p, v))
 	}
 	return list, nil
 }
 
-// reportUnusedValues rejects a value no handler uses, once every handler
-// is seen.
-func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
-	for _, r := range at.refs {
-		_, typ, err := r.receiverType(state, pkg)
-		if err != nil {
-			return nil
-		}
-		if _, found := typ.Method(r.method); !found {
-			return nil
-		}
-	}
+// reportUnusedValues rejects the element's own values absent from used.
+func (at sourceElement) reportUnusedValues(used map[string]bool) error {
 	keys := make([]string, 0, len(at.values))
 	for k := range at.values {
 		keys = append(keys, k)
@@ -3490,30 +3512,54 @@ func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package,
 	return nil
 }
 
-// collectValueBindings lists the element's value bindings for the
-// handlers the scan saw.
-func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
+// bindValues binds handlers to their scope's values and reports the outer keys in use.
+func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
+	values := map[string]phxValue{}
+	maps.Copy(values, outer)
+	maps.Copy(values, at.values)
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		sig, found := typ.Method(r.method)
 		if !found {
+			for k := range values {
+				used[k] = true
+			}
 			continue
 		}
-		bound, err := at.valueBindings(r.method, sig)
+		bound, err := valueBindings(at.name, values, r.method, sig)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, b := range bound {
 			used[b.param.Name] = true
 		}
 		list = append(list, bound...)
 	}
-	return list, at.reportUnusedValues(state, pkg, used)
+	for _, c := range at.conds {
+		for _, branch := range c {
+			bound, taken, err := branch.bindValues(state, pkg, values)
+			if err != nil {
+				return nil, nil, err
+			}
+			maps.Copy(used, taken)
+			list = append(list, bound...)
+		}
+	}
+	if err := at.reportUnusedValues(used); err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for k := range used {
+		if _, own := at.values[k]; !own {
+			taken[k] = true
+		}
+	}
+	return list, taken, nil
 }
 
 // collectValueBindings lists the template's value bindings, checked
@@ -3525,7 +3571,7 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 	}
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, err := at.collectValueBindings(state, pkg)
+		bound, _, err := at.bindValues(state, pkg, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -3691,6 +3737,8 @@ source.
 | the directives return to the generated file           | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~c.N/*line~                                                               |
 | a component call's arguments carry directives         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }~                                                               | ~p.templ:5:42*/lv.WithID("#Left"), &c.Left/*line~                          |
 | an expression is left to the compiler                 | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }~                                           | ~live.Arg[int](~                                                          |
+| a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Inc) } }>hi</b> }~ | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~ |
+| a value in a conditional attribute gets a witness | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }~ | ~tree.Text(live.Arg[int](/*line~ |
 
 #+name: parameters-a-handler-without-lv-want
 #+begin_src go -i :exports none
@@ -6573,6 +6621,10 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a phx attribute in a conditional attribute | ~<input if s.On { phx-debounce="300" }/>~ |
 | a conditional attribute in a row         | ~for _, n := range s.Names {\n\t<li key={ n } if n == "y" { class="y" }>{ n }</li>\n}~ |
 | a conditional attribute in a branch      | ~if s.On {\n\t<b if s.Count > 2 { class="big" }>x</b>\n}~ |
+| a handler in a conditional attribute    | ~<button if s.On { phx-click={ s.Inc } }>x</button>~ |
+| a handler call in each branch           | ~<button if s.On { phx-click={ s.Add(lv, 5) } } else { phx-click={ s.Add(lv, s.Count) } }>x</button>~ |
+| a handler in a branch with a value outside it | ~<button phx-value-n={ s.Count } if s.On { phx-click={ s.Add } }>x</button>~ |
+| a handler in a nested conditional attribute | ~<button if s.On { phx-value-n={ s.Count } if s.Count > 2 { phx-click={ s.Add } } }>x</button>~ |
 
 The templates render one state type, =S=, whose slices feed the loops. The
 full state gives every field a
@@ -10026,7 +10078,7 @@ row, and inside a switch in a loop's row. Each expects livegen's
 rejection to name =return=. Like the =break= case, they protect
 agreement with templ's rendering: a =return= stops templ's render
 early, while the tree holds all of the template's markup.
-The table also holds seven conditional attribute cases, described under
+The table also holds nine conditional attribute cases, described under
 [[#conditional-attributes][Conditional attributes]].
 
 =TestRenderMatchesTempl= compares templ's output with the tree's output
@@ -10078,8 +10130,10 @@ checking the rejection of a templ node that livegen cannot render.
 | a switch init name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := 1; b {\n\tcase 1:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a type switch name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := any(b).(type) {\n\tcase *B:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a break inside a switch case | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ break }}\n\t\t<b>x</b>\n\t}\n}~ | ends its branch early |
-| a handler in a conditional attribute | ~type B struct{ On bool }; func (b *B) Inc(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button if b.On { phx-click={ b.Inc } }>x</button>\n}~ | phx-click inside a conditional attribute |
-| a phx-value in a conditional attribute | ~type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>\n}~ | phx-value-item inside a conditional attribute |
+| a value in a conditional attribute for a handler outside it | ~type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>\n}~ | Pick wants phx-value-item |
+| a value inside a conditional attribute and outside it | ~type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Pick } phx-value-item="x" if b.On { phx-value-item="y" }>x</button>\n}~ | phx-value-item may render twice |
+| one value in two conditional attributes | ~type B struct{ On, Big bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button if b.On { phx-click={ b.Pick(lv, "x") } } if b.Big { phx-dblclick={ b.Pick(lv, "y") } }>x</button>\n}~ | phx-value-item may render twice |
+| a value no handler in its branch takes | ~type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button if b.On { phx-value-item="x" } else { phx-click={ b.Pick(lv, "y") } }>x</button>\n}~ | no handler takes phx-value-item |
 | a key in a conditional attribute | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b.On { key="x" }>x</b>\n}~ | key inside a conditional attribute |
 | phx-update in a conditional attribute | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul id="u" if b.On { phx-update="stream" }></ul>\n}~ | phx-update inside a conditional attribute |
 | a class expression in a conditional attribute | ~type B struct{ On bool; Name string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b.On { class={ b.Name } }>x</b>\n}~ | write class={ templ.KV(...) } on the element |
@@ -10398,8 +10452,9 @@ templ accepts an =if= among an element's attributes, as in
 ~<p if c.On { class="on" } else { class="off" }>~. The condition is an
 =if= header, including an init statement. It selects a =then= list of
 attributes or an optional =else= list. There is no =else if=. livegen
-renders these branches for supported attributes and rejects attributes
-that require binding or output outside the branch.
+renders these branches, binds their handlers to values in scope, and
+rejects =key=, =phx-update=, script attributes and =class= expressions
+inside them.
 
 livegen renders a conditional attribute as a =cond= slot inside the
 opening tag, using the same emitter as an =if= in the body. Each branch's
@@ -10415,8 +10470,10 @@ The specs come before the implementation. The stages are:
   those in rows and branches. It rejects with a clear error the attributes
   it cannot render yet: =phx-*= handlers, =phx-value-*=, script attributes,
   a =class= with CSS components, =key= and =phx-update=.
-- Stage 2 supports handlers and =phx-value-*= attributes inside conditional
-  attributes.
+- Stage 2 binds handlers inside conditional attributes, including nested
+  ones, to =phx-value-*= attributes in their own or enclosing lists. It
+  rejects duplicate value keys in lists that may render together, so a
+  handler receives the value checked for its parameter.
 
 The specs use =/cond-attrs=, a fixture page that stage 1 adds to the e2e
 server. The contract below defines the page for the implementation and the
@@ -10449,9 +10506,17 @@ statement and rows. =condAttrs= holds =On=, =Mode=, =Items= and =Selected=.
 =newCondAttrs= supplies the initial state, and =mountCondAttrs= creates it
 for the page. The =Toggle=, =ModeB= and =Pick= handlers change that state
 so the specs can check branch selection, expressions within a branch and
-selection within a row. The template leaves =p#count= and the two buttons
-with conditional handlers to stage 2, which supplies conditional handler
-binding. The four stage 1 specs run without a =fixme= mark and pass.
+selection within a row. The four stage 1 specs run without a =fixme= mark
+and pass.
+
+Stage 2 adds =Count= to =condAttrs= and the handlers =Inc=, which increments
+it, and =Add=, which adds its argument =n=. The template shows =Count= in
+=p#count=. The two buttons exercise both forms of handler:
+=button#attr-inc= uses ~if c.On { phx-click={ c.Inc } }~, a method value,
+and =button#attr-add= uses ~if c.On { phx-click={ c.Add(lv, 5) } }~, a call.
+Their conditional attributes let the spec check that each handler works
+only while its branch renders. The stage 2 spec runs without a =fixme=
+mark and passes.
 
 #+begin_src go :tangle e2e/support/cond_attrs.go
 package main
@@ -10468,6 +10533,7 @@ import (
 type condAttrs struct {
 	On       bool
 	Mode     string
+	Count    int
 	Items    []string
 	Selected string
 }
@@ -10486,6 +10552,12 @@ func (c *condAttrs) ModeB(lv live.Ctx) { c.Mode = "b" }
 
 // Pick selects the row's item.
 func (c *condAttrs) Pick(lv live.Ctx, item string) { c.Selected = item }
+
+// Inc increments the count.
+func (c *condAttrs) Inc(lv live.Ctx) { c.Count++ }
+
+// Add adds n to the count.
+func (c *condAttrs) Add(lv live.Ctx, n int) { c.Count += n }
 
 func condAttrsComponent(lv live.Ctx, c *condAttrs) live.Component {
 	return component.Must(component.New(
@@ -10511,6 +10583,9 @@ templ condAttrsPage(lv live.Ctx, c *condAttrs) {
 		<button id="attr-disabled" if !c.On { disabled }>disabled while off</button>
 		<a id="attr-link" if c.On { href={ "/cond-attrs?mode=" + c.Mode } }>link</a>
 		<p id="attr-init" if n := len(c.Mode); c.On { data-len={ strconv.Itoa(n) } }>init</p>
+		<p id="count">{ strconv.Itoa(c.Count) }</p>
+		<button id="attr-inc" if c.On { phx-click={ c.Inc } }>inc</button>
+		<button id="attr-add" if c.On { phx-click={ c.Add(lv, 5) } }>add five</button>
 		<ul id="attr-rows">
 			for _, item := range c.Items {
 				<li key={ item } if item == c.Selected { class="sel" }>
@@ -10525,34 +10600,39 @@ templ condAttrsPage(lv live.Ctx, c *condAttrs) {
 
 *** Parsing a conditional attribute
 
-=consumeAttrs= passes a conditional attribute to =consumeCondAttr=.
-=gosrc.ParseIf= identifies the names declared by the condition. As for an
-=if= in the body, =consumeCondAttr= rejects a name that shadows the state
-parameter or =lv=, so branch locals do not hide the template's parameters.
-The declared names are in scope in both branches. =attrBranch= parses each
-branch's attributes with a branch parser and returns a =condBranch=.
-=consumeCondAttr= opens a =cond= slot with the =then= branch and either the
-=else= branch or an empty one. The slot sits inside the element's opening
-tag, so the emitter for an =if= in the body can write it too.
+=consumeAttrs= passes a conditional attribute and the element's decode
+target to =consumeCondAttr=, then collects the returned pair of source
+elements. =gosrc.ParseIf= identifies the names declared by the condition.
+As for an =if= in the body, =consumeCondAttr= rejects a name that shadows
+the state parameter or =lv=, so branch locals do not hide the template's
+parameters. The declared names are in scope in both branches. =attrBranch=
+parses each branch's attributes with a branch parser and returns a
+=condBranch= with its source element. =consumeCondAttr= passes the decode
+target to both branches, so a form's =phx-change= or =phx-submit= handler
+inside a branch decodes into the same field as one outside it. It opens a
+=cond= slot with the =then= branch and either the =else= branch or an empty
+one, and returns their source elements. The slot sits inside the element's
+opening tag, so the emitter for an =if= in the body can write it too.
 
-=consumeBranchAttr= writes branch attributes as =consumeAttrs= writes an
+=consumeBranchAttrs= writes branch attributes as =consumeAttrs= writes an
 element's attributes. A constant or boolean attribute goes into the
 branch's statics, preceded by a space to match templ's output. A boolean
 expression attribute opens a bool slot. An expression attribute opens a
 text slot, except that =style= uses a style slot and an attribute whose URL
-templ sanitizes uses a URL slot. A nested conditional attribute opens a
-=cond= slot inside the branch. These slots preserve the rendering rules
-for each attribute within the selected branch.
+templ sanitizes uses a URL slot. A constant or expression =phx-value-*=
+attribute also becomes one of the branch's values. A =phx-*= expression
+attribute is read as a handler through =handlerRefOf=, as in
+=consumeAttrs=. A nested conditional attribute opens a =cond= slot and
+adds its pair of source elements to the branch. These slots preserve the
+rendering rules for each attribute within the selected branch.
+=consumeBranchAttrs= returns the branch's source element, built by
+=newSourceElement=.
 
-Some attributes need more than a slot inside a branch. A =phx-*=
-expression attribute is a handler, and an element binds its handlers and
-their =phx-value= arguments as a whole. The sugar transform reads only the
-element's top-level attributes, so =consumeBranchAttr= rejects these
-handlers and both constant and expression =phx-value-*= attributes as not
-supported yet. Stage 2 adds them. Other constant =phx-*= attributes, such
-as =phx-debounce=, pass. Constant and expression =key= and =phx-update=
-attributes are rejected because the keys transform also reads only the
-element's top-level attributes.
+Some attributes need processing outside the branch. =consumeBranchAttrs=
+rejects constant and expression =key= and =phx-update= attributes as not
+supported yet, because the keys transform reads only the element's
+top-level attributes. Other constant =phx-*= attributes, such as
+=phx-debounce=, pass.
 
 Script attributes and =class= expressions are rejected for a different
 reason: templ writes their script or CSS before the element, whatever the
@@ -10562,105 +10642,194 @@ output. The error for a =class= expression suggests
 
 #+name: livegen-consume-cond-attr
 #+begin_src go :tangle generator/templ.go
-// consumeCondAttr opens a cond slot for an if among an element's attributes.
-func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute) error {
+// consumeCondAttr opens a cond slot for an if among the attributes, returning its bindings.
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute, target *decodeTarget) ([2]sourceElement, error) {
 	f, err := gosrc.ParseIf(a.Expression.Value)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
 	for _, v := range f.Vars {
 		if v == mp.state || v == mp.lv {
-			return fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+			return [2]sourceElement{}, fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
 		}
 	}
 	locals := append(slices.Clone(mp.locals), f.Vars...)
-	then, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals)
+	then, thenBindings, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals, target)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
-	orElse, err := mp.attrBranch(e, excerpt{}, a.Else, locals)
+	orElse, elseBindings, err := mp.attrBranch(e, excerpt{}, a.Else, locals, target)
 	if err != nil {
-		return err
+		return [2]sourceElement{}, err
 	}
 	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
-	return nil
+	return [2]sourceElement{thenBindings, elseBindings}, nil
 }
 
-// attrBranch parses a branch's attributes with the branch's own parser.
-func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string) (condBranch, error) {
+// attrBranch parses a branch's attributes with its own parser, returning its bindings too.
+func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string, target *decodeTarget) (condBranch, sourceElement, error) {
 	branch := mp.branchParser(locals)
-	for _, a := range attrs {
-		if err := branch.consumeBranchAttr(e, a); err != nil {
-			return condBranch{}, err
-		}
+	bindings, err := branch.consumeBranchAttrs(e, attrs, target)
+	if err != nil {
+		return condBranch{}, sourceElement{}, err
 	}
 	statics, slots, _, codes := branch.done()
-	return newCondBranch(cond, statics, slots, codes), nil
+	return newCondBranch(cond, statics, slots, codes), bindings, nil
 }
 
-// consumeBranchAttr writes an attribute of a conditional attribute's branch.
-func (mp *markupParser) consumeBranchAttr(e *parser.Element, a parser.Attribute) error {
-	switch a := a.(type) {
-	case *parser.ConstantAttribute:
-		key := a.Key.String()
-		if key == "key" || key == "phx-update" || strings.HasPrefix(key, "phx-value-") {
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
-		}
-		mp.append(" " + key + `="` + a.Value + `"`)
-	case *parser.BoolConstantAttribute:
-		mp.append(" " + a.Key.String())
-	case *parser.BoolExpressionAttribute:
-		mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
-	case *parser.ExpressionAttribute:
-		key := a.Key.String()
-		f := excerptOf(a.Expression)
-		switch {
-		case key == "key" || strings.HasPrefix(key, "phx-"):
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
-		case isScriptAttribute(key):
-			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
-		case key == "class":
-			return fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
-		case key == "style":
-			mp.openAttrSlot(key, newStyleAttrSlot(f))
-		case isURLAttribute(e.Name, key):
-			mp.openAttrSlot(key, newURLSlot(f))
+// consumeBranchAttrs writes the attributes of a conditional attribute's branch.
+// It returns their bindings.
+func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Attribute, target *decodeTarget) (sourceElement, error) {
+	values := map[string]phxValue{}
+	var refs []handlerRef
+	var conds [][2]sourceElement
+	for _, a := range attrs {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			key := a.Key.String()
+			if key == "key" || key == "phx-update" {
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+			}
+			mp.append(" " + key + `="` + a.Value + `"`)
+			if name, ok := strings.CutPrefix(key, "phx-value-"); ok {
+				values[name] = phxLiteral(a.Value)
+			}
+		case *parser.BoolConstantAttribute:
+			mp.append(" " + a.Key.String())
+		case *parser.BoolExpressionAttribute:
+			mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
+		case *parser.ExpressionAttribute:
+			key := a.Key.String()
+			f := excerptOf(a.Expression)
+			switch {
+			case key == "key" || key == "phx-update":
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+			case strings.HasPrefix(key, "phx-value-"):
+				mp.openAttrSlot(key, newTextSlot(f))
+				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+			case strings.HasPrefix(key, "phx-"):
+				event := strings.TrimPrefix(key, "phx-")
+				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				if err != nil {
+					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
+				}
+				refs = append(refs, ref)
+				mp.openAttrSlot(key, newTextSlot(f))
+			case isScriptAttribute(key):
+				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
+			case key == "class":
+				return sourceElement{}, fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
+			case key == "style":
+				mp.openAttrSlot(key, newStyleAttrSlot(f))
+			case isURLAttribute(e.Name, key):
+				mp.openAttrSlot(key, newURLSlot(f))
+			default:
+				mp.openAttrSlot(key, newTextSlot(f))
+			}
+		case *parser.ConditionalAttribute:
+			branches, err := mp.consumeCondAttr(e, a, target)
+			if err != nil {
+				return sourceElement{}, err
+			}
+			conds = append(conds, branches)
 		default:
-			mp.openAttrSlot(key, newTextSlot(f))
+			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
-	case *parser.ConditionalAttribute:
-		return mp.consumeCondAttr(e, a)
-	default:
-		return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 	}
-	return nil
+	return newSourceElement(e.Name, values, refs, conds)
+}
+#+end_src
+
+=newSourceElement= rejects a =phx-value= key in two attribute lists that
+may render together, with an error such as =phx-value-item may render
+twice, and the browser keeps only the first=. The browser keeps only the
+first of two attributes with the same name, and the Phoenix client sends
+the values present on the DOM element. A handler could therefore receive
+the value of another attribute, one livegen never checked or typed for
+that handler.
+
+Only the =then= and =else= lists of one conditional attribute never render
+together, so they may share a key. For example,
+~if c.On { phx-click={ c.Add(lv, 5) } } else { phx-click={ c.Add(lv, 1) } }~
+gives each branch its own =phx-value-n=. =valueKeys= first collects the
+element's own keys. For each conditional attribute, it combines the keys
+of both branches, then rejects any key already collected from the element
+or another conditional attribute. =newSourceElement= calls =valueKeys=,
+so no source element holds a key that two of its lists may render
+together. This check compares lists: two attributes with one =phx-value=
+key in a single list are not rejected, and the element's values keep the
+last of them.
+
+A handler in a branch takes values from its own list and the enclosing
+lists, whose attributes render with it. It cannot depend on a value in a
+nested branch or another conditional attribute, since that value may be
+absent. Each value must in turn be taken by a handler in its own list or
+a nested list. =bindValues= checks both directions, as described under
+[[#handler-parameters][Event handler parameters]].
+
+#+name: livegen-value-keys
+#+begin_src go :tangle generator/handler.go
+// valueKeys returns the element's phx-value keys. Only then and else may share one.
+func (at sourceElement) valueKeys() (map[string]bool, error) {
+	keys := map[string]bool{}
+	for k := range at.values {
+		keys[k] = true
+	}
+	for _, c := range at.conds {
+		inCond := map[string]bool{}
+		for _, branch := range c {
+			branchKeys, err := branch.valueKeys()
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(inCond, branchKeys)
+		}
+		for _, k := range slices.Sorted(maps.Keys(inCond)) {
+			if keys[k] {
+				return nil, fmt.Errorf("<%s>: phx-value-%s may render twice, and the browser keeps only the first", at.name, k)
+			}
+			keys[k] = true
+		}
+	}
+	return keys, nil
 }
 #+end_src
 
 *** Testing conditional attributes
 
-=TestRenderMatchesTempl= includes thirteen conditional attribute cases:
+=TestRenderMatchesTempl= includes seventeen conditional attribute cases:
 one without an =else=, one with an =else=, a boolean attribute, a text
 expression, a URL expression, a style expression, a boolean expression,
 an init statement, nested conditional attributes, two conditional
 attributes on one element, a constant =phx= attribute, a conditional
-attribute in a row and one in a branch. Comparing the tree's output with
-templ's checks that attribute spacing, expression rendering, scope and
-branch selection agree, including when conditional attributes are nested
-or combined with other constructs.
+attribute in a row and one in a branch. Four cases cover handlers: a
+handler in a conditional attribute, a call in each branch (=s.Add(lv, 5)=
+in the =then= list and =s.Add(lv, s.Count)= in the =else= list), a handler
+in a branch with a value outside it, and a handler in a nested conditional
+attribute with its value in the outer branch. Comparing the tree's output
+with templ's checks that attribute spacing, expression rendering, scope
+and branch selection agree, including when conditional attributes are
+nested or combined with other constructs.
 
-=TestCondRejects= includes seven conditional attribute cases in its table
-of sixteen: a handler, a =phx-value=, a =key=, =phx-update=, a =class=
-expression, a script attribute and an init name that shadows the state
-parameter. They check both rejection and the stated reason, so unsupported
-attributes and parameter shadowing produce an explanation. Conditional
-attributes are supported syntax, so =TestGenerateRejects= does not list
-them as an unsupported construct.
+=TestCondRejects= includes nine conditional attribute cases in its table
+of eighteen: a value inside a conditional attribute for a handler outside
+it, a value both inside and outside a conditional attribute, one value in
+two conditional attributes, a value in the =then= list with its handler
+call in the =else= list, a =key=, =phx-update=, a =class= expression, a
+script attribute and an init name that shadows the state parameter. They
+check both rejection and the stated reason, so unavailable or unused
+values, duplicate keys, unsupported attributes and parameter shadowing
+produce an explanation. Conditional attributes are supported syntax, so
+=TestGenerateRejects= does not list them as an unsupported construct.
+
+Two =TestParameters= cases check that a handler in a conditional attribute
+gets an entry in the dispatch table and that a value in one gets a
+=live.Arg[int]= witness for its parameter's type.
 
 *** The attribute specs
 
-Each spec in =cond-attrs.spec.js= starts with a =fixme= mark naming its
-stage, and that stage removes the mark.
+Every spec in =cond-attrs.spec.js= runs without a =fixme= mark. No spec
+waits for a stage, and the file has no =waits= helper.
 The stage 1 specs check that the dead render picks each attribute's branch
 for the mounted state and that the join changes nothing. A toggle switches
 every conditional attribute, and an expression in a branch follows
@@ -10673,9 +10842,6 @@ After the toggle, the two buttons count to 1 and then to 6.
 #+begin_src js :tangle e2e/tests/cond-attrs.spec.js
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
-
-// waits marks a spec as fixme until its stage of conditional attributes lands.
-const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 
 // The dead render picks each conditional attribute's branch for the mounted state.
 test('cond attrs: the dead render picks each branch', async ({ page }) => {
@@ -10733,7 +10899,6 @@ test('cond attrs: an attribute in a row follows its item', async ({ page }) => {
 
 // A handler inside a conditional attribute works only while its branch renders.
 test('cond attrs: a handler inside a branch', async ({ page }) => {
-  waits(2);
   await page.goto('/cond-attrs');
   await syncLV(page);
   await page.click('#attr-inc');

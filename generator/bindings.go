@@ -4,6 +4,7 @@ package generator
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 
 	"github.com/bilus/live-templ/component"
@@ -31,7 +32,7 @@ func (h handlerBinding) event() string { return h.method.Key() }
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
-	for _, ref := range at.refs {
+	for _, ref := range at.handlers() {
 		typeName, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
@@ -133,40 +134,29 @@ func parses(value string, typ gosrc.TypeRef) error {
 	return read.Check(typ.Name, value)
 }
 
-// valueBindings pairs a handler's value parameters with the element's
-// values.
-func (at sourceElement) valueBindings(method string, sig gosrc.Signature) ([]valueBinding, error) {
+// valueBindings pairs a handler's value parameters with the values in its scope.
+func valueBindings(element string, values map[string]phxValue, method string, sig gosrc.Signature) ([]valueBinding, error) {
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
 		if !bindable(p.Type) {
 			return nil, fmt.Errorf("%s: parameter %s has type %s, which livegen cannot bind", method, p.Name, p.Type.Text)
 		}
-		v, ok := at.values[p.Name]
+		v, ok := values[p.Name]
 		if !ok {
-			return nil, fmt.Errorf("<%s>: %s wants phx-value-%s", at.name, method, p.Name)
+			return nil, fmt.Errorf("<%s>: %s wants phx-value-%s", element, method, p.Name)
 		}
 		if !v.dynamic {
 			if err := parses(v.literal, p.Type); err != nil {
-				return nil, fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", at.name, p.Name, v.literal, method, p.Type.Text)
+				return nil, fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", element, p.Name, v.literal, method, p.Type.Text)
 			}
 		}
-		list = append(list, newValueBinding(at.name, method, p, v))
+		list = append(list, newValueBinding(element, method, p, v))
 	}
 	return list, nil
 }
 
-// reportUnusedValues rejects a value no handler uses, once every handler
-// is seen.
-func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package, used map[string]bool) error {
-	for _, r := range at.refs {
-		_, typ, err := r.receiverType(state, pkg)
-		if err != nil {
-			return nil
-		}
-		if _, found := typ.Method(r.method); !found {
-			return nil
-		}
-	}
+// reportUnusedValues rejects the element's own values absent from used.
+func (at sourceElement) reportUnusedValues(used map[string]bool) error {
 	keys := make([]string, 0, len(at.values))
 	for k := range at.values {
 		keys = append(keys, k)
@@ -180,30 +170,54 @@ func (at sourceElement) reportUnusedValues(state gosrc.Param, pkg gosrc.Package,
 	return nil
 }
 
-// collectValueBindings lists the element's value bindings for the
-// handlers the scan saw.
-func (at sourceElement) collectValueBindings(state gosrc.Param, pkg gosrc.Package) ([]valueBinding, error) {
+// bindValues binds handlers to their scope's values and reports the outer keys in use.
+func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
+	values := map[string]phxValue{}
+	maps.Copy(values, outer)
+	maps.Copy(values, at.values)
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.refs {
 		_, typ, err := r.receiverType(state, pkg)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		sig, found := typ.Method(r.method)
 		if !found {
+			for k := range values {
+				used[k] = true
+			}
 			continue
 		}
-		bound, err := at.valueBindings(r.method, sig)
+		bound, err := valueBindings(at.name, values, r.method, sig)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, b := range bound {
 			used[b.param.Name] = true
 		}
 		list = append(list, bound...)
 	}
-	return list, at.reportUnusedValues(state, pkg, used)
+	for _, c := range at.conds {
+		for _, branch := range c {
+			bound, taken, err := branch.bindValues(state, pkg, values)
+			if err != nil {
+				return nil, nil, err
+			}
+			maps.Copy(used, taken)
+			list = append(list, bound...)
+		}
+	}
+	if err := at.reportUnusedValues(used); err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for k := range used {
+		if _, own := at.values[k]; !own {
+			taken[k] = true
+		}
+	}
+	return list, taken, nil
 }
 
 // collectValueBindings lists the template's value bindings, checked
@@ -215,7 +229,7 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 	}
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, err := at.collectValueBindings(state, pkg)
+		bound, _, err := at.bindValues(state, pkg, nil)
 		if err != nil {
 			return nil, err
 		}
