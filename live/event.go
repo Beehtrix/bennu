@@ -4,7 +4,6 @@ package live
 
 import (
 	"fmt"
-	"log/slog"
 	"reflect"
 	"runtime"
 
@@ -103,58 +102,20 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 // compile error.
 func Arg[T read.Readable](v T) T { return v }
 
-// parent is a state with nested components, reached by id through
-// DispatchTarget.
-type parent interface{ DispatchTarget(id string) (any, bool) }
-
-// dispatchNested runs the recorded component's entry, else walks to the component.
+// dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	if target, ok := lv.TargetOf(e.Method.ID); ok {
-		key := e.Method.Key()
-		handler, ok := entry(target, key)
-		if !ok {
-			return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
-		}
-		for _, id := range e.Method.ID.Segments() {
-			lv = lv.WithID(id)
-		}
-		return handler(lv, e)
-	}
-	for _, id := range e.Method.ID.Segments() {
-		next, err := target(state, id, e.Method)
-		if err != nil {
-			return err
-		}
-		if next == nil {
-			slog.Debug("live: an event for a row that is gone", "event", e.Method.String())
-			return nil
-		}
-		state, lv = next, lv.WithID(id)
+	target, ok := lv.TargetOf(e.Method.ID)
+	if !ok {
+		lv.Warn("live: an event for a component the last render did not include", "event", e.Method.String())
+		return nil
 	}
 	key := e.Method.Key()
-	if handler, ok := entry(state, key); ok {
-		return handler(lv, e)
-	}
-	field, err := target(state, e.Method.Type, e.Method)
-	if err != nil {
-		return err
-	}
-	handler, ok := entry(field, key)
+	handler, ok := entry(target, key)
 	if !ok {
-		return fmt.Errorf("live: no handler %q on %T: run livegen", key, field)
+		return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
+	}
+	for _, id := range e.Method.ID.Segments() {
+		lv = lv.WithID(id)
 	}
 	return handler(lv, e)
-}
-
-// target is what a name's segment names inside state.
-func target(state any, segment string, event component.Method) (any, error) {
-	p, ok := state.(parent)
-	if !ok {
-		return nil, fmt.Errorf("live: event %s: %T has no nested components", event, state)
-	}
-	next, ok := p.DispatchTarget(segment)
-	if !ok {
-		return nil, fmt.Errorf("live: event %s: no component %q in %T", event, segment, p)
-	}
-	return next, nil
 }

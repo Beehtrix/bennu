@@ -28,7 +28,6 @@ package live
 
 import (
 	"fmt"
-	"log/slog"
 	"reflect"
 	"runtime"
 
@@ -559,7 +558,8 @@ the way it formats every slot, and =Param= reads it back.
 An event name for a nested component names its type, and its id where the type
 repeats, =Left/cell:Inc=. When livegen could read the component's template, the
 page's table holds an entry under that full name, and =dispatch= runs it at
-once. Otherwise =dispatchNested= walks the name's segments to the component. [[#dynamic-dispatch][Dispatch to nested components]] explains
+once. Otherwise =dispatchNested= looks the id up among the components of the
+last render. [[#dynamic-dispatch][Dispatch to nested components]] explains
 how events reach nested components, and
 [[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]] how livegen
 writes a nested component's entries into the page's table.
@@ -988,74 +988,62 @@ The interpreter stores one state, the page's, and passes it to =dispatch= for
 every event, even an event of a nested component. Before =dispatch= can call
 =Inc= on the cell, it has to get the cell's state out of the board's state.
 
-livegen writes a method named =DispatchTarget= on the state type of every
-template with component calls, whether the template is the page's or a nested
-component's.
+livegen writes =lv.Target(state)= at the start of every tree function.
+During a live render, these calls record each nested component's state
+under its component id in a table kept by the process for subsequent
+events. =dispatch= first looks up the event's full name in the page's own
+table, as it did for the counter earlier in this chapter. If that table
+has no matching entry, =dispatch= calls =dispatchNested=. It looks up the
+event's id in the recorded targets and runs the entry under the method's
+key in the component's own table.
 
-=DispatchTarget= takes a segment of an event name, a type or an id, and
-returns the state of the nested component it names.
-
-=dispatch=, above, first looks the event's full name up in the page's own
-table, as it did for the counter. When the lookup does not find an entry,
-=dispatch= passes the event to =dispatchNested=, which walks the ids of the
-name through =DispatchTarget=, a call per id, and then resolves the type.
-
-The page's table can also hold an entry under a full name such as =cell:Inc=.
-The board of the e2e tests has two such entries, so the walk does not run for
-a click on that board. livegen writes them when it can read the callee's
-template, in [[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]].
-
-*** The dispatch target
-
-=DispatchTarget(id string) (any, bool)= returns the state that a segment names
-and true, or nil and false for any other segment. A row id whose row is gone
-gets nil and true: the segment is one of the method's own, but the element
-left the collection after the render (see
-[[file:implementation/STATE.org::#row-keys][A component in a row]]).
-
-The return type is =any= because the nested components of a page have different types.
-
-The method has a case per component call of the template. The case is the
-call's id when the template passed =WithID=, and the callee's state type
-otherwise, and each case returns the state argument as the template wrote it,
-=&b.Cell=. For a page with the one call above, livegen writes this:
-
-#+caption: A page state's DispatchTarget for one nested component
-#+begin_src go :tangle no
-// DispatchTarget is the nested component an id names, for the dispatch walk.
-func (b *board) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "cell":
-		return &b.Cell, true
-	}
-	return nil, false
-}
-#+end_src
-
-The walk therefore gets the same value as the tree rendering function passes
-to the cell.
+The page's table can also contain entries under full names such as
+=Left/cell:Inc=. The e2e board has two such entries, so clicks on that
+board never reach the target lookup. livegen writes these entries when it
+can read the callee's template, as described in
+[[file:GENERATION.org::#dispatch-inlining][Dispatch inlining]]. It also
+still writes =DispatchTarget=, which found a component's state by running
+the template's loops again at event time. Dispatch no longer calls this
+method. A later cleanup stage removes it along with the inlined entries.
 
 *** The targets of a render
 :PROPERTIES:
 :CUSTOM_ID: render-targets
 :END:
 
-A live render records each nested component's state under its component
-id in a table kept by the process. The unexported =targets= type in
-=interpreter= holds a map from an id's text to the state. =NewCtx= creates
-the table for a connected process and none for the dead render, just as
-it does for the warnings list. The interpreter's =render= function calls
-=resetTargets= before each render, so the table contains only components
-from the last render. Every tree function livegen writes for a template
-with a state parameter starts with =lv.Target(state)=. The caller's
-=WithID= has already given =lv= the component's id, so the callee records
-itself under that id. The page's tree function calls =Target= too, but
-=Target= records nothing under the empty id: =dispatch= receives the page's
-state as an argument. =TargetOf(id)= returns the state recorded at an id.
-=dispatchNested= tries that lookup first and runs the component's entry
-with an =lv= carrying its id. Only a missing entry leads to the walk, so
-a component in a row skipped by a guard with =continue= still routes
-through the walk in this stage. The next stage removes that fallback.
+@@latex:Figure~\ref{fig:targets}@@ shows the two flows that meet in the
+table: a render fills it, and an event reads it.
+
+#+begin_export latex
+\begin{figure}[p]
+\centering
+#+end_export
+[[file:book/diagrams/targets.svg]]
+#+begin_export latex
+\caption{A render records its components, and an event looks its component up}
+\label{fig:targets}
+\end{figure}
+#+end_export
+
+The unexported =targets= type in package =interpreter= maps the text of a
+component id to its state. The state has type =any= because a page can
+contain nested components of different types. =NewCtx= creates this table
+for a connected process, but none for a dead render, just as it does for
+the warnings list. Before each render, the interpreter's =render=
+function calls =resetTargets=, so the table contains only the components
+of the last render.
+
+Every tree function livegen writes for a template with a state parameter
+starts with =lv.Target(state)=. The caller has already set the component's
+id through =WithID=, so the callee records its state under that id. For a
+component called in a loop row, the id includes the row's key, as in
+=Items[3]=. The page's tree function also calls =Target=, but its id is
+empty and =Target= records nothing: =dispatch= receives the page's state
+as an argument. =TargetOf(id)= returns the state recorded under an id.
+
+The template's guards determine which components enter the table. A row
+skipped by =continue= records nothing, and neither does a component in a
+branch the render did not take.
 
 #+begin_src go :tangle interpreter/target.go :noweb yes :exports none
 package interpreter
@@ -1153,104 +1141,51 @@ func TestTargetSkipsThePageAndTheDeadRender(t *testing.T) {
 }
 #+end_src
 
-*** The walk
+*** The lookup
 
-=entry=, from the event handling chapter, fails on the page's state when that
-state does not have a table or when the table lacks the name. Then =dispatch=
-calls =dispatchNested=.
+=entry=, from the event handling chapter, finds no match when the page's
+state has no table or its table lacks the event's full name. =dispatch=
+then calls =dispatchNested=, which looks up the event's id with =TargetOf=
+and runs the entry under the method's key, =cell:Inc=, in the component's
+own table. The handler receives an =lv= with the component's id.
+=dispatchNested= builds it with one =WithID= call per id segment, matching
+the way =On= built the event name during the render.
 
-=dispatchNested= splits the name with =splitEventName=: at the first colon
-into a prefix and the method, then the prefix at the slashes into segments.
-The last segment is the receiver's type. The segments before it are the ids
-that =WithID= added, one for each level where a type repeats.
+If the component has no table or its table lacks the method's key, the
+lookup returns an error telling the developer to run livegen. livegen
+writes every table and its entries.
 
-For each id, =target= asserts that the current state satisfies =parent=, the
-interface with =DispatchTarget=, and calls the method for the next state, and
-=dispatchNested= derives =lv= with =WithID(id)=. After the last id =lv=
-has the id that =On= put into the name at render.
+An id absent from the last render is a no-op. The event receives its reply,
+no handler runs, and =lv.Warn= records a warning naming the event for
+devtools to list. Since the render the client clicked on, the row may
+have left the collection or the condition around the component may have
+become false. A name that no render could produce looks the same to the
+lookup and receives the same treatment.
 
-Then =dispatchNested= looks up the type and the method, =cell:Inc=, in the
-state's own table. The entry is there when the type is the state's own.
-Otherwise the type names a nested component, so =target= resolves it once more,
-and =entry= looks the name up in that component's table. A type adds nothing to
-=lv=, since =On= found no id for it at render either.
+Phoenix LiveView 1.2.8 also sends an empty reply for an event whose
+component id no longer exists. A comment in its channel code explains
+that the browser can send an event for a removed component because the
+click can race with the render that removed it.
 
-The keys carry the type because livegen wrote that table from the component's
-own template, in [[file:GENERATION.org::#dispatch-table][The event dispatch table]].
-
-A state without =DispatchTarget= ends the walk with an error, and so does a
-segment without a case in the method. So does a component whose table lacks
-the method, or which does not have a table at all. A row that is gone ends
-the walk without an error: a click can arrive after its row left the
-collection, so the event is a no-op, logged at debug level, and the session
-lives on.
-
-livegen writes the method, its cases, the table and its entries, so the error
-for a missing handler, below, tells the developer to run livegen.
-
-A name without a colon, a type or a method never reaches the walk:
-=messageOf= parses the name, and it rejects such a name for the whole page.
-
-An error from =dispatch= has the same effect as a handler error: the
-interpreter crashes the live page process, and the client rejoins the page.
-
-#+name: dispatch-walk
+#+name: dispatch-lookup
 #+caption: live/event.go
 #+begin_src go :tangle no
-// parent is a state with nested components, reached by id through
-// DispatchTarget.
-type parent interface{ DispatchTarget(id string) (any, bool) }
-
-// dispatchNested runs the recorded component's entry, else walks to the component.
+// dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
 func dispatchNested(lv Ctx, state any, e Event) error {
-	if target, ok := lv.TargetOf(e.Method.ID); ok {
-		key := e.Method.Key()
-		handler, ok := entry(target, key)
-		if !ok {
-			return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
-		}
-		for _, id := range e.Method.ID.Segments() {
-			lv = lv.WithID(id)
-		}
-		return handler(lv, e)
-	}
-	for _, id := range e.Method.ID.Segments() {
-		next, err := target(state, id, e.Method)
-		if err != nil {
-			return err
-		}
-		if next == nil {
-			slog.Debug("live: an event for a row that is gone", "event", e.Method.String())
-			return nil
-		}
-		state, lv = next, lv.WithID(id)
+	target, ok := lv.TargetOf(e.Method.ID)
+	if !ok {
+		lv.Warn("live: an event for a component the last render did not include", "event", e.Method.String())
+		return nil
 	}
 	key := e.Method.Key()
-	if handler, ok := entry(state, key); ok {
-		return handler(lv, e)
-	}
-	field, err := target(state, e.Method.Type, e.Method)
-	if err != nil {
-		return err
-	}
-	handler, ok := entry(field, key)
+	handler, ok := entry(target, key)
 	if !ok {
-		return fmt.Errorf("live: no handler %q on %T: run livegen", key, field)
+		return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
+	}
+	for _, id := range e.Method.ID.Segments() {
+		lv = lv.WithID(id)
 	}
 	return handler(lv, e)
-}
-
-// target is what a name's segment names inside state.
-func target(state any, segment string, event component.Method) (any, error) {
-	p, ok := state.(parent)
-	if !ok {
-		return nil, fmt.Errorf("live: event %s: %T has no nested components", event, state)
-	}
-	next, ok := p.DispatchTarget(segment)
-	if !ok {
-		return nil, fmt.Errorf("live: event %s: no component %q in %T", event, segment, p)
-	}
-	return next, nil
 }
 #+end_src
 
@@ -1261,24 +1196,27 @@ of the type =cell= on each side, so the type does not tell them apart, and the
 two calls get the ids =Left= and =Right= from their fields (see
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). The ids reach the two
 buttons through =WithID= and =On=, as =Left/cell:Inc= and =Right/cell:Inc=,
-and =DispatchTarget= gets a case per id, so the id selects the field. A
-second call on the same field would get the id =Left~2=.
+and each call records its field's state under its own id, so the id
+selects the field. A second call on the same field would get the id =Left~2=.
 
 *** Tests
 
-The tests of the live package run without the generator, so
-TestEventReachesANestedComponent and TestAnIDNamingNoComponentCrashes use
-hand-written types, distinct from the e2e board.
+The live package's tests run without the generator.
+=TestEventReachesANestedComponent=, =TestAnIDNamingNoComponentIsANoOp= and
+=TestAnEventForARowThatIsGoneIsANoOp= therefore use hand-written types,
+separate from the e2e board.
 
-=pinger= is a nested component's state whose handler records the id of its =lv=. Its
-table is hand-written, as livegen would write it.
+=pinger= holds a nested component's state. Its handler records the id of
+its =lv=, and its hand-written table has the form livegen would generate.
+=pingBoard= holds two pingers, =Left= and =Right=, but has no table of its
+own, so every event for this page goes through the target lookup.
+=pingBoardPage= renders a fixed paragraph and calls =Target= for each
+pinger under its id, just as generated tree functions record their states.
 
-=pingBoard= is a page state with two pingers, and its =DispatchTarget= method
-is hand-written, as livegen would write it, with a loop named =Rows= that has
-no rows. It does not have a table, so every event goes through the walk.
-=pingBoardPage= renders it as a fixed paragraph.
-=TestAnEventForARowThatIsGoneIsANoOp= sends an event for a row of that loop,
-and checks the reply and that no handler ran.
+=TestAnIDNamingNoComponentIsANoOp= sends an event for =Middle=, an id absent
+from the render. =TestAnEventForARowThatIsGoneIsANoOp= sends one for
+=Rows[9]=. Both tests check that the event receives a reply and no handler
+runs.
 
 #+name: board-fixture
 #+caption: live/join_test.go
@@ -1296,78 +1234,15 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 	}}
 }
 
-// pingBoard is a page state with two nested components, and the
-// DispatchTarget method livegen would write for it, with an empty loop.
+// pingBoard holds two nested components, which its render records.
 type pingBoard struct{ Left, Right pinger }
 
-func (b *pingBoard) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	if component.RowKeys(id, "Rows") != nil {
-		return nil, true
-	}
-	return nil, false
-}
-
-func pingBoardPage(live.Ctx, *pingBoard) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
-}
-#+end_src
-
-=recordingBoard= is a page state with two =pinger= components and no
-=DispatchTarget= method. Its render records the components through
-=Target= under =Left= and =Right=, as a generated tree function would.
-=TestARecordedComponentNeedsNoWalk= sends =Right/pinger:Ping= and checks
-that the handler ran under the id =Right=.
-
-#+name: recording-board-fixture
-#+caption: live/join_test.go
-#+begin_src go :tangle no
-// recordingBoard holds two pingers recorded during render, without a DispatchTarget method.
-type recordingBoard struct{ Left, Right pinger }
-
-func recordingBoardPage(lv live.Ctx, b *recordingBoard) live.Component {
+func pingBoardPage(lv live.Ctx, b *pingBoard) live.Component {
 	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
 		lv.WithID("Left").Target(&b.Left)
 		lv.WithID("Right").Target(&b.Right)
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
-}
-#+end_src
-
-#+name: TestARecordedComponentNeedsNoWalk
-#+caption: live/join_test.go
-#+begin_src go :tangle no
-// TestARecordedComponentNeedsNoWalk checks that Right/pinger:Ping runs under id Right without DispatchTarget.
-func TestARecordedComponentNeedsNoWalk(t *testing.T) {
-	ran := make(chan string, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", recordingBoardPage, func(live.Ctx) (*recordingBoard, error) {
-		return &recordingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-ran; got != "Right" {
-		t.Fatalf("the handler ran under id %q, want Right", got)
-	}
 }
 #+end_src
 
@@ -1404,18 +1279,16 @@ func TestEventReachesANestedComponent(t *testing.T) {
 }
 #+end_src
 
-#+name: TestAnIDNamingNoComponentCrashes
+#+name: TestAnIDNamingNoComponentIsANoOp
 #+caption: live/join_test.go
 #+begin_src go :tangle no
-// TestAnIDNamingNoComponentCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
-// like a name missing from the table, so the client rejoins the page. Without
-// it the walk could ignore a wrong id, against the rule of the event handling
-// chapter that an unhandled name crashes the process.
-func TestAnIDNamingNoComponentCrashes(t *testing.T) {
+// TestAnIDNamingNoComponentIsANoOp checks an unrecorded id gets phx_reply and runs nothing.
+func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
+	ran := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
-		return &pingBoard{}, nil
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -1427,8 +1300,13 @@ func TestAnIDNamingNoComponentCrashes(t *testing.T) {
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
-	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("an id naming no component answered %s, want phx_error", got)
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("an id naming no component answered %s, want phx_reply", got)
+	}
+	select {
+	case got := <-ran:
+		t.Fatalf("a handler ran under id %q for an id naming no component", got)
+	default:
 	}
 }
 #+end_src

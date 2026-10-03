@@ -3,9 +3,8 @@
 const { test, expect } = require('../test-fixtures');
 const { syncLV } = require('../utils');
 
-// The component's package prevents inlining into the page's table.
-// The click reaches Hand through the page's generated DispatchTarget.
-test('walk: a click reaches a nested component through the walk', async ({ page }) => {
+// Another package's component is not inlined, so its click uses the lookup.
+test('walk: a click reaches a component of another package', async ({ page }) => {
   const resp = await page.goto('/walk');
   expect(resp.status()).toBe(200);
   await syncLV(page);

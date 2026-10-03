@@ -647,25 +647,13 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 	}}
 }
 
-// pingBoard is a page state with two nested components, and the
-// DispatchTarget method livegen would write for it, with an empty loop.
+// pingBoard holds two nested components, which its render records.
 type pingBoard struct{ Left, Right pinger }
 
-func (b *pingBoard) DispatchTarget(id string) (any, bool) {
-	switch id {
-	case "Left":
-		return &b.Left, true
-	case "Right":
-		return &b.Right, true
-	}
-	if component.RowKeys(id, "Rows") != nil {
-		return nil, true
-	}
-	return nil, false
-}
-
-func pingBoardPage(live.Ctx, *pingBoard) live.Component {
+func pingBoardPage(lv live.Ctx, b *pingBoard) live.Component {
 	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
+		lv.WithID("Left").Target(&b.Left)
+		lv.WithID("Right").Target(&b.Right)
 		return tree.New([]string{"<p>board</p>"}), nil
 	}))
 }
@@ -699,15 +687,13 @@ func TestEventReachesANestedComponent(t *testing.T) {
 	}
 }
 
-// TestAnIDNamingNoComponentCrashes checks that =Middle/pinger:Ping= gets =phx_error=,
-// like a name missing from the table, so the client rejoins the page. Without
-// it the walk could ignore a wrong id, against the rule of the event handling
-// chapter that an unhandled name crashes the process.
-func TestAnIDNamingNoComponentCrashes(t *testing.T) {
+// TestAnIDNamingNoComponentIsANoOp checks an unrecorded id gets phx_reply and runs nothing.
+func TestAnIDNamingNoComponentIsANoOp(t *testing.T) {
+	ran := make(chan string, 1)
 	app := live.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/board", pingBoardPage, func(live.Ctx) (*pingBoard, error) {
-		return &pingBoard{}, nil
+		return &pingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
 	}))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
@@ -719,8 +705,13 @@ func TestAnIDNamingNoComponentCrashes(t *testing.T) {
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
 		t.Fatal(err)
 	}
-	if got := replyEvent(t, conn); got != `"phx_error"` {
-		t.Fatalf("an id naming no component answered %s, want phx_error", got)
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("an id naming no component answered %s, want phx_reply", got)
+	}
+	select {
+	case got := <-ran:
+		t.Fatalf("a handler ran under id %q for an id naming no component", got)
+	default:
 	}
 }
 
@@ -750,43 +741,6 @@ func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 	case got := <-ran:
 		t.Fatalf("a handler ran under id %q for a row that is gone", got)
 	default:
-	}
-}
-
-// recordingBoard holds two pingers recorded during render, without a DispatchTarget method.
-type recordingBoard struct{ Left, Right pinger }
-
-func recordingBoardPage(lv live.Ctx, b *recordingBoard) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		lv.WithID("Left").Target(&b.Left)
-		lv.WithID("Right").Target(&b.Right)
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
-}
-
-// TestARecordedComponentNeedsNoWalk checks that Right/pinger:Ping runs under id Right without DispatchTarget.
-func TestARecordedComponentNeedsNoWalk(t *testing.T) {
-	ran := make(chan string, 1)
-	app := live.NewApp()
-	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/board", recordingBoardPage, func(live.Ctx) (*recordingBoard, error) {
-		return &recordingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
-	}))
-	mux.Handle(app.Socket())
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	conn, id := probeJoined(t, srv, "/board")
-	defer conn.Close()
-	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
-		t.Fatal(err)
-	}
-	if got := replyEvent(t, conn); got != `"phx_reply"` {
-		t.Fatalf("the event answered %s, want phx_reply", got)
-	}
-	if got := <-ran; got != "Right" {
-		t.Fatalf("the handler ran under id %q, want Right", got)
 	}
 }
 

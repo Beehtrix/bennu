@@ -517,13 +517,9 @@ package tree
 
 <<TestEventReachesANestedComponent>>
 
-<<TestAnIDNamingNoComponentCrashes>>
+<<TestAnIDNamingNoComponentIsANoOp>>
 
 <<TestAnEventForARowThatIsGoneIsANoOp>>
-
-<<recording-board-fixture>>
-
-<<TestARecordedComponentNeedsNoWalk>>
 
 <<TestEventRunsTheHandler>>
 
@@ -541,7 +537,7 @@ package tree
 
 <<live-dispatch>>
 
-<<dispatch-walk>>
+<<dispatch-lookup>>
 #+end_src
 
 #+begin_src go :tangle live/name_test.go :noweb yes :exports none

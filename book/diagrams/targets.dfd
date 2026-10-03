@@ -1,0 +1,57 @@
+{Browser}
+> join message
+[1. Mount the page state on join
+(live.(*view).Mount)]
+> page state
+# type: page state = any, the state type livegen read
+[R := 2. Clear the targets and build the tree;
+each tree function records its state
+under its Ctx's id
+(interpreter.render, live.(*view).Render,
+generated xxxTree, interpreter.Ctx.Target)]
+> component states by id
+|Targets|
+> tree
+# type: tree = *tree.Tree
+[3. Keep the tree as the last tree
+and send the rendered page
+(interpreter.(*Interpreter).join, interpreter.NewRender)]
+> tree
+|Last tree|
+> rendered page
+<Browser>
+{Browser}
+> event frame
+[4. Parse the event frame's name into a method
+(engine.messageOf, component.ParseMethod)]
+> event
+# type: event = component.Event: Method{Receiver{ID, Type}, Name} and the values
+[5. Run the page's entry or look up
+the component by the event's id
+(live.dispatch, live.dispatchNested,
+interpreter.Ctx.TargetOf)]
+< component states by id
+|Targets|
+> handler and component Ctx
+# type: handler = func(lv Ctx, e Event) error, the DispatchTable entry
+# type: component lv = interpreter.Ctx with the component's id
+[6. Run the handler on the component's state
+(live.DispatchTable entry, the app's method)]
+> page state
+|Page state|
+> page state
+[R]
+> tree
+[7. Compare the new tree with the last tree
+(tree.Compare)]
+< tree
+|Last tree|
+> new tree and change
+# type: change = tree.Change, the diff the client applies
+[8. Keep the new tree as the last tree
+and send the morph
+(interpreter.(*Interpreter).handle, interpreter.NewMorph)]
+> tree
+|Last tree|
+> morph
+<Browser>

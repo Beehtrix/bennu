@@ -58,7 +58,6 @@ test('rows: a stale event is a no-op', async ({ page }) => {
 
 // b is filtered out, so #hidden's event finds no row and changes no count.
 test('rows: an event for a hidden row is a no-op', async ({ page }) => {
-  waits(2);
   await watchErrors(page);
   await page.goto('/rows');
   await syncLV(page);

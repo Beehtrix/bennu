@@ -52,12 +52,12 @@ definition links to its own entry.
 - <<term-event-name>> event name :: the string a =phx-*= attribute holds: the
   handler's receiver type and method name, joined by a colon, behind the
   [[term-component-id][component id]] when there is one.
-- <<term-dispatch-target>> dispatch target :: the
-  [[term-nested-component][nested component]] an id names, which the generated
-  =DispatchTarget= method returns for the walk.
-- <<term-row-id>> row id :: the id of a component called in a row of a loop:
-  the name of the loop's collection and the row's key in brackets, =Items[3]=,
-  which the generated =DispatchTarget= resolves by running the loop again.
+- <<term-dispatch-target>> dispatch target :: the state of the
+  [[term-nested-component][nested component]] named by an id. The live render
+  records this state under the id for subsequent events.
+- <<term-row-id>> row id :: the id of a component called in a loop row, formed
+  from the collection's name and the row's key in brackets, as in =Items[3]=.
+  The row's render records the component under this id.
 - <<term-inlined-entry>> inlined entry :: an entry of a view's
   [[term-dispatch-table][dispatch table]] for a nested component's handler,
   under the full [[term-event-name][event name]], written when livegen can

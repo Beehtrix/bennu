@@ -32,6 +32,19 @@ test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await expect(warnings).toContainText('left=2');
 });
 
+// An event for a row that never existed puts its warning in the panel.
+test('devtools: an event for a missing component lists a warning', async ({ page }) => {
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#stale');
+  await syncLV(page);
+  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
+  await page.click('#live-templ-devtools-badge');
+  const warnings = page.locator('#live-templ-devtools-warnings');
+  await expect(warnings).toContainText('did not include');
+  await expect(warnings).toContainText('event=Items[999]/counter:Inc');
+});
+
 test('devtools: the warnings panel keeps the last 100 warnings', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);

@@ -1,0 +1,137 @@
+<svg viewBox="0 0 1472 1570" width="1472" height="1570" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica, Arial, sans-serif" font-size="16">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0L10,5L0,10z" fill="#000"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1472" height="1570" fill="#fff"/>
+  <rect x="46" y="146" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <rect x="40" y="140" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <text x="240" y="262" fill="#000" text-anchor="middle">Browser</text>
+  <rect x="536" y="140" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="536" y1="164" x2="936" y2="164" stroke="#000" stroke-width="1"/>
+  <text x="548" y="159" fill="#000" font-size="14">1</text>
+  <text x="736" y="252" fill="#000" text-anchor="middle">Mount the page state on join</text>
+  <text x="736" y="273" fill="#000" text-anchor="middle">(live.(*view).Mount)</text>
+  <line x1="440" y1="245" x2="533" y2="245" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="488" y="216" fill="#000" text-anchor="middle">join</text>
+  <text x="488" y="237" fill="#000" text-anchor="middle">message</text>
+  <rect x="1032" y="140" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="1032" y1="164" x2="1432" y2="164" stroke="#000" stroke-width="1"/>
+  <text x="1044" y="159" fill="#000" font-size="14">2</text>
+  <text x="1232" y="220" fill="#000" text-anchor="middle">Clear the targets and build the tree;</text>
+  <text x="1232" y="241" fill="#000" text-anchor="middle">each tree function records its state</text>
+  <text x="1232" y="262" fill="#000" text-anchor="middle">under its Ctx's id</text>
+  <text x="1232" y="283" fill="#000" text-anchor="middle">(interpreter.render, live.(*view).Render,</text>
+  <text x="1232" y="304" fill="#000" text-anchor="middle">generated xxxTree, interpreter.Ctx.Target)</text>
+  <line x1="936" y1="245" x2="1029" y2="245" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="984" y="237" fill="#000" text-anchor="middle">page state</text>
+  <line x1="1157" y1="40" x2="1307" y2="40" stroke="#000" stroke-width="2"/>
+  <line x1="1157" y1="76" x2="1307" y2="76" stroke="#000" stroke-width="2"/>
+  <text x="1232" y="64" fill="#000" text-anchor="middle">Targets</text>
+  <line x1="1232" y1="140" x2="1232" y2="79" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1240" y="113" fill="#000">component states by id</text>
+  <rect x="1032" y="440" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="1032" y1="464" x2="1432" y2="464" stroke="#000" stroke-width="1"/>
+  <text x="1044" y="459" fill="#000" font-size="14">3</text>
+  <text x="1232" y="531" fill="#000" text-anchor="middle">Keep the tree as the last tree</text>
+  <text x="1232" y="552" fill="#000" text-anchor="middle">and send the rendered page</text>
+  <text x="1232" y="573" fill="#000" text-anchor="middle">(interpreter.(*Interpreter).join,</text>
+  <text x="1232" y="594" fill="#000" text-anchor="middle">interpreter.NewRender)</text>
+  <line x1="1232" y1="350" x2="1232" y2="437" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1240" y="400" fill="#000">tree</text>
+  <line x1="1072" y1="714" x2="1222" y2="714" stroke="#000" stroke-width="2"/>
+  <line x1="1072" y1="750" x2="1222" y2="750" stroke="#000" stroke-width="2"/>
+  <text x="1147" y="738" fill="#000" text-anchor="middle">Last tree</text>
+  <line x1="1147" y1="650" x2="1147" y2="711" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1155" y="687" fill="#000">tree</text>
+  <rect x="1248" y="720" width="150" height="36" fill="#fff" stroke="#000" stroke-width="2"/>
+  <rect x="1242" y="714" width="150" height="36" fill="#fff" stroke="#000" stroke-width="2"/>
+  <text x="1317" y="738" fill="#000" text-anchor="middle">Browser</text>
+  <line x1="1317" y1="650" x2="1317" y2="711" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1325" y="687" fill="#000">rendered page</text>
+  <rect x="542" y="446" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <rect x="536" y="440" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <text x="736" y="562" fill="#000" text-anchor="middle">Browser</text>
+  <line x1="1032" y1="545" x2="939" y2="545" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <rect x="40" y="440" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="40" y1="464" x2="440" y2="464" stroke="#000" stroke-width="1"/>
+  <text x="52" y="459" fill="#000" font-size="14">4</text>
+  <text x="240" y="552" fill="#000" text-anchor="middle">Parse the event frame's name into a method</text>
+  <text x="240" y="573" fill="#000" text-anchor="middle">(engine.messageOf, component.ParseMethod)</text>
+  <line x1="536" y1="545" x2="443" y2="545" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="488" y="516" fill="#000" text-anchor="middle">event</text>
+  <text x="488" y="537" fill="#000" text-anchor="middle">frame</text>
+  <rect x="40" y="880" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="40" y1="904" x2="440" y2="904" stroke="#000" stroke-width="1"/>
+  <text x="52" y="899" fill="#000" font-size="14">5</text>
+  <text x="240" y="971" fill="#000" text-anchor="middle">Run the page's entry or look up</text>
+  <text x="240" y="992" fill="#000" text-anchor="middle">the component by the event's id</text>
+  <text x="240" y="1013" fill="#000" text-anchor="middle">(live.dispatch, live.dispatchNested,</text>
+  <text x="240" y="1034" fill="#000" text-anchor="middle">interpreter.Ctx.TargetOf)</text>
+  <line x1="240" y1="650" x2="240" y2="877" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="248" y="770" fill="#000">event</text>
+  <line x1="165" y1="1154" x2="315" y2="1154" stroke="#000" stroke-width="2"/>
+  <line x1="165" y1="1190" x2="315" y2="1190" stroke="#000" stroke-width="2"/>
+  <text x="240" y="1178" fill="#000" text-anchor="middle">Targets</text>
+  <line x1="240" y1="1154" x2="240" y2="1093" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="248" y="1127" fill="#000">component states by id</text>
+  <rect x="536" y="880" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="536" y1="904" x2="936" y2="904" stroke="#000" stroke-width="1"/>
+  <text x="548" y="899" fill="#000" font-size="14">6</text>
+  <text x="736" y="992" fill="#000" text-anchor="middle">Run the handler on the component's state</text>
+  <text x="736" y="1013" fill="#000" text-anchor="middle">(live.DispatchTable entry, the app's method)</text>
+  <line x1="440" y1="985" x2="533" y2="985" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="488" y="914" fill="#000" text-anchor="middle">handler</text>
+  <text x="488" y="935" fill="#000" text-anchor="middle">and</text>
+  <text x="488" y="956" fill="#000" text-anchor="middle">component</text>
+  <text x="488" y="977" fill="#000" text-anchor="middle">Ctx</text>
+  <line x1="661" y1="780" x2="811" y2="780" stroke="#000" stroke-width="2"/>
+  <line x1="661" y1="816" x2="811" y2="816" stroke="#000" stroke-width="2"/>
+  <text x="736" y="804" fill="#000" text-anchor="middle">Page state</text>
+  <line x1="736" y1="880" x2="736" y2="819" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="744" y="853" fill="#000">page state</text>
+  <rect x="1032" y="880" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="1032" y1="904" x2="1432" y2="904" stroke="#000" stroke-width="1"/>
+  <text x="1044" y="899" fill="#000" font-size="14">2</text>
+  <text x="1232" y="960" fill="#000" text-anchor="middle">Clear the targets and build the tree;</text>
+  <text x="1232" y="981" fill="#000" text-anchor="middle">each tree function records its state</text>
+  <text x="1232" y="1002" fill="#000" text-anchor="middle">under its Ctx's id</text>
+  <text x="1232" y="1023" fill="#000" text-anchor="middle">(interpreter.render, live.(*view).Render,</text>
+  <text x="1232" y="1044" fill="#000" text-anchor="middle">generated xxxTree, interpreter.Ctx.Target)</text>
+  <line x1="936" y1="985" x2="1029" y2="985" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="984" y="977" fill="#000" text-anchor="middle">page state</text>
+  <rect x="1032" y="1220" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="1032" y1="1244" x2="1432" y2="1244" stroke="#000" stroke-width="1"/>
+  <text x="1044" y="1239" fill="#000" font-size="14">7</text>
+  <text x="1232" y="1332" fill="#000" text-anchor="middle">Compare the new tree with the last tree</text>
+  <text x="1232" y="1353" fill="#000" text-anchor="middle">(tree.Compare)</text>
+  <line x1="1232" y1="1090" x2="1232" y2="1217" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1240" y="1160" fill="#000">tree</text>
+  <line x1="1157" y1="1494" x2="1307" y2="1494" stroke="#000" stroke-width="2"/>
+  <line x1="1157" y1="1530" x2="1307" y2="1530" stroke="#000" stroke-width="2"/>
+  <text x="1232" y="1518" fill="#000" text-anchor="middle">Last tree</text>
+  <line x1="1232" y1="1494" x2="1232" y2="1433" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="1240" y="1467" fill="#000">tree</text>
+  <rect x="536" y="1220" width="400" height="210" fill="#fff" stroke="#000" stroke-width="2"/>
+  <line x1="536" y1="1244" x2="936" y2="1244" stroke="#000" stroke-width="1"/>
+  <text x="548" y="1239" fill="#000" font-size="14">8</text>
+  <text x="736" y="1311" fill="#000" text-anchor="middle">Keep the new tree as the last tree</text>
+  <text x="736" y="1332" fill="#000" text-anchor="middle">and send the morph</text>
+  <text x="736" y="1353" fill="#000" text-anchor="middle">(interpreter.(*Interpreter).handle,</text>
+  <text x="736" y="1374" fill="#000" text-anchor="middle">interpreter.NewMorph)</text>
+  <line x1="1032" y1="1325" x2="939" y2="1325" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="984" y="1275" fill="#000" text-anchor="middle">new tree</text>
+  <text x="984" y="1296" fill="#000" text-anchor="middle">and</text>
+  <text x="984" y="1317" fill="#000" text-anchor="middle">change</text>
+  <line x1="576" y1="1494" x2="726" y2="1494" stroke="#000" stroke-width="2"/>
+  <line x1="576" y1="1530" x2="726" y2="1530" stroke="#000" stroke-width="2"/>
+  <text x="651" y="1518" fill="#000" text-anchor="middle">Last tree</text>
+  <line x1="651" y1="1430" x2="651" y2="1491" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="659" y="1467" fill="#000">tree</text>
+  <rect x="752" y="1500" width="150" height="36" fill="#fff" stroke="#000" stroke-width="2"/>
+  <rect x="746" y="1494" width="150" height="36" fill="#fff" stroke="#000" stroke-width="2"/>
+  <text x="821" y="1518" fill="#000" text-anchor="middle">Browser</text>
+  <line x1="821" y1="1430" x2="821" y2="1491" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="829" y="1467" fill="#000">morph</text>
+</svg>
