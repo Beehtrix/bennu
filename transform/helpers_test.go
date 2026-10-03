@@ -22,7 +22,7 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 		return gosrc.Package{}
 	}
 	dir := t.TempDir()
-	src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	src := "package p\n\nimport (\n\t\"github.com/bilus/live-templ/form\"\n\t\"github.com/bilus/live-templ/live\"\n)\n\n" + state + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}

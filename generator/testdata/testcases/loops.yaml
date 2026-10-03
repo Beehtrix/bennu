@@ -202,3 +202,69 @@
     }
   want: |-
     root_qd4.Set(1, tree.Text(live.Arg[int](i)))
+- name: |-
+    a handler on the element gets its type's table
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    func (c *C) DispatchTable() live.DispatchTable {
+    	return live.DispatchTable{
+    		"C:Bump": func(lv live.Ctx, _ live.Event) error {
+    			c.Bump(lv)
+    			return nil
+    		},
+    	}
+    }
+- name: |-
+    a handler on a field of the state gets its type's table
+  state: |-
+    type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }
+  want: |-
+    func (s *S) DispatchTable() live.DispatchTable {
+    	return live.DispatchTable{
+    		"S:Hit": func(lv live.Ctx, _ live.Event) error {
+    			s.Hit(lv)
+    			return nil
+    		},
+    	}
+    }
+- name: |-
+    a recorded receiver's handler joins its template's table
+  state: |-
+    type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv live.Ctx) {}; func (c *C) Dec(lv live.Ctx) {}
+  template: |-
+    templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }
+    templ p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }
+  want: |-
+    "C:Dec": func(lv live.Ctx, _ live.Event) error {
+    			c.Dec(lv)
+    			return nil
+    		},
+- name: |-
+    the page's table keeps the page's own handlers
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; func (b *B) Clear(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button phx-click={ b.Clear }>c</button>
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    func (b *B) DispatchTable() live.DispatchTable {
+    	return live.DispatchTable{
+    		"B:Clear": func(lv live.Ctx, _ live.Event) error {
+    			b.Clear(lv)
+    			return nil
+    		},
+    	}
+    }

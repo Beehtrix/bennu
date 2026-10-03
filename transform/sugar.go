@@ -19,22 +19,50 @@ func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression
+		var recv *receivers
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
 			current = walkedTemplate(n)
-			return walkTemplate(n)
+			recv = newReceivers(current.lv)
+			if err := walkTemplate(n); err != nil {
+				return err
+			}
+			n.Children = slices.Insert(n.Children, 0, recv.declarations(current, nil, nil, n.Expression.Range)...)
+			return nil
+		}
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				if err := inScope(recv, *nodes, v); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for _, c := range n.Cases {
+				if err := inScope(recv, c.Children, v); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		walkFor := v.ForExpression
 		v.ForExpression = func(n *parser.ForExpression) error {
 			loops = append(loops, n)
 			defer func() { loops = loops[:len(loops)-1] }()
-			return walkFor(n)
+			recv.push()
+			err := walkFor(n)
+			recv.pop()
+			if err != nil {
+				return err
+			}
+			return declareRowLvs(n, current, recv, loops)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
 			if current.lv != "" {
-				if err := desugarHandlers(n, current, pkg); err != nil {
+				if err := desugarHandlers(n, current, pkg, recv, loops); err != nil {
 					return err
 				}
 			}
@@ -57,13 +85,28 @@ func Sugar() Transform {
 
 // liveTemplate holds the walked template's lv name, parameters and given ids.
 type liveTemplate struct {
-	lv     string
-	params []gosrc.Param
-	ids    map[string]int // each derived id so far, with its count
+	lv       string
+	params   []gosrc.Param
+	ids      map[string]int                   // each derived id so far, with its count
+	rowNames map[*parser.ForExpression]string // each loop's row name, once given
 }
 
 func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, params: params, ids: map[string]int{}}
+	return liveTemplate{lv: lv, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
+}
+
+// declareRowLvs inserts row context declarations before the keyed element.
+func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loops []*parser.ForExpression) error {
+	decls := recv.declarations(t, f, loops, f.Expression.Range)
+	if len(decls) == 0 {
+		return nil
+	}
+	at := 0
+	if keyed := keyedElement(f); keyed != nil {
+		at = slices.Index(f.Children, parser.Node(keyed))
+	}
+	f.Children = slices.Insert(f.Children, at, decls...)
+	return nil
 }
 
 // generateUniqueID returns a call's derived id, counting the template's repeats.
@@ -87,8 +130,11 @@ func (t liveTemplate) unique(id string) string {
 	return id
 }
 
-// rowName returns the row id's name, the loop's collection, counted like an id.
+// rowName assigns each loop a collection-based name, counting repeats across loops.
 func (t liveTemplate) rowName(f *parser.ForExpression) string {
+	if name, ok := t.rowNames[f]; ok {
+		return name
+	}
 	name := f.Expression.Value
 	if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil {
 		name = loop.Range
@@ -96,7 +142,8 @@ func (t liveTemplate) rowName(f *parser.ForExpression) string {
 			name = p.Rest[1:]
 		}
 	}
-	return t.unique(name)
+	t.rowNames[f] = t.unique(name)
+	return t.rowNames[f]
 }
 
 // usesTemplateParam reports whether a selector without & starts at a template parameter.
@@ -124,8 +171,8 @@ func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
 }
 
 // desugarHandlers rewrites the element's handler attributes to live.On calls.
-func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
-	attrs, err := desugarAttrs(e.Attributes, t, pkg)
+func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
+	attrs, err := desugarAttrs(e.Attributes, t, pkg, recv, loops)
 	if err != nil {
 		return err
 	}
@@ -133,17 +180,29 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 	return nil
 }
 
+// inScope visits branch nodes in a separate receiver-recording scope.
+func inScope(recv *receivers, nodes []parser.Node, v *visitor.Visitor) error {
+	recv.push()
+	defer recv.pop()
+	for _, n := range nodes {
+		if err := n.Visit(v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
-func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([]parser.Attribute, error) {
+func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
 	for _, a := range list {
 		attrs = append(attrs, a)
 		if c, ok := a.(*parser.ConditionalAttribute); ok {
-			then, err := desugarAttrs(c.Then, t, pkg)
+			then, err := desugarAttrsInScope(c.Then, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
-			orElse, err := desugarAttrs(c.Else, t, pkg)
+			orElse, err := desugarAttrsInScope(c.Else, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
@@ -155,15 +214,19 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 			continue
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
-		if err != nil || !t.usesTemplateParam(call.Fun) {
-			x.Expression.Value = desugarOnCall(t.lv, x.Expression.Value)
+		if err != nil || !t.usesTemplateParam(call.Fun) && !t.usesLoopVar(call.Fun, loops) {
+			lv, err := t.handlerLv(x.Expression.Value, pkg, recv, loops)
+			if err != nil {
+				return nil, err
+			}
+			x.Expression.Value = desugarOnCall(lv, x.Expression.Value)
 			continue
 		}
 		args := call.Args
 		if len(args) > 0 && args[0] == t.lv {
 			args = args[1:]
 		}
-		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg)
+		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg, loops)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -172,7 +235,11 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
-		x.Expression.Value = desugarOnCall(t.lv, call.Fun)
+		lv, err := t.handlerLv(call.Fun, pkg, recv, loops)
+		if err != nil {
+			return nil, err
+		}
+		x.Expression.Value = desugarOnCall(lv, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -180,12 +247,45 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 	return attrs, nil
 }
 
+// desugarAttrsInScope rewrites an attribute branch in a separate receiver-recording scope.
+func desugarAttrsInScope(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+	recv.push()
+	defer recv.pop()
+	return desugarAttrs(list, t, pkg, recv, loops)
+}
+
+// handlerLv selects the template or recorded receiver context for a handler's live.On call.
+func (t liveTemplate) handlerLv(method string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
+	rec, ok, err := t.recordedReceiver(method, pkg, loops)
+	if err != nil {
+		return "", err
+	}
+	if ok {
+		return recv.site(rec), nil
+	}
+	return t.lv, nil
+}
+
+// usesLoopVar reports whether a selector starts at an enclosing loop's element variable.
+func (t liveTemplate) usesLoopVar(selector string, loops []*parser.ForExpression) bool {
+	sel, err := gosrc.ParseSelector(selector)
+	if err != nil || sel.Ptr {
+		return false
+	}
+	for _, f := range loops {
+		if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil && loop.Value == sel.Path[0] {
+			return true
+		}
+	}
+	return false
+}
+
 // desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
-func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
+func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) ([]*parser.ExpressionAttribute, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
-	params, ok := methodValueParams(method, t.params, pkg)
+	params, ok := t.methodValueParams(method, pkg, loops)
 	if !ok {
 		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
 	}
@@ -241,17 +341,30 @@ func hasAttribute(attrs []parser.Attribute, key string) bool {
 	return false
 }
 
-// methodValueParams returns the value parameters of the method named by a selector.
-func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
+// methodValueParams resolves a method's parameters, excluding an initial live context.
+func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops []*parser.ForExpression) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	i := slices.IndexFunc(params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] })
-	if i < 0 {
-		return nil, false
+	var root gosrc.TypeRef
+	if i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] }); i >= 0 {
+		root = t.params[i].Type
+	} else {
+		k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
+			loop, err := gosrc.ParseFor(f.Expression.Value)
+			return err == nil && loop.Value == sel.Path[0]
+		})
+		if k < 0 {
+			return nil, false
+		}
+		elem, err := t.elementType(k, loops, pkg)
+		if err != nil {
+			return nil, false
+		}
+		root = elem
 	}
-	ref, ok := pkg.FieldType(params[i].Type, sel.Path[1:]...)
+	ref, ok := pkg.FieldType(root, sel.Path[1:]...)
 	if !ok {
 		return nil, false
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/transform"
 )
 
 // sourceElement is an element with live.On calls, or a conditional attribute's branch.
@@ -56,13 +57,31 @@ func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true}
 type handlerRef struct {
 	event, receiver, field, method string
 	target                         *decodeTarget
+	recorded                       bool     // receiver recorded by the sugar under its id
+	typePath                       []string // fields from the state, with [] for element steps
 }
 
 func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
 	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
 }
 
+// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path.
+func newRecordedHandlerRef(event, receiver, path, method string) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, recorded: true}
+}
+
+// typed returns a handler reference with its receiver's type path from the state.
+func (r handlerRef) typed(typePath []string) handlerRef {
+	r.typePath = typePath
+	return r
+}
+
 // String is the method expression from the live.On call.
+//
+//	s.Profile.Changed    receiver, field and method, with dots between
+//	^ ^^^^^^^ ^^^^^^^
+//	s.Save               the same without a field
+//	^ ^^^^
 func (r handlerRef) String() string {
 	if r.field == "" {
 		return r.receiver + "." + r.method
@@ -72,6 +91,10 @@ func (r handlerRef) String() string {
 
 // parseHandlerCallArgs splits a live.On call's arguments: lv and
 // the method, false otherwise.
+//
+//	live.On(lv, c.Inc)
+//	        ^^  ^^^^^
+//	        lv  method
 func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 	if len(call.Args) != 2 {
 		return "", "", false
@@ -80,16 +103,27 @@ func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 }
 
 // handlerRefOf reads a live.On call's handler with its decode target.
+//
+//	live.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
+//	        ^^  ^ ^^^^^^^ ^^^^^^^
+//	live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
+//	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
 func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, lv)
 	}
-	if first != lv {
+	if first != lv && !transform.IsReceiverVar(first) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
+	if first != lv {
+		if err != nil || sel.Ptr {
+			return handlerRef{}, fmt.Errorf("%s: want a method of a field of the template's state, or of a loop's element", expr)
+		}
+		return newRecordedHandlerRef(event, sel.Path[0], strings.Join(sel.Path[1:], "."), sel.Sel), nil
+	}
 	if err != nil || sel.Ptr || len(sel.Path) > 2 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
@@ -112,6 +146,9 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 }
 
 // decodeTargetOf reads the form field out of a live.For call with the template's lv.
+//
+//	live.For(lv, s.Profile)    receiver s, field Profile
+//	         ^^  ^ ^^^^^^^
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
@@ -128,6 +165,10 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 }
 
 // isFormCall reports whether the expression is a live.For call.
+//
+//	<form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }>    a live.For call
+//	            ^^^^^^^^^^^^^^^^^^^^^^
+//	<label for={ id }>x</label>                                                not one: a plain for attribute, a text slot
 func isFormCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
 	return err == nil && strings.HasSuffix(call.Fun, ".For")
@@ -159,6 +200,12 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 }
 
 // decodeTargetFor is the field for a form event's inputs, nil for other events.
+//
+//	<form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }>    target, from for: s.MyForm
+//	 ^^^^                                    ^^^^^^
+//	<form phx-change={ live.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
+//	 ^^^^     ^^^^^^               ^^^^^^^^
+//	<button phx-click={ live.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
 func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
 	if element != "form" || (event != "change" && event != "submit") {
 		return nil, nil

@@ -47,32 +47,31 @@ func desugarWithID(expr string, t liveTemplate) string {
 	})
 }
 
-// desugarRowID gives a live call in a row its id: the loop's name and the keys of the loops around it.
+// desugarRowID gives a live call in a row its id: the row id of the loop whose
+// element the state argument comes from, and the field path after the element.
 func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:40
+//line sugar_qudy.go:41
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
 			return desugarExplicitID(first, t.lv)
 		}
-		name := t.rowName(loops[0])
-		keys := make([]string, len(loops))
-		for i, f := range loops {
-			keys[i] = KeyVar(f)
-		}
-		return qudyCapture(func() {
-//line sugar_qudy.go:50
-			qudyOut(`%v.WithID(%v.RowID(%q, `, t.lv, templsrc.LivePkgName, fmt.Sprint(name))
-//line sugar_qudy.go:50
-			for qudyI, qudyX := range keys {
-				if qudyI > 0 {
-					qudyOut(", ")
-				}
-				qudyOut("%v", qudyX)
+		row, path := loops[len(loops)-1], ""
+		if len(call.Args) > 1 {
+			if k, fields, ok := t.elementPath(call.Args[1], loops); ok {
+				row, path = loops[k], fields
 			}
-//line sugar_qudy.go:50
-			qudyOut(`))`)
-//line sugar_qudy.go:51
+		}
+		rowID := t.rowIDCall(row, loops)
+		return qudyCapture(func() {
+//line sugar_qudy.go:53
+			qudyOut(`%v.WithID(%v)`, t.lv, rowID)
+//line sugar_qudy.go:54
+			if path != "" {
+//line sugar_qudy.go:55
+				qudyOut(`.WithID(%q)`, fmt.Sprint(path))
+//line sugar_qudy.go:56
+			}
 		})
 	})
 }
@@ -80,7 +79,7 @@ func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) st
 // desugarExplicitID puts # in front of an lv.WithID call's id, literal or not.
 func desugarExplicitID(expr, lv string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
-//line sugar_qudy.go:57
+//line sugar_qudy.go:63
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, arg string) string {
 		if call.Fun != lv+".WithID" || len(call.Args) != 1 {
 			return arg
@@ -93,13 +92,13 @@ func desugarExplicitID(expr, lv string) string {
 		return qudyCapture(func() {
 			if isStringLiteral {
 				hashed := "#" + id
-//line sugar_qudy.go:69
+//line sugar_qudy.go:75
 				qudyOut(`%q`, fmt.Sprint(hashed))
-//line sugar_qudy.go:70
+//line sugar_qudy.go:76
 			} else {
-//line sugar_qudy.go:71
+//line sugar_qudy.go:77
 				qudyOut(`"#" + %v`, arg)
-//line sugar_qudy.go:72
+//line sugar_qudy.go:78
 			}
 		})
 	})

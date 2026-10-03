@@ -15,13 +15,14 @@ func newTargets(connected bool) *targets {
 	return &targets{byID: map[string]any{}}
 }
 
-// Target records state under the context's component id.
-// An empty id or a dead render records nothing.
-func (c Ctx) Target(state any) {
+// Target records state under the Ctx's id and returns the Ctx.
+// A dead render and the empty id record nothing.
+func (c Ctx) Target(state any) Ctx {
 	if c.targets == nil || c.id.IsEmpty() {
-		return
+		return c
 	}
 	c.targets.byID[c.id.String()] = state
+	return c
 }
 
 // TargetOf returns the state recorded at id during the last render.

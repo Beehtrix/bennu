@@ -32,3 +32,41 @@
     templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }
   expectedError: |-
     both give phx-value-n
+- name: |-
+    a handler on a copy of the element
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []C }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  expectedError: |-
+    a copy of the element
+- name: |-
+    a handler on an element of a method's result
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []*C }; func (b *B) Visible() []*C { return b.Items }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Visible() {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  expectedError: |-
+    a range over a field
+- name: |-
+    a handler on a stream row's element
+  state: |-
+    type R struct{ ID int }; func (r *R) Archive(lv live.Ctx) {}; type B struct{ Rows *stream.Stream[R] }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul phx-update="stream">
+    		for id, r := range b.Rows.Items() {
+    			<li id={ id } phx-click={ r.Archive }>x</li>
+    		}
+    	</ul>
+    }
+  expectedError: |-
+    a stream row cannot hold a handler on its element

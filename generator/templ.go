@@ -27,6 +27,15 @@ func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources [
 	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
 }
 
+// stateTypeName returns the state type's name, or an empty string without a state parameter.
+func (t liveTempl) stateTypeName() string {
+	state, err := t.State()
+	if err != nil {
+		return ""
+	}
+	return state.Type.Name
+}
+
 // parseLiveTemplate parses a live template's markup, and reports a plain template.
 func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	lv, live := t.Lv()
@@ -84,6 +93,10 @@ func stateName(params []gosrc.Param) string {
 }
 
 // outsideParams returns the names of lv and of the parameters after the state.
+//
+//	templ p(lv live.Ctx, b *B, extra *C)
+//	        ^^                 ^^^^^  outside: lv, extra
+//	                     ^            the state, left out
 func outsideParams(params []gosrc.Param) []string {
 	var names []string
 	for i, p := range params {
@@ -204,6 +217,13 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 }
 
 // consumeCode records a Go code block, to run before the next slot.
+//
+//	/* stream */ _ = t.Users                              the next loop's stream, no code block
+//	                 ^^^^^^^
+//	/* dead render only */ _keys4_6 := live.NewKeys()     skipped, the dead render's own code
+//	_key4_6 := id                                         in a row: the key as written, and a code block like any other
+//	           ^^
+//	n := len(s)                                           a code block; n joins the locals
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.TrimSpace(n.Expression.Value) == "" {
 		return nil
@@ -306,6 +326,10 @@ func inlineOrText(n parser.Node) bool {
 }
 
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
+//
+//	<form id="add" for={ live.For(lv, u.NewUser) } phx-submit={ u.Add }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's live.For call
+//	                                  ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil
@@ -354,7 +378,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -390,6 +414,11 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
+//
+//	<p title={ s }>x</p>
+//	   ^^^^^ ^^^^^
+//	   key   the slot
+//	"<p title=\"", "\">x</p>"   the statics it leaves on each side of the slot
 func (mp *markupParser) openAttrSlot(key string, s slot) {
 	mp.append(" " + key + `="`)
 	mp.openSlot(s)
@@ -422,6 +451,12 @@ func (mp *markupParser) openScriptsSlot(e *parser.Element) int {
 
 // isScriptAttribute reports whether templ renders the attribute's
 // expression as a script, by the same rule templ uses.
+//
+//	onclick={ greet(g.Name) }
+//	^^
+//	hx-on:click={ s }
+//	^^^^^^
+//	title={ s }      not a script: templ writes the value as text
 func isScriptAttribute(name string) bool {
 	return strings.HasPrefix(name, "on") || strings.HasPrefix(name, "hx-on:")
 }
@@ -621,6 +656,11 @@ func (mp *markupParser) consumeSwitch(n *parser.SwitchExpression, next parser.No
 }
 
 // caseList extracts a case's expressions and their source position, excluding the keyword and colon.
+//
+//	case "a":
+//	     ^^^  the excerpt, at the column after "case "
+//	case t.Missing:
+//	     ^^^^^^^^^
 func caseList(clause parser.Expression) excerpt {
 	list := strings.TrimLeft(strings.TrimPrefix(clause.Value, "case"), " \t")
 	at := clause.Range.From
@@ -696,7 +736,7 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}

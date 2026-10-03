@@ -60,6 +60,27 @@ parameter of the template. A function call, =@cell(lv, pick(b))=, might return
 another value when it runs again for an event. livegen rejects all three.
 Write the path from the state in the call instead.
 
+** A handler's receiver
+:PROPERTIES:
+:CUSTOM_ID: handler-receiver
+:END:
+
+A handler can be a method of the template's state,
+=phx-click={ c.Inc }=, or of another receiver: a state field,
+=r.Stats.Hit=, a loop element, =it.Bump= or =it.Add(2)=, or an element's
+field, =it.Owner.Promote=. The render records the receiver under an id
+such as =Stats=, =Items[3]= or =Items[3]/Owner=. The event includes that
+id, so dispatch finds the receiver without evaluating the expression
+again. The receiver's type must belong to the package so livegen can
+write its dispatch table. A loop with a handler on its element must
+range over pointers, such as =[]*Item=, because a value element is a
+copy. Its collection must be a field rather than a method's result so
+the sugar can determine the element's type. A stream row cannot have a
+handler on its element because the server keeps no state for the row.
+Form fields keep their entries in the page's table. Write the method
+without =live.On= so the sugar can record the receiver, since a hand-written
+=live.On(lv, r.Stats.Hit)= is rejected.
+
 ** Every loop gives its rows a key
 
 templ repeats a =for= body as it is. livetempl needs to know which row is
@@ -80,21 +101,21 @@ client matches such nodes by their DOM ids.
 
 ** A component in a row gets its id from the key
 
-templ calls a component in a =for= body like any other call. livetempl gives
-the call an id built from the loop's collection and the row's key,
-=Items[3]=, so an event from the component finds its row again from the
-page's state: the dispatch walk runs the loop over the state and compares
-keys. Write =lv=
-alone in the call, since the id is the row's, and a second loop over the same
-collection gets the name =Items~2=. The call's state argument starts at the
-state or at a loop variable, =@counter(lv, &it.Counter)=, and the loop ranges
-over an expression that starts at the state: a field, or a method that
-returns the rows, but not another parameter, a code block's variable or
-=slices.Sorted(maps.Keys(b.M))=. The key, too, uses only the loop variables
-and the state, since a code block's variable is gone when the event arrives.
-A row that is gone by the time its click arrives is a no-op. Load the rows
-into a state field in =mount= or in a handler rather than ranging over a
-query: the range runs on every render and again for every event.
+templ calls a component in a =for= body like any other component.
+livetempl gives it an id from the loop's collection and the row's key,
+=Items[3]=, followed by any field path after the element. For
+=@counter(lv, &it.Counter)=, the id is =Items[3]/Counter=. The render
+records the component under this id so an event can find its state.
+Write =lv= alone in the call, since the row determines the id. A second loop
+over the same collection gets the name =Items~2=. The state argument
+must start at the state or a loop variable. The range expression must
+start at the state, as a field or a method returning the rows, rather
+than another parameter, a code block's variable or
+=slices.Sorted(maps.Keys(b.M))=. The key may use only the loop variables
+and the state. A click for a row absent from the last render is a no-op.
+Load the rows into a state field in =mount= or a handler rather than
+ranging over a query: the range runs on every render, but does not run
+again to dispatch an event.
 
 ** A stream's rows carry ids
 

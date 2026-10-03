@@ -610,16 +610,19 @@ func ParseFor(header string) (For, error) {
 	switch s := parsed.(*goast.FuncLit).Body.List[0].(type) {
 	case *goast.RangeStmt:
 		add(s.Key, s.Value)
-		value := ""
+		index, value := "", ""
+		if id, ok := s.Key.(*goast.Ident); ok && id.Name != "_" {
+			index = id.Name
+		}
 		if id, ok := s.Value.(*goast.Ident); ok && id.Name != "_" {
 			value = id.Name
 		}
-		return newFor(vars, value, textOf(src, fset, s.X)), nil
+		return newFor(vars, index, value, textOf(src, fset, s.X)), nil
 	case *goast.ForStmt:
 		if init, ok := s.Init.(*goast.AssignStmt); ok && init.Tok == token.DEFINE {
 			add(init.Lhs...)
 		}
-		return newFor(vars, "", ""), nil
+		return newFor(vars, "", "", ""), nil
 	}
 	return For{}, fmt.Errorf("for %s: not a loop", header)
 }
@@ -627,12 +630,26 @@ func ParseFor(header string) (For, error) {
 // For is a parsed for header: the loop's variables and the ranged expression.
 type For struct {
 	Vars  []string
+	Index string // the variable holding the element's index or key, or nothing
 	Value string // the variable holding the element, or nothing
 	Range string // the ranged expression, or nothing for a three-clause loop
 }
 
-func newFor(vars []string, value, rangeOf string) For {
-	return For{Vars: vars, Value: value, Range: rangeOf}
+func newFor(vars []string, index, value, rangeOf string) For {
+	return For{Vars: vars, Index: index, Value: value, Range: rangeOf}
+}
+
+// ElemType returns a slice or array's element type, or false for another type.
+func ElemType(ref TypeRef) (TypeRef, bool) {
+	parsed, err := goparser.ParseExpr(ref.Text)
+	if err != nil {
+		return TypeRef{}, false
+	}
+	array, ok := parsed.(*goast.ArrayType)
+	if !ok {
+		return TypeRef{}, false
+	}
+	return typeRefOf(array.Elt), true
 }
 
 // ParseIf parses an if header and returns the names declared by its init statement.

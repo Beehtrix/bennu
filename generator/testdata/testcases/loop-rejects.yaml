@@ -144,6 +144,14 @@
   rejects: |-
     c from a Go code block
 - name: |-
+    a hand-written On on a field
+  state: |-
+    type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) { <button phx-click={ live.On(lv, b.Stats.Hit) }>x</button> }
+  rejects: |-
+    write b.Stats.Hit without live.On
+- name: |-
     a continue after the row's markup
   state: |-
     type B struct{ Items []string }

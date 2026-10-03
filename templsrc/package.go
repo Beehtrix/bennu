@@ -78,6 +78,9 @@ func files(dir string) ([]string, error) {
 	return paths, nil
 }
 
+// Templates returns the package's live templates ordered by file and source position.
+func (p Package) Templates() []Template { return slices.Clone(p.list) }
+
 // Lookup returns the package's template with the name, and nothing for a qualified name.
 func (p Package) Lookup(name string) (Template, bool) {
 	i := slices.IndexFunc(p.list, func(t Template) bool { return t.Name == name })

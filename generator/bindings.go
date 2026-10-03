@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strings"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
@@ -15,18 +16,28 @@ import (
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method component.Method // the handler without a component id, such as cell:Inc
-	field  string
-	sig    gosrc.Signature
-	lv     bool // the entry passes lv, also for a method missing from the scan
-	fill   string
+	method           component.Method // the handler without a component id, such as cell:Inc
+	field            string
+	sig              gosrc.Signature
+	lv               bool // the entry passes lv, also for a method missing from the scan
+	fill             string
+	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
 func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
 	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
+// newRecordedBinding creates a binding for the recorded receiver's dispatch table.
+func newRecordedBinding(method component.Method, sig gosrc.Signature, lv bool) handlerBinding {
+	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
+}
+
 // event returns the binding's event name, without a component id.
+//
+//	"profile:Changed": func(lv live.Ctx, e_qd1 live.Event) error {
+//	 ^^^^^^^ ^^^^^^^
+//	 type    method   the receiver's type, not the field's name Profile
 func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
@@ -53,7 +64,12 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, !found || templsrc.LeadsWithCtx(sig.Params), fill))
+		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
+		if ref.recorded {
+			list = append(list, newRecordedBinding(method, sig, passLv))
+			continue
+		}
+		list = append(list, newHandlerBinding(method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
 }
@@ -111,6 +127,11 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 }
 
 // valueParams returns the parameters a handler takes from phx-value attributes.
+//
+//	func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int)
+//	                                                 ^^^^^^^^^^^
+//	                                                 the value parameters, after lv
+//	func (c *C) Tick()                                             none: no lv, no values
 func valueParams(sig gosrc.Signature) []gosrc.Param {
 	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:]
@@ -135,6 +156,13 @@ func parses(value string, typ gosrc.TypeRef) error {
 }
 
 // valueBindings pairs a handler's value parameters with the values in its scope.
+//
+//	<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+//	                                                              ^^^^^^^  ^^
+//	                                                              key      the literal, which must parse as the parameter's type
+//	func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int)
+//	                                                 ^^^^^^^^^^^
+//	                                                 the parameter p, bound to values[p.Name]
 func valueBindings(element string, values map[string]phxValue, method string, sig gosrc.Signature) ([]valueBinding, error) {
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
@@ -243,14 +271,20 @@ const formPath = "github.com/bilus/live-templ/form"
 
 // receiverType names the handler method's receiver type and returns its declarations.
 func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
-	if r.receiver != state.Name {
+	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
-	if r.field != "" {
+	if r.recorded {
+		ref, err := walkTypePath(state.Type, r.typePath, pkg)
+		if err != nil {
+			return "", gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+		}
+		selected = ref
+	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
@@ -260,6 +294,29 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	}
 	typ, _ := pkg.Type(selected) // zero when the scan did not see it
 	return selected.Name, typ, nil
+}
+
+// walkTypePath follows fields and [] steps to a receiver's package type.
+func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.TypeRef, error) {
+	cur := root
+	for _, seg := range path {
+		var ok bool
+		if seg == "[]" {
+			cur, ok = gosrc.ElemType(cur)
+			if ok && !cur.Pointer {
+				return gosrc.TypeRef{}, fmt.Errorf("%s holds copies of its elements, so range over pointers for a handler on the element", cur.Text)
+			}
+		} else {
+			cur, ok = pkg.FieldType(cur, seg)
+		}
+		if !ok {
+			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type at %s", strings.Join(path, "."))
+		}
+	}
+	if _, found := pkg.Type(cur); !found {
+		return gosrc.TypeRef{}, fmt.Errorf("want a receiver with a type of this package, not %s", cur.Text)
+	}
+	return cur, nil
 }
 
 // formTypeOf returns the state's field type, which must embed form.Form, and its declarations.

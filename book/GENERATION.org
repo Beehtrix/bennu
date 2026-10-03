@@ -403,8 +403,9 @@ type liveGenerator struct {
 	names     *gosrc.Names    // import names shared across the run
 	inliner   dispatchInliner // lists what a page's table gets for its nested components
 	buf       bytes.Buffer
-	err       error        // the first error of an emitter
-	statics   staticsTable // statics slices for the current tree function
+	err       error                        // the first error of an emitter
+	statics   staticsTable                 // statics slices for the current tree function
+	recorded  map[string][]recordedBinding // cached recorded handlers grouped by receiver type
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
@@ -491,6 +492,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
@@ -693,7 +695,17 @@ func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	if err := g.generateDispatchTable(group); err != nil {
 		return err
 	}
-	return g.generateDispatchTarget(group)
+	if err := g.generateDispatchTarget(group); err != nil {
+		return err
+	}
+	tables, err := g.receiverTables(templ)
+	if err != nil {
+		return err
+	}
+	for _, name := range tables {
+		g.generateReceiverTable(name, g.recorded[name])
+	}
+	return nil
 }
 
 // checkChildren rejects children for a callee without a template in the package.
@@ -751,6 +763,13 @@ the slots, through =marked= too.
 #+name: generate-tree-func
 #+begin_src go :tangle generator/live_qudy.go
 // generateTreeFunc writes the tree rendering function.
+//
+//	func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+//	     ^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
+//	     renderTreeFuncName(t.Name), then t.Params
+//	  lv.Target(b)                              lv and state.Name, for a template with a state
+//	  t_qd1 := tree.New(boardPageTreeStatics[0])
+//	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	slots, err := typedArgSlots(t, g.pkg)
 	if err != nil {
@@ -861,6 +880,15 @@ func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources [
 	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
 }
 
+// stateTypeName returns the state type's name, or an empty string without a state parameter.
+func (t liveTempl) stateTypeName() string {
+	state, err := t.State()
+	if err != nil {
+		return ""
+	}
+	return state.Type.Name
+}
+
 // parseLiveTemplate parses a live template's markup, and reports a plain template.
 func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	<<generate-tree-templ>>
@@ -945,6 +973,14 @@ type argSlot struct {
 
 func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
+// set writes the argument's statement, with the parameter's type in live.Arg.
+//
+//	<button class="pick" phx-click={ c.Pick } phx-value-item={ item }>pick</button>    Pick(lv live.Ctx, item string)
+//	                                                           ^^^^
+//	                                                           the excerpt
+//	root_qd15.Set(2, tree.Text(live.Arg[string](item)))
+//	^^^^^^^^^     ^                     ^^^^^^  ^^^^
+//	tree          i                     typ     the excerpt, between its line directives
 func (s argSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 #+end_src
 
@@ -977,6 +1013,14 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 	return boolAttrSlot{excerpt: f, name: name}
 }
 
+// set writes the boolean attribute's statement, a tree.If on the condition.
+//
+//	<input type="checkbox" name="agree" checked?={ s.Profile.Agree }/>
+//	                                    ^^^^^^^    ^^^^^^^^^^^^^^^
+//	                                    name       the excerpt
+//	t_qd1.Set(7, tree.If(s.Profile.Agree, " checked"))
+//	^^^^^     ^          ^^^^^^^^^^^^^^^  ^^^^^^^^^^
+//	tree      i          the excerpt      " " + name
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
 #+end_src
 
@@ -1115,6 +1159,13 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 	//`tree.If(~cond, ~"attr)\
 }
 
+// set writes the class list once, for the style slot and the attribute's slot.
+//
+//	<a class={ class } href={ href }>x</a>
+//	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
+//	classes_qd2 := []any{class}
+//	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+//	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
 	//`classes# := []any{~classes}
@@ -1131,6 +1182,14 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	//`~{tree}.Set(~i, tree.Text(style#))
 }
 
+// set writes the scripts' slot before the element and each call's slot.
+//
+//	<button id="hello" onclick={ greet(g.Name) }>hello</button>
+//	^                            ^^^^^^^^^^^^^  the call; its own slot c.at sits inside the quotes
+//	slot i, in front of the element
+//	script_qd2 := templ.ComponentScript(greet(g.Name))
+//	t_qd1.Set(0, live.Scripts(lv, script_qd2))
+//	t_qd1.Set(1, tree.Raw(script_qd2.Call))
 func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	names := make([]string, len(s.calls))
 	for k, c := range s.calls {
@@ -1239,6 +1298,10 @@ func stateName(params []gosrc.Param) string {
 }
 
 // outsideParams returns the names of lv and of the parameters after the state.
+//
+//	templ p(lv live.Ctx, b *B, extra *C)
+//	        ^^                 ^^^^^  outside: lv, extra
+//	                     ^            the state, left out
 func outsideParams(params []gosrc.Param) []string {
 	var names []string
 	for i, p := range params {
@@ -1447,6 +1510,13 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 }
 
 // consumeCode records a Go code block, to run before the next slot.
+//
+//	/* stream */ _ = t.Users                              the next loop's stream, no code block
+//	                 ^^^^^^^
+//	/* dead render only */ _keys4_6 := live.NewKeys()     skipped, the dead render's own code
+//	_key4_6 := id                                         in a row: the key as written, and a code block like any other
+//	           ^^
+//	n := len(s)                                           a code block; n joins the locals
 func (mp *markupParser) consumeCode(n *parser.GoCode) error {
 	if strings.TrimSpace(n.Expression.Value) == "" {
 		return nil
@@ -2313,6 +2383,10 @@ element only when =handlers= finds no handler in it or its branches.
 #+name: livegen-consume-attrs
 #+begin_src go :tangle generator/templ.go
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
+//
+//	<form id="add" for={ live.For(lv, u.NewUser) } phx-submit={ u.Add }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's live.For call
+//	                                  ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil
@@ -2361,7 +2435,7 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -2397,6 +2471,11 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
+//
+//	<p title={ s }>x</p>
+//	   ^^^^^ ^^^^^
+//	   key   the slot
+//	"<p title=\"", "\">x</p>"   the statics it leaves on each side of the slot
 func (mp *markupParser) openAttrSlot(key string, s slot) {
 	mp.append(" " + key + `="`)
 	mp.openSlot(s)
@@ -2429,6 +2508,12 @@ func (mp *markupParser) openScriptsSlot(e *parser.Element) int {
 
 // isScriptAttribute reports whether templ renders the attribute's
 // expression as a script, by the same rule templ uses.
+//
+//	onclick={ greet(g.Name) }
+//	^^
+//	hx-on:click={ s }
+//	^^^^^^
+//	title={ s }      not a script: templ writes the value as text
 func isScriptAttribute(name string) bool {
 	return strings.HasPrefix(name, "on") || strings.HasPrefix(name, "hx-on:")
 }
@@ -2995,6 +3080,7 @@ import (
 	"strings"
 
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/transform"
 )
 #+end_src
 
@@ -3067,13 +3153,31 @@ counts them.
 type handlerRef struct {
 	event, receiver, field, method string
 	target                         *decodeTarget
+	recorded                       bool     // receiver recorded by the sugar under its id
+	typePath                       []string // fields from the state, with [] for element steps
 }
 
 func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
 	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
 }
 
+// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path.
+func newRecordedHandlerRef(event, receiver, path, method string) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, recorded: true}
+}
+
+// typed returns a handler reference with its receiver's type path from the state.
+func (r handlerRef) typed(typePath []string) handlerRef {
+	r.typePath = typePath
+	return r
+}
+
 // String is the method expression from the live.On call.
+//
+//	s.Profile.Changed    receiver, field and method, with dots between
+//	^ ^^^^^^^ ^^^^^^^
+//	s.Save               the same without a field
+//	^ ^^^^
 func (r handlerRef) String() string {
 	if r.field == "" {
 		return r.receiver + "." + r.method
@@ -3083,6 +3187,10 @@ func (r handlerRef) String() string {
 
 // parseHandlerCallArgs splits a live.On call's arguments: lv and
 // the method, false otherwise.
+//
+//	live.On(lv, c.Inc)
+//	        ^^  ^^^^^
+//	        lv  method
 func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 	if len(call.Args) != 2 {
 		return "", "", false
@@ -3091,16 +3199,27 @@ func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
 }
 
 // handlerRefOf reads a live.On call's handler with its decode target.
+//
+//	live.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
+//	        ^^  ^ ^^^^^^^ ^^^^^^^
+//	live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
+//	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
 func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a live.On(%s, method) call", expr, lv)
 	}
-	if first != lv {
+	if first != lv && !transform.IsReceiverVar(first) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
+	if first != lv {
+		if err != nil || sel.Ptr {
+			return handlerRef{}, fmt.Errorf("%s: want a method of a field of the template's state, or of a loop's element", expr)
+		}
+		return newRecordedHandlerRef(event, sel.Path[0], strings.Join(sel.Path[1:], "."), sel.Sel), nil
+	}
 	if err != nil || sel.Ptr || len(sel.Path) > 2 {
 		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
 	}
@@ -3131,6 +3250,9 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 }
 
 // decodeTargetOf reads the form field out of a live.For call with the template's lv.
+//
+//	live.For(lv, s.Profile)    receiver s, field Profile
+//	         ^^  ^ ^^^^^^^
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
@@ -3147,6 +3269,10 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 }
 
 // isFormCall reports whether the expression is a live.For call.
+//
+//	<form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }>    a live.For call
+//	            ^^^^^^^^^^^^^^^^^^^^^^
+//	<label for={ id }>x</label>                                                not one: a plain for attribute, a text slot
 func isFormCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
 	return err == nil && strings.HasSuffix(call.Fun, ".For")
@@ -3170,6 +3296,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strings"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
@@ -3182,18 +3309,28 @@ import (
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method component.Method // the handler without a component id, such as cell:Inc
-	field  string
-	sig    gosrc.Signature
-	lv     bool // the entry passes lv, also for a method missing from the scan
-	fill   string
+	method           component.Method // the handler without a component id, such as cell:Inc
+	field            string
+	sig              gosrc.Signature
+	lv               bool // the entry passes lv, also for a method missing from the scan
+	fill             string
+	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
 func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
 	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
+// newRecordedBinding creates a binding for the recorded receiver's dispatch table.
+func newRecordedBinding(method component.Method, sig gosrc.Signature, lv bool) handlerBinding {
+	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
+}
+
 // event returns the binding's event name, without a component id.
+//
+//	"profile:Changed": func(lv live.Ctx, e_qd1 live.Event) error {
+//	 ^^^^^^^ ^^^^^^^
+//	 type    method   the receiver's type, not the field's name Profile
 func (h handlerBinding) event() string { return h.method.Key() }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
@@ -3220,7 +3357,12 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, !found || templsrc.LeadsWithCtx(sig.Params), fill))
+		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
+		if ref.recorded {
+			list = append(list, newRecordedBinding(method, sig, passLv))
+			continue
+		}
+		list = append(list, newHandlerBinding(method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
 }
@@ -3312,6 +3454,27 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	//`
 	return nil
 }
+
+// generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
+func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBinding) {
+	recv := strings.ToLower(typeName[:1])
+	var names []string
+	for _, r := range list {
+		if !slices.Contains(names, r.template) {
+			names = append(names, r.template)
+		}
+	}
+	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
+	//`// functions that bind their values and call their methods.
+	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
+	//`	return live.DispatchTable{
+	for _, r := range list {
+		g.generateDispatchEntry(pageTarget(), recv, r.h)
+	}
+	//`	}
+	//`}
+	//`
+}
 #+end_src
 
 An entry maps an event's name to a function that reads the method's parameters
@@ -3353,6 +3516,12 @@ func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 #+name: generate-dispatch-entry
 #+begin_src go :tangle generator/live_qudy.go
 // generateDispatchEntry writes the table's entry for a handler, called on recv.
+//
+//	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+//	 ^^^^^^^^                     ^^^^^
+//	 h.method.At(target.id)       the event, named once a parameter reads it
+//		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
+//		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
 func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
@@ -3434,6 +3603,11 @@ func newValueBinding(element, method string, param gosrc.Param, value phxValue) 
 }
 
 // valueParams returns the parameters a handler takes from phx-value attributes.
+//
+//	func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int)
+//	                                                 ^^^^^^^^^^^
+//	                                                 the value parameters, after lv
+//	func (c *C) Tick()                                             none: no lv, no values
 func valueParams(sig gosrc.Signature) []gosrc.Param {
 	if templsrc.LeadsWithCtx(sig.Params) {
 		return sig.Params[1:]
@@ -3488,6 +3662,13 @@ takes, so every value in that handler's scope counts as taken.
 #+name: livegen-value-bindings
 #+begin_src go :tangle generator/bindings.go
 // valueBindings pairs a handler's value parameters with the values in its scope.
+//
+//	<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+//	                                                              ^^^^^^^  ^^
+//	                                                              key      the literal, which must parse as the parameter's type
+//	func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int)
+//	                                                 ^^^^^^^^^^^
+//	                                                 the parameter p, bound to values[p.Name]
 func valueBindings(element string, values map[string]phxValue, method string, sig gosrc.Signature) ([]valueBinding, error) {
 	var list []valueBinding
 	for _, p := range valueParams(sig) {
@@ -3672,6 +3853,12 @@ and the two directives around each excerpt.
 #+name: livegen-from-template
 #+begin_src go :tangle generator/live.go
 // marked wraps the excerpt in a directive to the template and one back.
+//
+//	/*@at board.templ:8:24@*/c.Count/*@back@*/
+//	^^^^^^^^^^^^^^^^^^^^^^^^^       ^^^^^^^^^^
+//	to e.at, 1-based         e.text back to this file
+//	/*line board.templ:8:24*/c.Count/*line board_live.go:17:85*/
+//	the same text once PlaceDirectives has run on the formatted file
 func (g *liveGenerator) marked(e excerpt) string {
 	line, col := int(e.at.Line)+1, int(e.at.Col)+1
 	text, err := gosrc.Marked(e.text, g.templPath, line, col)
@@ -3944,6 +4131,10 @@ import (
 #+begin_src go :tangle generator/components.go
 // parseComponentCallArgs splits a component call's arguments: lv,
 // the state, then the rest, false without the first two.
+//
+//	cellPanel(lv.WithID("Left"), &b.Left, opts)
+//	          ^^^^^^^^^^^^^^^^^  ^^^^^^^  ^^^^
+//	          lv                 state    rest
 func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, ok bool) {
 	if len(call.Args) < 2 {
 		return "", "", nil, false
@@ -3966,6 +4157,12 @@ func rejectNames(state string, names []string, what string) error {
 }
 
 // consumeComponentCall opens a slot for a call of another template.
+//
+//	<div>@cellPanel(lv.WithID("Left"), &b.Left)</div>
+//	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
+//	                ^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithID("Left"), &b.Left)
+//	<li>@badge(it.ID)</li>
+//	     ^^^^^^^^^^^^  a plain call's excerpt: live.Markup(lv, badge(it.ID))
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
@@ -4013,6 +4210,11 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 }
 
 // consumeRowCall opens a row call's slot under the row id the sugar wrote.
+//
+//	<li key={ it.ID }>@rowCounter(lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
+//	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the excerpt
+//	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row id: name Items, keys _key13_7
+//	                                                                          ^^^^^^^^^^^^^^^^^^  stripped by withoutFieldIDs
 func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call gosrc.Call, expr string) error {
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -4024,7 +4226,7 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if lvArg == mp.lv {
 		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
 	}
-	_, written, err := componentID(lvArg, mp.lv)
+	_, written, err := componentID(withoutFieldIDs(lvArg), mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -4044,6 +4246,10 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 }
 
 // rowIDOf reads the name and the key variables out of a live.RowID call.
+//
+//	live.RowID("Rows", _key14_8, _key16_10)
+//	           ^^^^^^  ^^^^^^^^^^^^^^^^^^^
+//	           name    keys, one per loop around the call
 func rowIDOf(expr string) (string, []string, bool) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
@@ -4065,6 +4271,24 @@ func (mp *markupParser) keyVars() []string {
 	return keys
 }
 
+// withoutFieldIDs removes the field WithID calls after a row id.
+//
+//	lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter")
+//	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  what remains
+//	                                        ^^^^^^^^^^^^^^^^^^  stripped, with any literal WithID after it
+func withoutFieldIDs(arg string) string {
+	for {
+		call, err := gosrc.ParseCall(arg)
+		if err != nil || !strings.HasSuffix(call.Fun, ".WithID") || len(call.Args) != 1 {
+			return arg
+		}
+		if _, err := gosrc.ParseStringLiteral(call.Args[0]); err != nil {
+			return arg
+		}
+		arg = strings.TrimSuffix(call.Fun, ".WithID")
+	}
+}
+
 // isLoopVar reports whether a name is a variable of an enclosing loop.
 func (mp *markupParser) isLoopVar(name string) bool {
 	for _, l := range mp.loops {
@@ -4073,6 +4297,57 @@ func (mp *markupParser) isLoopVar(name string) bool {
 		}
 	}
 	return false
+}
+
+// handlerRef parses a handler attribute and resolves a recorded receiver's type path.
+//
+//	live.On(lv, r.Reverse)                                        the state's method, no type path
+//	            ^^^^^^^^^
+//	live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)              recorded, type path Stats
+//	                                    ^^^^^^^^^^^
+//	live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote)   recorded, type path Items [] Owner
+//	                                          ^^^^^^^^^^^^^^^^
+func (mp *markupParser) handlerRef(element, event, expr string, target *decodeTarget) (handlerRef, error) {
+	ref, err := handlerRefOf(element, event, expr, mp.lv, target)
+	if err != nil || !ref.recorded {
+		return ref, err
+	}
+	var path []string
+	if ref.field != "" {
+		path = strings.Split(ref.field, ".")
+	}
+	if ref.receiver == mp.state {
+		return ref.typed(path), nil
+	}
+	elem, err := mp.elementTypePath(ref.receiver)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	return ref.typed(append(elem, path...)), nil
+}
+
+// elementTypePath gives a loop element's type path from the state.
+//
+//	for _, row := range g.Rows {        row: Rows []
+//	  for _, c := range row.Cells {     c: Rows [] Cells []
+func (mp *markupParser) elementTypePath(name string) ([]string, error) {
+	i := slices.IndexFunc(mp.loops, func(l loopScope) bool { return l.value == name })
+	if i < 0 {
+		return nil, fmt.Errorf("want a method of the state, of a field, or of a loop's element, not of %s", name)
+	}
+	sel, err := gosrc.ParseSelector(mp.loops[i].rangeOf)
+	if err != nil || sel.Ptr {
+		return nil, fmt.Errorf("for %s: a handler on the element needs a range over a field", mp.loops[i].header.text)
+	}
+	fields := append(slices.Clone(sel.Path[1:]), sel.Sel, "[]")
+	if sel.Path[0] == mp.state {
+		return fields, nil
+	}
+	outer, err := mp.elementTypePath(sel.Path[0])
+	if err != nil {
+		return nil, err
+	}
+	return append(outer, fields...), nil
 }
 
 // checkRowCall rejects a row call the dispatch walk could not replay.
@@ -4109,6 +4384,12 @@ func (mp *markupParser) checkRowCall(state string) error {
 }
 
 // isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
+//
+//	cellPanel(lv, &b.Left)                  live
+//	          ^^
+//	cellPanel(lv.WithID("Left"), &b.Left)   live
+//	          ^^^^^^^^^^^^^^^^^
+//	badge(it.ID)                            plain
 func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
 	if len(call.Args) == 0 {
 		return false
@@ -4127,6 +4408,12 @@ func isTemplateName(fun string) bool {
 }
 
 // componentID reads a literal id or a key expression from lv.WithID.
+//
+//	lv.WithID("Left")    id Left, no key
+//	          ^^^^^^
+//	lv.WithID(b.Key)     no id, the key expression b.Key
+//	          ^^^^^
+//	lv                   the empty id, for a call without WithID
 func componentID(arg, lv string) (component.ID, string, error) {
 	if arg == lv {
 		return component.NoID(), "", nil
@@ -5416,7 +5703,9 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 		}
 		entries := make([]tableEntry, 0, len(bindings)+len(inlined))
 		for _, h := range bindings {
-			entries = append(entries, newTableEntry(t.Name, pageTarget(), owner, h))
+			if !h.receiverRecorded {
+				entries = append(entries, newTableEntry(t.Name, pageTarget(), owner, h))
+			}
 		}
 		for _, in := range inlined {
 			target, err := in.target.renamed(state.Name, owner)
@@ -5429,6 +5718,18 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 			if list, err = addEntry(list, e); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if owner == "" {
+		return list, nil
+	}
+	recorded, err := g.recordedBindings()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range recorded[group[0].stateTypeName()] {
+		if list, err = addEntry(list, newTableEntry(r.template, pageTarget(), owner, r.h)); err != nil {
+			return nil, err
 		}
 	}
 	return list, nil
@@ -5444,6 +5745,68 @@ func addEntry(list []tableEntry, e tableEntry) ([]tableEntry, error) {
 		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", e.template, e.key(), list[i].template)
 	}
 	return list, nil
+}
+
+// recordedBinding pairs a handler on a recorded receiver with its source template.
+type recordedBinding struct {
+	template string
+	h        handlerBinding
+}
+
+// newRecordedBindingOf pairs a recorded handler binding with its source template.
+func newRecordedBindingOf(template string, h handlerBinding) recordedBinding {
+	return recordedBinding{template: template, h: h}
+}
+
+// recordedBindings collects and caches the package's recorded handlers by receiver type.
+func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error) {
+	if g.recorded != nil {
+		return g.recorded, nil
+	}
+	g.recorded = map[string][]recordedBinding{}
+	for _, u := range g.inliner.templates.Templates() {
+		t, err := parseLiveTemplate(u)
+		if err != nil {
+			continue
+		}
+		bindings, err := collectHandlerBindings(t, g.pkg)
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", t.Name, err)
+		}
+		for _, h := range bindings {
+			if h.receiverRecorded {
+				g.recorded[h.method.Type] = append(g.recorded[h.method.Type], newRecordedBindingOf(t.Name, h))
+			}
+		}
+	}
+	return g.recorded, nil
+}
+
+// receiverTables lists receiver types without templates whose tables this template must write.
+func (g *liveGenerator) receiverTables(t liveTempl) ([]string, error) {
+	recorded, err := g.recordedBindings()
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name, list := range recorded {
+		if list[0].template != t.Name || g.hasTemplates(name) {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// hasTemplates reports whether the package has a template with the given state type.
+func (g *liveGenerator) hasTemplates(typeName string) bool {
+	for _, u := range g.inliner.templates.Templates() {
+		if s, err := u.State(); err == nil && s.Type.Name == typeName {
+			return true
+		}
+	}
+	return false
 }
 
 // andList joins names with commas, and with and before the last name.
@@ -6946,6 +7309,11 @@ func newLoopSlot(header excerpt, f gosrc.For, key, stream, lv string, statics []
 }
 
 // header returns the marked header of a stream loop over the batch's items.
+//
+//	id, user := range u.Users.Items()      marked, s.stream u.Users
+//	                  ^^^^^^^^^^^^^^^
+//	id, user := range batch_qd4.Items()    the result, over the batch
+//	                  ^^^^^^^^^^^^^^^^^
 func (s loopSlot) header(marked, batch string) string {
 	return strings.Replace(marked, s.stream+".Items()", batch+".Items()", 1)
 }
@@ -7139,6 +7507,11 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 }
 
 // checkRowElement rejects the address of a loop variable over elements that are not pointers.
+//
+//	for _, it := range b.Items {                 Items []C
+//	       ^^          ^^^^^^^  l.value, l.rangeOf
+//	  <div key={ it.ID }>@child(lv, &it)</div>
+//	                                ^^^  c.state: the address of the loop's element, a copy
 func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) error {
 	l := c.loops[len(c.loops)-1]
 	p, err := gosrc.ParsePrimary(c.state)
@@ -7152,12 +7525,20 @@ func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) erro
 }
 
 // pointerElements reports whether a slice or array type text has pointer elements.
+//
+//	[]*C    pointer elements
+//	  ^
+//	[]C     value elements, so &it is the address of a copy
 func pointerElements(text string) bool {
 	i := strings.IndexByte(text, ']')
 	return strings.HasPrefix(text, "[") && i >= 0 && strings.HasPrefix(text[i+1:], "*")
 }
 
 // fieldTypeOf resolves a path of fields from the state, b.A.B, through the scan.
+//
+//	b.Inner.M
+//	^          the state parameter
+//	  ^^^^^^^  the fields, looked up in the state's type one by one: map[string]int
 func fieldTypeOf(pkg gosrc.Package, state gosrc.Param, expr string) (gosrc.TypeRef, bool) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || sel.Path[0] != state.Name {
@@ -7231,19 +7612,21 @@ A handler in a row may take a loop variable's value through =phx-value=, and
 :CUSTOM_ID: loops-components
 :END:
 
-A row may call a component, =@counter(lv, &it.Counter)=, and a click in
-that component has to find the row again from the page's state, since the
-loop variables are gone by then. The sugar transform gives the call an id
-built from the loop's collection and the row's key, =Items[3]=, through
-=live.RowID= in the template (see
-[[file:TRANSFORMS.org::#sugar][=lv=, written once]]),
-so both renders give the button the event name =Items[3]/counter:Inc=, and
-=consumeRowCall= reads that name back out of the call: the row id's name and
-the key variable of each loop around the call. A call written with =WithID=
-in a row is rejected, since the row's id is the key's, and so is a
-hand-written row id with other keys. The state argument may start
-at a loop variable as well as at the state parameter: =&it.Counter= is a
-field of the element =it=.
+A click in a row's component, =@counter(lv, &it.Counter)=, must find
+the component's state after the loop variables have gone out of scope.
+The sugar transform builds its id from the loop's collection, the row's
+key and the field after the element: =Items[3]/Counter=. It writes
+=live.RowID= followed by a further =WithID= in the template (see
+[[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Both renders give
+the button the event name =Items[3]/Counter/counter:Inc=. The component's
+tree function records its state under the id, allowing dispatch to find
+it again. =@cell(lv, it)= gets the bare row id. To read the row id,
+=consumeRowCall= first uses =withoutFieldIDs= to strip the field's
+=WithID= calls, then reads the row name and the enclosing loops' key
+variables. A call with an explicit =WithID= in a row is rejected because
+the row's key determines its id. A hand-written row id with other keys
+is also rejected. The state argument may start at a loop variable or
+the state parameter: =&it.Counter= selects a field of the element =it=.
 
 =DispatchTarget= finds the row by running the loop again over the state and
 comparing each element's key with the segment, so =checkRowCall= rejects what
@@ -7507,6 +7890,10 @@ nested loop, a guard and a stale row.
 | a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |
 | a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
+| a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Bump": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"S:Hit": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv live.Ctx) {}; func (c *C) Dec(lv live.Ctx) {}~ | ~templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
+| the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; func (b *B) Clear(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"B:Clear": func(lv live.Ctx, _ live.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 
 #+name: loop-rejects
 #+header: :tangle generator/testdata/testcases/loop-rejects.yaml
@@ -7523,6 +7910,7 @@ nested loop, a guard and a stale row.
 | a component call in a stream row        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ child(lv live.Ctx, c *User) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@child(lv, &u)</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component, since the server keeps no state for a row |
 | a component call in a loop nested in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string; Tags []*Tag }; type Tag struct{ ID int }~ | ~templ child(lv live.Ctx, c *Tag) { <b>x</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>\n\t\t\t\tfor _, tag := range u.Tags {\n\t\t\t\t\t<td key={ tag.ID }>@child(lv, tag)</td>\n\t\t\t\t}\n\t\t\t</tr>\n\t\t}\n\t</tbody>\n}~ | a stream row cannot hold a live component |
 | a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | c from a Go code block |
+| a hand-written On on a field | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ live.On(lv, b.Stats.Hit) }>x</button> }~ | write b.Stats.Hit without live.On |
 | a continue after the row's markup      | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<b key={ s }>{ s }</b>\n\t\t{{ continue }}\n\t}\n}~                                        | after the row's first markup                |
 | a loop variable that shadows the state | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, b := range b.Items {\n\t\t<b key={ b }>{ b }</b>\n\t}\n}~                                                            | shadows the template's parameter            |
 | a loop variable named lv               | ~type B struct{ Items []string }~                             | ~templ p(lv live.Ctx, b *B) {\n\tfor _, lv := range b.Items {\n\t\t<b key={ lv }>{ lv }</b>\n\t}\n}~                                                          | shadows the template's parameter            |
@@ -7584,15 +7972,13 @@ the limit. =#panel= is a nested component with items and a loop of its own.
 literal event name of a row that never existed. The =#hidden= button has the literal
 =phx-click= event =Items[2]/counter:Inc=, the event a click on =b='s counter
 would send. With =#filter= on, =ul#first= omits =b=, so the button lets a
-spec send an event for a row absent from the last render. Stage 4 of
-recorded targets will add handlers whose receivers are items or fields of
-state and items. Each row of =ul#first= will show the item's count =N= in
-=span.n=. Its =button.bump= will call the item's =it.Bump= method, and
-=button.add= will call =it.Add(2)=, passing a value to the item's method.
-=#stats= will show =r.Stats.Hits=, and =#stats-hit= will call =r.Stats.Hit=.
-=Stats= is a plain field of the page state, not a component. Each row of
-=ul#owned= will show the owner's =Rank= in =span.rank=, and
-=button.promote= will call =it.Owner.Promote=, a method of the item's owner.
+spec send an event for a row absent from the last render. Handlers on other receivers exercise the same lookup. Each row of
+=ul#first= shows the item's =N= in =span.n=, =button.bump= calls
+=it.Bump=, and =button.add= calls =it.Add(2)= with a value for the
+item's method. =#stats= shows =r.Stats.Hits=, and =#stats-hit= calls
+=r.Stats.Hit=. =Stats= is a plain field of the page state, not a
+component. Each row of =ul#owned= shows the owner's =Rank= in
+=span.rank=, and =button.promote= calls =it.Owner.Promote=.
 
 =/grid= renders =table#grid= from a slice of rows, each a slice of cells, two
 by two, with =span.n= for a cell's count and, once components work in loops,
@@ -7810,10 +8196,23 @@ type item struct {
 	Hidden  bool
 	Owner   *owner
 	Counter counter
+	N       int
 }
 
+// Bump increments the item's count.
+func (it *item) Bump(lv live.Ctx) { it.N++ }
+
+// Add increases the item's count by n.
+func (it *item) Add(lv live.Ctx, n int) { it.N += n }
+
 // owner names who owns an item.
-type owner struct{ Name string }
+type owner struct {
+	Name string
+	Rank int
+}
+
+// Promote increments the owner's rank.
+func (o *owner) Promote(lv live.Ctx) { o.Rank++ }
 
 // panel is the state of the nested component #panel, with items of its own.
 type panel struct{ Items []*item }
@@ -7822,9 +8221,16 @@ type panel struct{ Items []*item }
 type rows struct {
 	Items  []*item
 	Panel  panel
+	Stats  stats
 	Limit  int
 	Filter bool
 }
+
+// stats holds the page field's independent hit count.
+type stats struct{ Hits int }
+
+// Hit increments the field's hit count.
+func (s *stats) Hit(lv live.Ctx) { s.Hits++ }
 
 func mountRows(live.Ctx) (*rows, error) {
 	return &rows{
@@ -7889,7 +8295,12 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="first">
 			for _, it := range r.Items {
 				{{ if r.Filter && it.Hidden { continue } }}
-				<li key={ it.ID }><span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)</li>
+				<li key={ it.ID }>
+					<span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)
+					<span class="n">{ strconv.Itoa(it.N) }</span>
+					<button class="bump" phx-click={ it.Bump }>+1</button>
+					<button class="add" phx-click={ it.Add(2) }>+2</button>
+				</li>
 			}
 		</ul>
 		<ul id="second">
@@ -7900,7 +8311,11 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="owned">
 			for _, it := range r.Items {
 				{{ if it.Owner == nil { continue } }}
-				<li key={ it.Owner.Name }>@rowCounter(lv, &it.Counter)</li>
+				<li key={ it.Owner.Name }>
+					@rowCounter(lv, &it.Counter)
+					<span class="rank">{ strconv.Itoa(it.Owner.Rank) }</span>
+					<button class="promote" phx-click={ it.Owner.Promote }>promote</button>
+				</li>
 			}
 		</ul>
 		<ul id="visible">
@@ -7921,6 +8336,8 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
 		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
 		<button id="hidden" phx-click="Items[2]/counter:Inc">hidden</button>
+		<p>hits <span id="stats">{ strconv.Itoa(r.Stats.Hits) }</span></p>
+		<button id="stats-hit" phx-click={ r.Stats.Hit }>hit</button>
 	</div>
 }
 
@@ -8307,9 +8724,6 @@ test('keyed: a duplicate key fails the render', async ({ page }) => {
 const { test, expect } = require('../test-fixtures');
 const { syncLV, markNode, isMarked } = require('../utils');
 
-// waits marks a spec as fixme until its recorded targets stage lands.
-const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
-
 // watchErrors records in window.__phxError whether the client ever showed phx-error after a crash.
 const watchErrors = (page) => page.addInitScript(() => {
   window.__phxError = false;
@@ -8390,7 +8804,6 @@ test('rows: a click after a removal reaches the right row', async ({ page }) => 
 
 // A click on a row's .bump counts on that item alone.
 test('rows: a handler on the row element changes its item', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(1).locator('.bump').click();
@@ -8400,7 +8813,6 @@ test('rows: a handler on the row element changes its item', async ({ page }) => 
 
 // A row's .add passes its value 2 to the item's handler.
 test('rows: a handler on the row element takes a value', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(0).locator('.add').click();
@@ -8410,7 +8822,6 @@ test('rows: a handler on the row element takes a value', async ({ page }) => {
 
 // Two clicks on #stats-hit reach a handler on a plain field.
 test('rows: a handler on a field of the state', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#stats-hit');
@@ -8422,7 +8833,6 @@ test('rows: a handler on a field of the state', async ({ page }) => {
 
 // A row's .promote raises its owner's rank alone.
 test('rows: a handler on a field of the row element', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#owned li').nth(1).locator('.promote').click();
@@ -10064,6 +10474,11 @@ func (mp *markupParser) consumeSwitch(n *parser.SwitchExpression, next parser.No
 }
 
 // caseList extracts a case's expressions and their source position, excluding the keyword and colon.
+//
+//	case "a":
+//	     ^^^  the excerpt, at the column after "case "
+//	case t.Missing:
+//	     ^^^^^^^^^
 func caseList(clause parser.Expression) excerpt {
 	list := strings.TrimLeft(strings.TrimPrefix(clause.Value, "case"), " \t")
 	at := clause.Range.From
@@ -10815,7 +11230,7 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
-				ref, err := handlerRefOf(e.Name, event, a.Expression.Value, mp.lv, target)
+				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
 				if err != nil {
 					return sourceElement{}, fmt.Errorf("<%s> %s: %w", e.Name, key, err)
 				}
@@ -11041,6 +11456,30 @@ from the state's type. It names the type that declares the method, found by
 type's methods for the handler's signature. When the scan cannot tell, it
 keeps the selected type. It rejects any other receiver.
 
+The generator also binds handlers on receivers recorded by the sugar
+transform: non-form fields of the state, loop elements and fields of
+those elements (see [[file:TRANSFORMS.org::#receivers][A handler's receiver]]).
+=transform.IsReceiverVar= recognizes the receiver's =lv= argument,
+whether it is =_lv_Stats.Target(&b.Stats)= or =_lv_Stats=.
+=handlerRefOf= extracts the receiver's path from the method expression
+into a recorded reference. =markupParser.handlerRef= supplies its type
+path from the state. For a loop element, =elementTypePath= follows the
+collection's fields from the state or an outer loop's element, then
+appends =[]= for the element. =receiverType= resolves this path through
+=walkTypePath=, using =gosrc.FieldType= for fields and =gosrc.ElemType=
+for elements. An element must be a pointer, and the receiver's type must
+belong to the package. The binding is marked as recorded, so
+=tableEntries= omits it from the page's table: dispatch finds the
+receiver by id and uses that receiver's table. =recordedBindings= visits
+the package's =Templates= and collects recorded bindings by receiver
+type. If the type has templates, their group's =tableEntries= merges
+these bindings into its own table. Otherwise, =receiverTables= assigns
+the table to the first template with a handler on that type, and
+=generateReceiverTable= writes it with a receiver variable named after
+the type's first letter. A hand-written =live.On(lv, b.Stats.Hit)= is
+rejected because it bypasses the sugar's receiver recording, and the error
+instructs the author to write the method without =live.On=.
+
 #+name: livegen-receiver-type
 #+begin_src go :tangle generator/bindings.go
 // formPath is the import path of the form package.
@@ -11048,14 +11487,20 @@ const formPath = "github.com/bilus/live-templ/form"
 
 // receiverType names the handler method's receiver type and returns its declarations.
 func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
-	if r.receiver != state.Name {
+	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
-	if r.field != "" {
+	if r.recorded {
+		ref, err := walkTypePath(state.Type, r.typePath, pkg)
+		if err != nil {
+			return "", gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+		}
+		selected = ref
+	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
@@ -11065,6 +11510,29 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 	}
 	typ, _ := pkg.Type(selected) // zero when the scan did not see it
 	return selected.Name, typ, nil
+}
+
+// walkTypePath follows fields and [] steps to a receiver's package type.
+func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.TypeRef, error) {
+	cur := root
+	for _, seg := range path {
+		var ok bool
+		if seg == "[]" {
+			cur, ok = gosrc.ElemType(cur)
+			if ok && !cur.Pointer {
+				return gosrc.TypeRef{}, fmt.Errorf("%s holds copies of its elements, so range over pointers for a handler on the element", cur.Text)
+			}
+		} else {
+			cur, ok = pkg.FieldType(cur, seg)
+		}
+		if !ok {
+			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type at %s", strings.Join(path, "."))
+		}
+	}
+	if _, found := pkg.Type(cur); !found {
+		return gosrc.TypeRef{}, fmt.Errorf("want a receiver with a type of this package, not %s", cur.Text)
+	}
+	return cur, nil
 }
 
 // formTypeOf returns the state's field type, which must embed form.Form, and its declarations.
@@ -11117,6 +11585,12 @@ inputs as absent, so only a =<form>='s handlers decode.
 #+name: livegen-decode-target-for
 #+begin_src go :tangle generator/handler.go
 // decodeTargetFor is the field for a form event's inputs, nil for other events.
+//
+//	<form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }>    target, from for: s.MyForm
+//	 ^^^^                                    ^^^^^^
+//	<form phx-change={ live.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
+//	 ^^^^     ^^^^^^               ^^^^^^^^
+//	<button phx-click={ live.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
 func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
 	if element != "form" || (event != "change" && event != "submit") {
 		return nil, nil

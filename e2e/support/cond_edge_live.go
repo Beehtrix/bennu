@@ -292,7 +292,7 @@ func condEdgePageTree(lv live.Ctx, c *condEdge) (*tree.Tree, error) {
 			switch/*line cond_edge.templ:144:14*/c.Mode/*line cond_edge_live.go:292:80*/{
 			case/*line cond_edge.templ:145:13*/0/*line cond_edge_live.go:293:73*/:
 				branch_qd75 := tree.New(condEdgePageTreeStatics[58])
-				child_qd76, err_qd77 := rowCounterTree(/*line cond_edge.templ:146:21*/lv.WithID(live.RowID("Items", _key112_7)), &it.Counter/*line cond_edge_live.go:295:163*/)
+				child_qd76, err_qd77 := rowCounterTree(/*line cond_edge.templ:146:21*/lv.WithID(live.RowID("Items", _key112_7)).WithID("Counter"), &it.Counter/*line cond_edge_live.go:295:181*/)
 				if err_qd77 != nil {
 					return nil, err_qd77
 				}
@@ -300,7 +300,7 @@ func condEdgePageTree(lv live.Ctx, c *condEdge) (*tree.Tree, error) {
 				branch_qd74.Set(0, branch_qd75)
 			case/*line cond_edge.templ:147:13*/1/*line cond_edge_live.go:301:73*/:
 				branch_qd78 := tree.New(condEdgePageTreeStatics[59])
-				child_qd79, err_qd80 := rowCounterTree(/*line cond_edge.templ:148:26*/lv.WithID(live.RowID("Items~2", _key112_7)), &it.Counter/*line cond_edge_live.go:303:165*/)
+				child_qd79, err_qd80 := rowCounterTree(/*line cond_edge.templ:148:26*/lv.WithID(live.RowID("Items", _key112_7)).WithID("Counter"), &it.Counter/*line cond_edge_live.go:303:181*/)
 				if err_qd80 != nil {
 					return nil, err_qd80
 				}
@@ -443,19 +443,6 @@ func (c *condEdge) DispatchTarget(id string) (any, bool) {
 				continue
 			}
 			if !match_qd2(keys_qd1[0], func() any { return it.ID }) {
-				continue
-			}
-			return &it.Counter, true
-		}
-		return nil, true
-	}
-	if keys_qd3 := component.RowKeys(id, "Items~2"); len(keys_qd3) == 1 {
-		match_qd4 := component.MatchKey
-		for _, it := range c.Items {
-			if it == nil {
-				continue
-			}
-			if !match_qd4(keys_qd3[0], func() any { return it.ID }) {
 				continue
 			}
 			return &it.Counter, true

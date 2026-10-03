@@ -13,7 +13,12 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="first">
 			for _, it := range r.Items {
 				{{ if r.Filter && it.Hidden { continue } }}
-				<li key={ it.ID }><span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)</li>
+				<li key={ it.ID }>
+					<span class="title">{ it.Title }</span> @rowCounter(lv, &it.Counter) @badge(it.ID)
+					<span class="n">{ strconv.Itoa(it.N) }</span>
+					<button class="bump" phx-click={ it.Bump }>+1</button>
+					<button class="add" phx-click={ it.Add(2) }>+2</button>
+				</li>
 			}
 		</ul>
 		<ul id="second">
@@ -24,7 +29,11 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<ul id="owned">
 			for _, it := range r.Items {
 				{{ if it.Owner == nil { continue } }}
-				<li key={ it.Owner.Name }>@rowCounter(lv, &it.Counter)</li>
+				<li key={ it.Owner.Name }>
+					@rowCounter(lv, &it.Counter)
+					<span class="rank">{ strconv.Itoa(it.Owner.Rank) }</span>
+					<button class="promote" phx-click={ it.Owner.Promote }>promote</button>
+				</li>
 			}
 		</ul>
 		<ul id="visible">
@@ -45,6 +54,8 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
 		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
 		<button id="hidden" phx-click="Items[2]/counter:Inc">hidden</button>
+		<p>hits <span id="stats">{ strconv.Itoa(r.Stats.Hits) }</span></p>
+		<button id="stats-hit" phx-click={ r.Stats.Hit }>hit</button>
 	</div>
 }
 

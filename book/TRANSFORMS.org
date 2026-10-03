@@ -135,7 +135,7 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 		return gosrc.Package{}
 	}
 	dir := t.TempDir()
-	src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + state + "\n"
+	src := "package p\n\nimport (\n\t\"github.com/bilus/live-templ/form\"\n\t\"github.com/bilus/live-templ/live\"\n)\n\n" + state + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -355,6 +355,9 @@ tree.
 templ's generator reads the rewritten tree too, so templ's HTML renderer
 and livegen's tree renderer evaluate the same expressions.
 
+A handler on another receiver gets that receiver's own =lv=, and the
+render records the receiver for dispatch (see [[#receivers][A handler's receiver]]).
+
 A handler attribute is a =phx-*= expression attribute other than
 =phx-value-*=. The generator uses the same rule to find handlers. An
 expression that already is a =live.On= call stays as written, and so does
@@ -454,6 +457,14 @@ when the transform needs a method's parameters, and the transformed template.
 | a call with lv alone is the method                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
 | a call in a loop gets a row id | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
 | a second loop over the collection | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
+| a handler on a field of the state records it | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | <<sugar-a-handler-on-a-field-of-the-state-records-it-want>> |
+| a second handler on the field reuses its lv | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; func (s *S) Reset(lv live.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }~ | <<sugar-a-second-handler-on-the-field-reuses-its-lv-want>> |
+| a handler in a branch records in the branch | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ On bool; Stats S }~ | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<b phx-click={ b.Stats.Hit }>x</b>\n\t}\n\t<i phx-click={ b.Stats.Hit }>y</i>\n}~ | <<sugar-a-handler-in-a-branch-records-in-the-branch-want>> |
+| a pointer field records its value | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ Stats *S }~ | ~templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | ~templ p(lv live.Ctx, b *B) {\n\t{{ _lv_Stats := lv.WithID("Stats") }}\n\t<b phx-click={ live.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>\n}~ |
+| a handler on a loop's element | ~type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-loops-element-want>> |
+| a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv live.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
+| a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv live.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
+| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
 | a call without arguments is the method            |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
 | an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv live.Ctx, by int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
@@ -492,22 +503,50 @@ func Sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression
+		var recv *receivers
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
 			current = walkedTemplate(n)
-			return walkTemplate(n)
+			recv = newReceivers(current.lv)
+			if err := walkTemplate(n); err != nil {
+				return err
+			}
+			n.Children = slices.Insert(n.Children, 0, recv.declarations(current, nil, nil, n.Expression.Range)...)
+			return nil
+		}
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				if err := inScope(recv, *nodes, v); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for _, c := range n.Cases {
+				if err := inScope(recv, c.Children, v); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		walkFor := v.ForExpression
 		v.ForExpression = func(n *parser.ForExpression) error {
 			loops = append(loops, n)
 			defer func() { loops = loops[:len(loops)-1] }()
-			return walkFor(n)
+			recv.push()
+			err := walkFor(n)
+			recv.pop()
+			if err != nil {
+				return err
+			}
+			return declareRowLvs(n, current, recv, loops)
 		}
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
 			if current.lv != "" {
-				if err := desugarHandlers(n, current, pkg); err != nil {
+				if err := desugarHandlers(n, current, pkg, recv, loops); err != nil {
 					return err
 				}
 			}
@@ -530,13 +569,28 @@ func Sugar() Transform {
 
 // liveTemplate holds the walked template's lv name, parameters and given ids.
 type liveTemplate struct {
-	lv     string
-	params []gosrc.Param
-	ids    map[string]int // each derived id so far, with its count
+	lv       string
+	params   []gosrc.Param
+	ids      map[string]int                   // each derived id so far, with its count
+	rowNames map[*parser.ForExpression]string // each loop's row name, once given
 }
 
 func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, params: params, ids: map[string]int{}}
+	return liveTemplate{lv: lv, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
+}
+
+// declareRowLvs inserts row context declarations before the keyed element.
+func declareRowLvs(f *parser.ForExpression, t liveTemplate, recv *receivers, loops []*parser.ForExpression) error {
+	decls := recv.declarations(t, f, loops, f.Expression.Range)
+	if len(decls) == 0 {
+		return nil
+	}
+	at := 0
+	if keyed := keyedElement(f); keyed != nil {
+		at = slices.Index(f.Children, parser.Node(keyed))
+	}
+	f.Children = slices.Insert(f.Children, at, decls...)
+	return nil
 }
 
 // generateUniqueID returns a call's derived id, counting the template's repeats.
@@ -560,8 +614,11 @@ func (t liveTemplate) unique(id string) string {
 	return id
 }
 
-// rowName returns the row id's name, the loop's collection, counted like an id.
+// rowName assigns each loop a collection-based name, counting repeats across loops.
 func (t liveTemplate) rowName(f *parser.ForExpression) string {
+	if name, ok := t.rowNames[f]; ok {
+		return name
+	}
 	name := f.Expression.Value
 	if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil {
 		name = loop.Range
@@ -569,7 +626,8 @@ func (t liveTemplate) rowName(f *parser.ForExpression) string {
 			name = p.Rest[1:]
 		}
 	}
-	return t.unique(name)
+	t.rowNames[f] = t.unique(name)
+	return t.rowNames[f]
 }
 
 // usesTemplateParam reports whether a selector without & starts at a template parameter.
@@ -626,8 +684,8 @@ rejection when the branch and the call supply the same value.
 #+name: sugar-handlers
 #+begin_src go :tangle transform/sugar.go
 // desugarHandlers rewrites the element's handler attributes to live.On calls.
-func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error {
-	attrs, err := desugarAttrs(e.Attributes, t, pkg)
+func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
+	attrs, err := desugarAttrs(e.Attributes, t, pkg, recv, loops)
 	if err != nil {
 		return err
 	}
@@ -635,17 +693,29 @@ func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package) error
 	return nil
 }
 
+// inScope visits branch nodes in a separate receiver-recording scope.
+func inScope(recv *receivers, nodes []parser.Node, v *visitor.Visitor) error {
+	recv.push()
+	defer recv.pop()
+	for _, n := range nodes {
+		if err := n.Visit(v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
-func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([]parser.Attribute, error) {
+func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
 	for _, a := range list {
 		attrs = append(attrs, a)
 		if c, ok := a.(*parser.ConditionalAttribute); ok {
-			then, err := desugarAttrs(c.Then, t, pkg)
+			then, err := desugarAttrsInScope(c.Then, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
-			orElse, err := desugarAttrs(c.Else, t, pkg)
+			orElse, err := desugarAttrsInScope(c.Else, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
@@ -657,15 +727,19 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 			continue
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
-		if err != nil || !t.usesTemplateParam(call.Fun) {
-			x.Expression.Value = desugarOnCall(t.lv, x.Expression.Value)
+		if err != nil || !t.usesTemplateParam(call.Fun) && !t.usesLoopVar(call.Fun, loops) {
+			lv, err := t.handlerLv(x.Expression.Value, pkg, recv, loops)
+			if err != nil {
+				return nil, err
+			}
+			x.Expression.Value = desugarOnCall(lv, x.Expression.Value)
 			continue
 		}
 		args := call.Args
 		if len(args) > 0 && args[0] == t.lv {
 			args = args[1:]
 		}
-		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg)
+		values, err := desugarValueAttributes(x, call.Fun, args, t, pkg, loops)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", x.Expression.Value, err)
 		}
@@ -674,7 +748,11 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
-		x.Expression.Value = desugarOnCall(t.lv, call.Fun)
+		lv, err := t.handlerLv(call.Fun, pkg, recv, loops)
+		if err != nil {
+			return nil, err
+		}
+		x.Expression.Value = desugarOnCall(lv, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -682,12 +760,45 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package) ([
 	return attrs, nil
 }
 
+// desugarAttrsInScope rewrites an attribute branch in a separate receiver-recording scope.
+func desugarAttrsInScope(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+	recv.push()
+	defer recv.pop()
+	return desugarAttrs(list, t, pkg, recv, loops)
+}
+
+// handlerLv selects the template or recorded receiver context for a handler's live.On call.
+func (t liveTemplate) handlerLv(method string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
+	rec, ok, err := t.recordedReceiver(method, pkg, loops)
+	if err != nil {
+		return "", err
+	}
+	if ok {
+		return recv.site(rec), nil
+	}
+	return t.lv, nil
+}
+
+// usesLoopVar reports whether a selector starts at an enclosing loop's element variable.
+func (t liveTemplate) usesLoopVar(selector string, loops []*parser.ForExpression) bool {
+	sel, err := gosrc.ParseSelector(selector)
+	if err != nil || sel.Ptr {
+		return false
+	}
+	for _, f := range loops {
+		if loop, err := gosrc.ParseFor(f.Expression.Value); err == nil && loop.Value == sel.Path[0] {
+			return true
+		}
+	}
+	return false
+}
+
 // desugarValueAttributes returns a phx-value attribute for each argument of a handler call.
-func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package) ([]*parser.ExpressionAttribute, error) {
+func desugarValueAttributes(x *parser.ExpressionAttribute, method string, args []string, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) ([]*parser.ExpressionAttribute, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
-	params, ok := methodValueParams(method, t.params, pkg)
+	params, ok := t.methodValueParams(method, pkg, loops)
 	if !ok {
 		return nil, fmt.Errorf("cannot find the parameters of %s in the package", method)
 	}
@@ -775,25 +886,39 @@ func desugarOnCall(lv, method string) string {
 }
 #+end_src
 
-=methodValueParams= follows the method's selector through the scan. The
-selector's first name is a template parameter, each later name is a field,
-resolved through =gosrc.FieldType=, and the last name is the method.
-=methodValueParams= returns the parameters after =lv=, or every parameter of
-a method without =lv=.
+=methodValueParams= resolves a method's selector through the package scan.
+The first name identifies a template parameter or an enclosing loop's
+element variable, whose type =elementType= supplies. Intermediate
+names select fields through =gosrc.FieldType=, and the last name selects
+the method. The result contains the parameters after =lv=, or every
+parameter if the method has no =lv=.
 
 #+name: sugar-method-params
 #+begin_src go :tangle transform/sugar.go
-// methodValueParams returns the value parameters of the method named by a selector.
-func methodValueParams(method string, params []gosrc.Param, pkg gosrc.Package) ([]gosrc.Param, bool) {
+// methodValueParams resolves a method's parameters, excluding an initial live context.
+func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops []*parser.ForExpression) ([]gosrc.Param, bool) {
 	sel, err := gosrc.ParseSelector(method)
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	i := slices.IndexFunc(params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] })
-	if i < 0 {
-		return nil, false
+	var root gosrc.TypeRef
+	if i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] }); i >= 0 {
+		root = t.params[i].Type
+	} else {
+		k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
+			loop, err := gosrc.ParseFor(f.Expression.Value)
+			return err == nil && loop.Value == sel.Path[0]
+		})
+		if k < 0 {
+			return nil, false
+		}
+		elem, err := t.elementType(k, loops, pkg)
+		if err != nil {
+			return nil, false
+		}
+		root = elem
 	}
-	ref, ok := pkg.FieldType(params[i].Type, sel.Path[1:]...)
+	ref, ok := pkg.FieldType(root, sel.Path[1:]...)
 	if !ok {
 		return nil, false
 	}
@@ -820,20 +945,25 @@ written with =WithID=, a literal or an expression. =generateUniqueID=
 reads the state argument through =gosrc.ParsePrimary=, and counts the ids of
 the template, so a repeated id gets its count.
 
-A call with =lv= alone inside a =for= gets a row id instead, from
-=desugarRowID=: the name of the outermost loop's collection, =Items= for
-=range b.Items=, counted like a derived id, so the rows of a second loop
-over the same collection get the name =Items~2=, and the key variable of
-every loop around the call, which the keys transform declares. The template
-then reads
-=@counter(lv.WithID(live.RowID("Items", _key6_6)), &it.Counter)=, and
-=live.RowID= builds =Items[3]= at render, so both renders give the row's
-component the same id, and livegen reads the same call. livegen replays the
-loops
-for the dispatch walk, in
-[[file:GENERATION.org::#loops-components][Components in loops]]. A loop
-whose range does not start at the state gets the range's text as its name,
-and livegen rejects a call inside it.
+=desugarRowID= gives a call with =lv= alone inside a =for= its row id.
+The name comes from the outermost loop's collection: =Items= for
+=range b.Items=. It is counted like a derived id and kept per loop, so
+every call and handler in one loop shares the name, while a second loop
+over the same collection gets =Items~2=. The id combines that name with
+the key variables, declared by the keys transform, down to the loop that
+supplies the state argument's element. =elementPath= identifies this loop
+from either its element variable, =it=, or the state's collection indexed
+by the loop's index variable, =b.Items[i]=. A field path after the element
+adds a further =WithID=: =@counter(lv, &it.Counter)= becomes
+=@counter(lv.WithID(live.RowID("Items", _key6_6)).WithID("Counter"), &it.Counter)=.
+At render time, =live.RowID= builds =Items[3]=, giving the component
+=Items[3]/Counter= in both renders. A handler on =it.Counter= shares
+that id (see [[#receivers][A handler's
+receiver]]). =@cell(lv, it)= keeps the bare row id, and any other argument
+gets the innermost row's id. livegen reads the same call in
+[[file:GENERATION.org::#loops-components][Components in loops]]. If the
+range does not start at the state, its text supplies the name, and
+livegen rejects a component call inside that loop.
 
 #+name: sugar-rules
 #+begin_src go :tangle transform/sugar.go
@@ -873,19 +1003,24 @@ func desugarWithID(expr string, t liveTemplate) string {
 	})
 }
 
-// desugarRowID gives a live call in a row its id: the loop's name and the keys of the loops around it.
+// desugarRowID rewrites a row call's context with its row id and any element field path.
 func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
 			return desugarExplicitID(first, t.lv)
 		}
-		name := t.rowName(loops[0])
-		keys := make([]string, len(loops))
-		for i, f := range loops {
-			keys[i] = KeyVar(f)
+		row, path := loops[len(loops)-1], ""
+		if len(call.Args) > 1 {
+			if k, fields, ok := t.elementPath(call.Args[1], loops); ok {
+				row, path = loops[k], fields
+			}
 		}
+		rowID := t.rowIDCall(row, loops)
 		return qudyCapture(func() {
-			//`~{t.lv}.WithID(~{templsrc.LivePkgName}.RowID(~"name, ~@keys))\
+			//`~{t.lv}.WithID(~rowID)\
+			if path != "" {
+				//`.WithID(~"path)\
+			}
 		})
 	})
 }
@@ -937,6 +1072,64 @@ templ p(lv live.Ctx, b *B) {
 }
 #+end_src
 
+#+name: sugar-a-handler-on-a-field-of-the-state-records-it-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	{{ _lv_Stats := lv.WithID("Stats") }}
+	<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+}
+#+end_src
+
+#+name: sugar-a-second-handler-on-the-field-reuses-its-lv-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	{{ _lv_Stats := lv.WithID("Stats") }}
+	<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ live.On(_lv_Stats, b.Stats.Reset) }>y</i>
+}
+#+end_src
+
+#+name: sugar-a-handler-in-a-branch-records-in-the-branch-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	{{ _lv_Stats := lv.WithID("Stats") }}
+	if b.On {
+		<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+	}
+	<i phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
+}
+#+end_src
+
+#+name: sugar-a-handler-on-a-loops-element-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	for _, it := range b.Items {
+		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Bump) }>x</li>
+	}
+}
+#+end_src
+
+#+name: sugar-a-handler-on-a-field-of-the-element-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	for _, it := range b.Items {
+		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
+		<li key={ it.ID } phx-click={ live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+	}
+}
+#+end_src
+
+#+name: sugar-a-handler-on-the-element-takes-a-value-want
+#+begin_src go -i :exports none
+templ p(lv live.Ctx, b *B) {
+	for _, it := range b.Items {
+		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+	}
+}
+#+end_src
+
 #+name: TestSugar
 #+begin_src go :tangle transform/sugar_test.go :exports none
 // TestSugar checks that the template of each test case transforms to its wanted template.
@@ -967,6 +1160,9 @@ error message.
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
 | the same value from the branch and the call | ~type C struct{ On bool }; func (c *C) Set(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }~ | both give phx-value-n  |
+| a handler on a copy of the element     | ~type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | a copy of the element |
+| a handler on an element of a method's result | ~type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []*C }; func (b *B) Visible() []*C { return b.Items }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Visible() {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | a range over a field |
+| a handler on a stream row's element    | ~type R struct{ ID int }; func (r *R) Archive(lv live.Ctx) {}; type B struct{ Rows *stream.Stream[R] }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul phx-update="stream">\n\t\tfor id, r := range b.Rows.Items() {\n\t\t\t<li id={ id } phx-click={ r.Archive }>x</li>\n\t\t}\n\t</ul>\n}~ | a stream row cannot hold a handler on its element |
 
 #+name: TestSugarRejects
 #+begin_src go :tangle transform/sugar_test.go :exports none
@@ -1033,6 +1229,351 @@ func TestSugarCompiles(t *testing.T) {
 	if out := compileFixture(t, "sugar"); out != "" {
 		t.Fatalf("the compiler said %q", out)
 	}
+}
+#+end_src
+
+** A handler's receiver
+:PROPERTIES:
+:CUSTOM_ID: receivers
+:END:
+
+@@latex:Figure~\ref{fig:receivers}@@ shows handlers on a state field, a
+loop element and an element field, alongside a component call that takes
+another element field. The three panels trace these receivers from the
+original template through the sugar and keys transforms to livegen's
+dispatch tables, showing where each =lv= is declared and how its id
+connects a handler to its receiver.
+
+#+begin_export latex
+\begin{figure}[p]
+\centering
+#+end_export
+[[file:book/diagrams/receivers.svg]]
+#+begin_export latex
+\caption{The sugar records a handler's receiver, and livegen writes its type's table}
+\label{fig:receivers}
+\end{figure}
+#+end_export
+
+A handler on the template's state uses =live.On(lv, c.Inc)=, with an
+event name derived from =lv='s id. A handler on a non-form field of the
+state, a loop's element or a field of the element needs its own id and a
+recorded receiver for dispatch. =receiver.go= declares the receiver's
+=lv= variable once: =_lv_Stats := lv.WithID("Stats")= at the top of the
+template for a state field, or
+=_lv_Items := lv.WithID(live.RowID("Items", _key9_5))= after the row's
+key for an element. The first handler site on each path uses
+=live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit)= to record the receiver
+under that id. Later sites use the bare variable,
+=live.On(_lv_Stats, b.Stats.Hit)=. A scope stack tracks recordings along
+each path: the template's body, a row's body or a branch. Leaving a
+branch or row forgets its recordings, so a hidden handler records
+nothing. A field of the element gets a variable after the row's,
+=_lv_Items_Owner := _lv_Items.WithID("Owner")=. The row's variables
+include =RowLvMarker= so the later keys transform can place the key's
+declaration before them. A component call with a field of the element,
+=@cell(lv, &it.Counter)=, also adds =.WithID("Counter")= after the row
+id, sharing its id with a handler on =it.Counter=. A call with the
+element itself, =@cell(lv, it)=, keeps the bare row id. The sugar rejects
+a handler on an element copied by a range over values, so the loop must
+range over pointers. It also rejects an element from a method's result,
+whose type it cannot determine, and a stream row's element, for which
+the server keeps no state. A receiver whose type the package does not
+declare, or whose type embeds =form.Form=, stays as written for livegen
+to judge.
+
+#+begin_src go :tangle transform/receiver.go :noweb yes :exports none
+package transform
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
+)
+
+<<transform-receiver>>
+#+end_src
+
+#+name: transform-receiver
+#+caption: transform/receiver.go
+#+begin_src go :tangle no
+// formPath identifies the form package for receiver classification.
+const formPath = "github.com/bilus/live-templ/form"
+
+// RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
+// Sugar puts them before the keyed element because its handler runs with its attributes, before any child.
+// They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
+const RowLvMarker = "/* row lv */"
+
+// ReceiverVar derives a receiver's context variable name from its id.
+func ReceiverVar(id string) string {
+	return "_lv_" + strings.NewReplacer(".", "_", "~", "_", "/", "_").Replace(id)
+}
+
+// IsReceiverVar recognizes a receiver's context variable, optionally wrapped in a Target call.
+func IsReceiverVar(expr string) bool {
+	if call, err := gosrc.ParseCall(expr); err == nil {
+		expr = strings.TrimSuffix(call.Fun, ".Target")
+	}
+	return strings.HasPrefix(expr, "_lv_")
+}
+
+// receiver describes a handler's target expression and context id.
+type receiver struct {
+	row    *parser.ForExpression // the loop whose row id starts the receiver's id, or nil
+	base   string                // the id's text before the path: the row name, or nothing
+	path   string                // the field path after the base: Owner, or nothing for the element
+	target string                // the expression recorded under the id: &r.Stats, it, it.Owner
+}
+
+func newReceiver(row *parser.ForExpression, base, path, target string) receiver {
+	return receiver{row: row, base: base, path: path, target: target}
+}
+
+// id returns the text the receiver's variable is named after.
+func (r receiver) id() string {
+	if r.base == "" || r.path == "" {
+		return r.base + r.path
+	}
+	return r.base + "." + r.path
+}
+
+// receivers tracks context declarations and receiver recordings in nested scopes.
+type receivers struct {
+	lv       string
+	declared []receiver
+	recorded [][]string // the ids recorded so far, one list per open scope
+}
+
+func newReceivers(lv string) *receivers {
+	return &receivers{lv: lv, recorded: [][]string{nil}}
+}
+
+// push opens a scope for receiver recordings.
+func (r *receivers) push() { r.recorded = append(r.recorded, nil) }
+
+// pop discards the innermost scope's receiver recordings.
+func (r *receivers) pop() { r.recorded = r.recorded[:len(r.recorded)-1] }
+
+// site returns the receiver's lv, with Target at the path's first site.
+func (r *receivers) site(rec receiver) string {
+	r.declare(rec)
+	name := ReceiverVar(rec.id())
+	for _, ids := range r.recorded {
+		if slices.Contains(ids, rec.id()) {
+			return name
+		}
+	}
+	top := len(r.recorded) - 1
+	r.recorded[top] = append(r.recorded[top], rec.id())
+	return name + ".Target(" + rec.target + ")"
+}
+
+// declare registers a receiver's variable, after the row's for an element's field.
+func (r *receivers) declare(rec receiver) {
+	if rec.row != nil && rec.path != "" {
+		r.declare(newReceiver(rec.row, rec.base, "", ""))
+	}
+	if !slices.ContainsFunc(r.declared, func(d receiver) bool { return d.id() == rec.id() }) {
+		r.declared = append(r.declared, rec)
+	}
+}
+
+// declarations builds the lv declarations of a row, or of the template for nil.
+func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loops []*parser.ForExpression, at parser.Range) []parser.Node {
+	var nodes []parser.Node
+	for _, d := range r.declared {
+		if d.row != row {
+			continue
+		}
+		text := ReceiverVar(d.id()) + " := "
+		switch {
+		case row == nil:
+			text += r.lv + ".WithID(" + strconv.Quote(d.path) + ")"
+		case d.path == "":
+			text = RowLvMarker + " " + text + r.lv + ".WithID(" + t.rowIDCall(row, loops) + ")"
+		default:
+			text = RowLvMarker + " " + text + ReceiverVar(d.base) + ".WithID(" + strconv.Quote(d.path) + ")"
+		}
+		nodes = append(nodes, goCode(text, at))
+	}
+	return nodes
+}
+
+// rowIDCall builds the live.RowID call of a row from the loops' keys.
+func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForExpression) string {
+	keys := make([]string, 0, len(loops))
+	for _, f := range loops {
+		keys = append(keys, KeyVar(f))
+		if f == row {
+			break
+		}
+	}
+	return templsrc.LivePkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
+}
+
+// recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.
+func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops []*parser.ForExpression) (receiver, bool, error) {
+	sel, err := gosrc.ParseSelector(method)
+	if err != nil || sel.Ptr || len(t.params) < 2 {
+		return receiver{}, false, nil
+	}
+	root, path := sel.Path[0], sel.Path[1:]
+	if root == t.params[1].Name {
+		if len(path) == 0 {
+			return receiver{}, false, nil
+		}
+		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		if !ok || !t.recordable(ref, pkg) {
+			return receiver{}, false, nil
+		}
+		return newReceiver(nil, "", strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
+	}
+	k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
+		loop, err := gosrc.ParseFor(f.Expression.Value)
+		return err == nil && loop.Value == root
+	})
+	if k < 0 {
+		return receiver{}, false, nil
+	}
+	if streamsOver(t, loops[k], pkg) {
+		return receiver{}, false, fmt.Errorf("%s: a stream row cannot hold a handler on its element, since the server keeps no state for a row", method)
+	}
+	elem, err := t.elementType(k, loops, pkg)
+	if err != nil {
+		return receiver{}, false, fmt.Errorf("%s: %w", method, err)
+	}
+	base := t.rowName(loops[0])
+	if len(path) == 0 {
+		return newReceiver(loops[k], base, "", root), true, nil
+	}
+	ref, ok := pkg.FieldType(elem, path...)
+	if !ok || !t.recordable(ref, pkg) {
+		return receiver{}, false, nil
+	}
+	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
+}
+
+// recordable reports whether the package declares the type without an embedded form.Form.
+func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
+	typ, found := pkg.Type(ref)
+	return found && !typ.Embeds(formPath, "Form")
+}
+
+// address takes a value's address or preserves an existing pointer expression.
+func address(expr string, ref gosrc.TypeRef) string {
+	if ref.Pointer {
+		return expr
+	}
+	return "&" + expr
+}
+
+// elementType resolves a loop's element type, a pointer to a package type.
+func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosrc.Package) (gosrc.TypeRef, error) {
+	header := loops[k].Expression.Value
+	loop, err := gosrc.ParseFor(header)
+	if err != nil {
+		return gosrc.TypeRef{}, err
+	}
+	collection, err := t.collectionType(loop.Range, k, loops, pkg)
+	if err != nil {
+		return gosrc.TypeRef{}, fmt.Errorf("for %s: %w", header, err)
+	}
+	elem, ok := gosrc.ElemType(collection)
+	if !ok {
+		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs a range over a slice", header)
+	}
+	if !elem.Pointer {
+		return gosrc.TypeRef{}, fmt.Errorf("for %s: %s is a copy of the element, so range over pointers for a handler on it", header, loop.Value)
+	}
+	if _, found := pkg.Type(elem); !found {
+		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs an element type of this package", header)
+	}
+	return elem, nil
+}
+
+// collectionType resolves a collection's field path from the state or an outer loop's element.
+func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForExpression, pkg gosrc.Package) (gosrc.TypeRef, error) {
+	sel, err := gosrc.ParseSelector(rangeOf)
+	if err != nil || sel.Ptr {
+		return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
+	}
+	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
+	if sel.Path[0] == t.params[1].Name {
+		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		if !ok {
+			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
+		}
+		return ref, nil
+	}
+	for j := range k {
+		if loop, err := gosrc.ParseFor(loops[j].Expression.Value); err == nil && loop.Value == sel.Path[0] {
+			elem, err := t.elementType(j, loops, pkg)
+			if err != nil {
+				return gosrc.TypeRef{}, err
+			}
+			ref, ok := pkg.FieldType(elem, path...)
+			if !ok {
+				return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
+			}
+			return ref, nil
+		}
+	}
+	return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
+}
+
+// elementPath finds the argument's loop and field path, accepting an element variable or indexed collection.
+func (t liveTemplate) elementPath(arg string, loops []*parser.ForExpression) (int, string, bool) {
+	p, err := gosrc.ParsePrimary(arg)
+	if err != nil {
+		return 0, "", false
+	}
+	for k := len(loops) - 1; k >= 0; k-- {
+		loop, err := gosrc.ParseFor(loops[k].Expression.Value)
+		if err != nil {
+			continue
+		}
+		if loop.Value != "" && p.Name == loop.Value && !strings.ContainsAny(p.Rest, "([") {
+			return k, strings.TrimPrefix(p.Rest, "."), true
+		}
+		if element, ok := t.indexedElement(loop, p); ok && !strings.ContainsAny(element, "([") {
+			return k, strings.TrimPrefix(element, "."), true
+		}
+	}
+	return 0, "", false
+}
+
+// indexedElement extracts the path after a state collection indexed by the loop's index variable.
+func (t liveTemplate) indexedElement(loop gosrc.For, p gosrc.Primary) (string, bool) {
+	if loop.Index == "" || len(t.params) < 2 {
+		return "", false
+	}
+	r, err := gosrc.ParsePrimary(loop.Range)
+	if err != nil || r.Name != p.Name || r.Name != t.params[1].Name {
+		return "", false
+	}
+	return strings.CutPrefix(p.Rest, r.Rest+"["+loop.Index+"]")
+}
+
+// keyedElement finds the loop body's top-level element with a key attribute, or returns nil.
+func keyedElement(f *parser.ForExpression) *parser.Element {
+	for _, n := range f.Children {
+		el, ok := n.(*parser.Element)
+		if !ok {
+			continue
+		}
+		for _, a := range el.Attributes {
+			if x, ok := a.(*parser.ExpressionAttribute); ok && x.Key.String() == "key" {
+				return el
+			}
+		}
+	}
+	return nil
 }
 #+end_src
 
@@ -1104,6 +1645,11 @@ import (
 )
 #+end_src
 
+The sugar transform runs before the keys transform and inserts the row's
+receiver variables before the keyed element, marked with =RowLvMarker=.
+Those variables read the key, so =beforeRowLvs= moves the insertion point
+for the key's declaration ahead of them.
+
 #+name: transform-keys
 #+begin_src go :tangle transform/keys.go
 // Keys gives every loop of a live template the check of its rows' keys.
@@ -1164,6 +1710,20 @@ func branchesOf(n *parser.IfExpression) []*[]parser.Node {
 	return append(branches, &n.Else)
 }
 
+// beforeRowLvs moves the key's insertion point ahead of marked row context declarations.
+// The keys transform inserts at the keyed element's index, after the sugar's marked blocks
+// that read the key, so without this move the key would be declared after its use.
+func beforeRowLvs(nodes []parser.Node, at int) int {
+	for at > 0 {
+		code, ok := nodes[at-1].(*parser.GoCode)
+		if !ok || !strings.HasPrefix(strings.TrimSpace(code.Expression.Value), RowLvMarker) {
+			break
+		}
+		at--
+	}
+	return at
+}
+
 // DeadRenderOnly opens a code block the tree render skips.
 const DeadRenderOnly = "/* dead render only */"
 
@@ -1214,7 +1774,7 @@ func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Elemen
 		}
 		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
-		f.Children = slices.Insert(f.Children, slices.Index(f.Children, parser.Node(keyed)), parser.Node(value), parser.Node(check))
+		f.Children = slices.Insert(f.Children, beforeRowLvs(f.Children, slices.Index(f.Children, parser.Node(keyed))), parser.Node(value), parser.Node(check))
 		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := live.NewKeys()", f.Expression.Range))
 	}
 	if len(sets) == 0 {

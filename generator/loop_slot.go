@@ -28,6 +28,11 @@ func newLoopSlot(header excerpt, f gosrc.For, key, stream, lv string, statics []
 }
 
 // header returns the marked header of a stream loop over the batch's items.
+//
+//	id, user := range u.Users.Items()      marked, s.stream u.Users
+//	                  ^^^^^^^^^^^^^^^
+//	id, user := range batch_qd4.Items()    the result, over the batch
+//	                  ^^^^^^^^^^^^^^^^^
 func (s loopSlot) header(marked, batch string) string {
 	return strings.Replace(marked, s.stream+".Items()", batch+".Items()", 1)
 }
@@ -94,6 +99,11 @@ func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 }
 
 // checkRowElement rejects the address of a loop variable over elements that are not pointers.
+//
+//	for _, it := range b.Items {                 Items []C
+//	       ^^          ^^^^^^^  l.value, l.rangeOf
+//	  <div key={ it.ID }>@child(lv, &it)</div>
+//	                                ^^^  c.state: the address of the loop's element, a copy
 func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) error {
 	l := c.loops[len(c.loops)-1]
 	p, err := gosrc.ParsePrimary(c.state)
@@ -107,12 +117,20 @@ func checkRowElement(c componentSlot, state gosrc.Param, pkg gosrc.Package) erro
 }
 
 // pointerElements reports whether a slice or array type text has pointer elements.
+//
+//	[]*C    pointer elements
+//	  ^
+//	[]C     value elements, so &it is the address of a copy
 func pointerElements(text string) bool {
 	i := strings.IndexByte(text, ']')
 	return strings.HasPrefix(text, "[") && i >= 0 && strings.HasPrefix(text[i+1:], "*")
 }
 
 // fieldTypeOf resolves a path of fields from the state, b.A.B, through the scan.
+//
+//	b.Inner.M
+//	^          the state parameter
+//	  ^^^^^^^  the fields, looked up in the state's type one by one: map[string]int
 func fieldTypeOf(pkg gosrc.Package, state gosrc.Param, expr string) (gosrc.TypeRef, bool) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || sel.Path[0] != state.Name {

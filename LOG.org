@@ -316,3 +316,4 @@
 - Recorded targets: Build table.
 - Recorded targets: lookup.
 - Recorded targets: specs for handlers on any receiver.
+- Recorded targets: handlers on a arbitrary fields.

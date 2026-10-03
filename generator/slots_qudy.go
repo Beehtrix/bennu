@@ -34,6 +34,13 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 	//`tree.If(~cond, ~"attr)\
 }
 
+// set writes the class list once, for the style slot and the attribute's slot.
+//
+//	<a class={ class } href={ href }>x</a>
+//	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
+//	classes_qd2 := []any{class}
+//	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+//	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
 	//`classes# := []any{~classes}
@@ -50,6 +57,14 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	//`~{tree}.Set(~i, tree.Text(style#))
 }
 
+// set writes the scripts' slot before the element and each call's slot.
+//
+//	<button id="hello" onclick={ greet(g.Name) }>hello</button>
+//	^                            ^^^^^^^^^^^^^  the call; its own slot c.at sits inside the quotes
+//	slot i, in front of the element
+//	script_qd2 := templ.ComponentScript(greet(g.Name))
+//	t_qd1.Set(0, live.Scripts(lv, script_qd2))
+//	t_qd1.Set(1, tree.Raw(script_qd2.Call))
 func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	names := make([]string, len(s.calls))
 	for k, c := range s.calls {

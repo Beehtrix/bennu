@@ -18,10 +18,23 @@ type item struct {
 	Hidden  bool
 	Owner   *owner
 	Counter counter
+	N       int
 }
 
+// Bump increments the item's count.
+func (it *item) Bump(lv live.Ctx) { it.N++ }
+
+// Add increases the item's count by n.
+func (it *item) Add(lv live.Ctx, n int) { it.N += n }
+
 // owner names who owns an item.
-type owner struct{ Name string }
+type owner struct {
+	Name string
+	Rank int
+}
+
+// Promote increments the owner's rank.
+func (o *owner) Promote(lv live.Ctx) { o.Rank++ }
 
 // panel is the state of the nested component #panel, with items of its own.
 type panel struct{ Items []*item }
@@ -30,9 +43,16 @@ type panel struct{ Items []*item }
 type rows struct {
 	Items  []*item
 	Panel  panel
+	Stats  stats
 	Limit  int
 	Filter bool
 }
+
+// stats holds the page field's independent hit count.
+type stats struct{ Hits int }
+
+// Hit increments the field's hit count.
+func (s *stats) Hit(lv live.Ctx) { s.Hits++ }
 
 func mountRows(live.Ctx) (*rows, error) {
 	return &rows{

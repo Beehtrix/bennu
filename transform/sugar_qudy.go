@@ -35,19 +35,24 @@ func desugarWithID(expr string, t liveTemplate) string {
 	})
 }
 
-// desugarRowID gives a live call in a row its id: the loop's name and the keys of the loops around it.
+// desugarRowID rewrites a row call's context with its row id and any element field path.
 func desugarRowID(expr string, t liveTemplate, loops []*parser.ForExpression) string {
 	return gosrc.EditCallArg(expr, 0, func(call gosrc.Call, first string) string {
 		if first != t.lv {
 			return desugarExplicitID(first, t.lv)
 		}
-		name := t.rowName(loops[0])
-		keys := make([]string, len(loops))
-		for i, f := range loops {
-			keys[i] = KeyVar(f)
+		row, path := loops[len(loops)-1], ""
+		if len(call.Args) > 1 {
+			if k, fields, ok := t.elementPath(call.Args[1], loops); ok {
+				row, path = loops[k], fields
+			}
 		}
+		rowID := t.rowIDCall(row, loops)
 		return qudyCapture(func() {
-			//`~{t.lv}.WithID(~{templsrc.LivePkgName}.RowID(~"name, ~@keys))\
+			//`~{t.lv}.WithID(~rowID)\
+			if path != "" {
+				//`.WithID(~"path)\
+			}
 		})
 	})
 }

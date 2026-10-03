@@ -13,4 +13,12 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 	return boolAttrSlot{excerpt: f, name: name}
 }
 
+// set writes the boolean attribute's statement, a tree.If on the condition.
+//
+//	<input type="checkbox" name="agree" checked?={ s.Profile.Agree }/>
+//	                                    ^^^^^^^    ^^^^^^^^^^^^^^^
+//	                                    name       the excerpt
+//	t_qd1.Set(7, tree.If(s.Profile.Agree, " checked"))
+//	^^^^^     ^          ^^^^^^^^^^^^^^^  ^^^^^^^^^^
+//	tree      i          the excerpt      " " + name
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }

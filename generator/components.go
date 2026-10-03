@@ -16,6 +16,10 @@ import (
 
 // parseComponentCallArgs splits a component call's arguments: lv,
 // the state, then the rest, false without the first two.
+//
+//	cellPanel(lv.WithID("Left"), &b.Left, opts)
+//	          ^^^^^^^^^^^^^^^^^  ^^^^^^^  ^^^^
+//	          lv                 state    rest
 func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, ok bool) {
 	if len(call.Args) < 2 {
 		return "", "", nil, false
@@ -38,6 +42,12 @@ func rejectNames(state string, names []string, what string) error {
 }
 
 // consumeComponentCall opens a slot for a call of another template.
+//
+//	<div>@cellPanel(lv.WithID("Left"), &b.Left)</div>
+//	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
+//	                ^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithID("Left"), &b.Left)
+//	<li>@badge(it.ID)</li>
+//	     ^^^^^^^^^^^^  a plain call's excerpt: live.Markup(lv, badge(it.ID))
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
@@ -85,6 +95,11 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 }
 
 // consumeRowCall opens a row call's slot under the row id the sugar wrote.
+//
+//	<li key={ it.ID }>@rowCounter(lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
+//	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the excerpt
+//	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row id: name Items, keys _key13_7
+//	                                                                          ^^^^^^^^^^^^^^^^^^  stripped by withoutFieldIDs
 func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call gosrc.Call, expr string) error {
 	lvArg, state, _, ok := parseComponentCallArgs(call)
 	if !ok {
@@ -96,7 +111,7 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	if lvArg == mp.lv {
 		return fmt.Errorf("%s: @%s: internal error: the call in a row has no row id, so the sugar transform did not run", lineCol(n.Expression.Range.From), expr)
 	}
-	_, written, err := componentID(lvArg, mp.lv)
+	_, written, err := componentID(withoutFieldIDs(lvArg), mp.lv)
 	if err != nil {
 		return fmt.Errorf("@%s: %w", expr, err)
 	}
@@ -116,6 +131,10 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 }
 
 // rowIDOf reads the name and the key variables out of a live.RowID call.
+//
+//	live.RowID("Rows", _key14_8, _key16_10)
+//	           ^^^^^^  ^^^^^^^^^^^^^^^^^^^
+//	           name    keys, one per loop around the call
 func rowIDOf(expr string) (string, []string, bool) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
@@ -137,6 +156,24 @@ func (mp *markupParser) keyVars() []string {
 	return keys
 }
 
+// withoutFieldIDs removes the field WithID calls after a row id.
+//
+//	lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter")
+//	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  what remains
+//	                                        ^^^^^^^^^^^^^^^^^^  stripped, with any literal WithID after it
+func withoutFieldIDs(arg string) string {
+	for {
+		call, err := gosrc.ParseCall(arg)
+		if err != nil || !strings.HasSuffix(call.Fun, ".WithID") || len(call.Args) != 1 {
+			return arg
+		}
+		if _, err := gosrc.ParseStringLiteral(call.Args[0]); err != nil {
+			return arg
+		}
+		arg = strings.TrimSuffix(call.Fun, ".WithID")
+	}
+}
+
 // isLoopVar reports whether a name is a variable of an enclosing loop.
 func (mp *markupParser) isLoopVar(name string) bool {
 	for _, l := range mp.loops {
@@ -145,6 +182,57 @@ func (mp *markupParser) isLoopVar(name string) bool {
 		}
 	}
 	return false
+}
+
+// handlerRef parses a handler attribute and resolves a recorded receiver's type path.
+//
+//	live.On(lv, r.Reverse)                                        the state's method, no type path
+//	            ^^^^^^^^^
+//	live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)              recorded, type path Stats
+//	                                    ^^^^^^^^^^^
+//	live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote)   recorded, type path Items [] Owner
+//	                                          ^^^^^^^^^^^^^^^^
+func (mp *markupParser) handlerRef(element, event, expr string, target *decodeTarget) (handlerRef, error) {
+	ref, err := handlerRefOf(element, event, expr, mp.lv, target)
+	if err != nil || !ref.recorded {
+		return ref, err
+	}
+	var path []string
+	if ref.field != "" {
+		path = strings.Split(ref.field, ".")
+	}
+	if ref.receiver == mp.state {
+		return ref.typed(path), nil
+	}
+	elem, err := mp.elementTypePath(ref.receiver)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	return ref.typed(append(elem, path...)), nil
+}
+
+// elementTypePath gives a loop element's type path from the state.
+//
+//	for _, row := range g.Rows {        row: Rows []
+//	  for _, c := range row.Cells {     c: Rows [] Cells []
+func (mp *markupParser) elementTypePath(name string) ([]string, error) {
+	i := slices.IndexFunc(mp.loops, func(l loopScope) bool { return l.value == name })
+	if i < 0 {
+		return nil, fmt.Errorf("want a method of the state, of a field, or of a loop's element, not of %s", name)
+	}
+	sel, err := gosrc.ParseSelector(mp.loops[i].rangeOf)
+	if err != nil || sel.Ptr {
+		return nil, fmt.Errorf("for %s: a handler on the element needs a range over a field", mp.loops[i].header.text)
+	}
+	fields := append(slices.Clone(sel.Path[1:]), sel.Sel, "[]")
+	if sel.Path[0] == mp.state {
+		return fields, nil
+	}
+	outer, err := mp.elementTypePath(sel.Path[0])
+	if err != nil {
+		return nil, err
+	}
+	return append(outer, fields...), nil
 }
 
 // checkRowCall rejects a row call the dispatch walk could not replay.
@@ -181,6 +269,12 @@ func (mp *markupParser) checkRowCall(state string) error {
 }
 
 // isLiveCall reports whether a call passes the template's lv first, alone or with WithID.
+//
+//	cellPanel(lv, &b.Left)                  live
+//	          ^^
+//	cellPanel(lv.WithID("Left"), &b.Left)   live
+//	          ^^^^^^^^^^^^^^^^^
+//	badge(it.ID)                            plain
 func (mp *markupParser) isLiveCall(call gosrc.Call) bool {
 	if len(call.Args) == 0 {
 		return false
@@ -199,6 +293,12 @@ func isTemplateName(fun string) bool {
 }
 
 // componentID reads a literal id or a key expression from lv.WithID.
+//
+//	lv.WithID("Left")    id Left, no key
+//	          ^^^^^^
+//	lv.WithID(b.Key)     no id, the key expression b.Key
+//	          ^^^^^
+//	lv                   the empty id, for a call without WithID
 func componentID(arg, lv string) (component.ID, string, error) {
 	if arg == lv {
 		return component.NoID(), "", nil

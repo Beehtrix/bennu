@@ -247,6 +247,126 @@
     	}
     }
 - name: |-
+    a handler on a field of the state records it
+  state: |-
+    type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ Stats S }
+  template: |-
+    templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ _lv_Stats := lv.WithID("Stats") }}
+    	<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    }
+- name: |-
+    a second handler on the field reuses its lv
+  state: |-
+    type S struct{}; func (s *S) Hit(lv live.Ctx) {}; func (s *S) Reset(lv live.Ctx) {}; type B struct{ Stats S }
+  template: |-
+    templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ _lv_Stats := lv.WithID("Stats") }}
+    	<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ live.On(_lv_Stats, b.Stats.Reset) }>y</i>
+    }
+- name: |-
+    a handler in a branch records in the branch
+  state: |-
+    type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ On bool; Stats S }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	if b.On {
+    		<b phx-click={ b.Stats.Hit }>x</b>
+    	}
+    	<i phx-click={ b.Stats.Hit }>y</i>
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ _lv_Stats := lv.WithID("Stats") }}
+    	if b.On {
+    		<b phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    	}
+    	<i phx-click={ live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
+    }
+- name: |-
+    a pointer field records its value
+  state: |-
+    type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ Stats *S }
+  template: |-
+    templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	{{ _lv_Stats := lv.WithID("Stats") }}
+    	<b phx-click={ live.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>
+    }
+- name: |-
+    a handler on a loop's element
+  state: |-
+    type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Bump) }>x</li>
+    	}
+    }
+- name: |-
+    a handler on a field of the element
+  state: |-
+    type O struct{}; func (o *O) Promote(lv live.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
+    		<li key={ it.ID } phx-click={ live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+    	}
+    }
+- name: |-
+    a handler on the element takes a value
+  state: |-
+    type C struct{ ID int }; func (c *C) Add(lv live.Ctx, n int) {}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Add(2) }>x</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+    	}
+    }
+- name: |-
+    a call with a field of the element gets the field's id
+  state: |-
+    type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv, &it.Counter)</li>
+    	}
+    }
+  want: |-
+    templ p(lv live.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
+    	}
+    }
+- name: |-
     a call without arguments is the method
   state: |-
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/gosrc"
@@ -35,6 +36,13 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 }
 
 // generateTreeFunc writes the tree rendering function.
+//
+//	func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+//	     ^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
+//	     renderTreeFuncName(t.Name), then t.Params
+//	  lv.Target(b)                              lv and state.Name, for a template with a state
+//	  t_qd1 := tree.New(boardPageTreeStatics[0])
+//	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	slots, err := typedArgSlots(t, g.pkg)
 	if err != nil {
@@ -122,6 +130,27 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	return nil
 }
 
+// generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
+func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBinding) {
+	recv := strings.ToLower(typeName[:1])
+	var names []string
+	for _, r := range list {
+		if !slices.Contains(names, r.template) {
+			names = append(names, r.template)
+		}
+	}
+	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
+	//`// functions that bind their values and call their methods.
+	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
+	//`	return live.DispatchTable{
+	for _, r := range list {
+		g.generateDispatchEntry(pageTarget(), recv, r.h)
+	}
+	//`	}
+	//`}
+	//`
+}
+
 // nestedLv returns the lv of the component with id, over lv.
 func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 	return qudyCapture(func() {
@@ -133,6 +162,12 @@ func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 }
 
 // generateDispatchEntry writes the table's entry for a handler, called on recv.
+//
+//	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+//	 ^^^^^^^^                     ^^^^^
+//	 h.method.At(target.id)       the event, named once a parameter reads it
+//		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
+//		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
 func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)

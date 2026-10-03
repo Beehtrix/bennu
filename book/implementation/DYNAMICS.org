@@ -1039,7 +1039,13 @@ id through =WithID=, so the callee records its state under that id. For a
 component called in a loop row, the id includes the row's key, as in
 =Items[3]=. The page's tree function also calls =Target=, but its id is
 empty and =Target= records nothing: =dispatch= receives the page's state
-as an argument. =TargetOf(id)= returns the state recorded under an id.
+as an argument. =TargetOf(id)= returns the state recorded under an id. =Target= returns the context whose id it used, allowing a handler
+expression to record its receiver in place:
+=live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)=. Every handler's
+receiver is a target. A template's tree function records its state;
+the sugar transform records a state field, loop element or element's
+field under an id derived from its path (see [[file:TRANSFORMS.org::#receivers][A handler's
+receiver]]). livegen writes a dispatch table for each receiver's type.
 
 The template's guards determine which components enter the table. A row
 skipped by =continue= records nothing, and neither does a component in a
@@ -1067,13 +1073,14 @@ func newTargets(connected bool) *targets {
 	return &targets{byID: map[string]any{}}
 }
 
-// Target records state under the context's component id.
-// An empty id or a dead render records nothing.
-func (c Ctx) Target(state any) {
+// Target records state under the Ctx's id and returns the Ctx.
+// A dead render and the empty id record nothing.
+func (c Ctx) Target(state any) Ctx {
 	if c.targets == nil || c.id.IsEmpty() {
-		return
+		return c
 	}
 	c.targets.byID[c.id.String()] = state
+	return c
 }
 
 // TargetOf returns the state recorded at id during the last render.

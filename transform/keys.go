@@ -70,6 +70,20 @@ func branchesOf(n *parser.IfExpression) []*[]parser.Node {
 	return append(branches, &n.Else)
 }
 
+// beforeRowLvs moves the key's insertion point ahead of marked row context declarations.
+// The keys transform inserts at the keyed element's index, after the sugar's marked blocks
+// that read the key, so without this move the key would be declared after its use.
+func beforeRowLvs(nodes []parser.Node, at int) int {
+	for at > 0 {
+		code, ok := nodes[at-1].(*parser.GoCode)
+		if !ok || !strings.HasPrefix(strings.TrimSpace(code.Expression.Value), RowLvMarker) {
+			break
+		}
+		at--
+	}
+	return at
+}
+
 // DeadRenderOnly opens a code block the tree render skips.
 const DeadRenderOnly = "/* dead render only */"
 
@@ -120,7 +134,7 @@ func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Elemen
 		}
 		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
-		f.Children = slices.Insert(f.Children, slices.Index(f.Children, parser.Node(keyed)), parser.Node(value), parser.Node(check))
+		f.Children = slices.Insert(f.Children, beforeRowLvs(f.Children, slices.Index(f.Children, parser.Node(keyed))), parser.Node(value), parser.Node(check))
 		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := live.NewKeys()", f.Expression.Range))
 	}
 	if len(sets) == 0 {

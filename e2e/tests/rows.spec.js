@@ -3,9 +3,6 @@
 const { test, expect } = require('../test-fixtures');
 const { syncLV, markNode, isMarked } = require('../utils');
 
-// waits marks a spec as fixme until its recorded targets stage lands.
-const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
-
 // watchErrors records in window.__phxError whether the client ever showed phx-error after a crash.
 const watchErrors = (page) => page.addInitScript(() => {
   window.__phxError = false;
@@ -86,7 +83,6 @@ test('rows: a click after a removal reaches the right row', async ({ page }) => 
 
 // A click on a row's .bump counts on that item alone.
 test('rows: a handler on the row element changes its item', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(1).locator('.bump').click();
@@ -96,7 +92,6 @@ test('rows: a handler on the row element changes its item', async ({ page }) => 
 
 // A row's .add passes its value 2 to the item's handler.
 test('rows: a handler on the row element takes a value', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#first li').nth(0).locator('.add').click();
@@ -106,7 +101,6 @@ test('rows: a handler on the row element takes a value', async ({ page }) => {
 
 // Two clicks on #stats-hit reach a handler on a plain field.
 test('rows: a handler on a field of the state', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#stats-hit');
@@ -118,7 +112,6 @@ test('rows: a handler on a field of the state', async ({ page }) => {
 
 // A row's .promote raises its owner's rank alone.
 test('rows: a handler on a field of the row element', async ({ page }) => {
-  waits(4);
   await page.goto('/rows');
   await syncLV(page);
   await page.locator('#owned li').nth(1).locator('.promote').click();
