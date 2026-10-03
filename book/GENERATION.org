@@ -7584,7 +7584,15 @@ the limit. =#panel= is a nested component with items and a loop of its own.
 literal event name of a row that never existed. The =#hidden= button has the literal
 =phx-click= event =Items[2]/counter:Inc=, the event a click on =b='s counter
 would send. With =#filter= on, =ul#first= omits =b=, so the button lets a
-spec send an event for a row absent from the last render.
+spec send an event for a row absent from the last render. Stage 4 of
+recorded targets will add handlers whose receivers are items or fields of
+state and items. Each row of =ul#first= will show the item's count =N= in
+=span.n=. Its =button.bump= will call the item's =it.Bump= method, and
+=button.add= will call =it.Add(2)=, passing a value to the item's method.
+=#stats= will show =r.Stats.Hits=, and =#stats-hit= will call =r.Stats.Hit=.
+=Stats= is a plain field of the page state, not a component. Each row of
+=ul#owned= will show the owner's =Rank= in =span.rank=, and
+=button.promote= will call =it.Owner.Promote=, a method of the item's owner.
 
 =/grid= renders =table#grid= from a slice of rows, each a slice of cells, two
 by two, with =span.n= for a cell's count and, once components work in loops,
@@ -8378,6 +8386,48 @@ test('rows: a click after a removal reaches the right row', async ({ page }) => 
   await row(page, '#first', 'b').locator('.inc').click();
   await syncLV(page);
   expect(await page.locator('#first .count').allTextContents()).toEqual(['0', '1']);
+});
+
+// A click on a row's .bump counts on that item alone.
+test('rows: a handler on the row element changes its item', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#first li').nth(1).locator('.bump').click();
+  await syncLV(page);
+  expect(await page.locator('#first .n').allTextContents()).toEqual(['0', '1', '0']);
+});
+
+// A row's .add passes its value 2 to the item's handler.
+test('rows: a handler on the row element takes a value', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#first li').nth(0).locator('.add').click();
+  await syncLV(page);
+  expect(await page.locator('#first .n').allTextContents()).toEqual(['2', '0', '0']);
+});
+
+// Two clicks on #stats-hit reach a handler on a plain field.
+test('rows: a handler on a field of the state', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#stats-hit');
+  await syncLV(page);
+  await page.click('#stats-hit');
+  await syncLV(page);
+  await expect(page.locator('#stats')).toHaveText('2');
+});
+
+// A row's .promote raises its owner's rank alone.
+test('rows: a handler on a field of the row element', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#owned li').nth(1).locator('.promote').click();
+  await syncLV(page);
+  expect(await page.locator('#owned .rank').allTextContents()).toEqual(['0', '1']);
 });
 
 // A guard hides rows, and the visible rows keep routing.

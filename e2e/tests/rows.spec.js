@@ -84,6 +84,48 @@ test('rows: a click after a removal reaches the right row', async ({ page }) => 
   expect(await page.locator('#first .count').allTextContents()).toEqual(['0', '1']);
 });
 
+// A click on a row's .bump counts on that item alone.
+test('rows: a handler on the row element changes its item', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#first li').nth(1).locator('.bump').click();
+  await syncLV(page);
+  expect(await page.locator('#first .n').allTextContents()).toEqual(['0', '1', '0']);
+});
+
+// A row's .add passes its value 2 to the item's handler.
+test('rows: a handler on the row element takes a value', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#first li').nth(0).locator('.add').click();
+  await syncLV(page);
+  expect(await page.locator('#first .n').allTextContents()).toEqual(['2', '0', '0']);
+});
+
+// Two clicks on #stats-hit reach a handler on a plain field.
+test('rows: a handler on a field of the state', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#stats-hit');
+  await syncLV(page);
+  await page.click('#stats-hit');
+  await syncLV(page);
+  await expect(page.locator('#stats')).toHaveText('2');
+});
+
+// A row's .promote raises its owner's rank alone.
+test('rows: a handler on a field of the row element', async ({ page }) => {
+  waits(4);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.locator('#owned li').nth(1).locator('.promote').click();
+  await syncLV(page);
+  expect(await page.locator('#owned .rank').allTextContents()).toEqual(['0', '1']);
+});
+
 // A guard hides rows, and the visible rows keep routing.
 test('rows: a guard hides rows and the rest keep routing', async ({ page }) => {
   await page.goto('/rows');

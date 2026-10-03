@@ -315,3 +315,4 @@
 - Recorded targets: Playwright specs.
 - Recorded targets: Build table.
 - Recorded targets: lookup.
+- Recorded targets: specs for handlers on any receiver.
