@@ -44,6 +44,7 @@ templ rowsPage(lv live.Ctx, r *rows) {
 		<button id="remove-last" phx-click={ r.RemoveLast }>remove last</button>
 		<button id="filter" phx-click={ r.ToggleFilter }>filter</button>
 		<button id="stale" phx-click="Items[999]/counter:Inc">stale</button>
+		<button id="hidden" phx-click="Items[2]/counter:Inc">hidden</button>
 	</div>
 }
 

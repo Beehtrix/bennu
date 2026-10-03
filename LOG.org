@@ -312,3 +312,4 @@
 - Conditional attributes: Playwright specs.
 - Conditional attributes: if and else among an element's attributes.
 - Conditional attributes: handlers and phx-value inside them.
+- Recorded targets: Playwright specs.

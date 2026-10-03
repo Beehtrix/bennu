@@ -3,8 +3,19 @@
 const { test, expect } = require('../test-fixtures');
 const { syncLV, markNode, isMarked } = require('../utils');
 
-// waits marks a spec as fixme until the stage of the loops plan lands.
+// waits marks a spec as fixme until its recorded targets stage lands.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// watchErrors records in window.__phxError whether the client ever showed phx-error after a crash.
+const watchErrors = (page) => page.addInitScript(() => {
+  window.__phxError = false;
+  document.addEventListener('DOMContentLoaded', () => {
+    const container = document.querySelector('[data-phx-main]');
+    new MutationObserver(() => {
+      if (container.classList.contains('phx-error')) window.__phxError = true;
+    }).observe(container, { attributes: true, attributeFilter: ['class'] });
+  });
+});
 
 // row finds the li of the item with the title, in the list.
 const row = (page, list, title) => page.locator(`${list} li`, { hasText: title });
@@ -31,15 +42,47 @@ test('rows: a click after a reverse reaches the same item', async ({ page }) => 
   await expect(row(page, '#first', 'a').locator('.count')).toHaveText('0');
 });
 
-// An event naming a row that is gone is a no-op, and the session lives on.
+// A stale event changes no count, and the client sees no phx-error.
 test('rows: a stale event is a no-op', async ({ page }) => {
+  await watchErrors(page);
   await page.goto('/rows');
   await syncLV(page);
   await page.click('#stale');
   await syncLV(page);
+  expect(await page.locator('#first .count').allTextContents()).toEqual(['0', '0', '0']);
   await page.locator('#first li').nth(0).locator('.inc').click();
   await syncLV(page);
-  await expect(page.locator('#first li').nth(0).locator('.count')).toHaveText('1');
+  expect(await page.locator('#first .count').allTextContents()).toEqual(['1', '0', '0']);
+  expect(await page.evaluate(() => window.__phxError)).toBe(false);
+});
+
+// b is filtered out, so #hidden's event finds no row and changes no count.
+test('rows: an event for a hidden row is a no-op', async ({ page }) => {
+  waits(2);
+  await watchErrors(page);
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#filter');
+  await syncLV(page);
+  await expect(page.locator('#first li')).toHaveCount(2);
+  await page.click('#hidden');
+  await syncLV(page);
+  await page.click('#filter');
+  await syncLV(page);
+  expect(await page.locator('#first .count').allTextContents()).toEqual(['0', '0', '0']);
+  expect(await page.evaluate(() => window.__phxError)).toBe(false);
+});
+
+// After #remove-last drops c, clicking b's counter increments b alone.
+test('rows: a click after a removal reaches the right row', async ({ page }) => {
+  await page.goto('/rows');
+  await syncLV(page);
+  await page.click('#remove-last');
+  await syncLV(page);
+  await expect(page.locator('#first li')).toHaveCount(2);
+  await row(page, '#first', 'b').locator('.inc').click();
+  await syncLV(page);
+  expect(await page.locator('#first .count').allTextContents()).toEqual(['0', '1']);
 });
 
 // A guard hides rows, and the visible rows keep routing.

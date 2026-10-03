@@ -120,7 +120,7 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 // rowsPageTreeStatics holds the statics of the trees that rowsPageTree builds. Every render
 // shares them, and none changes them.
 var rowsPageTreeStatics = [][]string{
-	{"<div id=\"rows\"><ul id=\"first\">", "</ul><ul id=\"second\">", "</ul><ul id=\"owned\">", "</ul><ul id=\"visible\">", "</ul><ul id=\"first-n\">", "</ul>", "<button id=\"limit\" phx-click=\"", "\">more</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"filter\" phx-click=\"", "\">filter</button> <button id=\"stale\" phx-click=\"Items[999]/counter:Inc\">stale</button></div>"},
+	{"<div id=\"rows\"><ul id=\"first\">", "</ul><ul id=\"second\">", "</ul><ul id=\"owned\">", "</ul><ul id=\"visible\">", "</ul><ul id=\"first-n\">", "</ul>", "<button id=\"limit\" phx-click=\"", "\">more</button> <button id=\"reverse\" phx-click=\"", "\">reverse</button> <button id=\"remove-last\" phx-click=\"", "\">remove last</button> <button id=\"filter\" phx-click=\"", "\">filter</button> <button id=\"stale\" phx-click=\"Items[999]/counter:Inc\">stale</button> <button id=\"hidden\" phx-click=\"Items[2]/counter:Inc\">hidden</button></div>"},
 	{"", ""},
 	{"<li><span class=\"title\">", "</span>", "", "</li>"},
 	{"", ""},
@@ -217,17 +217,17 @@ func (r *rows) DispatchTarget(id string) (any, bool) {
 func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
 	t_qd1 := tree.New(rowsPanelTreeStatics[0])
 	rows_qd3 := tree.NewList(rowsPanelTreeStatics[1])
-	for/*line rows.templ:52:7*/_, it := range p.Items/*line rows_live.go:220:79*/{
+	for/*line rows.templ:53:7*/_, it := range p.Items/*line rows_live.go:220:79*/{
 		row_qd2 := rows_qd3.Row()
-		/*line rows.templ:53:14*/_key51_6 := it.ID/*line rows_live.go:222:73*/
+		/*line rows.templ:54:14*/_key52_6 := it.ID/*line rows_live.go:222:73*/
 		root_qd4 := tree.NewRoot(rowsPanelTreeStatics[2])
-		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:53:34*/lv.WithID(live.RowID("Items", _key51_6)), &it.Counter/*line rows_live.go:224:147*/)
+		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:54:34*/lv.WithID(live.RowID("Items", _key52_6)), &it.Counter/*line rows_live.go:224:147*/)
 		if err_qd6 != nil {
 			return nil, err_qd6
 		}
 		root_qd4.Set(0, child_qd5)
 		row_qd2.Set(0, root_qd4)
-		if err_qd7 := row_qd2.Add(_key51_6); err_qd7 != nil {
+		if err_qd7 := row_qd2.Add(_key52_6); err_qd7 != nil {
 			return nil, err_qd7
 		}
 	}
@@ -263,8 +263,8 @@ func (p *panel) DispatchTarget(id string) (any, bool) {
 
 func rowCounterTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
 	t_qd1 := tree.New(rowCounterTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line rows.templ:59:24*/c.Count/*line rows_live.go:266:85*/))
-	t_qd1.Set(1, tree.Text(/*line rows.templ:60:34*/live.On(lv, c.Inc)/*line rows_live.go:267:96*/))
+	t_qd1.Set(0, tree.Text(/*line rows.templ:60:24*/c.Count/*line rows_live.go:266:85*/))
+	t_qd1.Set(1, tree.Text(/*line rows.templ:61:34*/live.On(lv, c.Inc)/*line rows_live.go:267:96*/))
 	return t_qd1, nil
 }
 
