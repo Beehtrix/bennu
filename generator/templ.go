@@ -68,6 +68,9 @@ type markupParser struct {
 	row bool
 	// branch marks a parser reading a branch of an if or a switch.
 	branch bool
+	// spaces is set while the parser reads the body of a branch or a row,
+	// where templ keeps an interior whitespace node as a space.
+	spaces bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
 	// stream holds the stream the next loop consumes, from the marker before it.
@@ -147,7 +150,7 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 			if n.IsVoidElement() {
 				break // void elements have no closing tag, and templ writes none
 			}
-			if err := mp.parse(n.Children, nil); err != nil {
+			if err := mp.parseChildren(n.Children); err != nil {
 				return err
 			}
 			mp.append("</" + n.Name + ">")
@@ -197,6 +200,9 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 				return err
 			}
 		case *parser.Whitespace:
+			if mp.spaces && n.Value != "" {
+				mp.append(" ")
+			}
 			continue
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
@@ -204,6 +210,23 @@ func (mp *markupParser) parse(nodes []parser.Node, next parser.Node) error {
 		mp.consumeTrailingSpace(n, after)
 	}
 	return nil
+}
+
+// parseBody parses a branch or row with spaces enabled, preserving each
+// interior whitespace node as one space, as templ does.
+func (mp *markupParser) parseBody(nodes []parser.Node, next parser.Node) error {
+	mp.spaces = true
+	defer func() { mp.spaces = false }()
+	return mp.parse(nodes, next)
+}
+
+// parseChildren parses an element's children with spaces disabled, dropping
+// whitespace nodes regardless of the surrounding context, as templ does.
+func (mp *markupParser) parseChildren(nodes []parser.Node) error {
+	spaces := mp.spaces
+	mp.spaces = false
+	defer func() { mp.spaces = spaces }()
+	return mp.parse(nodes, nil)
 }
 
 // codeBlock is a template's Go code block and the index of the next slot.
@@ -498,7 +521,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
-		err = row.parse(nodes, next)
+		err = row.parseBody(nodes, next)
 	}
 	if err != nil {
 		return err
@@ -608,7 +631,7 @@ func (mp *markupParser) consumeIf(n *parser.IfExpression, next parser.Node) erro
 // inside the branch use the usual binding rules.
 func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []string, next parser.Node) (condBranch, error) {
 	branch := mp.branchParser(slices.Clone(locals))
-	if err := branch.parse(withoutEdgeWhitespace(nodes), next); err != nil {
+	if err := branch.parseBody(withoutEdgeWhitespace(nodes), next); err != nil {
 		return condBranch{}, err
 	}
 	statics, slots, sources, codes := branch.done()

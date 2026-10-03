@@ -319,3 +319,4 @@
 - Recorded targets: handlers on a arbitrary fields.
 - Recorded targets: the replay, the inlining and their checks removed; RowID in component.
 - Editorial: component.BaseType replaces Receiver.Type, Method.At is gone, NoID's comment.
+- Fixed the space after a nested branch inside a branch or a row.

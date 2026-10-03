@@ -412,6 +412,22 @@
     	</div>
     }
 - name: |-
+    a nested if inside a branch, then a node
+  body: |-
+    <div>
+    	if s.Count > 5 {
+    		<p>x</p>
+    	} else {
+    		<h2>t</h2>
+    		if s.On {
+    			<p>a</p>
+    		} else {
+    			<p>b</p>
+    		}
+    		<h3>c</h3>
+    	}
+    </div>
+- name: |-
     a switch with a default
   body: |-
     switch s.Count {

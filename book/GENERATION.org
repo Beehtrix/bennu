@@ -1264,6 +1264,9 @@ type markupParser struct {
 	row bool
 	// branch marks a parser reading a branch of an if or a switch.
 	branch bool
+	// spaces is set while the parser reads the body of a branch or a row,
+	// where templ keeps an interior whitespace node as a space.
+	spaces bool
 	// loops holds the loops around the parsed nodes, the outermost first.
 	loops []loopScope
 	// stream holds the stream the next loop consumes, from the marker before it.
@@ -1368,7 +1371,7 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 			if n.IsVoidElement() {
 				break // void elements have no closing tag, and templ writes none
 			}
-			if err := mp.parse(n.Children, nil); err != nil {
+			if err := mp.parseChildren(n.Children); err != nil {
 				return err
 			}
 			mp.append("</" + n.Name + ">")
@@ -1418,6 +1421,9 @@ func (mp *markupParser) done() ([]string, []slot, []sourceElement, []codeBlock) 
 				return err
 			}
 		case *parser.Whitespace:
+			if mp.spaces && n.Value != "" {
+				mp.append(" ")
+			}
 			continue
 		default:
 			return fmt.Errorf("%T is not supported yet", n)
@@ -1433,6 +1439,36 @@ and the parser looks past whitespace nodes for it: templ's parser leaves a
 whitespace node after a =for=, which has no trailing space of its own, and
 templ's generator writes the loop body's last trailing space against the node
 past it.
+
+Whitespace nodes render according to their context. templ's parser leaves
+one after an =if=, a =for= or a =switch=. Its generator drops that node at
+the top level of a template and among an element's children. Inside a
+branch or loop body, it writes the node as one space and keeps every
+interior whitespace node. Accordingly, =parseBody= parses a branch or a row
+with the parser's =spaces= flag set, while =parseChildren= clears the flag
+for an element's children regardless of the surrounding context. The test
+case "a nested if inside a branch, then a node" in =TestRenderMatchesTempl=
+places an inner =if= inside an =else=, followed by an element. The tree used
+to drop the space that templ writes between them.
+
+#+begin_src go :tangle generator/templ.go
+// parseBody parses a branch or row with spaces enabled, preserving each
+// interior whitespace node as one space, as templ does.
+func (mp *markupParser) parseBody(nodes []parser.Node, next parser.Node) error {
+	mp.spaces = true
+	defer func() { mp.spaces = false }()
+	return mp.parse(nodes, next)
+}
+
+// parseChildren parses an element's children with spaces disabled, dropping
+// whitespace nodes regardless of the surrounding context, as templ does.
+func (mp *markupParser) parseChildren(nodes []parser.Node) error {
+	spaces := mp.spaces
+	mp.spaces = false
+	defer func() { mp.spaces = spaces }()
+	return mp.parse(nodes, nil)
+}
+#+end_src
 
 A void element, br or input, has no closing tag in HTML, and templ writes
 none, so the parser writes only the opening tag. The test is the element's
@@ -6107,6 +6143,7 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a handler in a branch inside a row       | ~for i, n := range s.Names {\n\t<li key={ n }>\n\t\tif n == "y" {\n\t\t\t<button phx-click={ s.Add } phx-value-n={ i }>{ n }</button>\n\t\t} else {\n\t\t\t<i>{ n }</i>\n\t\t}\n\t</li>\n}~ |
 | a component inside a branch              | ~if s.On {\n\t<div>@cell(lv, &s.Left)</div>\n} else {\n\t<div>@cell(lv, &s.Right)</div>\n}~ |
 | a component in a branch inside a row     | ~for i := range s.Cells {\n\t<div key={ i }>\n\t\tif s.On {\n\t\t\t@cell(lv, &s.Cells[i])\n\t\t}\n\t</div>\n}~ |
+| a nested if inside a branch, then a node | ~<div>\n\tif s.Count > 5 {\n\t\t<p>x</p>\n\t} else {\n\t\t<h2>t</h2>\n\t\tif s.On {\n\t\t\t<p>a</p>\n\t\t} else {\n\t\t\t<p>b</p>\n\t\t}\n\t\t<h3>c</h3>\n\t}\n</div>~ |
 | a switch with a default                  | ~switch s.Count {\ncase 0:\n\t<b>zero</b>\ncase 1, 2, 3:\n\t<i>few { s.Name }</i>\ndefault:\n\t<u>many</u>\n}~ |
 | a switch without a default               | ~<p>\n\tswitch s.Name {\n\tcase "Ann":\n\t\t<b>hi</b>\n\t}\n</p>~ |
 | a switch without a tag                   | ~switch {\ncase s.Count > 2:\n\t<b>big</b>\ncase s.On:\n\t<i>on</i>\n}~ |
@@ -6521,7 +6558,7 @@ func (mp *markupParser) consumeFor(n *parser.ForExpression, next parser.Node) er
 	if el, ok := singleElement(nodes); ok {
 		err = row.parseRoot(nodes, el, next)
 	} else {
-		err = row.parse(nodes, next)
+		err = row.parseBody(nodes, next)
 	}
 	if err != nil {
 		return err
@@ -9323,7 +9360,7 @@ func (mp *markupParser) consumeIf(n *parser.IfExpression, next parser.Node) erro
 // inside the branch use the usual binding rules.
 func (mp *markupParser) parseBranch(cond excerpt, nodes []parser.Node, locals []string, next parser.Node) (condBranch, error) {
 	branch := mp.branchParser(slices.Clone(locals))
-	if err := branch.parse(withoutEdgeWhitespace(nodes), next); err != nil {
+	if err := branch.parseBody(withoutEdgeWhitespace(nodes), next); err != nil {
 		return condBranch{}, err
 	}
 	statics, slots, sources, codes := branch.done()
