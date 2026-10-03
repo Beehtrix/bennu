@@ -4,29 +4,41 @@ package component
 
 import (
 	"fmt"
+	"go/token"
 	"strings"
 )
 
-// Receiver is a value of one type inside a component, such as Left/Profile.
-type Receiver struct {
-	ID   ID
-	Type string
-}
+// BaseType names a receiver base type without its package, pointer or type arguments.
+type BaseType struct{ name string }
 
-// NewReceiver returns the receiver of a type inside a component.
-func NewReceiver(id ID, typ string) (Receiver, error) {
-	if err := checkPart("a receiver type", typ); err != nil {
-		return Receiver{}, err
+// NewBaseType creates a base type from a Go identifier or returns an error.
+func NewBaseType(name string) (BaseType, error) {
+	if !token.IsIdentifier(name) {
+		return BaseType{}, fmt.Errorf("a receiver base type must be an identifier, not %q", name)
 	}
-	return Receiver{ID: id, Type: typ}, nil
+	return BaseType{name: name}, nil
 }
 
-// String joins the id and the type by a slash.
+// String returns the unqualified base type name.
+func (b BaseType) String() string { return b.name }
+
+// Receiver identifies a value of a base type within a component.
+type Receiver struct {
+	ID       ID
+	BaseType BaseType
+}
+
+// NewReceiver pairs a component id with a receiver base type.
+func NewReceiver(id ID, base BaseType) Receiver {
+	return Receiver{ID: id, BaseType: base}
+}
+
+// String returns ID/BaseType, omitting the id and slash for the page itself.
 func (r Receiver) String() string {
 	if r.ID.IsEmpty() {
-		return r.Type
+		return r.BaseType.String()
 	}
-	return r.ID.String() + "/" + r.Type
+	return r.ID.String() + "/" + r.BaseType.String()
 }
 
 // Method is a handler method of a receiver, such as Left/Profile:Validate.
@@ -45,12 +57,7 @@ func NewMethod(recv Receiver, name string) (Method, error) {
 
 // Key returns the method's key in its receiver's own dispatch table.
 func (m Method) Key() string {
-	return m.Type + ":" + m.Name
-}
-
-// At returns the same method of a receiver in the component with an id.
-func (m Method) At(id ID) Method {
-	return Method{Receiver: Receiver{ID: id, Type: m.Type}, Name: m.Name}
+	return m.BaseType.String() + ":" + m.Name
 }
 
 // String returns the event name.
@@ -69,11 +76,11 @@ func ParseMethod(name string) (Method, error) {
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	recv, err := NewReceiver(id, parts[len(parts)-1])
+	base, err := NewBaseType(parts[len(parts)-1])
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
-	m, err := NewMethod(recv, method)
+	m, err := NewMethod(NewReceiver(id, base), method)
 	if err != nil {
 		return Method{}, fmt.Errorf("event %q: %w", name, err)
 	}
@@ -87,18 +94,18 @@ func NewMethodFromFunc(id ID, name string) (Method, error) {
 	if !ok || dot < 0 {
 		return Method{}, fmt.Errorf("%s: not a method value", name)
 	}
-	recv, err := NewReceiver(id, receiverType(full[:dot]))
+	base, err := NewBaseType(receiverType(full[:dot]))
 	if err != nil {
 		return Method{}, fmt.Errorf("%s: %w", name, err)
 	}
-	m, err := NewMethod(recv, full[dot+1:])
+	m, err := NewMethod(NewReceiver(id, base), full[dot+1:])
 	if err != nil {
 		return Method{}, fmt.Errorf("%s: %w", name, err)
 	}
 	return m, nil
 }
 
-// receiverType returns a receiver's type name without its package, pointer or type arguments.
+// receiverType strips the package, pointer and type arguments from a runtime receiver name.
 func receiverType(recv string) string {
 	if strings.HasSuffix(recv, ")") {
 		recv = strings.TrimSuffix(recv[strings.LastIndex(recv, "(*")+len("(*"):], ")")

@@ -43,8 +43,8 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.Type != c.Runtime {
-				t.Errorf("the runtime names %s, want %s", m.Type, c.Runtime)
+			if m.BaseType.String() != c.Runtime {
+				t.Errorf("the runtime names %s, want %s", m.BaseType, c.Runtime)
 			}
 			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {

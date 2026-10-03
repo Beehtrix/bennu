@@ -31,11 +31,11 @@ func For[T any](lv Ctx, v T) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	recv, err := component.NewReceiver(lv.ID(), t.Name())
+	base, err := component.NewBaseType(t.Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: For: %v", err))
 	}
-	return recv.String()
+	return component.NewReceiver(lv.ID(), base).String()
 }
 
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it

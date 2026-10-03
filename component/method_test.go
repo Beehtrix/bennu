@@ -18,14 +18,11 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.ID.String() != c.ExpectedID || m.Type != c.ExpectedType || m.Name != c.ExpectedName {
-				t.Errorf("parsed %q, %q and %q, want %q, %q and %q", m.ID, m.Type, m.Name, c.ExpectedID, c.ExpectedType, c.ExpectedName)
+			if m.ID.String() != c.ExpectedID || m.BaseType.String() != c.ExpectedType || m.Name != c.ExpectedName {
+				t.Errorf("parsed %q, %q and %q, want %q, %q and %q", m.ID, m.BaseType, m.Name, c.ExpectedID, c.ExpectedType, c.ExpectedName)
 			}
 			if got := m.Key(); got != c.ExpectedKey {
 				t.Errorf("Key() = %q, want %q", got, c.ExpectedKey)
-			}
-			if got := m.At(component.NoID()).String(); got != c.ExpectedKey {
-				t.Errorf("without an id the method reads %q, want %q", got, c.ExpectedKey)
 			}
 			if got := m.String(); got != c.Name {
 				t.Errorf("String() = %q, want %q", got, c.Name)

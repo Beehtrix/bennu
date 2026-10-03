@@ -11,7 +11,7 @@
   name: |-
     :Inc
   expectedError: |-
-    a receiver type cannot be empty
+    must be an identifier
 - description: |-
     no method
   name: |-

@@ -250,7 +250,7 @@ type ID struct {
 	outer   *ID
 }
 
-// NoID returns the empty id, which is used as a page ID.
+// NoID returns the page's own id, an empty component id.
 func NoID() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.

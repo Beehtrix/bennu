@@ -44,7 +44,7 @@ func (h handlerBinding) event() string { return h.method.Key() }
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
-		typeName, typ, err := ref.receiverType(state, pkg)
+		base, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
 		}
@@ -56,11 +56,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, found := typ.Method(ref.method)
-		recv, err := component.NewReceiver(component.NoID(), typeName)
-		if err != nil {
-			return nil, err
-		}
-		method, err := component.NewMethod(recv, ref.method)
+		method, err := component.NewMethod(component.NewReceiver(component.NoID(), base), ref.method)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +90,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 		for _, h := range bindings {
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.Type)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.BaseType)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
 				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
@@ -269,31 +265,41 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 // formPath is the import path of the form package.
 const formPath = "github.com/bilus/live-templ/form"
 
-// receiverType names the handler method's receiver type and returns its declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
+// receiverType returns the handler method's receiver base type and the type's declarations.
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (component.BaseType, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
 		ref, err := walkTypePath(state.Type, r.typePath, pkg)
 		if err != nil {
-			return "", gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
 		}
 		selected = ref
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
+			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
 	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
 		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
-		return decl.Name, typ, nil
+		return baseTypeOf(decl, r, typ)
 	}
 	typ, _ := pkg.Type(selected) // zero when the scan did not see it
-	return selected.Name, typ, nil
+	return baseTypeOf(selected, r, typ)
+}
+
+// baseTypeOf converts a scanned type reference to a base type and returns the type's declarations.
+// It returns an error if the name is not a Go identifier.
+func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (component.BaseType, gosrc.Type, error) {
+	base, err := component.NewBaseType(ref.Name)
+	if err != nil {
+		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+	}
+	return base, typ, nil
 }
 
 // walkTypePath follows fields and [] steps to a receiver's package type.

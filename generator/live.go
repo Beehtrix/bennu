@@ -381,7 +381,8 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 		}
 		for _, h := range bindings {
 			if h.receiverRecorded {
-				g.recorded[h.method.Type] = append(g.recorded[h.method.Type], newRecordedBindingOf(t.Name, h))
+				base := h.method.BaseType.String()
+				g.recorded[base] = append(g.recorded[base], newRecordedBindingOf(t.Name, h))
 			}
 		}
 	}

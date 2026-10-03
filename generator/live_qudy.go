@@ -154,7 +154,7 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 //
 //	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
 //	 ^^^^^^^^                     ^^^^^
-//	 h.method.At(target.id)       the event, named once a parameter reads it
+//	 h.method.Key()               the event, named once a parameter reads it
 //		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
 //		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
 func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
