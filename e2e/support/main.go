@@ -37,6 +37,7 @@ func main() {
 	mux.Handle(app.Handler("/grid", gridComponent, mountGrid))
 	mux.Handle(app.Handler("/cond", condComponent, mountCond))
 	mux.Handle(app.Handler("/cond-edge", condEdgeComponent, mountCondEdge))
+	mux.Handle(app.Handler("/cond-attrs", condAttrsComponent, mountCondAttrs))
 	mux.Handle(app.Handler("/users/{dir}", usersComponent, mountUsers))
 	mux.Handle(app.Handler("/twins/{name}", twinsComponent, mountTwins))
 	mux.Handle(app.Handler("/greet", greetComponent, mountGreeter))

@@ -68,6 +68,76 @@
   rejects: |-
     ends its branch early
 - name: |-
+    a handler in a conditional attribute
+  state: |-
+    type B struct{ On bool }; func (b *B) Inc(lv live.Ctx) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button if b.On { phx-click={ b.Inc } }>x</button>
+    }
+  rejects: |-
+    phx-click inside a conditional attribute
+- name: |-
+    a phx-value in a conditional attribute
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>
+    }
+  rejects: |-
+    phx-value-item inside a conditional attribute
+- name: |-
+    a key in a conditional attribute
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<b if b.On { key="x" }>x</b>
+    }
+  rejects: |-
+    key inside a conditional attribute
+- name: |-
+    phx-update in a conditional attribute
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<ul id="u" if b.On { phx-update="stream" }></ul>
+    }
+  rejects: |-
+    phx-update inside a conditional attribute
+- name: |-
+    a class expression in a conditional attribute
+  state: |-
+    type B struct{ On bool; Name string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<b if b.On { class={ b.Name } }>x</b>
+    }
+  rejects: |-
+    write class={ templ.KV(...) } on the element
+- name: |-
+    a script attribute in a conditional attribute
+  state: |-
+    type B struct{ On bool; Click string }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<b if b.On { onclick={ b.Click } }>x</b>
+    }
+  rejects: |-
+    onclick inside a conditional attribute
+- name: |-
+    an attribute init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv live.Ctx, b *B) {
+    	<b if b := 1; b > 0 { class="x" }>x</b>
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
     a return inside an if
   state: |-
     type B struct{ On bool }

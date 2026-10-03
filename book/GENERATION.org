@@ -2367,6 +2367,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
+		case *parser.ConditionalAttribute:
+			if err := mp.consumeCondAttr(e, a); err != nil {
+				return nil, nil, err
+			}
 		default:
 			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
@@ -2894,7 +2898,6 @@ message that contains =rejects=.
 | handlers without a state parameter       | ~templ p(lv live.Ctx) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                      | need a state parameter           |
 | a Go expression in a script              | ~templ p(lv live.Ctx, n int) { <script>let a = {{ n }};</script> }~ | pass the value in a data attribute |
 | spread attributes                        | ~templ p(lv live.Ctx, a templ.Attributes) { <b { a... }>x</b> }~                                                                           | not supported yet                |
-| a conditional attribute                  | ~templ p(lv live.Ctx, b bool) { <b if b { class="x" }>x</b> }~                                                                             | not supported yet                |
 | a state from a function call             | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, pick(b))</div> }~ | must start at the state parameter b |
 | a state from a code block                | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | from a Go code block |
 | a state from another parameter           | ~templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~                             | uses the parameter extra         |
@@ -6557,6 +6560,19 @@ expectation. =go test -short= skips the test, since it builds a module.
 | a handler in a case                      | ~switch s.On {\ncase true:\n\t<button phx-click={ s.Add } phx-value-n={ s.Count }>+</button>\n}~ |
 | a code block in a case                   | ~switch s.On {\ncase true:\n\t{{ n := len(s.Name) }}\n\t<b>{ strconv.Itoa(n) }</b>\n}~ |
 | a function literal in a code block       | ~{{ f := func() string { return s.Name } }}\n<b>{ f() }</b>~ |
+| a conditional attribute                  | ~<b if s.On { class="on" }>x</b>~ |
+| a conditional attribute with an else     | ~<b if s.On { class="on" } else { class="off" }>x</b>~ |
+| a boolean conditional attribute          | ~<input if s.On { checked }/>~ |
+| an expression in a conditional attribute | ~<b if s.On { title={ s.Name } }>x</b>~ |
+| a URL in a conditional attribute         | ~<a if s.On { href={ s.URL } }>x</a>~ |
+| a style in a conditional attribute       | ~<b if s.On { style={ s.Style } }>x</b>~ |
+| a boolean expression in a conditional attribute | ~<input if s.On { disabled?={ s.Count > 2 } }/>~ |
+| an init statement in a conditional attribute | ~<b if n := len(s.Name); n > 0 { data-n={ strconv.Itoa(n) } }>x</b>~ |
+| nested conditional attributes            | ~<b if s.On { if s.Count > 2 { class="big" } else { class="small" } }>x</b>~ |
+| two conditional attributes               | ~<b if s.On { class="on" } if s.Count > 2 { title="big" }>x</b>~ |
+| a phx attribute in a conditional attribute | ~<input if s.On { phx-debounce="300" }/>~ |
+| a conditional attribute in a row         | ~for _, n := range s.Names {\n\t<li key={ n } if n == "y" { class="y" }>{ n }</li>\n}~ |
+| a conditional attribute in a branch      | ~if s.On {\n\t<b if s.Count > 2 { class="big" }>x</b>\n}~ |
 
 The templates render one state type, =S=, whose slices feed the loops. The
 full state gives every field a
@@ -9997,8 +10013,9 @@ the generated code, including the branch for a switch with no matching
 case.
 
 =TestCondRejects= checks both rejection and the reason in the error for
-nine cases. Two =if= cases cover an init name that shadows the
-state parameter and a =break= or =continue= inside an =if= in a row.
+sixteen cases. Nine cover conditionals in the body. Two =if= cases cover
+an init name that shadows the state parameter and a =break= or =continue=
+inside an =if= in a row.
 They protect parameter analysis and agreement with templ's rendering,
 respectively. Three switch cases
 check the same constraints: an init name and a type switch guard's name
@@ -10009,6 +10026,8 @@ row, and inside a switch in a loop's row. Each expects livegen's
 rejection to name =return=. Like the =break= case, they protect
 agreement with templ's rendering: a =return= stops templ's render
 early, while the tree holds all of the template's markup.
+The table also holds seven conditional attribute cases, described under
+[[#conditional-attributes][Conditional attributes]].
 
 =TestRenderMatchesTempl= compares templ's output with the tree's output
 for 29 conditional cases, each with a zero state and a full state.
@@ -10059,6 +10078,13 @@ checking the rejection of a templ node that livegen cannot render.
 | a switch init name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := 1; b {\n\tcase 1:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a type switch name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b := any(b).(type) {\n\tcase *B:\n\t\t<b>x</b>\n\t}\n}~ | shadows the template's parameter |
 | a break inside a switch case | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ break }}\n\t\t<b>x</b>\n\t}\n}~ | ends its branch early |
+| a handler in a conditional attribute | ~type B struct{ On bool }; func (b *B) Inc(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button if b.On { phx-click={ b.Inc } }>x</button>\n}~ | phx-click inside a conditional attribute |
+| a phx-value in a conditional attribute | ~type B struct{ On bool }; func (b *B) Pick(lv live.Ctx, item string) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>\n}~ | phx-value-item inside a conditional attribute |
+| a key in a conditional attribute | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b.On { key="x" }>x</b>\n}~ | key inside a conditional attribute |
+| phx-update in a conditional attribute | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul id="u" if b.On { phx-update="stream" }></ul>\n}~ | phx-update inside a conditional attribute |
+| a class expression in a conditional attribute | ~type B struct{ On bool; Name string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b.On { class={ b.Name } }>x</b>\n}~ | write class={ templ.KV(...) } on the element |
+| a script attribute in a conditional attribute | ~type B struct{ On bool; Click string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b.On { onclick={ b.Click } }>x</b>\n}~ | onclick inside a conditional attribute |
+| an attribute init name like the state parameter | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\t<b if b := 1; b > 0 { class="x" }>x</b>\n}~ | shadows the template's parameter |
 | a return inside an if | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ return nil }}\n\t}\n}~ | return |
 | a return inside a switch | ~type B struct{ On bool }~ | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.On {\n\tcase true:\n\t\t{{ return nil }}\n\t}\n}~ | return |
 | a return inside an if in a row | ~type B struct{ On bool; Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>\n\t\t\tif b.On {\n\t\t\t\t{{ return nil }}\n\t\t\t}\n\t\t</li>\n\t}\n}~ | return |
@@ -10372,12 +10398,14 @@ templ accepts an =if= among an element's attributes, as in
 ~<p if c.On { class="on" } else { class="off" }>~. The condition is an
 =if= header, including an init statement. It selects a =then= list of
 attributes or an optional =else= list. There is no =else if=. livegen
-currently rejects conditional attributes as not supported yet.
+renders these branches for supported attributes and rejects attributes
+that require binding or output outside the branch.
 
-livegen will render a conditional attribute as a =cond= slot inside the
-opening tag, just as it renders an =if= in the body. Each branch's statics
-hold its attributes' text, with slots for their expressions. A change of
-branch sends the new branch whole.
+livegen renders a conditional attribute as a =cond= slot inside the
+opening tag, using the same emitter as an =if= in the body. Each branch's
+statics hold its attributes' text, with slots for their expressions. This
+lets branch selection apply to attributes as it does to body markup. A
+change of branch sends the new branch whole.
 
 The specs come before the implementation. The stages are:
 
@@ -10416,9 +10444,223 @@ selects the row's item, passed as a =phx-value=.
 handler that increments =Count=, and =button#attr-add= has a handler call
 that adds 5. Otherwise neither button has a handler.
 
+Stage 1 implements the contract's box, disabled button, link, init
+statement and rows. =condAttrs= holds =On=, =Mode=, =Items= and =Selected=.
+=newCondAttrs= supplies the initial state, and =mountCondAttrs= creates it
+for the page. The =Toggle=, =ModeB= and =Pick= handlers change that state
+so the specs can check branch selection, expressions within a branch and
+selection within a row. The template leaves =p#count= and the two buttons
+with conditional handlers to stage 2, which supplies conditional handler
+binding. The four stage 1 specs run without a =fixme= mark and pass.
+
+#+begin_src go :tangle e2e/support/cond_attrs.go
+package main
+
+import (
+	"context"
+
+	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
+)
+
+// condAttrs holds the state of the conditional attributes page.
+type condAttrs struct {
+	On       bool
+	Mode     string
+	Items    []string
+	Selected string
+}
+
+// newCondAttrs returns the page off, in mode "a", with the items x and y.
+func newCondAttrs() *condAttrs { return &condAttrs{Mode: "a", Items: []string{"x", "y"}} }
+
+// mountCondAttrs starts the page through newCondAttrs.
+func mountCondAttrs(live.Ctx) (*condAttrs, error) { return newCondAttrs(), nil }
+
+// Toggle flips On.
+func (c *condAttrs) Toggle(lv live.Ctx) { c.On = !c.On }
+
+// ModeB sets the mode to b.
+func (c *condAttrs) ModeB(lv live.Ctx) { c.Mode = "b" }
+
+// Pick selects the row's item.
+func (c *condAttrs) Pick(lv live.Ctx, item string) { c.Selected = item }
+
+func condAttrsComponent(lv live.Ctx, c *condAttrs) live.Component {
+	return component.Must(component.New(
+		func(context.Context) (*tree.Tree, error) { return condAttrsPageTree(lv, c) },
+	))
+}
+#+end_src
+
+#+begin_src go :tangle e2e/support/cond_attrs.templ
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ condAttrsPage(lv live.Ctx, c *condAttrs) {
+	<div id="cond-attrs">
+		<button id="toggle" phx-click={ c.Toggle }>toggle</button>
+		<button id="mode-b" phx-click={ c.ModeB }>b</button>
+		<p id="attr-box" if c.On { class="on" title={ c.Mode } } else { class="off" }>box</p>
+		<button id="attr-disabled" if !c.On { disabled }>disabled while off</button>
+		<a id="attr-link" if c.On { href={ "/cond-attrs?mode=" + c.Mode } }>link</a>
+		<p id="attr-init" if n := len(c.Mode); c.On { data-len={ strconv.Itoa(n) } }>init</p>
+		<ul id="attr-rows">
+			for _, item := range c.Items {
+				<li key={ item } if item == c.Selected { class="sel" }>
+					{ item }
+					<button class="pick" phx-click={ c.Pick } phx-value-item={ item }>pick</button>
+				</li>
+			}
+		</ul>
+	</div>
+}
+#+end_src
+
+*** Parsing a conditional attribute
+
+=consumeAttrs= passes a conditional attribute to =consumeCondAttr=.
+=gosrc.ParseIf= identifies the names declared by the condition. As for an
+=if= in the body, =consumeCondAttr= rejects a name that shadows the state
+parameter or =lv=, so branch locals do not hide the template's parameters.
+The declared names are in scope in both branches. =attrBranch= parses each
+branch's attributes with a branch parser and returns a =condBranch=.
+=consumeCondAttr= opens a =cond= slot with the =then= branch and either the
+=else= branch or an empty one. The slot sits inside the element's opening
+tag, so the emitter for an =if= in the body can write it too.
+
+=consumeBranchAttr= writes branch attributes as =consumeAttrs= writes an
+element's attributes. A constant or boolean attribute goes into the
+branch's statics, preceded by a space to match templ's output. A boolean
+expression attribute opens a bool slot. An expression attribute opens a
+text slot, except that =style= uses a style slot and an attribute whose URL
+templ sanitizes uses a URL slot. A nested conditional attribute opens a
+=cond= slot inside the branch. These slots preserve the rendering rules
+for each attribute within the selected branch.
+
+Some attributes need more than a slot inside a branch. A =phx-*=
+expression attribute is a handler, and an element binds its handlers and
+their =phx-value= arguments as a whole. The sugar transform reads only the
+element's top-level attributes, so =consumeBranchAttr= rejects these
+handlers and both constant and expression =phx-value-*= attributes as not
+supported yet. Stage 2 adds them. Other constant =phx-*= attributes, such
+as =phx-debounce=, pass. Constant and expression =key= and =phx-update=
+attributes are rejected because the keys transform also reads only the
+element's top-level attributes.
+
+Script attributes and =class= expressions are rejected for a different
+reason: templ writes their script or CSS before the element, whatever the
+condition. Rendering only the selected branch's attributes would miss that
+output. The error for a =class= expression suggests
+~class={ templ.KV(...) }~ on the element.
+
+#+name: livegen-consume-cond-attr
+#+begin_src go :tangle generator/templ.go
+// consumeCondAttr opens a cond slot for an if among an element's attributes.
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute) error {
+	f, err := gosrc.ParseIf(a.Expression.Value)
+	if err != nil {
+		return err
+	}
+	for _, v := range f.Vars {
+		if v == mp.state || v == mp.lv {
+			return fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+		}
+	}
+	locals := append(slices.Clone(mp.locals), f.Vars...)
+	then, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals)
+	if err != nil {
+		return err
+	}
+	orElse, err := mp.attrBranch(e, excerpt{}, a.Else, locals)
+	if err != nil {
+		return err
+	}
+	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
+	return nil
+}
+
+// attrBranch parses a branch's attributes with the branch's own parser.
+func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string) (condBranch, error) {
+	branch := mp.branchParser(locals)
+	for _, a := range attrs {
+		if err := branch.consumeBranchAttr(e, a); err != nil {
+			return condBranch{}, err
+		}
+	}
+	statics, slots, _, codes := branch.done()
+	return newCondBranch(cond, statics, slots, codes), nil
+}
+
+// consumeBranchAttr writes an attribute of a conditional attribute's branch.
+func (mp *markupParser) consumeBranchAttr(e *parser.Element, a parser.Attribute) error {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		key := a.Key.String()
+		if key == "key" || key == "phx-update" || strings.HasPrefix(key, "phx-value-") {
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+		}
+		mp.append(" " + key + `="` + a.Value + `"`)
+	case *parser.BoolConstantAttribute:
+		mp.append(" " + a.Key.String())
+	case *parser.BoolExpressionAttribute:
+		mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
+	case *parser.ExpressionAttribute:
+		key := a.Key.String()
+		f := excerptOf(a.Expression)
+		switch {
+		case key == "key" || strings.HasPrefix(key, "phx-"):
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+		case isScriptAttribute(key):
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
+		case key == "class":
+			return fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
+		case key == "style":
+			mp.openAttrSlot(key, newStyleAttrSlot(f))
+		case isURLAttribute(e.Name, key):
+			mp.openAttrSlot(key, newURLSlot(f))
+		default:
+			mp.openAttrSlot(key, newTextSlot(f))
+		}
+	case *parser.ConditionalAttribute:
+		return mp.consumeCondAttr(e, a)
+	default:
+		return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+	}
+	return nil
+}
+#+end_src
+
+*** Testing conditional attributes
+
+=TestRenderMatchesTempl= includes thirteen conditional attribute cases:
+one without an =else=, one with an =else=, a boolean attribute, a text
+expression, a URL expression, a style expression, a boolean expression,
+an init statement, nested conditional attributes, two conditional
+attributes on one element, a constant =phx= attribute, a conditional
+attribute in a row and one in a branch. Comparing the tree's output with
+templ's checks that attribute spacing, expression rendering, scope and
+branch selection agree, including when conditional attributes are nested
+or combined with other constructs.
+
+=TestCondRejects= includes seven conditional attribute cases in its table
+of sixteen: a handler, a =phx-value=, a =key=, =phx-update=, a =class=
+expression, a script attribute and an init name that shadows the state
+parameter. They check both rejection and the stated reason, so unsupported
+attributes and parameter shadowing produce an explanation. Conditional
+attributes are supported syntax, so =TestGenerateRejects= does not list
+them as an unsupported construct.
+
 *** The attribute specs
 
-Each spec in =cond-attrs.spec.js= waits for its stage with a =fixme= mark.
+Each spec in =cond-attrs.spec.js= starts with a =fixme= mark naming its
+stage, and that stage removes the mark.
 The stage 1 specs check that the dead render picks each attribute's branch
 for the mounted state and that the join changes nothing. A toggle switches
 every conditional attribute, and an expression in a branch follows
@@ -10437,7 +10679,6 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 
 // The dead render picks each conditional attribute's branch for the mounted state.
 test('cond attrs: the dead render picks each branch', async ({ page }) => {
-  waits(1);
   const resp = await page.goto('/cond-attrs');
   expect(resp.status()).toBe(200);
   await expect(page.locator('#attr-box')).toHaveAttribute('class', 'off');
@@ -10449,7 +10690,6 @@ test('cond attrs: the dead render picks each branch', async ({ page }) => {
 
 // Rendering the tree on join keeps the attributes of the dead render.
 test('cond attrs: the join changes nothing', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   const before = await page.locator('#cond-attrs').innerHTML();
   await syncLV(page);
@@ -10458,7 +10698,6 @@ test('cond attrs: the join changes nothing', async ({ page }) => {
 
 // A toggle switches every conditional attribute, and an expression in a branch follows its state.
 test('cond attrs: a toggle switches the attributes', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   await syncLV(page);
   await page.click('#toggle');
@@ -10480,7 +10719,6 @@ test('cond attrs: a toggle switches the attributes', async ({ page }) => {
 
 // A conditional attribute on a row's element follows the row's own item.
 test('cond attrs: an attribute in a row follows its item', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   await syncLV(page);
   const rows = page.locator('#attr-rows li');

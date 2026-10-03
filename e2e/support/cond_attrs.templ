@@ -1,0 +1,28 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/live-templ/live"
+)
+
+templ condAttrsPage(lv live.Ctx, c *condAttrs) {
+	<div id="cond-attrs">
+		<button id="toggle" phx-click={ c.Toggle }>toggle</button>
+		<button id="mode-b" phx-click={ c.ModeB }>b</button>
+		<p id="attr-box" if c.On { class="on" title={ c.Mode } } else { class="off" }>box</p>
+		<button id="attr-disabled" if !c.On { disabled }>disabled while off</button>
+		<a id="attr-link" if c.On { href={ "/cond-attrs?mode=" + c.Mode } }>link</a>
+		<p id="attr-init" if n := len(c.Mode); c.On { data-len={ strconv.Itoa(n) } }>init</p>
+		<ul id="attr-rows">
+			for _, item := range c.Items {
+				<li key={ item } if item == c.Selected { class="sel" }>
+					{ item }
+					<button class="pick" phx-click={ c.Pick } phx-value-item={ item }>pick</button>
+				</li>
+			}
+		</ul>
+	</div>
+}

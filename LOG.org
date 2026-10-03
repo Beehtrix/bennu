@@ -310,3 +310,4 @@
 - Conditionals: a stream container inside a branch, like in Phoenix.
 * 2026-10-03
 - Conditional attributes: Playwright specs.
+- Conditional attributes: if and else among an element's attributes.

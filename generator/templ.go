@@ -372,6 +372,10 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 			default:
 				mp.openAttrSlot(key, newTextSlot(f))
 			}
+		case *parser.ConditionalAttribute:
+			if err := mp.consumeCondAttr(e, a); err != nil {
+				return nil, nil, err
+			}
 		default:
 			return nil, nil, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
@@ -629,4 +633,78 @@ func caseList(clause parser.Expression) excerpt {
 	at.Index += int64(len(clause.Value) - len(list))
 	at.Col += uint32(len(clause.Value) - len(list))
 	return newExcerpt(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(list, " \t"), ":"), " \t"), at)
+}
+
+// consumeCondAttr opens a cond slot for an if among an element's attributes.
+func (mp *markupParser) consumeCondAttr(e *parser.Element, a *parser.ConditionalAttribute) error {
+	f, err := gosrc.ParseIf(a.Expression.Value)
+	if err != nil {
+		return err
+	}
+	for _, v := range f.Vars {
+		if v == mp.state || v == mp.lv {
+			return fmt.Errorf("<%s> if %s: the name %s shadows the template's parameter", e.Name, a.Expression.Value, v)
+		}
+	}
+	locals := append(slices.Clone(mp.locals), f.Vars...)
+	then, err := mp.attrBranch(e, excerptOf(a.Expression), a.Then, locals)
+	if err != nil {
+		return err
+	}
+	orElse, err := mp.attrBranch(e, excerpt{}, a.Else, locals)
+	if err != nil {
+		return err
+	}
+	mp.openSlot(newCondSlot([]condBranch{then}, orElse))
+	return nil
+}
+
+// attrBranch parses a branch's attributes with the branch's own parser.
+func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []parser.Attribute, locals []string) (condBranch, error) {
+	branch := mp.branchParser(locals)
+	for _, a := range attrs {
+		if err := branch.consumeBranchAttr(e, a); err != nil {
+			return condBranch{}, err
+		}
+	}
+	statics, slots, _, codes := branch.done()
+	return newCondBranch(cond, statics, slots, codes), nil
+}
+
+// consumeBranchAttr writes an attribute of a conditional attribute's branch.
+func (mp *markupParser) consumeBranchAttr(e *parser.Element, a parser.Attribute) error {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		key := a.Key.String()
+		if key == "key" || key == "phx-update" || strings.HasPrefix(key, "phx-value-") {
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+		}
+		mp.append(" " + key + `="` + a.Value + `"`)
+	case *parser.BoolConstantAttribute:
+		mp.append(" " + a.Key.String())
+	case *parser.BoolExpressionAttribute:
+		mp.openSlot(newBoolAttrSlot(excerptOf(a.Expression), a.Key.String()))
+	case *parser.ExpressionAttribute:
+		key := a.Key.String()
+		f := excerptOf(a.Expression)
+		switch {
+		case key == "key" || strings.HasPrefix(key, "phx-"):
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
+		case isScriptAttribute(key):
+			return fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet, since templ writes its script before the element whatever the condition", e.Name, key)
+		case key == "class":
+			return fmt.Errorf("<%s> class={ %s } inside a conditional attribute is not supported yet, so write class={ templ.KV(...) } on the element", e.Name, a.Expression.Value)
+		case key == "style":
+			mp.openAttrSlot(key, newStyleAttrSlot(f))
+		case isURLAttribute(e.Name, key):
+			mp.openAttrSlot(key, newURLSlot(f))
+		default:
+			mp.openAttrSlot(key, newTextSlot(f))
+		}
+	case *parser.ConditionalAttribute:
+		return mp.consumeCondAttr(e, a)
+	default:
+		return fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
+	}
+	return nil
 }

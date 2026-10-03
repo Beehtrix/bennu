@@ -549,3 +549,59 @@
   body: |-
     {{ f := func() string { return s.Name } }}
     <b>{ f() }</b>
+- name: |-
+    a conditional attribute
+  body: |-
+    <b if s.On { class="on" }>x</b>
+- name: |-
+    a conditional attribute with an else
+  body: |-
+    <b if s.On { class="on" } else { class="off" }>x</b>
+- name: |-
+    a boolean conditional attribute
+  body: |-
+    <input if s.On { checked }/>
+- name: |-
+    an expression in a conditional attribute
+  body: |-
+    <b if s.On { title={ s.Name } }>x</b>
+- name: |-
+    a URL in a conditional attribute
+  body: |-
+    <a if s.On { href={ s.URL } }>x</a>
+- name: |-
+    a style in a conditional attribute
+  body: |-
+    <b if s.On { style={ s.Style } }>x</b>
+- name: |-
+    a boolean expression in a conditional attribute
+  body: |-
+    <input if s.On { disabled?={ s.Count > 2 } }/>
+- name: |-
+    an init statement in a conditional attribute
+  body: |-
+    <b if n := len(s.Name); n > 0 { data-n={ strconv.Itoa(n) } }>x</b>
+- name: |-
+    nested conditional attributes
+  body: |-
+    <b if s.On { if s.Count > 2 { class="big" } else { class="small" } }>x</b>
+- name: |-
+    two conditional attributes
+  body: |-
+    <b if s.On { class="on" } if s.Count > 2 { title="big" }>x</b>
+- name: |-
+    a phx attribute in a conditional attribute
+  body: |-
+    <input if s.On { phx-debounce="300" }/>
+- name: |-
+    a conditional attribute in a row
+  body: |-
+    for _, n := range s.Names {
+    	<li key={ n } if n == "y" { class="y" }>{ n }</li>
+    }
+- name: |-
+    a conditional attribute in a branch
+  body: |-
+    if s.On {
+    	<b if s.Count > 2 { class="big" }>x</b>
+    }

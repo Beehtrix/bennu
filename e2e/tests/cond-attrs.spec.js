@@ -8,7 +8,6 @@ const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
 
 // The dead render picks each conditional attribute's branch for the mounted state.
 test('cond attrs: the dead render picks each branch', async ({ page }) => {
-  waits(1);
   const resp = await page.goto('/cond-attrs');
   expect(resp.status()).toBe(200);
   await expect(page.locator('#attr-box')).toHaveAttribute('class', 'off');
@@ -20,7 +19,6 @@ test('cond attrs: the dead render picks each branch', async ({ page }) => {
 
 // Rendering the tree on join keeps the attributes of the dead render.
 test('cond attrs: the join changes nothing', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   const before = await page.locator('#cond-attrs').innerHTML();
   await syncLV(page);
@@ -29,7 +27,6 @@ test('cond attrs: the join changes nothing', async ({ page }) => {
 
 // A toggle switches every conditional attribute, and an expression in a branch follows its state.
 test('cond attrs: a toggle switches the attributes', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   await syncLV(page);
   await page.click('#toggle');
@@ -51,7 +48,6 @@ test('cond attrs: a toggle switches the attributes', async ({ page }) => {
 
 // A conditional attribute on a row's element follows the row's own item.
 test('cond attrs: an attribute in a row follows its item', async ({ page }) => {
-  waits(1);
   await page.goto('/cond-attrs');
   await syncLV(page);
   const rows = page.locator('#attr-rows li');
