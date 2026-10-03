@@ -10363,6 +10363,152 @@ test('cond edge: a stream in a branch comes back empty until a reset', async ({ 
 });
 #+end_src
 
+** Conditional attributes
+:PROPERTIES:
+:CUSTOM_ID: conditional-attributes
+:END:
+
+templ accepts an =if= among an element's attributes, as in
+~<p if c.On { class="on" } else { class="off" }>~. The condition is an
+=if= header, including an init statement. It selects a =then= list of
+attributes or an optional =else= list. There is no =else if=. livegen
+currently rejects conditional attributes as not supported yet.
+
+livegen will render a conditional attribute as a =cond= slot inside the
+opening tag, just as it renders an =if= in the body. Each branch's statics
+hold its attributes' text, with slots for their expressions. A change of
+branch sends the new branch whole.
+
+The specs come before the implementation. The stages are:
+
+- Stage 0 writes the specs, each marked =fixme= with the stage it waits for.
+- Stage 1 adds the page and the implementation. It renders conditional
+  attributes with constant, boolean and expression attributes, including
+  those in rows and branches. It rejects with a clear error the attributes
+  it cannot render yet: =phx-*= handlers, =phx-value-*=, script attributes,
+  a =class= with CSS components, =key= and =phx-update=.
+- Stage 2 supports handlers and =phx-value-*= attributes inside conditional
+  attributes.
+
+The specs use =/cond-attrs=, a fixture page that stage 1 adds to the e2e
+server. The contract below defines the page for the implementation and the
+specs.
+
+*** The attributes page
+
+The =/cond-attrs= page renders =div#cond-attrs=. At mount, =On= is false,
+=Mode= is "a", =Count= is 0, and =Items= holds "x" and "y", with no item
+selected. =#toggle= flips =On=, and =#mode-b= sets =Mode= to "b".
+
+While =On= is true, =p#attr-box= has the class "on" and a =title= holding
+=Mode=. Otherwise it has the class "off". =button#attr-disabled= is
+=disabled= while =On= is false. =a#attr-link= has an =href= consisting of
+~"/cond-attrs?mode="~ followed by =Mode= while =On= is true, and no =href=
+otherwise. The condition for =p#attr-init= declares =n= as the length of
+=Mode= in its init statement. While =On= is true, the element has
+=data-len= holding =n=.
+
+=ul#attr-rows= renders a keyed =li= per item. Only the selected item's
+=li= has the class "sel". Every row ends with =button.pick=, whose handler
+selects the row's item, passed as a =phx-value=.
+
+=p#count= shows =Count=. While =On= is true, =button#attr-inc= has a
+handler that increments =Count=, and =button#attr-add= has a handler call
+that adds 5. Otherwise neither button has a handler.
+
+*** The attribute specs
+
+Each spec in =cond-attrs.spec.js= waits for its stage with a =fixme= mark.
+The stage 1 specs check that the dead render picks each attribute's branch
+for the mounted state and that the join changes nothing. A toggle switches
+every conditional attribute, and an expression in a branch follows
+=Mode=. A row's conditional attribute follows its own item.
+
+The stage 2 spec checks that a handler inside a conditional attribute works
+only while its branch renders. A click before the toggle changes nothing.
+After the toggle, the two buttons count to 1 and then to 6.
+
+#+begin_src js :tangle e2e/tests/cond-attrs.spec.js
+const { test, expect } = require('../test-fixtures');
+const { syncLV } = require('../utils');
+
+// waits marks a spec as fixme until its stage of conditional attributes lands.
+const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);
+
+// The dead render picks each conditional attribute's branch for the mounted state.
+test('cond attrs: the dead render picks each branch', async ({ page }) => {
+  waits(1);
+  const resp = await page.goto('/cond-attrs');
+  expect(resp.status()).toBe(200);
+  await expect(page.locator('#attr-box')).toHaveAttribute('class', 'off');
+  await expect(page.locator('#attr-box')).not.toHaveAttribute('title');
+  await expect(page.locator('#attr-disabled')).toHaveAttribute('disabled', '');
+  await expect(page.locator('#attr-link')).not.toHaveAttribute('href');
+  await expect(page.locator('#attr-init')).not.toHaveAttribute('data-len');
+});
+
+// Rendering the tree on join keeps the attributes of the dead render.
+test('cond attrs: the join changes nothing', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond-attrs');
+  const before = await page.locator('#cond-attrs').innerHTML();
+  await syncLV(page);
+  expect(await page.locator('#cond-attrs').innerHTML()).toBe(before);
+});
+
+// A toggle switches every conditional attribute, and an expression in a branch follows its state.
+test('cond attrs: a toggle switches the attributes', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond-attrs');
+  await syncLV(page);
+  await page.click('#toggle');
+  await expect(page.locator('#attr-box')).toHaveAttribute('class', 'on');
+  await expect(page.locator('#attr-box')).toHaveAttribute('title', 'a');
+  await expect(page.locator('#attr-disabled')).not.toHaveAttribute('disabled');
+  await expect(page.locator('#attr-link')).toHaveAttribute('href', '/cond-attrs?mode=a');
+  await expect(page.locator('#attr-init')).toHaveAttribute('data-len', '1');
+  await page.click('#mode-b');
+  await expect(page.locator('#attr-box')).toHaveAttribute('title', 'b');
+  await expect(page.locator('#attr-link')).toHaveAttribute('href', '/cond-attrs?mode=b');
+  await page.click('#toggle');
+  await expect(page.locator('#attr-box')).toHaveAttribute('class', 'off');
+  await expect(page.locator('#attr-box')).not.toHaveAttribute('title');
+  await expect(page.locator('#attr-disabled')).toHaveAttribute('disabled', '');
+  await expect(page.locator('#attr-link')).not.toHaveAttribute('href');
+  await expect(page.locator('#attr-init')).not.toHaveAttribute('data-len');
+});
+
+// A conditional attribute on a row's element follows the row's own item.
+test('cond attrs: an attribute in a row follows its item', async ({ page }) => {
+  waits(1);
+  await page.goto('/cond-attrs');
+  await syncLV(page);
+  const rows = page.locator('#attr-rows li');
+  await expect(rows.nth(0)).not.toHaveAttribute('class');
+  await rows.nth(1).locator('.pick').click();
+  await expect(rows.nth(1)).toHaveAttribute('class', 'sel');
+  await expect(rows.nth(0)).not.toHaveAttribute('class');
+  await rows.nth(0).locator('.pick').click();
+  await expect(rows.nth(0)).toHaveAttribute('class', 'sel');
+  await expect(rows.nth(1)).not.toHaveAttribute('class');
+});
+
+// A handler inside a conditional attribute works only while its branch renders.
+test('cond attrs: a handler inside a branch', async ({ page }) => {
+  waits(2);
+  await page.goto('/cond-attrs');
+  await syncLV(page);
+  await page.click('#attr-inc');
+  await page.click('#toggle');
+  await expect(page.locator('#attr-box')).toHaveAttribute('class', 'on');
+  await expect(page.locator('#count')).toHaveText('0');
+  await page.click('#attr-inc');
+  await expect(page.locator('#count')).toHaveText('1');
+  await page.click('#attr-add');
+  await expect(page.locator('#count')).toHaveText('6');
+});
+#+end_src
+
 ** Forms
 :PROPERTIES:
 :CUSTOM_ID: forms-generation

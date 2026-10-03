@@ -308,3 +308,5 @@
 - Added allocation budgets and a benchmark baseline for the dashboard.
 - Conditionals: devtools shows its crash panel under an if.
 - Conditionals: a stream container inside a branch, like in Phoenix.
+* 2026-10-03
+- Conditional attributes: Playwright specs.
