@@ -74,22 +74,32 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 		}
 		qudyOut("%v", qudyX)
 	}
-//line live_qudy.go:51
+//line live_qudy.go:50
 	qudyOut(`) (*tree.Tree, error) {
-	%v := tree.New(%v)
-`, /*line live_qudy.go:52*/ local, statics)
+`)
+//line live_qudy.go:52
+	if state, err := t.State(); err == nil {
+		lv, _ := t.Lv()
 //line live_qudy.go:53
+		qudyOut(`	%v.Target(%v)
+`, lv, state.Name)
+//line live_qudy.go:55
+	}
+//line live_qudy.go:55
+	qudyOut(`	%v := tree.New(%v)
+`, local, statics)
+//line live_qudy.go:57
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
 	}
 	g.writeCodeBlocks(t.codes, len(slots))
-//line live_qudy.go:58
+//line live_qudy.go:62
 	qudyOut(`	return %v, nil
 }
 
-`, /*line live_qudy.go:58*/ local)
-//line live_qudy.go:61
+`, /*line live_qudy.go:62*/ local)
+//line live_qudy.go:65
 	g.writeStatics()
 	return nil
 }
@@ -97,47 +107,47 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 // writeStatics writes the shared statics variable after the tree function.
 func (g *liveGenerator) writeStatics() {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:67
+//line live_qudy.go:71
 	name, fn := g.statics.name(), g.statics.fn
-//line live_qudy.go:68
+//line live_qudy.go:72
 	qudyOut(`// %v holds the statics of the trees that %v builds. Every render
 // shares them, and none changes them.
 var %v = [][]string{
-`, /*line live_qudy.go:68*/ name, fn /*line live_qudy.go:70*/, name)
-//line live_qudy.go:71
+`, /*line live_qudy.go:72*/ name, fn /*line live_qudy.go:74*/, name)
+//line live_qudy.go:75
 	for _, s := range g.statics.lists {
-//line live_qudy.go:72
+//line live_qudy.go:76
 		qudyOut(`	{`)
-//line live_qudy.go:72
+//line live_qudy.go:76
 		for qudyI, qudyX := range s {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%q", fmt.Sprint(qudyX))
 		}
-//line live_qudy.go:71
+//line live_qudy.go:75
 		qudyOut(`},
 `)
-//line live_qudy.go:73
+//line live_qudy.go:77
 	}
-//line live_qudy.go:74
+//line live_qudy.go:78
 	qudyOut(`}
 
 `)
-//line live_qudy.go:76
+//line live_qudy.go:80
 }
 
 // writeCodeBlocks writes the template's Go code blocks before the slot at index i.
 func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:80
+//line live_qudy.go:84
 	for _, c := range codes {
 		if c.before == i {
 			code := g.marked(c.excerpt)
-//line live_qudy.go:82
+//line live_qudy.go:86
 			qudyOut(`	%v
 `, code)
-//line live_qudy.go:84
+//line live_qudy.go:88
 		}
 	}
 }
@@ -145,7 +155,7 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 // generateDispatchTable writes a state type's event dispatch table.
 func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:90
+//line live_qudy.go:94
 	entries, err := g.tableEntries(group)
 	if err != nil || len(entries) == 0 {
 		return err
@@ -164,37 +174,37 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	if len(names) > 1 {
 		subject = "the event names of " + andList(names)
 	}
-//line live_qudy.go:108
+//line live_qudy.go:112
 	qudyOut(`// DispatchTable maps %v to the functions that
 // bind their values and call their methods.
 func (%v %v) DispatchTable() live.DispatchTable {
 	return live.DispatchTable{
-`, /*line live_qudy.go:108*/ subject /*line live_qudy.go:110*/, state.Name, state.Type.Text)
-//line live_qudy.go:112
+`, /*line live_qudy.go:112*/ subject /*line live_qudy.go:114*/, state.Name, state.Type.Text)
+//line live_qudy.go:116
 	for _, e := range entries {
 		g.generateDispatchEntry(e.target, e.recv, e.h)
 	}
-//line live_qudy.go:115
+//line live_qudy.go:119
 	qudyOut(`	}
 }
 
 `)
-//line live_qudy.go:118
+//line live_qudy.go:122
 	return nil
 }
 
 // nestedLv returns the lv of the component with id, over lv.
 func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:123
-	return qudyCapture(func() {
-//line live_qudy.go:124
-		qudyOut(`%v`, lv)
-//line live_qudy.go:125
-		for _, segment := range id.Segments() {
-//line live_qudy.go:126
-			qudyOut(`.WithID(%q)`, fmt.Sprint(segment))
 //line live_qudy.go:127
+	return qudyCapture(func() {
+//line live_qudy.go:128
+		qudyOut(`%v`, lv)
+//line live_qudy.go:129
+		for _, segment := range id.Segments() {
+//line live_qudy.go:130
+			qudyOut(`.WithID(%q)`, fmt.Sprint(segment))
+//line live_qudy.go:131
 		}
 	})
 }
@@ -202,7 +212,7 @@ func (g *liveGenerator) nestedLv(lv string, id component.ID) string {
 // generateDispatchEntry writes the table's entry for a handler, called on recv.
 func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string, h handlerBinding) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:133
+//line live_qudy.go:137
 	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
@@ -210,10 +220,10 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 		event = qudyGensym("e")
 	}
 	key := h.method.At(target.id)
-//line live_qudy.go:139
+//line live_qudy.go:143
 	qudyOut(`%q: func(lv live.Ctx, %v live.Event) error {
 `, fmt.Sprint(key), event)
-//line live_qudy.go:141
+//line live_qudy.go:145
 	var args []string
 	if h.lv {
 		args = append(args, g.nestedLv("lv", target.id))
@@ -221,80 +231,80 @@ func (g *liveGenerator) generateDispatchEntry(target dispatchTarget, recv string
 	for _, p := range params {
 		local := qudyGensym(p.Name)
 		err_qd := qudyGensym("err")
-//line live_qudy.go:147
+//line live_qudy.go:151
 		qudyOut(`	%v, %v := live.Param[%v](%v, %q)
 	if %v != nil {
 		return %v
 	}
-`, /*line live_qudy.go:147*/ local, err_qd, p.Type.Text, event, fmt.Sprint(p.Name) /*line live_qudy.go:148*/, err_qd /*line live_qudy.go:149*/, err_qd)
-//line live_qudy.go:151
+`, /*line live_qudy.go:151*/ local, err_qd, p.Type.Text, event, fmt.Sprint(p.Name) /*line live_qudy.go:152*/, err_qd /*line live_qudy.go:153*/, err_qd)
+//line live_qudy.go:155
 		args = append(args, local)
 	}
 	if target.state != "" {
-//line live_qudy.go:153
+//line live_qudy.go:157
 		qudyOut(`	%v := %v
 `, recv, target.state)
-//line live_qudy.go:155
+//line live_qudy.go:159
 	}
 	formField := ""
 	if h.fill != "" {
 		formField = recv + "." + h.fill
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
-//line live_qudy.go:160
+//line live_qudy.go:164
 		qudyOut(`	if %v := form.Decode(&%v, %v); %v != nil {
 		return %v
 	}
 	if %v := form.Validate(&%v); %v != nil {
 		return %v
 	}
-`, /*line live_qudy.go:160*/ decodeErr, formField, event, decodeErr /*line live_qudy.go:161*/, decodeErr /*line live_qudy.go:163*/, ruleErr, formField, ruleErr /*line live_qudy.go:164*/, ruleErr)
-//line live_qudy.go:166
+`, /*line live_qudy.go:164*/ decodeErr, formField, event, decodeErr /*line live_qudy.go:165*/, decodeErr /*line live_qudy.go:167*/, ruleErr, formField, ruleErr /*line live_qudy.go:168*/, ruleErr)
+//line live_qudy.go:170
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
 	if formField != "" {
-//line live_qudy.go:171
+//line live_qudy.go:175
 		qudyOut(`	return form.Update(&%v, func() {
-		%v.%v(`, /*line live_qudy.go:171*/ formField /*line live_qudy.go:172*/, recv, h.method.Name)
-//line live_qudy.go:172
+		%v.%v(`, /*line live_qudy.go:175*/ formField /*line live_qudy.go:176*/, recv, h.method.Name)
+//line live_qudy.go:176
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:172
+//line live_qudy.go:176
 		qudyOut(`)
 	})
 `)
-//line live_qudy.go:174
+//line live_qudy.go:178
 	} else {
-//line live_qudy.go:175
+//line live_qudy.go:179
 		qudyOut(`	%v.%v(`, recv, h.method.Name)
-//line live_qudy.go:175
+//line live_qudy.go:179
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:175
+//line live_qudy.go:179
 		qudyOut(`)
 	return nil
 `)
-//line live_qudy.go:177
+//line live_qudy.go:181
 	}
-//line live_qudy.go:177
+//line live_qudy.go:181
 	qudyOut(`},
 `)
-//line live_qudy.go:179
+//line live_qudy.go:183
 }
 
 // generateDispatchTarget writes a state type's DispatchTarget method from its templates' component calls.
 func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:183
+//line live_qudy.go:187
 	cases, rows, err := g.targetCases(group)
 	if err != nil || len(cases)+len(rows) == 0 {
 		return err
@@ -304,97 +314,97 @@ func (g *liveGenerator) generateDispatchTarget(group []liveTempl) error {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	defer qudyScope()()
-//line live_qudy.go:192
+//line live_qudy.go:196
 	qudyOut(`// DispatchTarget is the nested component an id names, for the dispatch walk.
 func (%v %v) DispatchTarget(id string) (any, bool) {
-`, /*line live_qudy.go:193*/ state.Name, state.Type.Text)
-//line live_qudy.go:194
+`, /*line live_qudy.go:197*/ state.Name, state.Type.Text)
+//line live_qudy.go:198
 	if len(cases) > 0 {
-//line live_qudy.go:194
+//line live_qudy.go:198
 		qudyOut(`	switch id {
 `)
-//line live_qudy.go:196
+//line live_qudy.go:200
 		for _, c := range cases {
-//line live_qudy.go:197
+//line live_qudy.go:201
 			qudyOut(`	case %v:
 		return %v, true
-`, /*line live_qudy.go:197*/ c.label() /*line live_qudy.go:198*/, c.state)
-//line live_qudy.go:199
+`, /*line live_qudy.go:201*/ c.label() /*line live_qudy.go:202*/, c.state)
+//line live_qudy.go:203
 		}
-//line live_qudy.go:199
+//line live_qudy.go:203
 		qudyOut(`	}
 `)
-//line live_qudy.go:201
+//line live_qudy.go:205
 	}
 	for _, r := range rows {
 		g.generateRowCase(r)
 	}
-//line live_qudy.go:205
+//line live_qudy.go:209
 	qudyOut(`	return nil, false
 }
 
 `)
-//line live_qudy.go:208
+//line live_qudy.go:212
 	return nil
 }
 
 // generateRowCase writes the DispatchTarget block that replays a row case's loops.
 func (g *liveGenerator) generateRowCase(c rowCase) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:213
+//line live_qudy.go:217
 	keys, match := qudyGensym("keys"), qudyGensym("match")
-//line live_qudy.go:214
+//line live_qudy.go:218
 	qudyOut(`	if %v := component.RowKeys(id, %q); len(%v) == %v {
 		%v := component.MatchKey
-`, /*line live_qudy.go:214*/ keys, fmt.Sprint(c.name), keys, len(c.loops) /*line live_qudy.go:215*/, match)
-//line live_qudy.go:216
+`, /*line live_qudy.go:218*/ keys, fmt.Sprint(c.name), keys, len(c.loops) /*line live_qudy.go:219*/, match)
+//line live_qudy.go:220
 	g.generateRowLoops(c, 0, keys, match)
-//line live_qudy.go:217
+//line live_qudy.go:221
 	qudyOut(`		return nil, true
 	}
 `)
-//line live_qudy.go:219
+//line live_qudy.go:223
 }
 
 // generateRowLoops writes the replay from the i-th loop inward, and the return at the innermost.
 func (g *liveGenerator) generateRowLoops(c rowCase, i int, keys, match string) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:223
+//line live_qudy.go:227
 	if i == len(c.loops) {
-//line live_qudy.go:223
+//line live_qudy.go:227
 		qudyOut(`		return %v, true
 `, c.state)
-//line live_qudy.go:225
+//line live_qudy.go:229
 		return
 	}
 	l := c.loops[i]
-//line live_qudy.go:227
+//line live_qudy.go:231
 	qudyOut(`		for %v {
 `, l.header())
-//line live_qudy.go:229
+//line live_qudy.go:233
 	for _, v := range l.unread {
-//line live_qudy.go:229
+//line live_qudy.go:233
 		qudyOut(`			_ = %v
 `, v)
-//line live_qudy.go:231
+//line live_qudy.go:235
 	}
 	if l.nilVar != "" {
-//line live_qudy.go:233
+//line live_qudy.go:237
 		qudyOut(`			if %v == nil {
 				continue
 			}
-`, /*line live_qudy.go:233*/ l.nilVar)
-//line live_qudy.go:236
+`, /*line live_qudy.go:237*/ l.nilVar)
+//line live_qudy.go:240
 	}
-//line live_qudy.go:237
+//line live_qudy.go:241
 	qudyOut(`			if !%v(%v[%v], func() any { return %v }) {
 				continue
 			}
-`, /*line live_qudy.go:237*/ match, keys, i, l.keyExpr)
-//line live_qudy.go:240
+`, /*line live_qudy.go:241*/ match, keys, i, l.keyExpr)
+//line live_qudy.go:244
 	g.generateRowLoops(c, i+1, keys, match)
-//line live_qudy.go:240
+//line live_qudy.go:244
 	qudyOut(`		}
 `)
-//line live_qudy.go:242
+//line live_qudy.go:246
 }

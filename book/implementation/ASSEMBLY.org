@@ -521,6 +521,10 @@ package tree
 
 <<TestAnEventForARowThatIsGoneIsANoOp>>
 
+<<recording-board-fixture>>
+
+<<TestARecordedComponentNeedsNoWalk>>
+
 <<TestEventRunsTheHandler>>
 
 <<TestUnknownEventCrashesTheProcess>>

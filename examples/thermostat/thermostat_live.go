@@ -12,11 +12,12 @@ import (
 var _ = livegen_thermostat
 
 func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
+	lv.Target(t)
 	t_qd1 := tree.New(thermostatPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:16:102*/))
-	t_qd1.Set(1, tree.Text(/*line thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line thermostat_live.go:17:118*/))
-	t_qd1.Set(2, tree.Text(/*line thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:18:119*/))
-	t_qd1.Set(3, tree.Text(/*line thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:19:119*/))
+	t_qd1.Set(0, tree.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:17:102*/))
+	t_qd1.Set(1, tree.Text(/*line thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line thermostat_live.go:18:118*/))
+	t_qd1.Set(2, tree.Text(/*line thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:19:119*/))
+	t_qd1.Set(3, tree.Text(/*line thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:20:119*/))
 	return t_qd1, nil
 }
 

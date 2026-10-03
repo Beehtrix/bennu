@@ -13,73 +13,74 @@ import (
 var _ = livegen_cond_attrs
 
 func condAttrsPageTree(lv live.Ctx, c *condAttrs) (*tree.Tree, error) {
+	lv.Target(c)
 	t_qd1 := tree.New(condAttrsPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line cond_attrs.templ:13:35*/live.On(lv, c.Toggle)/*line cond_attrs_live.go:17:111*/))
-	t_qd1.Set(1, tree.Text(/*line cond_attrs.templ:14:35*/live.On(lv, c.ModeB)/*line cond_attrs_live.go:18:110*/))
-	if/*line cond_attrs.templ:15:23*/c.On/*line cond_attrs_live.go:19:72*/{
+	t_qd1.Set(0, tree.Text(/*line cond_attrs.templ:13:35*/live.On(lv, c.Toggle)/*line cond_attrs_live.go:18:111*/))
+	t_qd1.Set(1, tree.Text(/*line cond_attrs.templ:14:35*/live.On(lv, c.ModeB)/*line cond_attrs_live.go:19:110*/))
+	if/*line cond_attrs.templ:15:23*/c.On/*line cond_attrs_live.go:20:72*/{
 		branch_qd2 := tree.New(condAttrsPageTreeStatics[1])
-		branch_qd2.Set(0, tree.Text(/*line cond_attrs.templ:15:49*/c.Mode/*line cond_attrs_live.go:21:102*/))
+		branch_qd2.Set(0, tree.Text(/*line cond_attrs.templ:15:49*/c.Mode/*line cond_attrs_live.go:22:102*/))
 		t_qd1.Set(2, branch_qd2)
 	} else {
 		branch_qd3 := tree.New(condAttrsPageTreeStatics[2])
 		t_qd1.Set(2, branch_qd3)
 	}
-	if/*line cond_attrs.templ:16:33*/!c.On/*line cond_attrs_live.go:27:73*/{
+	if/*line cond_attrs.templ:16:33*/!c.On/*line cond_attrs_live.go:28:73*/{
 		branch_qd4 := tree.New(condAttrsPageTreeStatics[3])
 		t_qd1.Set(3, branch_qd4)
 	} else {
 		branch_qd5 := tree.New(condAttrsPageTreeStatics[4])
 		t_qd1.Set(3, branch_qd5)
 	}
-	if/*line cond_attrs.templ:17:24*/c.On/*line cond_attrs_live.go:34:72*/{
+	if/*line cond_attrs.templ:17:24*/c.On/*line cond_attrs_live.go:35:72*/{
 		branch_qd6 := tree.New(condAttrsPageTreeStatics[5])
-		branch_qd6.Set(0, tree.Text(live.URL(/*line cond_attrs.templ:17:38*/"/cond-attrs?mode="+c.Mode/*line cond_attrs_live.go:36:131*/)))
+		branch_qd6.Set(0, tree.Text(live.URL(/*line cond_attrs.templ:17:38*/"/cond-attrs?mode="+c.Mode/*line cond_attrs_live.go:37:131*/)))
 		t_qd1.Set(4, branch_qd6)
 	} else {
 		branch_qd7 := tree.New(condAttrsPageTreeStatics[6])
 		t_qd1.Set(4, branch_qd7)
 	}
-	if/*line cond_attrs.templ:18:24*/n := len(c.Mode); c.On/*line cond_attrs_live.go:42:90*/{
+	if/*line cond_attrs.templ:18:24*/n := len(c.Mode); c.On/*line cond_attrs_live.go:43:90*/{
 		branch_qd8 := tree.New(condAttrsPageTreeStatics[7])
-		branch_qd8.Set(0, tree.Text(/*line cond_attrs.templ:18:60*/strconv.Itoa(n)/*line cond_attrs_live.go:44:111*/))
+		branch_qd8.Set(0, tree.Text(/*line cond_attrs.templ:18:60*/strconv.Itoa(n)/*line cond_attrs_live.go:45:111*/))
 		t_qd1.Set(5, branch_qd8)
 	} else {
 		branch_qd9 := tree.New(condAttrsPageTreeStatics[8])
 		t_qd1.Set(5, branch_qd9)
 	}
-	t_qd1.Set(6, tree.Text(/*line cond_attrs.templ:19:19*/strconv.Itoa(c.Count)/*line cond_attrs_live.go:50:111*/))
-	if/*line cond_attrs.templ:20:28*/c.On/*line cond_attrs_live.go:51:72*/{
+	t_qd1.Set(6, tree.Text(/*line cond_attrs.templ:19:19*/strconv.Itoa(c.Count)/*line cond_attrs_live.go:51:111*/))
+	if/*line cond_attrs.templ:20:28*/c.On/*line cond_attrs_live.go:52:72*/{
 		branch_qd10 := tree.New(condAttrsPageTreeStatics[9])
-		branch_qd10.Set(0, tree.Text(/*line cond_attrs.templ:20:47*/live.On(lv, c.Inc)/*line cond_attrs_live.go:53:115*/))
+		branch_qd10.Set(0, tree.Text(/*line cond_attrs.templ:20:47*/live.On(lv, c.Inc)/*line cond_attrs_live.go:54:115*/))
 		t_qd1.Set(7, branch_qd10)
 	} else {
 		branch_qd11 := tree.New(condAttrsPageTreeStatics[10])
 		t_qd1.Set(7, branch_qd11)
 	}
-	if/*line cond_attrs.templ:21:28*/c.On/*line cond_attrs_live.go:59:72*/{
+	if/*line cond_attrs.templ:21:28*/c.On/*line cond_attrs_live.go:60:72*/{
 		branch_qd12 := tree.New(condAttrsPageTreeStatics[11])
-		branch_qd12.Set(0, tree.Text(/*line cond_attrs.templ:21:47*/live.On(lv, c.Add)/*line cond_attrs_live.go:61:115*/))
-		branch_qd12.Set(1, tree.Text(live.Arg[int](/*line cond_attrs.templ:21:57*/5/*line cond_attrs_live.go:62:112*/)))
+		branch_qd12.Set(0, tree.Text(/*line cond_attrs.templ:21:47*/live.On(lv, c.Add)/*line cond_attrs_live.go:62:115*/))
+		branch_qd12.Set(1, tree.Text(live.Arg[int](/*line cond_attrs.templ:21:57*/5/*line cond_attrs_live.go:63:112*/)))
 		t_qd1.Set(8, branch_qd12)
 	} else {
 		branch_qd13 := tree.New(condAttrsPageTreeStatics[12])
 		t_qd1.Set(8, branch_qd13)
 	}
 	rows_qd15 := tree.NewList(condAttrsPageTreeStatics[13])
-	for/*line cond_attrs.templ:23:8*/_, item := range c.Items/*line cond_attrs_live.go:69:92*/{
+	for/*line cond_attrs.templ:23:8*/_, item := range c.Items/*line cond_attrs_live.go:70:92*/{
 		row_qd14 := rows_qd15.Row()
-		/*line cond_attrs.templ:24:15*/_key22_7 := item/*line cond_attrs_live.go:71:83*/
+		/*line cond_attrs.templ:24:15*/_key22_7 := item/*line cond_attrs_live.go:72:83*/
 		root_qd16 := tree.NewRoot(condAttrsPageTreeStatics[14])
-		if/*line cond_attrs.templ:24:25*/item == c.Selected/*line cond_attrs_live.go:73:87*/{
+		if/*line cond_attrs.templ:24:25*/item == c.Selected/*line cond_attrs_live.go:74:87*/{
 			branch_qd17 := tree.New(condAttrsPageTreeStatics[15])
 			root_qd16.Set(0, branch_qd17)
 		} else {
 			branch_qd18 := tree.New(condAttrsPageTreeStatics[16])
 			root_qd16.Set(0, branch_qd18)
 		}
-		root_qd16.Set(1, tree.Text(/*line cond_attrs.templ:25:8*/item/*line cond_attrs_live.go:80:97*/))
-		root_qd16.Set(2, tree.Text(/*line cond_attrs.templ:26:39*/live.On(lv, c.Pick)/*line cond_attrs_live.go:81:114*/))
-		root_qd16.Set(3, tree.Text(live.Arg[string](/*line cond_attrs.templ:26:65*/item/*line cond_attrs_live.go:82:116*/)))
+		root_qd16.Set(1, tree.Text(/*line cond_attrs.templ:25:8*/item/*line cond_attrs_live.go:81:97*/))
+		root_qd16.Set(2, tree.Text(/*line cond_attrs.templ:26:39*/live.On(lv, c.Pick)/*line cond_attrs_live.go:82:114*/))
+		root_qd16.Set(3, tree.Text(live.Arg[string](/*line cond_attrs.templ:26:65*/item/*line cond_attrs_live.go:83:116*/)))
 		row_qd14.Set(0, root_qd16)
 		if err_qd19 := row_qd14.Add(_key22_7); err_qd19 != nil {
 			return nil, err_qd19

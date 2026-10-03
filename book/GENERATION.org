@@ -734,6 +734,13 @@ already live in the Go binary. On the 400-issue dashboard, sharing the slices
 saves 1.9k allocations and 0.2 MB per render, and makes joins and events
 7 to 8% faster.
 
+=generateTreeFunc= writes =lv.Target(state)= before the first slot, using
+the template's =lv= and state parameter names. This records the component's
+state for event dispatch (see
+[[file:implementation/DYNAMICS.org::#render-targets][The targets of a render]]).
+A live template that takes =lv= alone has no state to record, so
+=generateTreeFunc= writes no such line for it.
+
 Each slot emitter writes the statement that sets its value. A slot's
 expression comes from the template, through =marked=, so a compile
 error in the expression points at the template line. An argument slot goes
@@ -758,6 +765,10 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	g.statics = newStaticsTable(name)
 	statics := g.statics.ref(t.statics)
 	//`func ~name(~@t.Params) (*tree.Tree, error) {
+	if state, err := t.State(); err == nil {
+		lv, _ := t.Lv()
+		//`	~{lv}.Target(~{state.Name})
+	}
 	//`	~local := tree.New(~statics)
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
@@ -11669,7 +11680,7 @@ location through formatting and directive placement.
 | missing  | ~t.Missing undefined~                                                                                 |
 | mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]~ |
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
-| mismatch | ~p_live.go:33:6: t.Missing undefined~                                                                 |
+| mismatch | ~p_live.go:34:6: t.Missing undefined~                                                                 |
 | cases    | ~p.templ:11:10: t.Missing undefined~                                                                  |
 
 #+name: TestCompileContract

@@ -12,9 +12,10 @@ import (
 var _ = livegen_remote
 
 func PanelTree(lv live.Ctx, h *Hand) (*tree.Tree, error) {
+	lv.Target(h)
 	t_qd1 := tree.New(PanelTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:16:87*/))
-	t_qd1.Set(1, tree.Text(/*line remote.templ:8:61*/live.On(lv, h.Inc)/*line remote_live.go:17:98*/))
+	t_qd1.Set(0, tree.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:17:87*/))
+	t_qd1.Set(1, tree.Text(/*line remote.templ:8:61*/live.On(lv, h.Inc)/*line remote_live.go:18:98*/))
 	return t_qd1, nil
 }
 

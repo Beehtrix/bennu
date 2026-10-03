@@ -36,6 +36,9 @@ type Ctx struct {
 
 	// warnings collects Warn calls until the next reset.
 	warnings *warnings
+
+	// targets holds the states the last render recorded by component id.
+	targets *targets
 }
 
 // Connected reports whether a socket is open: false on the dead render, true on
@@ -68,6 +71,7 @@ func NewCtx(
 		id:         component.NoID(),
 		refs:       new(int),
 		warnings:   newWarnings(connected),
+		targets:    newTargets(connected),
 	}
 }
 

@@ -12,9 +12,10 @@ import (
 var _ = livegen_devprobe
 
 func devProbePageTree(lv live.Ctx, p *devProbe) (*tree.Tree, error) {
+	lv.Target(p)
 	t_qd1 := tree.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line devprobe.templ:8:38*/live.On(lv, p.Warn)/*line devprobe_live.go:16:104*/))
-	t_qd1.Set(1, tree.Text(/*line devprobe.templ:9:38*/live.On(lv, p.Boom)/*line devprobe_live.go:17:104*/))
+	t_qd1.Set(0, tree.Text(/*line devprobe.templ:8:38*/live.On(lv, p.Warn)/*line devprobe_live.go:17:104*/))
+	t_qd1.Set(1, tree.Text(/*line devprobe.templ:9:38*/live.On(lv, p.Boom)/*line devprobe_live.go:18:104*/))
 	return t_qd1, nil
 }
 

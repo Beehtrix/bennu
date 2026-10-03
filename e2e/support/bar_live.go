@@ -13,17 +13,18 @@ import (
 var _ = livegen_bar
 
 func barPageTree(lv live.Ctx, b *bar) (*tree.Tree, error) {
+	lv.Target(b)
 	t_qd1 := tree.New(barPageTreeStatics[0])
-	classes_qd2 := []any{/*line bar.templ:17:16*/"fill", barWidth(b.Width)/*line bar_live.go:17:98*/}
+	classes_qd2 := []any{/*line bar.templ:17:16*/"fill", barWidth(b.Width)/*line bar_live.go:18:98*/}
 	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
 	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(/*line bar.templ:17:46*/b.Width/*line bar_live.go:20:82*/))
-	style_qd3, err_qd4 := live.Style(/*line bar.templ:18:31*/templ.KV("font-weight: bold", b.Width > 100)/*line bar_live.go:21:130*/)
+	t_qd1.Set(2, tree.Text(/*line bar.templ:17:46*/b.Width/*line bar_live.go:21:82*/))
+	style_qd3, err_qd4 := live.Style(/*line bar.templ:18:31*/templ.KV("font-weight: bold", b.Width > 100)/*line bar_live.go:22:130*/)
 	if err_qd4 != nil {
 		return nil, err_qd4
 	}
 	t_qd1.Set(3, tree.Text(style_qd3))
-	t_qd1.Set(4, tree.Text(/*line bar.templ:19:23*/live.On(lv, b.Grow)/*line bar_live.go:26:94*/))
+	t_qd1.Set(4, tree.Text(/*line bar.templ:19:23*/live.On(lv, b.Grow)/*line bar_live.go:27:94*/))
 	return t_qd1, nil
 }
 

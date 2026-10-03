@@ -107,9 +107,19 @@ func Arg[T read.Readable](v T) T { return v }
 // DispatchTarget.
 type parent interface{ DispatchTarget(id string) (any, bool) }
 
-// dispatchNested walks an event name's segments to its receiver and runs
-// the entry.
+// dispatchNested runs the recorded component's entry, else walks to the component.
 func dispatchNested(lv Ctx, state any, e Event) error {
+	if target, ok := lv.TargetOf(e.Method.ID); ok {
+		key := e.Method.Key()
+		handler, ok := entry(target, key)
+		if !ok {
+			return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
+		}
+		for _, id := range e.Method.ID.Segments() {
+			lv = lv.WithID(id)
+		}
+		return handler(lv, e)
+	}
 	for _, id := range e.Method.ID.Segments() {
 		next, err := target(state, id, e.Method)
 		if err != nil {

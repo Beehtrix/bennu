@@ -12,9 +12,10 @@ import (
 var _ = livegen_board
 
 func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
+	lv.Target(c)
 	t_qd1 := tree.New(cellPanelTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:16:85*/))
-	t_qd1.Set(1, tree.Text(/*line board.templ:9:22*/live.On(lv, c.Inc)/*line board_live.go:17:96*/))
+	t_qd1.Set(0, tree.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:85*/))
+	t_qd1.Set(1, tree.Text(/*line board.templ:9:22*/live.On(lv, c.Inc)/*line board_live.go:18:96*/))
 	return t_qd1, nil
 }
 
@@ -36,13 +37,14 @@ func (c *cell) DispatchTable() live.DispatchTable {
 }
 
 func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+	lv.Target(b)
 	t_qd1 := tree.New(boardPageTreeStatics[0])
-	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithID("Left"), &b.Left/*line board_live.go:40:119*/)
+	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithID("Left"), &b.Left/*line board_live.go:42:119*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}
 	t_qd1.Set(0, child_qd2)
-	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithID("Right"), &b.Right/*line board_live.go:45:121*/)
+	child_qd4, err_qd5 := cellPanelTree(/*line board.templ:18:15*/lv.WithID("Right"), &b.Right/*line board_live.go:47:121*/)
 	if err_qd5 != nil {
 		return nil, err_qd5
 	}

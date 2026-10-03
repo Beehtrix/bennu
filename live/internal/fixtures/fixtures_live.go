@@ -12,8 +12,9 @@ import (
 var _ = livegen_fixtures
 
 func probePageTree(lv live.Ctx, p *CtxProbe) (*tree.Tree, error) {
+	lv.Target(p)
 	t_qd1 := tree.New(probePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:8:22*/live.On(lv, p.Right)/*line fixtures_live.go:16:105*/))
+	t_qd1.Set(0, tree.Text(/*line fixtures.templ:8:22*/live.On(lv, p.Right)/*line fixtures_live.go:17:105*/))
 	return t_qd1, nil
 }
 
@@ -35,9 +36,10 @@ func (p *CtxProbe) DispatchTable() live.DispatchTable {
 }
 
 func setterPageTree(lv live.Ctx, s *Setter) (*tree.Tree, error) {
+	lv.Target(s)
 	t_qd1 := tree.New(setterPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:12:22*/live.On(lv, s.Set)/*line fixtures_live.go:39:104*/))
-	t_qd1.Set(1, tree.Text(live.Arg[int](/*line fixtures.templ:12:57*/s.N/*line fixtures_live.go:40:103*/)))
+	t_qd1.Set(0, tree.Text(/*line fixtures.templ:12:22*/live.On(lv, s.Set)/*line fixtures_live.go:41:104*/))
+	t_qd1.Set(1, tree.Text(live.Arg[int](/*line fixtures.templ:12:57*/s.N/*line fixtures_live.go:42:103*/)))
 	return t_qd1, nil
 }
 
@@ -63,9 +65,10 @@ func (s *Setter) DispatchTable() live.DispatchTable {
 }
 
 func clickerPageTree(lv live.Ctx, c *Clicker) (*tree.Tree, error) {
+	lv.Target(c)
 	t_qd1 := tree.New(clickerPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:16:22*/live.On(lv, c.Ping)/*line fixtures_live.go:67:105*/))
-	t_qd1.Set(1, tree.Text(/*line fixtures.templ:16:46*/c.Pings/*line fixtures_live.go:68:92*/))
+	t_qd1.Set(0, tree.Text(/*line fixtures.templ:16:22*/live.On(lv, c.Ping)/*line fixtures_live.go:70:105*/))
+	t_qd1.Set(1, tree.Text(/*line fixtures.templ:16:46*/c.Pings/*line fixtures_live.go:71:92*/))
 	return t_qd1, nil
 }
 
@@ -87,9 +90,10 @@ func (c *Clicker) DispatchTable() live.DispatchTable {
 }
 
 func devProbePageTree(lv live.Ctx, p *DevProbe) (*tree.Tree, error) {
+	lv.Target(p)
 	t_qd1 := tree.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:20:22*/live.On(lv, p.Warn)/*line fixtures_live.go:91:105*/))
-	t_qd1.Set(1, tree.Text(/*line fixtures.templ:21:22*/live.On(lv, p.Boom)/*line fixtures_live.go:92:105*/))
+	t_qd1.Set(0, tree.Text(/*line fixtures.templ:20:22*/live.On(lv, p.Warn)/*line fixtures_live.go:95:105*/))
+	t_qd1.Set(1, tree.Text(/*line fixtures.templ:21:22*/live.On(lv, p.Boom)/*line fixtures_live.go:96:105*/))
 	return t_qd1, nil
 }
 

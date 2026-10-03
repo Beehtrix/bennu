@@ -13,8 +13,9 @@ import (
 var _ = livegen_walk
 
 func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
+	lv.Target(w)
 	t_qd1 := tree.New(walkPageTreeStatics[0])
-	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:17:120*/)
+	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:18:120*/)
 	if err_qd3 != nil {
 		return nil, err_qd3
 	}

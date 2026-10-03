@@ -49,6 +49,10 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	g.statics = newStaticsTable(name)
 	statics := g.statics.ref(t.statics)
 	//`func ~name(~@t.Params) (*tree.Tree, error) {
+	if state, err := t.State(); err == nil {
+		lv, _ := t.Lv()
+		//`	~{lv}.Target(~{state.Name})
+	}
 	//`	~local := tree.New(~statics)
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)

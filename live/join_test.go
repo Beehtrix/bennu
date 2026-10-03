@@ -753,6 +753,43 @@ func TestAnEventForARowThatIsGoneIsANoOp(t *testing.T) {
 	}
 }
 
+// recordingBoard holds two pingers recorded during render, without a DispatchTarget method.
+type recordingBoard struct{ Left, Right pinger }
+
+func recordingBoardPage(lv live.Ctx, b *recordingBoard) live.Component {
+	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
+		lv.WithID("Left").Target(&b.Left)
+		lv.WithID("Right").Target(&b.Right)
+		return tree.New([]string{"<p>board</p>"}), nil
+	}))
+}
+
+// TestARecordedComponentNeedsNoWalk checks that Right/pinger:Ping runs under id Right without DispatchTarget.
+func TestARecordedComponentNeedsNoWalk(t *testing.T) {
+	ran := make(chan string, 1)
+	app := live.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/board", recordingBoardPage, func(live.Ctx) (*recordingBoard, error) {
+		return &recordingBoard{Left: pinger{ran: ran}, Right: pinger{ran: ran}}, nil
+	}))
+	mux.Handle(app.Socket())
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, id := probeJoined(t, srv, "/board")
+	defer conn.Close()
+	event := fmt.Sprintf(`["1","2","lv:%s","event",{"type":"click","event":"Right/pinger:Ping","value":{}}]`, id)
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(event)); err != nil {
+		t.Fatal(err)
+	}
+	if got := replyEvent(t, conn); got != `"phx_reply"` {
+		t.Fatalf("the event answered %s, want phx_reply", got)
+	}
+	if got := <-ran; got != "Right" {
+		t.Fatalf("the handler ran under id %q, want Right", got)
+	}
+}
+
 // TestEventRunsTheHandler checks a click frame runs the named handler and gets
 // the diff produced by that change.
 func TestEventRunsTheHandler(t *testing.T) {
