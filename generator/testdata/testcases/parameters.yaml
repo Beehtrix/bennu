@@ -7,7 +7,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }
   want: |-
-    n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+    n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 - name: |-
     the entry passes the bound value
   state: |-
@@ -47,7 +47,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
   want: |-
-    "C:Inc": func(lv live.Ctx, _ live.Event) error {
+    "C:Inc": func(lv live.Ctx, _ livegen.Event) error {
 - name: |-
     a handler without lv
   state: |-
@@ -55,7 +55,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }
   want: |-
-    "C:Tick": func(lv live.Ctx, _ live.Event) error {
+    "C:Tick": func(lv live.Ctx, _ livegen.Event) error {
     			c.Tick()
 - name: |-
     a sugared call binds its value
@@ -64,7 +64,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }
   want: |-
-    n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+    n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 - name: |-
     the value of a sugared call goes into the tree
   state: |-
@@ -72,7 +72,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }
   want: |-
-    tree.Text(live.Arg[int](/*line
+    livegen.Text(livegen.Arg[int](/*line
 - name: |-
     a method the scan cannot see is called as written
   state: |-
@@ -97,7 +97,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }
   want: |-
-    tree.Text(live.Arg[int](/*line
+    livegen.Text(livegen.Arg[int](/*line
 - name: |-
     the directives return to the generated file
   state: |-
@@ -121,7 +121,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }
   want: |-
-    live.Arg[int](
+    livegen.Arg[int](
 - name: |-
     a handler in a conditional attribute gets an entry
   state: |-
@@ -129,7 +129,7 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Inc) } }>hi</b> }
   want: |-
-    "C:Inc": func(lv live.Ctx, _ live.Event) error {
+    "C:Inc": func(lv live.Ctx, _ livegen.Event) error {
 - name: |-
     a value in a conditional attribute gets a witness
   state: |-
@@ -137,4 +137,4 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }
   want: |-
-    tree.Text(live.Arg[int](/*line
+    livegen.Text(livegen.Arg[int](/*line

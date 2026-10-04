@@ -36,11 +36,11 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 
 // generateTreeFunc writes the tree rendering function.
 //
-//	func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+//	func boardPageTree(lv live.Ctx, b *board) (*livegen.Tree, error) {
 //	     ^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
 //	     renderTreeFuncName(t.Name), then t.Params
 //	  lv.Target(b)                              lv and state.Name, for a template with a state
-//	  t_qd1 := tree.New(boardPageTreeStatics[0])
+//	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	slots, err := typedArgSlots(t, g.pkg)
@@ -55,12 +55,12 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	name := renderTreeFuncName(t.Name)
 	g.statics = newStaticsTable(name)
 	statics := g.statics.ref(t.statics)
-	//`func ~name(~@t.Params) (*tree.Tree, error) {
+	//`func ~name(~@t.Params) (*livegen.Tree, error) {
 	if state, err := t.State(); err == nil {
 		lv, _ := t.Lv()
 		//`	~{lv}.Target(~{state.Name})
 	}
-	//`	~local := tree.New(~statics)
+	//`	~local := livegen.New(~statics)
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
@@ -118,8 +118,8 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	}
 	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
-	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
-	//`	return live.DispatchTable{
+	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
+	//`	return livegen.DispatchTable{
 	for _, e := range entries {
 		g.generateDispatchEntry(e.recv, e.h)
 	}
@@ -140,8 +140,8 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 	}
 	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
 	//`// functions that bind their values and call their methods.
-	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
-	//`	return live.DispatchTable{
+	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
+	//`	return livegen.DispatchTable{
 	for _, r := range list {
 		g.generateDispatchEntry(recv, r.h)
 	}
@@ -152,11 +152,11 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 
 // generateDispatchEntry writes a table entry that calls the handler on recv.
 //
-//	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+//	"item:Add": func(lv live.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^^                     ^^^^^
-//	 h.method.Key()               the event, named once a parameter reads it
-//		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
-//		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
+//	 h.key                        the event, named once a parameter reads it
+//		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter
+//		i.Add(lv, n_qd2)                                  recv.h.method(args)
 func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
@@ -164,15 +164,15 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := h.method.Key()
-	//`~"key: func(lv live.Ctx, ~event live.Event) error {
+	key := h.key
+	//`~"key: func(lv live.Ctx, ~event livegen.Event) error {
 	var args []string
 	if h.lv {
 		args = append(args, "lv")
 	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
-		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)
+		//`	~local, err# := livegen.Param[~p.Type.Text](~event, ~"p.Name)
 		//`	if err# != nil {
 		//`		return err#
 		//`	}
@@ -194,10 +194,10 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	}
 	if formField != "" {
 		//`	return form.Update(&~formField, func() {
-		//`		~recv.~h.method.Name(~@args)
+		//`		~recv.~h.method(~@args)
 		//`	})
 	} else {
-		//`	~recv.~h.method.Name(~@args)
+		//`	~recv.~h.method(~@args)
 		//`	return nil
 	}
 	//`},

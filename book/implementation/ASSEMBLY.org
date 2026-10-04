@@ -70,7 +70,7 @@
 <<TestNewIDRejects>>
 #+end_src
 
-#+begin_src go :tangle live/keys.go :noweb yes :exports none
+#+begin_src go :tangle livegen/keys.go :noweb yes :exports none
 <<live-keys-imports>>
 
 <<live-keys>>
@@ -78,7 +78,7 @@
 <<live-row-id>>
 #+end_src
 
-#+begin_src go :tangle live/keys_test.go :noweb yes :exports none
+#+begin_src go :tangle livegen/keys_test.go :noweb yes :exports none
 <<live-keys-test-imports>>
 
 <<TestKeySegment>>
@@ -500,6 +500,10 @@ package tree
 <<source-live-event-go-1>>
 
 <<live-on>>
+#+end_src
+
+#+begin_src go :tangle livegen/event.go :noweb yes :exports none
+<<livegen-event-imports>>
 
 <<live-url>>
 
@@ -610,7 +614,7 @@ package tree
 <<native-close>>
 #+end_src
 
-#+begin_src go :tangle interpreter/msg.go :noweb yes :exports none
+#+begin_src go :tangle message/msg.go :noweb yes :exports none
 <<interp-msg>>
 #+end_src
 
@@ -618,7 +622,7 @@ package tree
 <<message-vocabulary>>
 #+end_src
 
-#+begin_src go :tangle interpreter/effect.go :noweb yes :exports none
+#+begin_src go :tangle effect/effect.go :noweb yes :exports none
 <<interp-effect>>
 #+end_src
 
@@ -718,7 +722,7 @@ package tree
 <<dev-probe-fixture>>
 #+end_src
 
-#+begin_src go :tangle live/event_test.go :noweb yes :exports none
+#+begin_src go :tangle livegen/event_test.go :noweb yes :exports none
 <<source-live-event-test-go-26>>
 
 <<TestURLWritesWhatTemplWrites>>

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"go/format"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,7 +16,6 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
-	"github.com/bilus/live-templ/tree"
 )
 
 // liveGenerator writes the _live.go file of a template file.
@@ -122,7 +120,7 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
-	used := []gosrc.Import{gosrc.NewImport(reflect.TypeFor[tree.Tree]().PkgPath(), "")}
+	var used []gosrc.Import
 	add := func(imp gosrc.Import) {
 		if !slices.ContainsFunc(used, func(u gosrc.Import) bool {
 			return u.Path == imp.Path && names.Name(dir, u) == names.Name(dir, imp)
@@ -142,8 +140,14 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
 	}
+	if livegenName.MatchString(body) {
+		add(gosrc.NewImport(templsrc.LivegenPkgPath, ""))
+	}
 	return used, nil
 }
+
+// livegenName matches a use of the livegen package's name.
+var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(templsrc.LivegenPkgName) + `\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -256,7 +260,7 @@ func newTableEntry(template, recv string, h handlerBinding) tableEntry {
 }
 
 // key returns the event name the entry answers.
-func (e tableEntry) key() string { return e.h.method.Key() }
+func (e tableEntry) key() string { return e.h.key }
 
 // sameHandler reports whether two entries call one handler on one state.
 func (e tableEntry) sameHandler(o tableEntry) bool {
@@ -381,8 +385,7 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 		}
 		for _, h := range bindings {
 			if h.receiverRecorded {
-				base := h.method.BaseType.String()
-				g.recorded[base] = append(g.recorded[base], newRecordedBindingOf(t.Name, h))
+				g.recorded[h.typ] = append(g.recorded[h.typ], newRecordedBindingOf(t.Name, h))
 			}
 		}
 	}

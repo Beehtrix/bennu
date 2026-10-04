@@ -4,7 +4,7 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 	"strconv"
 )
 
@@ -12,46 +12,46 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_rows
 
-func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
+func rowsPageTree(lv live.Ctx, r *rows) (*livegen.Tree, error) {
 	lv.Target(r)
-	t_qd1 := tree.New(rowsPageTreeStatics[0])
+	t_qd1 := livegen.New(rowsPageTreeStatics[0])
 	/*line rows.templ:11:7*/_lv_Stats := lv.WithID("Stats")/*line rows_live.go:18:84*/
-	rows_qd3 := tree.NewList(rowsPageTreeStatics[1])
+	rows_qd3 := livegen.NewList(rowsPageTreeStatics[1])
 	for/*line rows.templ:14:8*/_, it := range r.Items/*line rows_live.go:20:78*/{
 		row_qd2 := rows_qd3.Row()
 		/*line rows.templ:15:8*/if r.Filter && it.Hidden {
 			continue
 		}/*line rows_live.go:24:31*/
 		/*line rows.templ:16:15*/_key13_7 := it.ID/*line rows_live.go:25:72*/
-		/*line rows.templ:14:8*//* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key13_7))/*line rows_live.go:26:121*/
-		root_qd4 := tree.NewRoot(rowsPageTreeStatics[2])
-		root_qd4.Set(0, tree.Text(/*line rows.templ:17:28*/it.Title/*line rows_live.go:28:89*/))
-		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:17:58*/lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter/*line rows_live.go:29:164*/)
+		/*line rows.templ:14:8*//* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key13_7))/*line rows_live.go:26:124*/
+		root_qd4 := livegen.NewRoot(rowsPageTreeStatics[2])
+		root_qd4.Set(0, livegen.Text(/*line rows.templ:17:28*/it.Title/*line rows_live.go:28:92*/))
+		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:17:58*/lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter/*line rows_live.go:29:167*/)
 		if err_qd6 != nil {
 			return nil, err_qd6
 		}
 		root_qd4.Set(1, child_qd5)
-		markup_qd7, err_qd8 := live.Markup(lv/*line rows.templ:17:76*/, badge(it.ID)/*line rows_live.go:34:107*/)
+		markup_qd7, err_qd8 := livegen.Markup(lv/*line rows.templ:17:76*/, badge(it.ID)/*line rows_live.go:34:110*/)
 		if err_qd8 != nil {
 			return nil, err_qd8
 		}
 		root_qd4.Set(2, markup_qd7)
-		root_qd4.Set(3, tree.Text(/*line rows.templ:18:24*/strconv.Itoa(it.N)/*line rows_live.go:39:99*/))
-		root_qd4.Set(4, tree.Text(/*line rows.templ:19:39*/live.On(_lv_Items.Target(it), it.Bump)/*line rows_live.go:40:120*/))
-		root_qd4.Set(5, tree.Text(/*line rows.templ:20:38*/live.On(_lv_Items, it.Add)/*line rows_live.go:41:108*/))
-		root_qd4.Set(6, tree.Text(live.Arg[int](/*line rows.templ:20:45*/2/*line rows_live.go:42:96*/)))
+		root_qd4.Set(3, livegen.Text(/*line rows.templ:18:24*/strconv.Itoa(it.N)/*line rows_live.go:39:103*/))
+		root_qd4.Set(4, livegen.Text(/*line rows.templ:19:39*/live.On(_lv_Items.Target(it), it.Bump)/*line rows_live.go:40:123*/))
+		root_qd4.Set(5, livegen.Text(/*line rows.templ:20:38*/live.On(_lv_Items, it.Add)/*line rows_live.go:41:111*/))
+		root_qd4.Set(6, livegen.Text(livegen.Arg[int](/*line rows.templ:20:45*/2/*line rows_live.go:42:103*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd9 := row_qd2.Add(_key13_7); err_qd9 != nil {
 			return nil, err_qd9
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	rows_qd11 := tree.NewList(rowsPageTreeStatics[3])
+	rows_qd11 := livegen.NewList(rowsPageTreeStatics[3])
 	for/*line rows.templ:25:8*/_, it := range r.Items/*line rows_live.go:50:78*/{
 		row_qd10 := rows_qd11.Row()
 		/*line rows.templ:26:15*/_key24_7 := it.ID/*line rows_live.go:52:72*/
-		root_qd12 := tree.NewRoot(rowsPageTreeStatics[4])
-		child_qd13, err_qd14 := rowCounterTree(/*line rows.templ:26:35*/lv.WithID(live.RowID("Items~2", _key24_7)).WithID("Counter"), &it.Counter/*line rows_live.go:54:168*/)
+		root_qd12 := livegen.NewRoot(rowsPageTreeStatics[4])
+		child_qd13, err_qd14 := rowCounterTree(/*line rows.templ:26:35*/lv.WithID(livegen.RowID("Items~2", _key24_7)).WithID("Counter"), &it.Counter/*line rows_live.go:54:171*/)
 		if err_qd14 != nil {
 			return nil, err_qd14
 		}
@@ -62,35 +62,35 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(1, rows_qd11)
-	rows_qd17 := tree.NewList(rowsPageTreeStatics[5])
+	rows_qd17 := livegen.NewList(rowsPageTreeStatics[5])
 	for/*line rows.templ:30:8*/_, it := range r.Items/*line rows_live.go:66:78*/{
 		row_qd16 := rows_qd17.Row()
 		/*line rows.templ:31:8*/if it.Owner == nil {
 			continue
 		}/*line rows_live.go:70:31*/
 		/*line rows.templ:32:15*/_key29_7 := it.Owner.Name/*line rows_live.go:71:80*/
-		/*line rows.templ:30:8*//* row lv */ _lv_Items_3 := lv.WithID(live.RowID("Items~3", _key29_7))/*line rows_live.go:72:125*/
+		/*line rows.templ:30:8*//* row lv */ _lv_Items_3 := lv.WithID(livegen.RowID("Items~3", _key29_7))/*line rows_live.go:72:128*/
 		/*line rows.templ:30:8*//* row lv */ _lv_Items_3_Owner := _lv_Items_3.WithID("Owner")/*line rows_live.go:73:116*/
-		root_qd18 := tree.NewRoot(rowsPageTreeStatics[6])
-		child_qd19, err_qd20 := rowCounterTree(/*line rows.templ:33:18*/lv.WithID(live.RowID("Items~3", _key29_7)).WithID("Counter"), &it.Counter/*line rows_live.go:75:168*/)
+		root_qd18 := livegen.NewRoot(rowsPageTreeStatics[6])
+		child_qd19, err_qd20 := rowCounterTree(/*line rows.templ:33:18*/lv.WithID(livegen.RowID("Items~3", _key29_7)).WithID("Counter"), &it.Counter/*line rows_live.go:75:171*/)
 		if err_qd20 != nil {
 			return nil, err_qd20
 		}
 		root_qd18.Set(0, child_qd19)
-		root_qd18.Set(1, tree.Text(/*line rows.templ:34:27*/strconv.Itoa(it.Owner.Rank)/*line rows_live.go:80:110*/))
-		root_qd18.Set(2, tree.Text(/*line rows.templ:35:42*/live.On(_lv_Items_3_Owner.Target(it.Owner), it.Owner.Promote)/*line rows_live.go:81:144*/))
+		root_qd18.Set(1, livegen.Text(/*line rows.templ:34:27*/strconv.Itoa(it.Owner.Rank)/*line rows_live.go:80:113*/))
+		root_qd18.Set(2, livegen.Text(/*line rows.templ:35:42*/live.On(_lv_Items_3_Owner.Target(it.Owner), it.Owner.Promote)/*line rows_live.go:81:147*/))
 		row_qd16.Set(0, root_qd18)
 		if err_qd21 := row_qd16.Add(_key29_7); err_qd21 != nil {
 			return nil, err_qd21
 		}
 	}
 	t_qd1.Set(2, rows_qd17)
-	rows_qd23 := tree.NewList(rowsPageTreeStatics[7])
+	rows_qd23 := livegen.NewList(rowsPageTreeStatics[7])
 	for/*line rows.templ:40:8*/_, it := range r.Visible()/*line rows_live.go:89:82*/{
 		row_qd22 := rows_qd23.Row()
 		/*line rows.templ:41:15*/_key39_7 := it.ID/*line rows_live.go:91:72*/
-		root_qd24 := tree.NewRoot(rowsPageTreeStatics[8])
-		child_qd25, err_qd26 := rowCounterTree(/*line rows.templ:41:35*/lv.WithID(live.RowID("Visible()", _key39_7)).WithID("Counter"), &it.Counter/*line rows_live.go:93:170*/)
+		root_qd24 := livegen.NewRoot(rowsPageTreeStatics[8])
+		child_qd25, err_qd26 := rowCounterTree(/*line rows.templ:41:35*/lv.WithID(livegen.RowID("Visible()", _key39_7)).WithID("Counter"), &it.Counter/*line rows_live.go:93:173*/)
 		if err_qd26 != nil {
 			return nil, err_qd26
 		}
@@ -101,15 +101,15 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(3, rows_qd23)
-	rows_qd29 := tree.NewList(rowsPageTreeStatics[9])
+	rows_qd29 := livegen.NewList(rowsPageTreeStatics[9])
 	for/*line rows.templ:45:8*/i, it := range r.Items/*line rows_live.go:105:79*/{
 		row_qd28 := rows_qd29.Row()
 		/*line rows.templ:46:8*/if i >= r.Limit {
 			break
 		}/*line rows_live.go:109:32*/
 		/*line rows.templ:47:15*/_key44_7 := it.ID/*line rows_live.go:110:73*/
-		root_qd30 := tree.NewRoot(rowsPageTreeStatics[10])
-		root_qd30.Set(0, tree.Text(/*line rows.templ:47:25*/it.Title/*line rows_live.go:112:91*/))
+		root_qd30 := livegen.NewRoot(rowsPageTreeStatics[10])
+		root_qd30.Set(0, livegen.Text(/*line rows.templ:47:25*/it.Title/*line rows_live.go:112:94*/))
 		row_qd28.Set(0, root_qd30)
 		if err_qd31 := row_qd28.Add(_key44_7); err_qd31 != nil {
 			return nil, err_qd31
@@ -121,12 +121,12 @@ func rowsPageTree(lv live.Ctx, r *rows) (*tree.Tree, error) {
 		return nil, err_qd33
 	}
 	t_qd1.Set(5, child_qd32)
-	t_qd1.Set(6, tree.Text(/*line rows.templ:51:34*/live.On(lv, r.MoreLimit)/*line rows_live.go:124:103*/))
-	t_qd1.Set(7, tree.Text(/*line rows.templ:52:36*/live.On(lv, r.Reverse)/*line rows_live.go:125:101*/))
-	t_qd1.Set(8, tree.Text(/*line rows.templ:53:40*/live.On(lv, r.RemoveLast)/*line rows_live.go:126:104*/))
-	t_qd1.Set(9, tree.Text(/*line rows.templ:54:35*/live.On(lv, r.ToggleFilter)/*line rows_live.go:127:106*/))
-	t_qd1.Set(10, tree.Text(/*line rows.templ:57:30*/strconv.Itoa(r.Stats.Hits)/*line rows_live.go:128:106*/))
-	t_qd1.Set(11, tree.Text(/*line rows.templ:58:38*/live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)/*line rows_live.go:129:128*/))
+	t_qd1.Set(6, livegen.Text(/*line rows.templ:51:34*/live.On(lv, r.MoreLimit)/*line rows_live.go:124:106*/))
+	t_qd1.Set(7, livegen.Text(/*line rows.templ:52:36*/live.On(lv, r.Reverse)/*line rows_live.go:125:104*/))
+	t_qd1.Set(8, livegen.Text(/*line rows.templ:53:40*/live.On(lv, r.RemoveLast)/*line rows_live.go:126:107*/))
+	t_qd1.Set(9, livegen.Text(/*line rows.templ:54:35*/live.On(lv, r.ToggleFilter)/*line rows_live.go:127:109*/))
+	t_qd1.Set(10, livegen.Text(/*line rows.templ:57:30*/strconv.Itoa(r.Stats.Hits)/*line rows_live.go:128:109*/))
+	t_qd1.Set(11, livegen.Text(/*line rows.templ:58:38*/live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)/*line rows_live.go:129:131*/))
 	return t_qd1, nil
 }
 
@@ -148,21 +148,21 @@ var rowsPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (r *rows) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"rows:MoreLimit": func(lv live.Ctx, _ live.Event) error {
+func (r *rows) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"rows:MoreLimit": func(lv live.Ctx, _ livegen.Event) error {
 			r.MoreLimit(lv)
 			return nil
 		},
-		"rows:RemoveLast": func(lv live.Ctx, _ live.Event) error {
+		"rows:RemoveLast": func(lv live.Ctx, _ livegen.Event) error {
 			r.RemoveLast(lv)
 			return nil
 		},
-		"rows:Reverse": func(lv live.Ctx, _ live.Event) error {
+		"rows:Reverse": func(lv live.Ctx, _ livegen.Event) error {
 			r.Reverse(lv)
 			return nil
 		},
-		"rows:ToggleFilter": func(lv live.Ctx, _ live.Event) error {
+		"rows:ToggleFilter": func(lv live.Ctx, _ livegen.Event) error {
 			r.ToggleFilter(lv)
 			return nil
 		},
@@ -171,17 +171,17 @@ func (r *rows) DispatchTable() live.DispatchTable {
 
 // DispatchTable maps the event names of rowsPage on a item to the
 // functions that bind their values and call their methods.
-func (i *item) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
-			n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+func (i *item) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"item:Add": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3
 			}
 			i.Add(lv, n_qd2)
 			return nil
 		},
-		"item:Bump": func(lv live.Ctx, _ live.Event) error {
+		"item:Bump": func(lv live.Ctx, _ livegen.Event) error {
 			i.Bump(lv)
 			return nil
 		},
@@ -190,9 +190,9 @@ func (i *item) DispatchTable() live.DispatchTable {
 
 // DispatchTable maps the event names of rowsPage on a owner to the
 // functions that bind their values and call their methods.
-func (o *owner) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"owner:Promote": func(lv live.Ctx, _ live.Event) error {
+func (o *owner) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"owner:Promote": func(lv live.Ctx, _ livegen.Event) error {
 			o.Promote(lv)
 			return nil
 		},
@@ -201,24 +201,24 @@ func (o *owner) DispatchTable() live.DispatchTable {
 
 // DispatchTable maps the event names of rowsPage on a stats to the
 // functions that bind their values and call their methods.
-func (s *stats) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"stats:Hit": func(lv live.Ctx, _ live.Event) error {
+func (s *stats) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"stats:Hit": func(lv live.Ctx, _ livegen.Event) error {
 			s.Hit(lv)
 			return nil
 		},
 	}
 }
 
-func rowsPanelTree(lv live.Ctx, p *panel) (*tree.Tree, error) {
+func rowsPanelTree(lv live.Ctx, p *panel) (*livegen.Tree, error) {
 	lv.Target(p)
-	t_qd1 := tree.New(rowsPanelTreeStatics[0])
-	rows_qd3 := tree.NewList(rowsPanelTreeStatics[1])
+	t_qd1 := livegen.New(rowsPanelTreeStatics[0])
+	rows_qd3 := livegen.NewList(rowsPanelTreeStatics[1])
 	for/*line rows.templ:64:7*/_, it := range p.Items/*line rows_live.go:217:79*/{
 		row_qd2 := rows_qd3.Row()
 		/*line rows.templ:65:14*/_key63_6 := it.ID/*line rows_live.go:219:73*/
-		root_qd4 := tree.NewRoot(rowsPanelTreeStatics[2])
-		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:65:34*/lv.WithID(live.RowID("Items", _key63_6)).WithID("Counter"), &it.Counter/*line rows_live.go:221:165*/)
+		root_qd4 := livegen.NewRoot(rowsPanelTreeStatics[2])
+		child_qd5, err_qd6 := rowCounterTree(/*line rows.templ:65:34*/lv.WithID(livegen.RowID("Items", _key63_6)).WithID("Counter"), &it.Counter/*line rows_live.go:221:168*/)
 		if err_qd6 != nil {
 			return nil, err_qd6
 		}
@@ -240,11 +240,11 @@ var rowsPanelTreeStatics = [][]string{
 	{"<li>", "</li>"},
 }
 
-func rowCounterTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
+func rowCounterTree(lv live.Ctx, c *counter) (*livegen.Tree, error) {
 	lv.Target(c)
-	t_qd1 := tree.New(rowCounterTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line rows.templ:71:24*/c.Count/*line rows_live.go:246:85*/))
-	t_qd1.Set(1, tree.Text(/*line rows.templ:72:34*/live.On(lv, c.Inc)/*line rows_live.go:247:96*/))
+	t_qd1 := livegen.New(rowCounterTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line rows.templ:71:24*/c.Count/*line rows_live.go:246:88*/))
+	t_qd1.Set(1, livegen.Text(/*line rows.templ:72:34*/live.On(lv, c.Inc)/*line rows_live.go:247:99*/))
 	return t_qd1, nil
 }
 

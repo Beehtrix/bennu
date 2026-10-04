@@ -1,12 +1,13 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package live
+package livegen
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -31,7 +32,7 @@ func Classes(classes ...any) string {
 
 // CSS uses templ to render style elements for CSS components in classes.
 // It takes lv as a Ctx, not as a context.Context, so a call copies no lv to the heap.
-func CSS(lv Ctx, classes ...any) tree.Markup {
+func CSS(lv interpreter.Ctx, classes ...any) tree.Markup {
 	if plainClasses(classes) {
 		return ""
 	}

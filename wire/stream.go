@@ -9,7 +9,7 @@ import (
 )
 
 // stream writes a stream's operations after the rows: the ref and this render's inserts.
-func (e *encoder) stream(s *tree.Stream) {
+func (e *encoder) stream(s *tree.StreamOps) {
 	e.b.WriteString(`,"stream":[`)
 	e.raw(s.Ref)
 	e.b.WriteString(`,[`)

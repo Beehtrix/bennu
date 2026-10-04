@@ -3,7 +3,7 @@
 package generator
 
 import (
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/live"
 )
 
 // componentSlot renders another template's tree in the slot, and names
@@ -11,7 +11,7 @@ import (
 type componentSlot struct {
 	excerpt
 	callee   string
-	id       target.ID
+	id       live.ComponentID
 	key      string // an id from an expression, as Go source: "#" + b.Key
 	state    string
 	children bool        // the call passes children
@@ -19,7 +19,7 @@ type componentSlot struct {
 	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
-func newComponentSlot(callee string, id target.ID, key, state string, children bool, args excerpt) componentSlot {
+func newComponentSlot(callee string, id live.ComponentID, key, state string, children bool, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 

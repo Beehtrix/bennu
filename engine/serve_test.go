@@ -16,6 +16,7 @@ import (
 
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -29,11 +30,11 @@ func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -118,10 +119,10 @@ func TestServeRepliesToAJoin(t *testing.T) {
 // recorder hands each client event to its channel.
 type recorder struct {
 	hello
-	events chan interpreter.Event
+	events chan message.Event
 }
 
-func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.Event) (any, error) {
+func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Event) (any, error) {
 	r.events <- e
 	return state, nil
 }
@@ -129,7 +130,7 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.
 // TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
 func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
 	e := newEngine()
-	events := make(chan interpreter.Event, 1)
+	events := make(chan message.Event, 1)
 	e.RegisterView("/recorder", recorder{events: events})
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)

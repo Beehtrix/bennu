@@ -116,7 +116,7 @@ func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loop
 	return nodes
 }
 
-// rowIDCall builds the live.RowID call of a row from the loops' keys.
+// rowIDCall builds the livegen.RowID call of a row from the loops' keys.
 func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForExpression) string {
 	keys := make([]string, 0, len(loops))
 	for _, f := range loops {
@@ -125,7 +125,7 @@ func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForEx
 			break
 		}
 	}
-	return templsrc.LivePkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
+	return templsrc.LivegenPkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
 }
 
 // recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.

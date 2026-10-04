@@ -10,6 +10,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 
 // Keys gives every loop of a live template the check of its rows' keys.
@@ -135,7 +136,7 @@ func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Elemen
 		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
 		f.Children = slices.Insert(f.Children, beforeRowLvs(f.Children, slices.Index(f.Children, parser.Node(keyed))), parser.Node(value), parser.Node(check))
-		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := live.NewKeys()", f.Expression.Range))
+		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := "+templsrc.LivegenPkgName+".NewKeys()", f.Expression.Range))
 	}
 	if len(sets) == 0 {
 		return nil

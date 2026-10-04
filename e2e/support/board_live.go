@@ -4,18 +4,18 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_board is in board_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_board
 
-func cellPanelTree(lv live.Ctx, c *cell) (*tree.Tree, error) {
+func cellPanelTree(lv live.Ctx, c *cell) (*livegen.Tree, error) {
 	lv.Target(c)
-	t_qd1 := tree.New(cellPanelTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:85*/))
-	t_qd1.Set(1, tree.Text(/*line board.templ:9:22*/live.On(lv, c.Inc)/*line board_live.go:18:96*/))
+	t_qd1 := livegen.New(cellPanelTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:88*/))
+	t_qd1.Set(1, livegen.Text(/*line board.templ:9:22*/live.On(lv, c.Inc)/*line board_live.go:18:99*/))
 	return t_qd1, nil
 }
 
@@ -27,18 +27,18 @@ var cellPanelTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (c *cell) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"cell:Inc": func(lv live.Ctx, _ live.Event) error {
+func (c *cell) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"cell:Inc": func(lv live.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
 	}
 }
 
-func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+func boardPageTree(lv live.Ctx, b *board) (*livegen.Tree, error) {
 	lv.Target(b)
-	t_qd1 := tree.New(boardPageTreeStatics[0])
+	t_qd1 := livegen.New(boardPageTreeStatics[0])
 	child_qd2, err_qd3 := cellPanelTree(/*line board.templ:15:15*/lv.WithID("Left"), &b.Left/*line board_live.go:42:119*/)
 	if err_qd3 != nil {
 		return nil, err_qd3

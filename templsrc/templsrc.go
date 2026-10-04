@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"runtime"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // Template is a template of a file, with its signature read.
@@ -42,6 +44,15 @@ func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
 
 // LivePkgName is the live package's name, as a template without an alias writes it.
 var LivePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+
+// LivegenPkgPath is the import path of the package the generated code calls.
+var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.Classes).Pointer()).Name())
+
+// pkgPathOf cuts a function's package path out of its runtime name.
+func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(funcName, ".")] }
+
+// LivegenPkgName is that package's name, as the generated code writes it.
+var LivegenPkgName = path.Base(LivegenPkgPath)
 
 var ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
 

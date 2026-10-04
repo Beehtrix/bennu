@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
 )
 
@@ -75,7 +76,7 @@ func container(id, attrs, session, static, inner string) string {
 // crash in the session for both dead render and join. The returned container
 // joins separately and uses inline styles to stay at the bottom right.
 // If devtools' dead render fails, it returns an error and no container.
-func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
+func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *effect.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil

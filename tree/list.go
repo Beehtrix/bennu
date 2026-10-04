@@ -15,7 +15,7 @@ type List struct {
 	statics []string
 	rows    []*Tree
 	keys    []string
-	stream  *Stream // the operations of a streamed list, nil for a keyed loop
+	stream  *StreamOps // the operations of a streamed list, nil for a keyed loop
 	set     *Keys
 }
 
@@ -23,7 +23,7 @@ type List struct {
 func NewList(statics []string) *List { return &List{statics: statics} }
 
 // NewStreamList creates an empty list with the given statics and stream operations.
-func NewStreamList(statics []string, s *Stream) *List {
+func NewStreamList(statics []string, s *StreamOps) *List {
 	return &List{statics: statics, stream: s}
 }
 
@@ -36,8 +36,8 @@ func (l *List) Len() int { return len(l.rows) }
 // Rows yields row positions and trees in insertion order.
 func (l *List) Rows() iter.Seq2[int, *Tree] { return slices.All(l.rows) }
 
-// Stream returns the stream operations, or nil for a keyed loop.
-func (l *List) Stream() *Stream { return l.stream }
+// StreamOps returns the stream operations, or nil for a keyed loop.
+func (l *List) Stream() *StreamOps { return l.stream }
 
 // Row creates a row over the list's statics, for the row's Add.
 func (l *List) Row() *Row { return newRow(l) }
@@ -122,7 +122,7 @@ type ListDiff struct {
 	Rows   map[int]Change
 	Moves  map[int]int // a moved row's old position, by its new one
 	Count  int
-	Stream *Stream // the operations of a streamed list, nil for a keyed loop
+	Stream *StreamOps // the operations of a streamed list, nil for a keyed loop
 }
 
 func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }

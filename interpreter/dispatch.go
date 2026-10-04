@@ -6,10 +6,11 @@ import (
 	"fmt"
 
 	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/message"
 )
 
 // Handler runs one method of the state with the event's values.
-type Handler func(lv Ctx, e Event) error
+type Handler func(lv Ctx, e message.Event) error
 
 // DispatchTable is a state type's event dispatch table, from event keys
 // to handlers. livegen writes one per state type, from the template's
@@ -21,7 +22,7 @@ type Dispatcher interface{ DispatchTable() DispatchTable }
 
 // Dispatch runs the entry the event's name has in the page's table, or
 // the handler of the nested component the name leads to.
-func Dispatch(lv Ctx, state any, e Event) error {
+func Dispatch(lv Ctx, state any, e message.Event) error {
 	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
 	}
@@ -42,7 +43,7 @@ func entry(state any, name string) (Handler, bool) {
 // the read package. livegen calls it from the dispatch table, once per
 // parameter, with the parameter's name taken from the key of the phx-
 // value attribute.
-func Param[T read.Readable](e Event, name string) (T, error) {
+func Param[T read.Readable](e message.Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
 		var none T
@@ -56,7 +57,7 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 }
 
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
-func dispatchNested(lv Ctx, state any, e Event) error {
+func dispatchNested(lv Ctx, state any, e message.Event) error {
 	target, ok := lv.TargetOf(e.Method.ID)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())

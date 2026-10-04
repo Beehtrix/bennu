@@ -110,6 +110,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/bilus/live-templ/effect"
 )
 
 <<interp-warning>>
@@ -118,35 +120,10 @@ import (
 #+name: interp-warning
 #+caption: interpreter/warning.go
 #+begin_src go :tangle no
-// Warning records a Warn message with its attributes and call site.
-type Warning struct {
-	Message   string
-	Attrs     [][2]string // attribute keys and values formatted as text
-	Component string      // component ID from the calling Ctx
-	Source    string      // Warn caller's file and line
-}
-
-// newWarning assembles a warning from its message and source details.
-func newWarning(message string, attrs [][2]string, component, source string) Warning {
-	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
-}
-
-// Warn is the effect holding the warnings one message's handling recorded.
-type Warn struct{ List []Warning }
-
-// NewWarn creates the effect from list.
-func NewWarn(list []Warning) Warn { return Warn{List: list} }
-
-// Warnings is the payload a monitor receives with a process's warnings.
-type Warnings struct{ List []Warning }
-
-// NewWarnings creates the payload from list.
-func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
-
 // warnings collects a process's warnings between resets.
 type warnings struct {
 	mu   sync.Mutex
-	list []Warning
+	list []effect.Warning
 }
 
 // newWarnings allocates a collection for a connected process, or returns nil.
@@ -171,7 +148,7 @@ func (c Ctx) Warn(msg string, args ...any) {
 	}
 	c.warnings.mu.Lock()
 	defer c.warnings.mu.Unlock()
-	c.warnings.list = append(c.warnings.list, newWarning(msg, attrsOf(args), c.id.String(), source))
+	c.warnings.list = append(c.warnings.list, effect.NewWarning(msg, attrsOf(args), c.id.String(), source))
 }
 
 // attrsOf converts slog arguments to textual key-value pairs.
@@ -188,7 +165,7 @@ func attrsOf(args []any) [][2]string {
 
 // resetWarnings takes the accumulated warnings and empties the collection.
 // It returns nil for a dead render.
-func (c Ctx) resetWarnings() []Warning {
+func (c Ctx) resetWarnings() []effect.Warning {
 	if c.warnings == nil {
 		return nil
 	}
@@ -200,24 +177,29 @@ func (c Ctx) resetWarnings() []Warning {
 }
 
 // withWarnings appends the message's warnings as one Warn effect after its others.
-func (s *Interpreter) withWarnings(effects []Effect) []Effect {
+func (s *Interpreter) withWarnings(effects []effect.Effect) []effect.Effect {
 	list := s.lv.resetWarnings()
 	if len(list) == 0 {
 		return effects
 	}
-	return append(effects, NewWarn(list))
+	return append(effects, effect.NewWarn(list))
 }
 #+end_src
 
 ** Crash reports
 
-A =Crash= effect holds a =CrashReport= built by =newCrashReport=. Its phase
+A =Crash= effect holds a =CrashReport= built by =newCrashReport=. The
+=effect= package defines the report, its =StackFrame= records and the
+=Panicked= error so the connection and devtools can read them without
+importing the interpreter. The interpreter's =newCrashReport= supplies
+=effect.NewCrashReport= with the context only the interpreter knows: the
+phase, the message's event and values, and the state's text. Its phase
 is one of four constants: =PhaseJoin= ("join"), =PhaseClientEvent= ("client
 event"), =PhaseServerEvent= ("server event") or =PhaseMessage= ("message").
 =PhaseMessage= describes a panic outside the handlers, recovered by =Handle=
 itself.
 
-=guard= turns a panic into a =panicked= error. It keeps the panic's value,
+=guard= turns a panic into an =effect.Panicked= error. It keeps the panic's value,
 the stack as text for the log and the program counters for the report. Its
 text is "panic: " followed by the value. =crash= logs the phase and error,
 with a panic's stack, cancels the process's context and replies with a
@@ -229,17 +211,18 @@ includes the event's name as the client sent it and its values, which
 and cuts it at 8 KB on a valid UTF-8 boundary. A panic adds stack frames;
 a returned error has none.
 
-=describe= returns a report's message and frames. A panic recovered by
-the interpreter supplies its own frames. For a library panic recovered by
-=safe.Run=, =describe= builds frames from =PanicError.PCs= and uses
+=effect.Describe= returns a report's message and frames. A =Panicked= error
+supplies its own frames. For a library panic recovered by
+=safe.Run=, =Describe= builds frames from =PanicError.PCs= and uses
 =internal error:= followed by a space and the recovered value as the
 message. Any other error supplies its text and no frames. The full error
 text belongs in logs: using it as the report's message would put the whole
 stack on one line in the crash panel's header and leave the frame sections
 empty. Separating the message from the frames lets devtools show the value
 in the header and the stack in its app and library frame sections, as it
-does for a panic in a view. Both =newCrashReport= and =NewCrashOf= use
-=describe=, and =NewInternalCrash= calls =NewCrashOf=. These paths give
+does for a panic in a view. Both =newCrashReport= and =effect.NewCrashOf= go
+through =effect.NewCrashReport=, which calls =Describe=, and
+=interpreter.NewInternalCrash= calls =NewCrashOf= with =PhaseInternal=. These paths give
 frames to reports of a panic in a native worker, including one while
 encoding a reply, and of a panic while =Serve= handles a frame, which
 reaches the process as a =Failure=.
@@ -256,6 +239,22 @@ package interpreter
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/live-templ/message"
+)
+
+<<interp-report>>
+
+<<interp-crash-session>>
+#+end_src
+
+#+begin_src go :tangle effect/report.go :noweb yes :exports none
+package effect
+
+import (
 	"errors"
 	"fmt"
 	"runtime"
@@ -265,13 +264,11 @@ import (
 	"github.com/bilus/live-templ/internal/safe"
 )
 
-<<interp-report>>
-
-<<interp-crash-session>>
+<<effect-report>>
 #+end_src
 
-#+name: interp-report
-#+caption: interpreter/report.go
+#+name: effect-report
+#+caption: effect/report.go
 #+begin_src go :tangle no
 // CrashReport records a process failure for display in devtools.
 type CrashReport struct {
@@ -291,27 +288,18 @@ type StackFrame struct {
 	Library  bool // function outside the main module
 }
 
-// stateLimit caps the formatted state in bytes.
-const stateLimit = 8 << 10
-
-// newCrashReport records the phase, error and state of a failure,
-// including client event values and recovered panic frames when available.
-func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
-	var event string
-	var values map[string]string
-	if e, ok := m.(Event); ok {
-		event, values = e.Method.String(), e.Values()
-	}
-	message, frames := describe(err)
-	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: stateText(state)}
+// NewCrashReport records a failure in phase, with Describe's reading of err.
+func NewCrashReport(phase, event string, values map[string]string, err error, state string) CrashReport {
+	message, frames := Describe(err)
+	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: state}
 }
 
-// describe returns err's report message and recovered panic frames.
-// Interpreter panics supply their own frames. For safe.Run panics, it uses
+// Describe returns err's report message and recovered panic frames.
+// A Panicked error supplies its own frames. For safe.Run panics, it uses
 // the program counters and an internal error message without the log stack.
 // Other errors supply their text and no frames.
-func describe(err error) (string, []StackFrame) {
-	var p panicked
+func Describe(err error) (string, []StackFrame) {
+	var p Panicked
 	if errors.As(err, &p) {
 		return err.Error(), framesOf(p.pcs)
 	}
@@ -322,37 +310,27 @@ func describe(err error) (string, []StackFrame) {
 	return err.Error(), nil
 }
 
-// stateText formats state with %+v and truncates it to stateLimit bytes.
-func stateText(state any) string {
-	text := fmt.Sprintf("%+v", state)
-	if len(text) > stateLimit {
-		text = strings.ToValidUTF8(text[:stateLimit], "")
-	}
-	return text
-}
-
-// panicked stores a recovered panic value, its printable stack and the
-// program counters used to build report frames.
-type panicked struct {
+// Panicked wraps a recovered panic value with its stack and program counters.
+type Panicked struct {
 	value any
 	stack []byte
 	pcs   []uintptr
 }
 
-// newPanicked captures a recovered value and the current stack,
+// NewPanicked captures a recovered value and the current stack,
 // starting the report's program counters at its caller.
-func newPanicked(value any) panicked {
+func NewPanicked(value any) Panicked {
 	pcs := make([]uintptr, 64)
-	return panicked{value: value, stack: debug.Stack(), pcs: pcs[:runtime.Callers(2, pcs)]}
+	return Panicked{value: value, stack: debug.Stack(), pcs: pcs[:runtime.Callers(2, pcs)]}
 }
 
 // Error formats the recovered value with a panic prefix.
-func (p panicked) Error() string { return fmt.Sprintf("panic: %v", p.value) }
+func (p Panicked) Error() string { return fmt.Sprintf("panic: %v", p.value) }
 
-// stackText returns a recovered panic's stack with a leading newline.
+// StackText returns a recovered panic's stack with a leading newline.
 // For other errors, it returns an empty string.
-func stackText(err error) string {
-	var p panicked
+func StackText(err error) string {
+	var p Panicked
 	if errors.As(err, &p) {
 		return "\n" + string(p.stack)
 	}
@@ -400,11 +378,42 @@ func isLibrary(function string) bool {
 }
 #+end_src
 
+#+name: interp-report
+#+caption: interpreter/report.go
+#+begin_src go :tangle no
+// stateLimit caps the formatted state in bytes.
+const stateLimit = 8 << 10
+
+// newCrashReport records the phase, error and state of a failure,
+// including client event values and recovered panic frames when available.
+func newCrashReport(phase string, m message.Msg, err error, state any) effect.CrashReport {
+	var event string
+	var values map[string]string
+	if e, ok := m.(message.Event); ok {
+		event, values = e.Method.String(), e.Values()
+	}
+	return effect.NewCrashReport(phase, event, values, err, stateText(state))
+}
+
+// stateText formats state with %+v and truncates it to stateLimit bytes.
+func stateText(state any) string {
+	text := fmt.Sprintf("%+v", state)
+	if len(text) > stateLimit {
+		text = strings.ToValidUTF8(text[:stateLimit], "")
+	}
+	return text
+}
+
+// NewInternalCrash calls effect.NewCrashOf with PhaseInternal, preserving panic frames.
+// This phase identifies a library panic outside the view's code.
+func NewInternalCrash(err error) effect.Crash { return effect.NewCrashOf(PhaseInternal, err) }
+#+end_src
+
 ** The devtools page
 
 =devtools= holds a warning stream, the total warning count in =Seen=, and
 whether the panel is open. Its =Warnings= field is a
-=*stream.Stream[warning]=. Each =warning= pairs an =interpreter.Warning=
+=*stream.Stream[warning]=. Each =warning= pairs an =effect.Warning=
 with its number among all warnings received, and =warningKey= uses that
 number as the key. =newDevtools= creates the stream named "warnings" with
 =warningKey=, and =mount= returns the state. For each warning in a
@@ -413,7 +422,7 @@ warning with =stream.Limit(-warningLimit)=, where =warningLimit= is 100.
 =Toggle= opens or closes the panel. =Enable= switches devtools on by
 returning the app option with this view and mount.
 
-The state's =Crash= field is a =*interpreter.CrashReport= holding the latest
+The state's =Crash= field is a =*live.CrashReport= holding the latest
 report, or =nil=. The template renders the crash panel under
 ~if c := d.Crash; c != nil~. =mount=
 reads the page's URL from =lv= and keeps it in the state. =HandleServerEvent=
@@ -444,6 +453,42 @@ it are the phase, the event's name and values, the app frames, the library
 frames folded in a =<details>= element, and the state. A Refresh link to
 the page's URL loads the page again.
 
+Devtools monitors the other views of a connection through the =live=
+package. It receives =live.Down= when a monitored view ends and
+=live.Warnings= for its warnings. A =live.Down= may contain a
+=live.CrashReport= with =live.StackFrame= entries, and each warning in
+=live.Warnings= is a =live.Warning=. These five types are aliases of the
+=message= and =effect= types, just as =live.Ctx= and =livegen.Event= are
+aliases. For a failed dead render, =lv.LookupCrash()= reads the crash
+report from the session. Devtools can therefore use the same =live= API
+as an application view, without importing packages beneath =live=.
+
+#+name: live-monitor
+#+caption: live/monitor.go
+#+begin_src go :tangle live/monitor.go
+package live
+
+import (
+	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/live-templ/message"
+)
+
+// Down is the payload a monitor receives when a process it watches ends.
+type Down = message.Down
+
+// Warnings is the payload a monitor receives with a process's warnings.
+type Warnings = message.Warnings
+
+// Warning is one warning, as lv.Warn recorded it.
+type Warning = effect.Warning
+
+// CrashReport is the report of a process's crash, which a Down may carry.
+type CrashReport = effect.CrashReport
+
+// StackFrame is one frame of a crash report's stack.
+type StackFrame = effect.StackFrame
+#+end_src
+
 #+begin_src go :tangle devtool/devtool.go :noweb yes :exports none
 // Package devtool provides a development view alongside each page.
 // It displays warnings and crash reports from the page's processes.
@@ -456,7 +501,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
 )
@@ -480,31 +524,31 @@ type devtools struct {
 	Seen     int
 	Open     bool
 	// Crash holds the latest report, or nil.
-	Crash *interpreter.CrashReport
+	Crash *live.CrashReport
 	URL   string
 }
 
 // warningLimit caps the panel's row count.
 const warningLimit = 100
 
-// warning pairs an interpreter.Warning with its number among all warnings received.
+// warning pairs an live.Warning with its number among all warnings received.
 type warning struct {
 	n int
-	interpreter.Warning
+	live.Warning
 }
 
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
 // newDevtools creates the state for url and a crash report, which may be nil.
-func newDevtools(url string, crash *interpreter.CrashReport) *devtools {
+func newDevtools(url string, crash *live.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
 // report, if present, through newDevtools.
 func mount(lv live.Ctx) (*devtools, error) {
-	crash, ok, err := interpreter.SessionCrash(lv)
+	crash, ok, err := lv.LookupCrash()
 	if err != nil {
 		return nil, err
 	}
@@ -518,12 +562,12 @@ func mount(lv live.Ctx) (*devtools, error) {
 // the crash report when a Down payload includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	switch p := e.Payload.(type) {
-	case interpreter.Warnings:
+	case live.Warnings:
 		for _, w := range p.List {
 			d.Seen++
 			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
 		}
-	case interpreter.Down:
+	case live.Down:
 		if p.Crash != nil {
 			d.Crash = p.Crash
 		}
@@ -562,14 +606,14 @@ func valuesText(values map[string]string) string {
 }
 
 // appFrames selects the application frames from a crash report.
-func appFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, false) }
+func appFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, false) }
 
 // libraryFrames selects the library frames from a crash report.
-func libraryFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, true) }
+func libraryFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, true) }
 
 // framesWhere selects frames whose Library field equals library.
-func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFrame {
-	var frames []interpreter.StackFrame
+func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
+	var frames []live.StackFrame
 	for _, f := range r.Frames {
 		if f.Library == library {
 			frames = append(frames, f)
@@ -579,7 +623,7 @@ func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFra
 }
 
 // frameText formats a stack frame as function file:line.
-func frameText(f interpreter.StackFrame) string {
+func frameText(f live.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
 }
 #+end_src
@@ -702,7 +746,7 @@ mode no devtools view is registered, so it returns an empty string. For a
 crash, =interpreter.CrashSession(*crash)= supplies devtools' session. The
 helper passes that session and the page's URL in a disconnected
 =interpreter.Ctx= to =interpreter.DeadRender=. Devtools' mount reads the
-report with =interpreter.SessionCrash= and calls =newDevtools(url, &crash)=
+report with =lv.LookupCrash()= and calls =newDevtools(url, &crash)=
 with the session's report, or =newDevtools(url, nil)= without one. If devtools' own dead render fails,
 =renderDevtools= returns an error. Otherwise =containerOf= wraps the markup
 and signs the tokens, including the same session in devtools' session
@@ -734,7 +778,7 @@ plus the frames, only in development mode.
 // crash in the session for both dead render and join. The returned container
 // joins separately and uses inline styles to stay at the bottom right.
 // If devtools' dead render fails, it returns an error and no container.
-func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *interpreter.CrashReport) (string, error) {
+func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *effect.CrashReport) (string, error) {
 	name := e.devtoolsName()
 	if name == "" {
 		return "", nil
@@ -763,10 +807,10 @@ func (e *Engine) devtoolsName() string {
 #+end_src
 
 =interpreter.CrashSession(report)= returns a session with one entry,
-=crash=, containing the report as JSON. =interpreter.SessionCrash(lv)=
-reads it back, returning false if the entry is absent and an error if it
-is not a report. Both functions live in =interpreter/report.go= so the
-entry's name and encoding have one owner. Marshalling a =CrashReport=
+=crash=, containing the report as JSON. =Ctx.LookupCrash= reads it back,
+returning false if the entry is absent and an error if it is not a report.
+Both stay in the interpreter, next to =Ctx=, so the entry's name and
+encoding have one owner. Marshalling a =CrashReport=
 cannot fail: its fields contain only strings, ints, bools and string maps.
 
 #+name: interp-crash-session
@@ -776,23 +820,23 @@ cannot fail: its fields contain only strings, ints, bools and string maps.
 const crashKey = "crash"
 
 // CrashSession returns a session containing report as JSON for devtools' mount.
-func CrashSession(report CrashReport) map[string]string {
-	// Marshalling cannot fail: CrashReport contains only strings, ints,
+func CrashSession(report effect.CrashReport) map[string]string {
+	// Marshalling cannot fail: effect.CrashReport contains only strings, ints,
 	// bools and string maps.
 	b, _ := json.Marshal(report)
 	return map[string]string{crashKey: string(b)}
 }
 
-// SessionCrash reads the crash report from lv's session. It returns false
+// LookupCrash reads the crash report from the session. It returns false
 // for an absent entry, and an error if the entry is not a report.
-func SessionCrash(lv Ctx) (CrashReport, bool, error) {
-	s := lv.Session(crashKey)
+func (c Ctx) LookupCrash() (effect.CrashReport, bool, error) {
+	s := c.Session(crashKey)
 	if s == "" {
-		return CrashReport{}, false, nil
+		return effect.CrashReport{}, false, nil
 	}
-	var r CrashReport
+	var r effect.CrashReport
 	if err := json.Unmarshal([]byte(s), &r); err != nil {
-		return CrashReport{}, false, fmt.Errorf("crash in session: %w", err)
+		return effect.CrashReport{}, false, fmt.Errorf("crash in session: %w", err)
 	}
 	return r, true, nil
 }
@@ -807,10 +851,10 @@ translator in =engine/translate.go=.
 #+caption: engine/translate.go
 #+begin_src go :tangle no
 // VisitCast leaves frame delivery to the native engine's process routing.
-func (t *translator) VisitCast(interpreter.Cast) {}
+func (t *translator) VisitCast(effect.Cast) {}
 
 // VisitWarn leaves the warnings to the process's monitors, as VisitCast does.
-func (t *translator) VisitWarn(interpreter.Warn) {}
+func (t *translator) VisitWarn(effect.Warn) {}
 #+end_src
 
 ** Tests
@@ -1176,7 +1220,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -1192,21 +1238,21 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestWarnReachesTheEffects checks the contents of the mount's Warn effect.
 func TestWarnReachesTheEffects(t *testing.T) {
-	effects, _ := interpreter.New(warningPage{}).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	effects, _ := interpreter.New(warningPage{}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
 	}
-	w, ok := effects[1].(interpreter.Warn)
+	w, ok := effects[1].(effect.Warn)
 	if !ok || len(w.List) != 1 {
 		t.Fatalf("the second effect is %#v, want one warning", effects[1])
 	}
@@ -1249,9 +1295,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -1264,24 +1312,24 @@ func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, interpreter.Event) (any, error) {
+func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, message.Event) (any, error) {
 	panic("boom")
 }
 
-func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestCrashReportDescribesAPanic checks the event, state, error and application stack frame.
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
 	method, err := target.ParseMethod("panicPage:Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effects, _ := s.Handle(interpreter.NewEvent(method, map[string]string{"id": "7"}))
-	c, ok := effects[0].(interpreter.Crash)
+	effects, _ := s.Handle(message.NewEvent(method, map[string]string{"id": "7"}))
+	c, ok := effects[0].(effect.Crash)
 	if !ok {
 		t.Fatalf("the event replied %#v, want a crash", effects)
 	}
@@ -1305,16 +1353,16 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 func TestAnInternalCrashReportsItsFrames(t *testing.T) {
 	err := safe.Run(func() error { panic("boom") })
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	failed, _ := s.Handle(interpreter.NewFailure(interpreter.PhaseInternal, err))
+	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	failed, _ := s.Handle(message.NewFailure(interpreter.PhaseInternal, err))
 	if len(failed) != 1 {
 		t.Fatalf("the failure replied %#v, want one crash", failed)
 	}
-	reported, ok := failed[0].(interpreter.Crash)
+	reported, ok := failed[0].(effect.Crash)
 	if !ok {
 		t.Fatalf("the failure replied %#v, want a crash", failed[0])
 	}
-	for _, c := range []interpreter.Crash{interpreter.NewInternalCrash(err), reported} {
+	for _, c := range []effect.Crash{interpreter.NewInternalCrash(err), reported} {
 		var app bool
 		for _, f := range c.Report.Frames {
 			app = app || (!f.Library && strings.HasSuffix(f.File, "report_test.go"))
@@ -1338,12 +1386,12 @@ func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	p.Treeless = true
 	return state, nil
 }
 
-func (p *treelessPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *treelessPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -1355,15 +1403,15 @@ func TestRenderWithoutATreeCrashes(t *testing.T) {
 		r.Phase != interpreter.PhaseDeadRender || r.Message != noTree {
 		t.Fatalf("the dead render reported %+v", r)
 	}
-	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
-	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
 	method, err := target.ParseMethod("treelessPage:Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handled, _ := s.Handle(interpreter.NewEvent(method, nil))
+	handled, _ := s.Handle(message.NewEvent(method, nil))
 	wantNoTree(t, handled, interpreter.PhaseClientEvent)
 }
 
@@ -1371,12 +1419,12 @@ func TestRenderWithoutATreeCrashes(t *testing.T) {
 const noTree = "render: Render returned a nil tree with no error, for state *interpreter_test.treelessPage"
 
 // wantNoTree requires exactly one effect: a crash with phase and noTree.
-func wantNoTree(t *testing.T, effects []interpreter.Effect, phase string) {
+func wantNoTree(t *testing.T, effects []effect.Effect, phase string) {
 	t.Helper()
 	if len(effects) != 1 {
 		t.Fatalf("got %#v, want one crash", effects)
 	}
-	if c, ok := effects[0].(interpreter.Crash); !ok || c.Report.Phase != phase || c.Report.Message != noTree {
+	if c, ok := effects[0].(effect.Crash); !ok || c.Report.Phase != phase || c.Report.Message != noTree {
 		t.Fatalf("got %#v, want a %s crash for a nil tree", effects[0], phase)
 	}
 }
@@ -1385,17 +1433,17 @@ func wantNoTree(t *testing.T, effects []interpreter.Effect, phase string) {
 // phase, error text and mounted state, followed by no reply to a server event.
 func TestAFailureCrashesTheProcess(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	effects, ended := s.Handle(interpreter.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
+	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	effects, ended := s.Handle(message.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
 	if len(effects) != 1 || !ended {
 		t.Fatalf("the failure replied %#v, %v, want one crash that ends the process", effects, ended)
 	}
-	c, ok := effects[0].(interpreter.Crash)
+	c, ok := effects[0].(effect.Crash)
 	if !ok || c.Report.Phase != interpreter.PhaseClientEvent || c.Report.Message != "bad payload" ||
 		!strings.Contains(c.Report.State, "Left:2") {
 		t.Fatalf("the failure replied %#v, want a client event crash with the state", effects[0])
 	}
-	if effects, ended := s.Handle(interpreter.NewServerEvent("x", nil)); effects != nil || !ended {
+	if effects, ended := s.Handle(message.NewServerEvent("x", nil)); effects != nil || !ended {
 		t.Fatalf("the dead process replied %#v, %v", effects, ended)
 	}
 }
@@ -1414,11 +1462,11 @@ func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
 func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
 
-func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (p *renderPanicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *renderPanicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 

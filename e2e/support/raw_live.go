@@ -4,7 +4,7 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 	"strconv"
 )
 
@@ -12,15 +12,15 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_raw
 
-func rawPageTree(lv live.Ctx, r *raw) (*tree.Tree, error) {
+func rawPageTree(lv live.Ctx, r *raw) (*livegen.Tree, error) {
 	lv.Target(r)
-	t_qd1 := tree.New(rawPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line raw.templ:14:18*/r.Media/*line raw_live.go:18:82*/))
+	t_qd1 := livegen.New(rawPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line raw.templ:14:18*/r.Media/*line raw_live.go:18:85*/))
 	/*line raw.templ:16:6*/doubled := strconv.Itoa(r.Count * 2)/*line raw_live.go:19:87*/
-	t_qd1.Set(1, tree.Text(/*line raw.templ:17:43*/"data"/*line raw_live.go:20:81*/))
-	t_qd1.Set(2, tree.Text(/*line raw.templ:17:65*/strconv.Itoa(r.Count)/*line raw_live.go:21:96*/))
-	t_qd1.Set(3, tree.Text(/*line raw.templ:19:24*/doubled/*line raw_live.go:22:82*/))
-	t_qd1.Set(4, tree.Text(/*line raw.templ:20:23*/live.On(lv, r.Toggle)/*line raw_live.go:23:96*/))
+	t_qd1.Set(1, livegen.Text(/*line raw.templ:17:43*/"data"/*line raw_live.go:20:84*/))
+	t_qd1.Set(2, livegen.Text(/*line raw.templ:17:65*/strconv.Itoa(r.Count)/*line raw_live.go:21:99*/))
+	t_qd1.Set(3, livegen.Text(/*line raw.templ:19:24*/doubled/*line raw_live.go:22:85*/))
+	t_qd1.Set(4, livegen.Text(/*line raw.templ:20:23*/live.On(lv, r.Toggle)/*line raw_live.go:23:99*/))
 	return t_qd1, nil
 }
 
@@ -32,17 +32,17 @@ var rawPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (r *raw) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"raw:Toggle": func(lv live.Ctx, _ live.Event) error {
+func (r *raw) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"raw:Toggle": func(lv live.Ctx, _ livegen.Event) error {
 			r.Toggle(lv)
 			return nil
 		},
 	}
 }
 
-func doctypePageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_qd1 := tree.New(doctypePageTreeStatics[0])
+func doctypePageTree(lv live.Ctx) (*livegen.Tree, error) {
+	t_qd1 := livegen.New(doctypePageTreeStatics[0])
 	return t_qd1, nil
 }
 

@@ -15,23 +15,23 @@ func setValue(g *liveGenerator, tree string, i int, v value) {
 
 func (s textSlot) write(g *liveGenerator) {
 	text := g.marked(s.excerpt)
-	//`tree.Text(~text)\
+	//`livegen.Text(~text)\
 }
 
 func (s argSlot) write(g *liveGenerator) {
 	arg := g.marked(s.excerpt)
-	//`tree.Text(live.Arg[~s.typ.Text](~arg))\
+	//`livegen.Text(livegen.Arg[~s.typ.Text](~arg))\
 }
 
 func (s urlSlot) write(g *liveGenerator) {
 	url := g.marked(s.excerpt)
-	//`tree.Text(live.URL(~url))\
+	//`livegen.Text(livegen.URL(~url))\
 }
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	cond := g.marked(s.excerpt)
 	attr := " " + s.name
-	//`tree.If(~cond, ~"attr)\
+	//`livegen.If(~cond, ~"attr)\
 }
 
 // set writes the class list once, for the style slot and the attribute's slot.
@@ -39,22 +39,22 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //	<a class={ class } href={ href }>x</a>
 //	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
 //	classes_qd2 := []any{class}
-//	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
-//	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
+//	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
+//	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
 	//`classes# := []any{~classes}
-	//`~{tree}.Set(~{s.style}, live.CSS(~{s.lv}, classes#...))
-	//`~{tree}.Set(~i, tree.Text(live.Classes(classes#...)))
+	//`~{tree}.Set(~{s.style}, livegen.CSS(~{s.lv}, classes#...))
+	//`~{tree}.Set(~i, livegen.Text(livegen.Classes(classes#...)))
 }
 
 func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	values := g.marked(s.excerpt)
-	//`style#, err# := live.Style(~values)
+	//`style#, err# := livegen.Style(~values)
 	//`if err# != nil {
 	//`	return nil, err#
 	//`}
-	//`~{tree}.Set(~i, tree.Text(style#))
+	//`~{tree}.Set(~i, livegen.Text(style#))
 }
 
 // set writes the scripts' slot before the element and each call's slot.
@@ -63,8 +63,8 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 //	^                            ^^^^^^^^^^^^^  the call; its own slot c.at sits inside the quotes
 //	slot i, in front of the element
 //	script_qd2 := templ.ComponentScript(greet(g.Name))
-//	t_qd1.Set(0, live.Scripts(lv, script_qd2))
-//	t_qd1.Set(1, tree.Raw(script_qd2.Call))
+//	t_qd1.Set(0, livegen.Scripts(lv, script_qd2))
+//	t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	names := make([]string, len(s.calls))
 	for k, c := range s.calls {
@@ -72,10 +72,10 @@ func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 		name, value := names[k], g.marked(c.excerpt)
 		//`~name := templ.ComponentScript(~value)
 	}
-	//`~{tree}.Set(~i, live.Scripts(~{s.lv}, ~@names))
+	//`~{tree}.Set(~i, livegen.Scripts(~{s.lv}, ~@names))
 	for k, c := range s.calls {
 		name := names[k]
-		//`~{tree}.Set(~{c.at}, tree.Raw(~{name}.Call))
+		//`~{tree}.Set(~{c.at}, livegen.Raw(~{name}.Call))
 	}
 }
 
@@ -91,7 +91,7 @@ func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 
 func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 	call := g.marked(s.excerpt)
-	//`markup#, err# := live.Markup(~{s.lv}, ~call)
+	//`markup#, err# := livegen.Markup(~{s.lv}, ~call)
 	//`if err# != nil {
 	//`	return nil, err#
 	//`}
@@ -106,9 +106,9 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
 		//`~batch := ~{s.stream}.Consume(~{s.lv})
-		//`~rows := tree.NewStreamList(~statics, ~{batch}.Stream())
+		//`~rows := livegen.NewStreamList(~statics, ~{batch}.Ops())
 	} else {
-		//`~rows := tree.NewList(~statics)
+		//`~rows := livegen.NewList(~statics)
 	}
 	//`for ~header {
 	//`	~row := ~{rows}.Row()
@@ -127,7 +127,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	root := qudyGensym("root")
 	statics := g.statics.ref(s.statics)
-	//`~root := tree.NewRoot(~statics)
+	//`~root := livegen.NewRoot(~statics)
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, root, j)
@@ -171,7 +171,7 @@ func (s condSlot) setSwitch(g *liveGenerator, tree string, i int) {
 func (b condBranch) set(g *liveGenerator, tree string, i int) {
 	branch := qudyGensym("branch")
 	statics := g.statics.ref(b.statics)
-	//`~branch := tree.New(~statics)
+	//`~branch := livegen.New(~statics)
 	for j, slot := range b.slots {
 		g.writeCodeBlocks(b.codes, j)
 		slot.set(g, branch, j)

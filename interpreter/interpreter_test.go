@@ -5,7 +5,9 @@ package interpreter_test
 import (
 	"testing"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -14,11 +16,11 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -35,15 +37,15 @@ func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 
 func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(interpreter.Join{}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(interpreter.Event{})
+	effects, dead := s.Handle(message.Event{})
 	if dead {
 		t.Fatal("changed statics killed the process")
 	}
-	morph, ok := effects[0].(interpreter.Morph)
+	morph, ok := effects[0].(effect.Morph)
 	if !ok {
 		t.Fatalf("replied %+v, want a morph", effects)
 	}

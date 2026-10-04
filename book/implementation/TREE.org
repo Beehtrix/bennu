@@ -88,16 +88,16 @@ func (Markup) dyn() {}
 
 // Text is the slot for a template's expression, escaped the way templ
 // escapes one.
-func Text[T stringable](v T) Markup {
+func Text[T Stringable](v T) Markup {
 	if s, ok := any(v).(string); ok {
 		return Markup(html.EscapeString(s)) // strings need escaping, not formatting
 	}
 	return Markup(html.EscapeString(fmt.Sprint(v)))
 }
 
-// stringable is the types templ writes as text: numbers, strings and
+// Stringable is the types templ writes as text: numbers, strings and
 // booleans, and the types built on them.
-type stringable interface {
+type Stringable interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 |
 		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr |
 		~float32 | ~float64 | ~complex64 | ~complex128 |
@@ -422,7 +422,7 @@ type List struct {
 	statics []string
 	rows    []*Tree
 	keys    []string
-	stream  *Stream // the operations of a streamed list, nil for a keyed loop
+	stream  *StreamOps // the operations of a streamed list, nil for a keyed loop
 	set     *Keys
 }
 
@@ -430,7 +430,7 @@ type List struct {
 func NewList(statics []string) *List { return &List{statics: statics} }
 
 // NewStreamList creates an empty list with the given statics and stream operations.
-func NewStreamList(statics []string, s *Stream) *List {
+func NewStreamList(statics []string, s *StreamOps) *List {
 	return &List{statics: statics, stream: s}
 }
 
@@ -443,8 +443,8 @@ func (l *List) Len() int { return len(l.rows) }
 // Rows yields row positions and trees in insertion order.
 func (l *List) Rows() iter.Seq2[int, *Tree] { return slices.All(l.rows) }
 
-// Stream returns the stream operations, or nil for a keyed loop.
-func (l *List) Stream() *Stream { return l.stream }
+// StreamOps returns the stream operations, or nil for a keyed loop.
+func (l *List) Stream() *StreamOps { return l.stream }
 
 // Row creates a row over the list's statics, for the row's Add.
 func (l *List) Row() *Row { return newRow(l) }
@@ -744,7 +744,7 @@ type ListDiff struct {
 	Rows   map[int]Change
 	Moves  map[int]int // a moved row's old position, by its new one
 	Count  int
-	Stream *Stream // the operations of a streamed list, nil for a keyed loop
+	Stream *StreamOps // the operations of a streamed list, nil for a keyed loop
 }
 
 func (d ListDiff) AcceptChange(v changeVisitor) { v.VisitListDiff(d) }
@@ -786,9 +786,16 @@ func compareLists(old, new *List) (Change, bool) {
 A stream is a collection the server does not hold between renders, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: the rows of a
 render are the inserts pending since the last one, and the client keeps the
-rows. A streamed list carries a =Stream=, the operations for the client
+rows. A streamed list carries a =StreamOps=, the operations for the client
 under the stream's ref. =NewStreamList= creates the list with its stream's
 operations. =NewList= creates a keyed loop's list, whose stream is nil.
+The =stream= package defines its own record of these operations,
+=stream.Ops=, with =stream.Insert= for each insert. =Batch.Ops= returns
+this record, and the generated code passes it to =livegen.NewStreamList=,
+which copies the operations into a =tree.StreamOps= for the list. Neither
+=stream= nor =tree= depends on the other, and =stream= imports no other
+library package. The conversion belongs in =livegen=, which the generated
+code already uses.
 An insert specifies a row's DOM id, which is also the
 row's key, the row's position, the limit on the client's rows, and whether
 the insert only updates an existing row. The list holds every insert of the
@@ -803,8 +810,8 @@ change at all.
 #+name: tree-stream
 #+caption: tree/stream.go
 #+begin_src go :tangle no
-// Stream holds a streamed list's operations for the client.
-type Stream struct {
+// StreamOps holds a streamed list's operations for the client.
+type StreamOps struct {
 	Ref     string
 	Inserts []Insert
 	Deletes []string // the DOM ids of the rows to drop
@@ -820,8 +827,8 @@ type Insert struct {
 }
 
 // NewStream returns a stream's operations under its ref.
-func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stream {
-	return &Stream{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
+func NewStreamOps(ref string, inserts []Insert, deletes []string, reset bool) *StreamOps {
+	return &StreamOps{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
 }
 
 // NewInsert returns the insert of the row with the id and its placement.
@@ -830,7 +837,7 @@ func NewInsert(id string, at, limit int, updateOnly bool) Insert {
 }
 
 // Empty reports whether the stream has nothing for the client.
-func (s *Stream) Empty() bool {
+func (s *StreamOps) Empty() bool {
 	return len(s.Inserts) == 0 && len(s.Deletes) == 0 && !s.Reset
 }
 
@@ -870,7 +877,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 	for i, id := range ids {
 		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
-	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", inserts, nil, false))
+	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStreamOps("users", inserts, nil, false))
 	for _, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
@@ -917,7 +924,7 @@ func TestCompareSkipsAnIdleStream(t *testing.T) {
 // TestCompareSendsADeleteWithoutRows checks a render with a delete alone is a change without rows.
 func TestCompareSendsADeleteWithoutRows(t *testing.T) {
 	deleting := tree.New([]string{"<ul>", "</ul>"})
-	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", nil, []string{"a"}, false)))
+	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStreamOps("users", nil, []string{"a"}, false)))
 	change, changed := tree.Compare(streamed(t, "a"), deleting)
 	if !changed {
 		t.Fatal("a delete was no change")

@@ -453,7 +453,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv live.Ctx) { <div>@plain(1)</div> }~                                    |
 | a call of a template in another file gets the field's id |                                                           | ~templ p(lv live.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv live.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }~                        |
 | a call with lv alone is the method                |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
-| a call in a loop gets a row id | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
+| a call in a loop gets a row id | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
 | a second loop over the collection | | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
 | a handler on a field of the state records it | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | <<sugar-a-handler-on-a-field-of-the-state-records-it-want>> |
 | a second handler on the field reuses its lv | ~type S struct{}; func (s *S) Hit(lv live.Ctx) {}; func (s *S) Reset(lv live.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv live.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }~ | <<sugar-a-second-handler-on-the-field-reuses-its-lv-want>> |
@@ -462,7 +462,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a handler on a loop's element | ~type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-loops-element-want>> |
 | a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv live.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
 | a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv live.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
-| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
+| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
 | a call without arguments is the method            |                                                                  | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>x</b> }~                                       |
 | an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv live.Ctx, n int) {}~        | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv live.Ctx, by int) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
@@ -953,8 +953,8 @@ supplies the state argument's element. =elementPath= identifies this loop
 from either its element variable, =it=, or the state's collection indexed
 by the loop's index variable, =b.Items[i]=. A field path after the element
 adds a further =WithID=: =@counter(lv, &it.Counter)= becomes
-=@counter(lv.WithID(live.RowID("Items", _key6_6)).WithID("Counter"), &it.Counter)=.
-At render time, =live.RowID= builds =Items[3]=, giving the component
+=@counter(lv.WithID(livegen.RowID("Items", _key6_6)).WithID("Counter"), &it.Counter)=.
+At render time, =livegen.RowID= builds =Items[3]=, giving the component
 =Items[3]/Counter= in both renders. A handler on =it.Counter= shares
 that id (see [[#receivers][A handler's
 receiver]]). =@cell(lv, it)= keeps the bare row id, and any other argument
@@ -1062,10 +1062,10 @@ import (
 #+begin_src go -i :exports none
 templ p(lv live.Ctx, b *B) {
 	for _, it := range b.Items {
-		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
 	}
 	for _, it := range b.Items {
-		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items~2", _key6_5)), it)</li>
+		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
 	}
 }
 #+end_src
@@ -1101,7 +1101,7 @@ templ p(lv live.Ctx, b *B) {
 #+begin_src go -i :exports none
 templ p(lv live.Ctx, b *B) {
 	for _, it := range b.Items {
-		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
 		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Bump) }>x</li>
 	}
 }
@@ -1111,7 +1111,7 @@ templ p(lv live.Ctx, b *B) {
 #+begin_src go -i :exports none
 templ p(lv live.Ctx, b *B) {
 	for _, it := range b.Items {
-		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
 		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
 		<li key={ it.ID } phx-click={ live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
 	}
@@ -1122,7 +1122,7 @@ templ p(lv live.Ctx, b *B) {
 #+begin_src go -i :exports none
 templ p(lv live.Ctx, b *B) {
 	for _, it := range b.Items {
-		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
 		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
 	}
 }
@@ -1259,7 +1259,7 @@ state, a loop's element or a field of the element needs its own id and a
 recorded receiver for dispatch. =receiver.go= declares the receiver's
 =lv= variable once: =_lv_Stats := lv.WithID("Stats")= at the top of the
 template for a state field, or
-=_lv_Items := lv.WithID(live.RowID("Items", _key9_5))= after the row's
+=_lv_Items := lv.WithID(livegen.RowID("Items", _key9_5))= after the row's
 key for an element. The first handler site on each path uses
 =live.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit)= to record the receiver
 under that id. Later sites use the bare variable,
@@ -1403,7 +1403,7 @@ func (r *receivers) declarations(t liveTemplate, row *parser.ForExpression, loop
 	return nodes
 }
 
-// rowIDCall builds the live.RowID call of a row from the loops' keys.
+// rowIDCall builds the livegen.RowID call of a row from the loops' keys.
 func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForExpression) string {
 	keys := make([]string, 0, len(loops))
 	for _, f := range loops {
@@ -1412,7 +1412,7 @@ func (t liveTemplate) rowIDCall(row *parser.ForExpression, loops []*parser.ForEx
 			break
 		}
 	}
-	return templsrc.LivePkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
+	return templsrc.LivegenPkgName + ".RowID(" + strconv.Quote(t.rowName(loops[0])) + ", " + strings.Join(keys, ", ") + ")"
 }
 
 // recordedReceiver identifies a handler's recordable receiver and rejects unsupported loop elements.
@@ -1640,6 +1640,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
 
@@ -1773,7 +1774,7 @@ func rewriteLoops(nodes *[]parser.Node, t liveTemplate, container *parser.Elemen
 		value := goCode(KeyVar(f)+" := "+key.Value, key.Range)
 		check := goCode(fmt.Sprintf("%s if err := %s.Add(%s); err != nil { return err }", DeadRenderOnly, keySet(f), KeyVar(f)), key.Range)
 		f.Children = slices.Insert(f.Children, beforeRowLvs(f.Children, slices.Index(f.Children, parser.Node(keyed))), parser.Node(value), parser.Node(check))
-		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := live.NewKeys()", f.Expression.Range))
+		sets = append(sets, goCode(DeadRenderOnly+" "+keySet(f)+" := "+templsrc.LivegenPkgName+".NewKeys()", f.Expression.Range))
 	}
 	if len(sets) == 0 {
 		return nil
@@ -1974,13 +1975,15 @@ call must follow the keyed element. =KeyExpr= identifies the value block
 by the key variable's name, allowing livegen to track when it has read that
 block.
 
-The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
-imports already, and =live.RowID= builds a row id from a loop's name and the
-keys of the loops around a call (see
-[[file:implementation/STATE.org::#row-keys][A component in a row]]).
+=livegen.NewKeys= creates the set as a =tree.Keys= through the
+=livegen= package. The generator adds the =livegen= import to the
+transformed file when a transform uses the package name. =livegen.RowID=
+builds a row id from the loop's name and the keys of the loops around a
+component call, as described in
+[[file:implementation/STATE.org::#row-keys][A component in a row]].
 
 #+name: live-keys
-#+caption: live/keys.go
+#+caption: livegen/keys.go
 #+begin_src go :tangle no
 // NewKeys creates the set of keys a dead render checks a loop against.
 func NewKeys() *tree.Keys { return tree.NewKeys() }
@@ -1995,10 +1998,10 @@ the package clause.
 #+caption: =TestKeys=
 | name                                       | template                                                                                                                                                                    | want                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 |--------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| a loop keys its rows                       | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~                                                                         | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor _, s := range b.Items {\n\t\t{{ _key3_5 := s }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                           |
-| a key from a code block's variable         | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t<li key={ k }>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                  | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\t{{ /* dead render only */ _keys4_6 := live.NewKeys() }}\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t{{ _key4_6 := k }}\n\t\t\t{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}\n\t\t\t<li>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                                                                                                                                                                                              |
-| a nested loop has a set of its own per row | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor i, r := range b.Grid {\n\t\t{{ _key3_5 := i }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<tr>\n\t\t\t{{ /* dead render only */ _keys5_7 := live.NewKeys() }}\n\t\t\tfor _, c := range r {\n\t\t\t\t{{ _key5_7 := c }}\n\t\t\t\t{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ |
-| a row of two elements                      | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<dt key={ it.ID }>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                   | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := live.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<dt>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                                                                                                                                                                                                     |
+| a loop keys its rows                       | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~                                                                         | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, s := range b.Items {\n\t\t{{ _key3_5 := s }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                           |
+| a key from a code block's variable         | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t<li key={ k }>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                  | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\t{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t{{ _key4_6 := k }}\n\t\t\t{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}\n\t\t\t<li>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                                                                                                                                                                                              |
+| a nested loop has a set of its own per row | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor i, r := range b.Grid {\n\t\t{{ _key3_5 := i }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<tr>\n\t\t\t{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}\n\t\t\tfor _, c := range r {\n\t\t\t\t{{ _key5_7 := c }}\n\t\t\t\t{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ |
+| a row of two elements                      | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<dt key={ it.ID }>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                   | ~templ p(lv live.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<dt>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                                                                                                                                                                                                     |
 | a stream loop | <<keys-a-stream-loop-template>> | <<keys-a-stream-loop-want>> |
 | a plain template stays as it is            | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -2018,7 +2021,7 @@ templ p(lv live.Ctx, t *T) {
 templ p(lv live.Ctx, t *T) {
 	<tbody id="users" phx-update="stream">
 		{{ /* stream */ _ = t.Users }}
-		{{ /* dead render only */ _keys4_6 := live.NewKeys() }}
+		{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}
 		for id, u := range t.Users.Items() {
 			{{ _key4_6 := id }}
 			{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}

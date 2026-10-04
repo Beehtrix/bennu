@@ -8,6 +8,7 @@ import (
 	"log"
 	"sync"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
@@ -82,7 +83,7 @@ func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.Messa
 // internal crashes of this process so other processes can keep running.
 func (c *Conn[T]) run(w *topicWorker) error {
 	defer c.workers.Done()
-	var crash *interpreter.CrashReport
+	var crash *effect.CrashReport
 	err := safe.Run(func() error {
 		defer w.interp.Close()
 		var err error
@@ -99,7 +100,7 @@ func (c *Conn[T]) run(w *topicWorker) error {
 // loop handles messages and encodes replies until the worker stops, a reply
 // is refused or fails to encode, or the process ends. It returns any crash
 // report and encoding error to run, with nil for each absent result.
-func (c *Conn[T]) loop(w *topicWorker) (*interpreter.CrashReport, error) {
+func (c *Conn[T]) loop(w *topicWorker) (*effect.CrashReport, error) {
 	for {
 		select {
 		case <-w.stop:
@@ -124,11 +125,11 @@ func (c *Conn[T]) loop(w *topicWorker) (*interpreter.CrashReport, error) {
 // crashed logs a worker panic or encoding failure and replies with an
 // internal crash on the worker's topic. It also returns the report for
 // down to deliver to monitors, so they can inspect the failure.
-func (c *Conn[T]) crashed(w *topicWorker, err error) *interpreter.CrashReport {
+func (c *Conn[T]) crashed(w *topicWorker, err error) *effect.CrashReport {
 	log.Printf("native: %s crashed: %v", w.topic, err)
 	crash := interpreter.NewInternalCrash(err)
 	// After Close the outbox refuses this reply, and nobody reads it.
-	if _, err := c.reply(message.NewReply(w.topic, w.joinRef, "", []interpreter.Effect{crash})); err != nil {
+	if _, err := c.reply(message.NewReply(w.topic, w.joinRef, "", []effect.Effect{crash})); err != nil {
 		log.Printf("native: %s: the crash reply failed to encode: %v", w.topic, err)
 	}
 	return &crash.Report
@@ -136,14 +137,14 @@ func (c *Conn[T]) crashed(w *topicWorker, err error) *interpreter.CrashReport {
 
 // splitCasts takes the Casts out of effects, with a Cast of a Warnings
 // payload to each monitor for a Warn effect, and returns the reply's effects.
-func splitCasts(effects []interpreter.Effect, monitors []string) (rest []interpreter.Effect, casts []interpreter.Cast) {
+func splitCasts(effects []effect.Effect, monitors []string) (rest []effect.Effect, casts []effect.Cast) {
 	for _, e := range effects {
 		switch e := e.(type) {
-		case interpreter.Cast:
+		case effect.Cast:
 			casts = append(casts, e)
-		case interpreter.Warn:
+		case effect.Warn:
 			for _, to := range monitors {
-				casts = append(casts, interpreter.NewCast(to, interpreter.NewWarnings(e.List)))
+				casts = append(casts, effect.NewCast(to, message.NewWarnings(e.List)))
 			}
 		default:
 			rest = append(rest, e)
@@ -154,7 +155,7 @@ func splitCasts(effects []interpreter.Effect, monitors []string) (rest []interpr
 
 // route sends each Cast as a server event identifying its source topic.
 // It discards Casts whose destination has no registered worker.
-func (c *Conn[T]) route(from string, casts []interpreter.Cast) {
+func (c *Conn[T]) route(from string, casts []effect.Cast) {
 	for _, cast := range casts {
 		if w, ok := c.worker(cast.To); ok {
 			w.offer(w.serverEvent(from, cast.Payload))
@@ -165,14 +166,14 @@ func (c *Conn[T]) route(from string, casts []interpreter.Cast) {
 // down sends termination notices and an optional crash report to monitors.
 // For each monitor, it waits for mailbox space, the monitor's exit or
 // the connection's closure.
-func (c *Conn[T]) down(w *topicWorker, crash *interpreter.CrashReport) {
+func (c *Conn[T]) down(w *topicWorker, crash *effect.CrashReport) {
 	for _, topic := range w.monitors {
 		mon, ok := c.worker(topic)
 		if !ok {
 			continue
 		}
 		select {
-		case mon.mbox <- mon.serverEvent(w.topic, interpreter.NewDown(crash)):
+		case mon.mbox <- mon.serverEvent(w.topic, message.NewDown(crash)):
 		case <-mon.done:
 		case <-c.done:
 		}
@@ -180,9 +181,9 @@ func (c *Conn[T]) down(w *topicWorker, crash *interpreter.CrashReport) {
 }
 
 // crashOf returns the first Crash report in effects, or nil if none exists.
-func crashOf(effects []interpreter.Effect) *interpreter.CrashReport {
+func crashOf(effects []effect.Effect) *effect.CrashReport {
 	for _, e := range effects {
-		if c, ok := e.(interpreter.Crash); ok {
+		if c, ok := e.(effect.Crash); ok {
 			return &c.Report
 		}
 	}
@@ -191,7 +192,7 @@ func crashOf(effects []interpreter.Effect) *interpreter.CrashReport {
 
 // serverEvent wraps a payload for this worker with the sender's topic.
 func (w *topicWorker) serverEvent(from string, payload any) message.Message {
-	return message.NewMessage(w.topic, w.joinRef, "", interpreter.NewServerEvent(from, payload))
+	return message.NewMessage(w.topic, w.joinRef, "", message.NewServerEvent(from, payload))
 }
 
 // offer reports whether m entered the mailbox without waiting for space.
@@ -231,7 +232,7 @@ func (c *Conn[T]) reply(r message.Reply) (bool, error) {
 // If m is not a Join, Spawn logs the invalid message and closes interp
 // without starting a worker.
 func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
-	if _, ok := m.Msg.(interpreter.Join); !ok {
+	if _, ok := m.Msg.(message.Join); !ok {
 		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
 		interp.Close()
 		return

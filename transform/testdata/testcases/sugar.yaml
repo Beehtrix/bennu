@@ -221,7 +221,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
     	}
     }
 - name: |-
@@ -240,10 +240,10 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)), it)</li>
+    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items~2", _key6_5)), it)</li>
+    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
     	}
     }
 - name: |-
@@ -311,7 +311,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
     		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Bump) }>x</li>
     	}
     }
@@ -328,7 +328,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
     		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
     		<li key={ it.ID } phx-click={ live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
     	}
@@ -346,7 +346,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		{{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key3_5)) }}
+    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
     		<li key={ it.ID } phx-click={ live.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
@@ -363,7 +363,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(live.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
+    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
     	}
     }
 - name: |-

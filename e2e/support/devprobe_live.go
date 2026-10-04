@@ -4,18 +4,18 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_devprobe is in devprobe_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_devprobe
 
-func devProbePageTree(lv live.Ctx, p *devProbe) (*tree.Tree, error) {
+func devProbePageTree(lv live.Ctx, p *devProbe) (*livegen.Tree, error) {
 	lv.Target(p)
-	t_qd1 := tree.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line devprobe.templ:8:38*/live.On(lv, p.Warn)/*line devprobe_live.go:17:104*/))
-	t_qd1.Set(1, tree.Text(/*line devprobe.templ:9:38*/live.On(lv, p.Boom)/*line devprobe_live.go:18:104*/))
+	t_qd1 := livegen.New(devProbePageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line devprobe.templ:8:38*/live.On(lv, p.Warn)/*line devprobe_live.go:17:107*/))
+	t_qd1.Set(1, livegen.Text(/*line devprobe.templ:9:38*/live.On(lv, p.Boom)/*line devprobe_live.go:18:107*/))
 	return t_qd1, nil
 }
 
@@ -27,13 +27,13 @@ var devProbePageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (p *devProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"devProbe:Boom": func(lv live.Ctx, _ live.Event) error {
+func (p *devProbe) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"devProbe:Boom": func(lv live.Ctx, _ livegen.Event) error {
 			p.Boom(lv)
 			return nil
 		},
-		"devProbe:Warn": func(lv live.Ctx, _ live.Event) error {
+		"devProbe:Warn": func(lv live.Ctx, _ livegen.Event) error {
 			p.Warn(lv)
 			return nil
 		},

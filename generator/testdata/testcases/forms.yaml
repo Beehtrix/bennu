@@ -5,7 +5,7 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <form phx-change={ live.On(lv, s.MyForm.Validate) }></form> }
   want: |-
-    "Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+    "Profile:Validate": func(lv live.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
     				return err_qd2
     			}
@@ -21,7 +21,7 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <form for={ live.For(lv, s.MyForm) } phx-submit={ live.On(lv, s.Save) }></form> }
   want: |-
-    "S:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+    "S:Save": func(lv live.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
     				return err_qd2
     			}
@@ -36,7 +36,7 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <form phx-submit={ live.On(lv, s.Save) }></form> }
   want: |-
-    "S:Save": func(lv live.Ctx, _ live.Event) error {
+    "S:Save": func(lv live.Ctx, _ livegen.Event) error {
     			s.Save(lv)
 - name: |-
     the generated file imports form for the fill
@@ -56,7 +56,7 @@
   template: |-
     templ p(lv live.Ctx, s *S) { <button phx-click={ live.On(lv, s.MyForm.Validate) }>check</button> }
   want: |-
-    "Profile:Validate": func(lv live.Ctx, _ live.Event) error {
+    "Profile:Validate": func(lv live.Ctx, _ livegen.Event) error {
     			s.MyForm.Validate(lv)
 - name: |-
     a field behind a pointer fills

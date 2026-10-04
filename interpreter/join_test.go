@@ -7,6 +7,7 @@ import (
 
 	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 
 // joinCase is a join test case: the token's URL and the client's.
@@ -16,7 +17,7 @@ type joinCase struct{ Token, Client string }
 func TestJoinAcceptsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		if _, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client}); dead {
+		if _, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client}); dead {
 			t.Errorf("join with token %q and client %q was rejected", c.Token, c.Client)
 		}
 	}
@@ -26,7 +27,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 func TestJoinRejectsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/rejected-joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		effects, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client})
+		effects, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client})
 		if !dead || !crashed(effects) {
 			t.Errorf("join with token %q and client %q replied %+v, want a crash", c.Token, c.Client, effects)
 		}

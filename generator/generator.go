@@ -17,6 +17,7 @@ import (
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/transform"
 )
 
@@ -63,7 +64,39 @@ func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error)
 	if err := transform.ApplyAll(tf, pkg); err != nil {
 		return nil, err
 	}
+	if err := importLivegen(tf); err != nil {
+		return nil, err
+	}
 	return tf, nil
+}
+
+// importLivegen imports the livegen package into a transformed file that names it.
+func importLivegen(tf *parser.TemplateFile) error {
+	var b bytes.Buffer
+	if err := tf.Write(&b); err != nil {
+		return fmt.Errorf("write the transformed template: %w", err)
+	}
+	if !livegenName.MatchString(b.String()) {
+		return nil
+	}
+	for _, n := range tf.Nodes {
+		g, ok := n.(*parser.TemplateFileGoExpression)
+		if !ok {
+			continue
+		}
+		imports, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
+		if err != nil {
+			return err
+		}
+		for _, imp := range imports {
+			if imp.Path == templsrc.LivegenPkgPath {
+				return nil
+			}
+		}
+	}
+	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %q", templsrc.LivegenPkgPath)}}
+	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
+	return nil
 }
 
 // outputName is the name of a generated file in the template's directory.

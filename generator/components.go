@@ -9,8 +9,9 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/templsrc"
 )
 
@@ -33,7 +34,7 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 //	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
 //	                ^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithID("Left"), &b.Left)
 //	<li>@badge(it.ID)</li>
-//	     ^^^^^^^^^^^^  a plain call's excerpt: live.Markup(lv, badge(it.ID))
+//	     ^^^^^^^^^^^^  a plain call's excerpt: livegen.Markup(lv, badge(it.ID))
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
@@ -73,7 +74,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 
 // consumeRowCall opens a row call's slot under the row id the sugar wrote.
 //
-//	<li key={ it.ID }>@rowCounter(lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
+//	<li key={ it.ID }>@rowCounter(lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
 //	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the excerpt
 //	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row id: name Items, keys _key13_7
 //	                                                                          ^^^^^^^^^^^^^^^^^^  stripped by withoutFieldIDs
@@ -107,14 +108,14 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	return nil
 }
 
-// rowIDOf reads the name and the key variables out of a live.RowID call.
+// rowIDOf reads the name and the key variables out of a livegen.RowID call.
 //
-//	live.RowID("Rows", _key14_8, _key16_10)
+//	livegen.RowID("Rows", _key14_8, _key16_10)
 //	           ^^^^^^  ^^^^^^^^^^^^^^^^^^^
 //	           name    keys, one per loop around the call
 func rowIDOf(expr string) (string, []string, bool) {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
+	if err != nil || call.Fun != templsrc.LivegenPkgName+".RowID" || len(call.Args) < 2 {
 		return "", nil, false
 	}
 	name, err := gosrc.ParseStringLiteral(call.Args[0])
@@ -135,7 +136,7 @@ func (mp *markupParser) keyVars() []string {
 
 // withoutFieldIDs removes the field WithID calls after a row id.
 //
-//	lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter")
+//	lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter")
 //	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  what remains
 //	                                        ^^^^^^^^^^^^^^^^^^  stripped, with any literal WithID after it
 func withoutFieldIDs(arg string) string {
@@ -243,20 +244,20 @@ func isTemplateName(fun string) bool {
 //	lv.WithID(b.Key)     no id, the key expression b.Key
 //	          ^^^^^
 //	lv                   the empty id, for a call without WithID
-func componentID(arg, lv string) (target.ID, string, error) {
+func componentID(arg, lv string) (live.ComponentID, string, error) {
 	if arg == lv {
-		return target.View(), "", nil
+		return live.ComponentID{}, "", nil // the view's own id, the empty one
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return target.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return live.ComponentID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	written := call.Args[0]
 	id, err := gosrc.ParseStringLiteral(written)
 	isStringLiteral := err == nil
 	if !isStringLiteral {
-		return target.View(), written, nil
+		return live.ComponentID{}, written, nil
 	}
-	parsed, err := target.NewID(id)
+	parsed, err := livegen.NewComponentID(id)
 	return parsed, "", err
 }

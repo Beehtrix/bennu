@@ -4,20 +4,20 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_thermostat is in thermostat_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_thermostat
 
-func thermostatPageTree(lv live.Ctx, t *Thermostat) (*tree.Tree, error) {
+func thermostatPageTree(lv live.Ctx, t *Thermostat) (*livegen.Tree, error) {
 	lv.Target(t)
-	t_qd1 := tree.New(thermostatPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:17:102*/))
-	t_qd1.Set(1, tree.Text(/*line thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line thermostat_live.go:18:118*/))
-	t_qd1.Set(2, tree.Text(/*line thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:19:119*/))
-	t_qd1.Set(3, tree.Text(/*line thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:20:119*/))
+	t_qd1 := livegen.New(thermostatPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:17:105*/))
+	t_qd1.Set(1, livegen.Text(/*line thermostat.templ:9:22*/live.On(lv, t.IncTemperature)/*line thermostat_live.go:18:121*/))
+	t_qd1.Set(2, livegen.Text(/*line thermostat.templ:10:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:19:122*/))
+	t_qd1.Set(3, livegen.Text(/*line thermostat.templ:11:22*/live.On(lv, t.SetTemperature)/*line thermostat_live.go:20:122*/))
 	return t_qd1, nil
 }
 
@@ -29,14 +29,14 @@ var thermostatPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (t *Thermostat) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Thermostat:IncTemperature": func(lv live.Ctx, _ live.Event) error {
+func (t *Thermostat) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Thermostat:IncTemperature": func(lv live.Ctx, _ livegen.Event) error {
 			t.IncTemperature(lv)
 			return nil
 		},
-		"Thermostat:SetTemperature": func(lv live.Ctx, e_qd1 live.Event) error {
-			degrees_qd2, err_qd3 := live.Param[int](e_qd1, "degrees")
+		"Thermostat:SetTemperature": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			degrees_qd2, err_qd3 := livegen.Param[int](e_qd1, "degrees")
 			if err_qd3 != nil {
 				return err_qd3
 			}

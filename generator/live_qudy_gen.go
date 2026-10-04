@@ -51,11 +51,11 @@ var _ = %v
 
 // generateTreeFunc writes the tree rendering function.
 //
-//	func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+//	func boardPageTree(lv live.Ctx, b *board) (*livegen.Tree, error) {
 //	     ^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
 //	     renderTreeFuncName(t.Name), then t.Params
 //	  lv.Target(b)                              lv and state.Name, for a template with a state
-//	  t_qd1 := tree.New(boardPageTreeStatics[0])
+//	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
@@ -82,7 +82,7 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 		qudyOut("%v", qudyX)
 	}
 //line live_qudy.go:57
-	qudyOut(`) (*tree.Tree, error) {
+	qudyOut(`) (*livegen.Tree, error) {
 `)
 //line live_qudy.go:59
 	if state, err := t.State(); err == nil {
@@ -93,7 +93,7 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 //line live_qudy.go:62
 	}
 //line live_qudy.go:62
-	qudyOut(`	%v := tree.New(%v)
+	qudyOut(`	%v := livegen.New(%v)
 `, local, statics)
 //line live_qudy.go:64
 	for i, s := range slots {
@@ -184,8 +184,8 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 //line live_qudy.go:119
 	qudyOut(`// DispatchTable maps %v to the functions that
 // bind their values and call their methods.
-func (%v %v) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
+func (%v %v) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
 `, /*line live_qudy.go:119*/ subject /*line live_qudy.go:121*/, state.Name, state.Type.Text)
 //line live_qudy.go:123
 	for _, e := range entries {
@@ -214,8 +214,8 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 //line live_qudy.go:141
 	qudyOut(`// DispatchTable maps the event names of %v on a %v to the
 // functions that bind their values and call their methods.
-func (%v *%v) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
+func (%v *%v) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
 `, /*line live_qudy.go:141*/ andList(names), typeName /*line live_qudy.go:143*/, recv, typeName)
 //line live_qudy.go:145
 	for _, r := range list {
@@ -231,11 +231,11 @@ func (%v *%v) DispatchTable() live.DispatchTable {
 
 // generateDispatchEntry writes a table entry that calls the handler on recv.
 //
-//	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+//	"item:Add": func(lv live.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^^                     ^^^^^
-//	 h.method.Key()               the event, named once a parameter reads it
-//		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
-//		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
+//	 h.key                        the event, named once a parameter reads it
+//		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter
+//		i.Add(lv, n_qd2)                                  recv.h.method(args)
 func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line live_qudy.go:161
@@ -245,9 +245,9 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := h.method.Key()
+	key := h.key
 //line live_qudy.go:167
-	qudyOut(`%q: func(lv live.Ctx, %v live.Event) error {
+	qudyOut(`%q: func(lv live.Ctx, %v livegen.Event) error {
 `, fmt.Sprint(key), event)
 //line live_qudy.go:169
 	var args []string
@@ -258,7 +258,7 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 		local := qudyGensym(p.Name)
 		err_qd := qudyGensym("err")
 //line live_qudy.go:175
-		qudyOut(`	%v, %v := live.Param[%v](%v, %q)
+		qudyOut(`	%v, %v := livegen.Param[%v](%v, %q)
 	if %v != nil {
 		return %v
 	}
@@ -286,7 +286,7 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	if formField != "" {
 //line live_qudy.go:196
 		qudyOut(`	return form.Update(&%v, func() {
-		%v.%v(`, /*line live_qudy.go:196*/ formField /*line live_qudy.go:197*/, recv, h.method.Name)
+		%v.%v(`, /*line live_qudy.go:196*/ formField /*line live_qudy.go:197*/, recv, h.method)
 //line live_qudy.go:197
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
@@ -301,7 +301,7 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 //line live_qudy.go:199
 	} else {
 //line live_qudy.go:200
-		qudyOut(`	%v.%v(`, recv, h.method.Name)
+		qudyOut(`	%v.%v(`, recv, h.method)
 //line live_qudy.go:200
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {

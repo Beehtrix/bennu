@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
 )
@@ -29,31 +28,31 @@ type devtools struct {
 	Seen     int
 	Open     bool
 	// Crash holds the latest report, or nil.
-	Crash *interpreter.CrashReport
+	Crash *live.CrashReport
 	URL   string
 }
 
 // warningLimit caps the panel's row count.
 const warningLimit = 100
 
-// warning pairs an interpreter.Warning with its number among all warnings received.
+// warning pairs an live.Warning with its number among all warnings received.
 type warning struct {
 	n int
-	interpreter.Warning
+	live.Warning
 }
 
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
 // newDevtools creates the state for url and a crash report, which may be nil.
-func newDevtools(url string, crash *interpreter.CrashReport) *devtools {
+func newDevtools(url string, crash *live.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
 // report, if present, through newDevtools.
 func mount(lv live.Ctx) (*devtools, error) {
-	crash, ok, err := interpreter.SessionCrash(lv)
+	crash, ok, err := lv.LookupCrash()
 	if err != nil {
 		return nil, err
 	}
@@ -67,12 +66,12 @@ func mount(lv live.Ctx) (*devtools, error) {
 // the crash report when a Down payload includes one.
 func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 	switch p := e.Payload.(type) {
-	case interpreter.Warnings:
+	case live.Warnings:
 		for _, w := range p.List {
 			d.Seen++
 			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
 		}
-	case interpreter.Down:
+	case live.Down:
 		if p.Crash != nil {
 			d.Crash = p.Crash
 		}
@@ -111,14 +110,14 @@ func valuesText(values map[string]string) string {
 }
 
 // appFrames selects the application frames from a crash report.
-func appFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, false) }
+func appFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, false) }
 
 // libraryFrames selects the library frames from a crash report.
-func libraryFrames(r interpreter.CrashReport) []interpreter.StackFrame { return framesWhere(r, true) }
+func libraryFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, true) }
 
 // framesWhere selects frames whose Library field equals library.
-func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFrame {
-	var frames []interpreter.StackFrame
+func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
+	var frames []live.StackFrame
 	for _, f := range r.Frames {
 		if f.Library == library {
 			frames = append(frames, f)
@@ -128,6 +127,6 @@ func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFra
 }
 
 // frameText formats a stack frame as function file:line.
-func frameText(f interpreter.StackFrame) string {
+func frameText(f live.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
 }

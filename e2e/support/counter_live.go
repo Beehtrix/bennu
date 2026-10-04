@@ -4,19 +4,19 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_counter is in counter_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_counter
 
-func counterPageTree(lv live.Ctx, c *counter) (*tree.Tree, error) {
+func counterPageTree(lv live.Ctx, c *counter) (*livegen.Tree, error) {
 	lv.Target(c)
-	t_qd1 := tree.New(counterPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:17:90*/))
-	t_qd1.Set(1, tree.Text(/*line counter.templ:12:23*/live.On(lv, c.Dec)/*line counter_live.go:18:102*/))
-	t_qd1.Set(2, tree.Text(/*line counter.templ:13:23*/live.On(lv, c.Inc)/*line counter_live.go:19:102*/))
+	t_qd1 := livegen.New(counterPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:17:93*/))
+	t_qd1.Set(1, livegen.Text(/*line counter.templ:12:23*/live.On(lv, c.Dec)/*line counter_live.go:18:105*/))
+	t_qd1.Set(2, livegen.Text(/*line counter.templ:13:23*/live.On(lv, c.Inc)/*line counter_live.go:19:105*/))
 	return t_qd1, nil
 }
 
@@ -28,13 +28,13 @@ var counterPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (c *counter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"counter:Dec": func(lv live.Ctx, _ live.Event) error {
+func (c *counter) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"counter:Dec": func(lv live.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 			return nil
 		},
-		"counter:Inc": func(lv live.Ctx, _ live.Event) error {
+		"counter:Inc": func(lv live.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},

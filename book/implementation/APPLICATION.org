@@ -22,10 +22,22 @@ operations for caller code.
 #+begin_src go :tangle no
 package live
 
-import "github.com/bilus/live-templ/interpreter"
+import (
+	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/target"
+)
 
 // Ctx is the interpreter's context, containing additional information
 // about the live page's process, in addition to the state struct.
 type Ctx = interpreter.Ctx
+
+// ComponentID is a component's id, the path WithID builds and Ctx.ID returns.
+type ComponentID = target.ID
 #+end_src
+
+=live.ComponentID= names the type of a component's id, returned by =lv.ID()=
+and extended by =lv.WithID(...)=. The application can name this type without
+importing the runtime's internal =target= package. The =generator= package
+reads a template's component ids as =live.ComponentID= too, so the application
+and the generator share one name for the type.
 

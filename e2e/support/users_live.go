@@ -5,7 +5,7 @@ package main
 import (
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 	"strconv"
 )
 
@@ -13,37 +13,37 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_users
 
-func usersPageTree(lv live.Ctx, u *users) (*tree.Tree, error) {
+func usersPageTree(lv live.Ctx, u *users) (*livegen.Tree, error) {
 	lv.Target(u)
-	t_qd1 := tree.New(usersPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line users.templ:13:24*/live.For(lv, u.NewUser)/*line users_live.go:19:103*/))
-	t_qd1.Set(1, tree.Text(/*line users.templ:13:63*/live.On(lv, u.Add)/*line users_live.go:20:97*/))
-	t_qd1.Set(2, tree.Text(/*line users.templ:17:24*/live.For(lv, u.Script)/*line users_live.go:21:102*/))
-	t_qd1.Set(3, tree.Text(/*line users.templ:17:62*/live.On(lv, u.Run)/*line users_live.go:22:97*/))
-	t_qd1.Set(4, tree.Text(/*line users.templ:21:19*/strconv.Itoa(u.Count)/*line users_live.go:23:101*/))
+	t_qd1 := livegen.New(usersPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line users.templ:13:24*/live.For(lv, u.NewUser)/*line users_live.go:19:106*/))
+	t_qd1.Set(1, livegen.Text(/*line users.templ:13:63*/live.On(lv, u.Add)/*line users_live.go:20:101*/))
+	t_qd1.Set(2, livegen.Text(/*line users.templ:17:24*/live.For(lv, u.Script)/*line users_live.go:21:105*/))
+	t_qd1.Set(3, livegen.Text(/*line users.templ:17:62*/live.On(lv, u.Run)/*line users_live.go:22:101*/))
+	t_qd1.Set(4, livegen.Text(/*line users.templ:21:19*/strconv.Itoa(u.Count)/*line users_live.go:23:104*/))
 	batch_qd4 := u.Users.Consume(lv)
-	rows_qd3 := tree.NewStreamList(usersPageTreeStatics[1], batch_qd4.Stream())
+	rows_qd3 := livegen.NewStreamList(usersPageTreeStatics[1], batch_qd4.Ops())
 	for/*line users.templ:24:9*/id, user := range batch_qd4.Items()/*line users_live.go:26:93*/{
 		row_qd2 := rows_qd3.Row()
 		/*line users.templ:25:15*/_key23_8 := id/*line users_live.go:28:71*/
-		root_qd5 := tree.NewRoot(usersPageTreeStatics[2])
-		root_qd5.Set(0, tree.Text(/*line users.templ:25:15*/id/*line users_live.go:30:85*/))
-		root_qd5.Set(1, tree.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:31:92*/))
-		root_qd5.Set(2, tree.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:32:95*/))
-		root_qd5.Set(3, tree.Text(/*line users.templ:29:43*/live.On(lv, u.Toggle)/*line users_live.go:33:105*/))
-		root_qd5.Set(4, tree.Text(live.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:34:105*/)))
-		root_qd5.Set(5, tree.Text(/*line users.templ:30:43*/live.On(lv, u.Remove)/*line users_live.go:35:105*/))
-		root_qd5.Set(6, tree.Text(live.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:36:105*/)))
+		root_qd5 := livegen.NewRoot(usersPageTreeStatics[2])
+		root_qd5.Set(0, livegen.Text(/*line users.templ:25:15*/id/*line users_live.go:30:88*/))
+		root_qd5.Set(1, livegen.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:31:95*/))
+		root_qd5.Set(2, livegen.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:32:98*/))
+		root_qd5.Set(3, livegen.Text(/*line users.templ:29:43*/live.On(lv, u.Toggle)/*line users_live.go:33:108*/))
+		root_qd5.Set(4, livegen.Text(livegen.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:34:111*/)))
+		root_qd5.Set(5, livegen.Text(/*line users.templ:30:43*/live.On(lv, u.Remove)/*line users_live.go:35:108*/))
+		root_qd5.Set(6, livegen.Text(livegen.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:36:111*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key23_8); err_qd6 != nil {
 			return nil, err_qd6
 		}
 	}
 	t_qd1.Set(5, rows_qd3)
-	t_qd1.Set(6, tree.Text(/*line users.templ:36:38*/live.On(lv, u.AddAt)/*line users_live.go:43:99*/))
-	t_qd1.Set(7, tree.Text(live.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:44:102*/)))
-	t_qd1.Set(8, tree.Text(live.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:45:94*/)))
-	t_qd1.Set(9, tree.Text(/*line users.templ:37:35*/live.On(lv, u.Reload)/*line users_live.go:46:101*/))
+	t_qd1.Set(6, livegen.Text(/*line users.templ:36:38*/live.On(lv, u.AddAt)/*line users_live.go:43:103*/))
+	t_qd1.Set(7, livegen.Text(livegen.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:44:108*/)))
+	t_qd1.Set(8, livegen.Text(livegen.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:45:101*/)))
+	t_qd1.Set(9, livegen.Text(/*line users.templ:37:35*/live.On(lv, u.Reload)/*line users_live.go:46:104*/))
 	return t_qd1, nil
 }
 
@@ -57,9 +57,9 @@ var usersPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (u *users) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"users:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+func (u *users) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"users:Add": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&u.NewUser, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -70,31 +70,31 @@ func (u *users) DispatchTable() live.DispatchTable {
 				u.Add(lv)
 			})
 		},
-		"users:AddAt": func(lv live.Ctx, e_qd1 live.Event) error {
-			name_qd2, err_qd3 := live.Param[string](e_qd1, "name")
+		"users:AddAt": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			name_qd2, err_qd3 := livegen.Param[string](e_qd1, "name")
 			if err_qd3 != nil {
 				return err_qd3
 			}
-			at_qd4, err_qd5 := live.Param[int](e_qd1, "at")
+			at_qd4, err_qd5 := livegen.Param[int](e_qd1, "at")
 			if err_qd5 != nil {
 				return err_qd5
 			}
 			u.AddAt(lv, name_qd2, at_qd4)
 			return nil
 		},
-		"users:Reload": func(lv live.Ctx, _ live.Event) error {
+		"users:Reload": func(lv live.Ctx, _ livegen.Event) error {
 			u.Reload(lv)
 			return nil
 		},
-		"users:Remove": func(lv live.Ctx, e_qd1 live.Event) error {
-			id_qd2, err_qd3 := live.Param[int](e_qd1, "id")
+		"users:Remove": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
 			}
 			u.Remove(lv, id_qd2)
 			return nil
 		},
-		"users:Run": func(lv live.Ctx, e_qd1 live.Event) error {
+		"users:Run": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&u.Script, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -105,8 +105,8 @@ func (u *users) DispatchTable() live.DispatchTable {
 				u.Run(lv)
 			})
 		},
-		"users:Toggle": func(lv live.Ctx, e_qd1 live.Event) error {
-			id_qd2, err_qd3 := live.Param[int](e_qd1, "id")
+		"users:Toggle": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			id_qd2, err_qd3 := livegen.Param[int](e_qd1, "id")
 			if err_qd3 != nil {
 				return err_qd3
 			}

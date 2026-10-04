@@ -5,26 +5,26 @@ package main
 import (
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_signup is in signup_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_signup
 
-func signupPageTree(lv live.Ctx, s *signup) (*tree.Tree, error) {
+func signupPageTree(lv live.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
-	t_qd1 := tree.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line signup.templ:8:26*/live.For(lv, s.Profile)/*line signup_live.go:18:104*/))
-	t_qd1.Set(1, tree.Text(/*line signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line signup_live.go:19:111*/))
-	t_qd1.Set(2, tree.Text(/*line signup.templ:8:111*/live.On(lv, s.Save)/*line signup_live.go:20:101*/))
-	t_qd1.Set(3, tree.Text(/*line signup.templ:9:44*/s.Profile.Text("email")/*line signup_live.go:21:104*/))
-	t_qd1.Set(4, tree.Text(/*line signup.templ:10:61*/s.Profile.Error("email")/*line signup_live.go:22:106*/))
-	t_qd1.Set(5, tree.Text(/*line signup.templ:11:40*/s.Profile.Text("age")/*line signup_live.go:23:103*/))
-	t_qd1.Set(6, tree.Text(/*line signup.templ:12:59*/s.Profile.Error("age")/*line signup_live.go:24:104*/))
-	t_qd1.Set(7, tree.If(/*line signup.templ:13:57*/s.Profile.Agree/*line signup_live.go:25:94*/, " checked"))
-	t_qd1.Set(8, tree.Text(/*line signup.templ:14:61*/s.Profile.Error("agree")/*line signup_live.go:26:106*/))
-	t_qd1.Set(9, tree.Text(/*line signup.templ:17:18*/s.Saved/*line signup_live.go:27:88*/))
+	t_qd1 := livegen.New(signupPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:8:26*/live.For(lv, s.Profile)/*line signup_live.go:18:107*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:8:65*/live.On(lv, s.Profile.Changed)/*line signup_live.go:19:114*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:8:111*/live.On(lv, s.Save)/*line signup_live.go:20:104*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:9:44*/s.Profile.Text("email")/*line signup_live.go:21:107*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:10:61*/s.Profile.Error("email")/*line signup_live.go:22:109*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:11:40*/s.Profile.Text("age")/*line signup_live.go:23:106*/))
+	t_qd1.Set(6, livegen.Text(/*line signup.templ:12:59*/s.Profile.Error("age")/*line signup_live.go:24:107*/))
+	t_qd1.Set(7, livegen.If(/*line signup.templ:13:57*/s.Profile.Agree/*line signup_live.go:25:97*/, " checked"))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:14:61*/s.Profile.Error("agree")/*line signup_live.go:26:109*/))
+	t_qd1.Set(9, livegen.Text(/*line signup.templ:17:18*/s.Saved/*line signup_live.go:27:91*/))
 	return t_qd1, nil
 }
 
@@ -36,9 +36,9 @@ var signupPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (s *signup) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"profile:Changed": func(lv live.Ctx, e_qd1 live.Event) error {
+func (s *signup) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"profile:Changed": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -49,7 +49,7 @@ func (s *signup) DispatchTable() live.DispatchTable {
 				s.Profile.Changed(lv)
 			})
 		},
-		"signup:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+		"signup:Save": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -63,18 +63,18 @@ func (s *signup) DispatchTable() live.DispatchTable {
 	}
 }
 
-func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*tree.Tree, error) {
+func signupOnSubmitPageTree(lv live.Ctx, s *signupOnSubmit) (*livegen.Tree, error) {
 	lv.Target(s)
-	t_qd1 := tree.New(signupOnSubmitPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line signup.templ:21:26*/live.For(lv, s.Profile)/*line signup_live.go:69:105*/))
-	t_qd1.Set(1, tree.Text(/*line signup.templ:21:65*/live.On(lv, s.Save)/*line signup_live.go:70:101*/))
-	t_qd1.Set(2, tree.Text(/*line signup.templ:22:44*/s.Profile.Text("email")/*line signup_live.go:71:105*/))
-	t_qd1.Set(3, tree.Text(/*line signup.templ:23:61*/s.Profile.Error("email")/*line signup_live.go:72:106*/))
-	t_qd1.Set(4, tree.Text(/*line signup.templ:24:40*/s.Profile.Text("age")/*line signup_live.go:73:103*/))
-	t_qd1.Set(5, tree.Text(/*line signup.templ:25:59*/s.Profile.Error("age")/*line signup_live.go:74:104*/))
-	t_qd1.Set(6, tree.If(/*line signup.templ:26:57*/s.Profile.Agree/*line signup_live.go:75:94*/, " checked"))
-	t_qd1.Set(7, tree.Text(/*line signup.templ:27:61*/s.Profile.Error("agree")/*line signup_live.go:76:106*/))
-	t_qd1.Set(8, tree.Text(/*line signup.templ:30:18*/s.Saved/*line signup_live.go:77:88*/))
+	t_qd1 := livegen.New(signupOnSubmitPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:21:26*/live.For(lv, s.Profile)/*line signup_live.go:69:108*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:21:65*/live.On(lv, s.Save)/*line signup_live.go:70:104*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:22:44*/s.Profile.Text("email")/*line signup_live.go:71:108*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:23:61*/s.Profile.Error("email")/*line signup_live.go:72:109*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:24:40*/s.Profile.Text("age")/*line signup_live.go:73:106*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:25:59*/s.Profile.Error("age")/*line signup_live.go:74:107*/))
+	t_qd1.Set(6, livegen.If(/*line signup.templ:26:57*/s.Profile.Agree/*line signup_live.go:75:97*/, " checked"))
+	t_qd1.Set(7, livegen.Text(/*line signup.templ:27:61*/s.Profile.Error("agree")/*line signup_live.go:76:109*/))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:30:18*/s.Saved/*line signup_live.go:77:91*/))
 	return t_qd1, nil
 }
 
@@ -86,9 +86,9 @@ var signupOnSubmitPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (s *signupOnSubmit) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"signupOnSubmit:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"signupOnSubmit:Save": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.Profile, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}

@@ -71,9 +71,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -120,7 +121,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	if err != nil {
 		return message.Message{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewEvent(method, values)), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -249,7 +250,7 @@ func (t *translator) add(f wire.Frame) {
 	}
 }
 
-func (t *translator) VisitRender(r interpreter.Render) {
+func (t *translator) VisitRender(r effect.Render) {
 	rendered, err := wire.Rendered(r.Tree)
 	if err != nil {
 		t.err = err
@@ -258,7 +259,7 @@ func (t *translator) VisitRender(r interpreter.Render) {
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
 }
 
-func (t *translator) VisitMorph(m interpreter.Morph) {
+func (t *translator) VisitMorph(m effect.Morph) {
 	diff, err := wire.Diff(m.Change)
 	if err != nil {
 		t.err = err
@@ -272,12 +273,12 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 
-func (t *translator) VisitCrash(c interpreter.Crash) {
+func (t *translator) VisitCrash(c effect.Crash) {
 	if c.Report.Phase == interpreter.PhaseJoin {
 		if t.suppressJoinCrash {
 			// An error reply would make the client reload the page and drop
 			// devtools, which shows this crash.
-			t.VisitRender(interpreter.NewRender(tree.New([]string{""})))
+			t.VisitRender(effect.NewRender(tree.New([]string{""})))
 			return
 		}
 		// A failed join receives an error reply with the reason.
@@ -368,7 +369,7 @@ the token's view name in =Join.View=, its URL and session and the client's URL.
 // spawnJoin validates the topic against ViewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
-	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
+	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// Bind the topic to the signed view name through the same ID
@@ -413,6 +414,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
@@ -549,6 +551,7 @@ import (
 	"io"
 	"log"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
@@ -680,14 +683,14 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 // failed delivery, crashTopic closes the topic and writes the reply itself.
 // That direct reply produces no monitor report.
 func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
-	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewFailure(phase, err))) {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewFailure(phase, err))) {
 		return nil
 	}
 	procs.CloseSession(f.Topic)
 	if f.Event == "phx_join" {
 		phase = interpreter.PhaseJoin
 	}
-	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []interpreter.Effect{interpreter.NewCrashOf(phase, err)})
+	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []effect.Effect{effect.NewCrashOf(phase, err)})
 	frames, err := framesOf(reply, e.suppressJoinCrash(f.Topic))
 	if err != nil {
 		return err
@@ -728,7 +731,7 @@ error with the stack. =Serve= returns that error and ends the connection's
 processes. This outer recovery covers failures that cannot be confined to
 one frame's handling. Other connections keep running.
 
-=crashTopic(procs, out, f, phase, err)= delivers an =interpreter.Failure=
+=crashTopic(procs, out, f, phase, err)= delivers an =message.Failure=
 with the phase and error to the process on =f='s topic. Using the process's
 usual crash path gives the client its =phx_error= and the monitors,
 including devtools, their crash report. A join frame, or a topic with no
@@ -851,6 +854,7 @@ import (
 
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -868,11 +872,11 @@ func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -971,10 +975,10 @@ the repeated key's last value, the marker and the other key.
 // recorder hands each client event to its channel.
 type recorder struct {
 	hello
-	events chan interpreter.Event
+	events chan message.Event
 }
 
-func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.Event) (any, error) {
+func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Event) (any, error) {
 	r.events <- e
 	return state, nil
 }
@@ -982,7 +986,7 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.
 // TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
 func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
 	e := newEngine()
-	events := make(chan interpreter.Event, 1)
+	events := make(chan message.Event, 1)
 	e.RegisterView("/recorder", recorder{events: events})
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
@@ -1152,6 +1156,7 @@ import (
 
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/tree"
 )
 

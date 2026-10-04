@@ -5,16 +5,16 @@ package main
 import (
 	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_walk is in walk_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_walk
 
-func walkPageTree(lv live.Ctx, w *walk) (*tree.Tree, error) {
+func walkPageTree(lv live.Ctx, w *walk) (*livegen.Tree, error) {
 	lv.Target(w)
-	t_qd1 := tree.New(walkPageTreeStatics[0])
+	t_qd1 := livegen.New(walkPageTreeStatics[0])
 	child_qd2, err_qd3 := remote.PanelTree(/*line walk.templ:12:17*/lv.WithID("Hand"), &w.Hand/*line walk_live.go:18:120*/)
 	if err_qd3 != nil {
 		return nil, err_qd3

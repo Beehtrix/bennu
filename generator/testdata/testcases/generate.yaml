@@ -23,13 +23,13 @@
   template: |-
     templ p(lv live.Ctx) { <h1>{ s }</h1> }
   want: |-
-    t_qd1.Set(0, tree.Text(s))
+    t_qd1.Set(0, livegen.Text(s))
 - name: |-
     a parameter named t
   template: |-
     templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }
   want: |-
-    t_qd1 := tree.New
+    t_qd1 := livegen.New
 - name: |-
     slot splits the statics
   template: |-
@@ -92,19 +92,19 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
   want: |-
-    tree.Text(live.On(lv, c.Inc))
+    livegen.Text(live.On(lv, c.Inc))
 - name: |-
     lv by another name
   template: |-
     templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }
   want: |-
-    tree.Text(live.On(l, c.Inc))
+    livegen.Text(live.On(l, c.Inc))
 - name: |-
     a sugared handler gets lv
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    tree.Text(live.On(lv, c.Inc))
+    livegen.Text(live.On(lv, c.Inc))
 - name: |-
     a component call gets the field's id
   template: |-
@@ -116,13 +116,13 @@
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }
   want: |-
-    func (c *C) DispatchTable() live.DispatchTable
+    func (c *C) DispatchTable() livegen.DispatchTable
 - name: |-
     each handler once, sorted
   template: |-
     templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }
   want: |-
-    "C:Dec": func(lv live.Ctx, _ live.Event) error {
+    "C:Dec": func(lv live.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
     			return nil
     		},
@@ -139,13 +139,13 @@
   template: |-
     templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }
   want: |-
-    tree.Text(live.URL(u))
+    livegen.Text(livegen.URL(u))
 - name: |-
     a boolean attribute comes and goes with its expression
   template: |-
     templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }
   want: |-
-    tree.If(b, " checked")
+    livegen.If(b, " checked")
 - name: |-
     a constant boolean attribute
   template: |-
@@ -163,7 +163,7 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
   want: |-
-    t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
+    t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
 - name: |-
     a class expression opens a style slot before the element
   template: |-
@@ -176,32 +176,32 @@
   template: |-
     templ p(lv live.Ctx) { <p class={ card() }>x</p> }
   want: |-
-    t_qd1.Set(0, live.CSS(lv, classes_qd2...))
+    t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
 - name: |-
     two class attributes pair with their style slots in order
   template: |-
     templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }
   want: |-
-    t_qd1.Set(1, live.CSS(lv, classes_qd3...))
+    t_qd1.Set(1, livegen.CSS(lv, classes_qd3...))
 - name: |-
     a style expression goes through templ's sanitizer
   template: |-
     templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }
   want: |-
-    style_qd2, err_qd3 := live.Style(s)
+    style_qd2, err_qd3 := livegen.Style(s)
 - name: |-
     the style slot sets the sanitized value
   template: |-
     templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }
   want: |-
-    t_qd1.Set(0, tree.Text(style_qd2))
+    t_qd1.Set(0, livegen.Text(style_qd2))
 - name: |-
     a code block runs before the slot after it
   template: |-
     templ p(lv live.Ctx, s string) { {{ x := s + "!" }} <b>{ x }</b> }
   want: |-
     x := s + "!"
-    	t_qd1.Set(0, tree.Text(x))
+    	t_qd1.Set(0, livegen.Text(x))
 - name: |-
     a doctype is static
   template: |-
@@ -242,7 +242,7 @@
   template: |-
     templ p(lv live.Ctx) { <p>{ "/*@back@*/" }</p> }
   want: |-
-    t_qd1.Set(0, tree.Text("/*@back@*/"))
+    t_qd1.Set(0, livegen.Text("/*@back@*/"))
 - name: |-
     a script attribute from an expression opens a slot
   template: |-
@@ -275,25 +275,25 @@
   template: |-
     templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }
   want: |-
-    t_qd1.Set(0, live.Scripts(lv, script_qd2))
+    t_qd1.Set(0, livegen.Scripts(lv, script_qd2))
 - name: |-
     a script attribute writes the call as it is
   template: |-
     templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }
   want: |-
-    t_qd1.Set(1, tree.Raw(script_qd2.Call))
+    t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 - name: |-
     two script attributes share one scripts slot
   template: |-
     templ p(lv live.Ctx, a, b templ.ComponentScript) { <b onclick={ a } onmouseover={ b }>x</b> }
   want: |-
-    t_qd1.Set(0, live.Scripts(lv, script_qd2, script_qd3))
+    t_qd1.Set(0, livegen.Scripts(lv, script_qd2, script_qd3))
 - name: |-
     an hx-on attribute is a script attribute
   template: |-
     templ p(lv live.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }
   want: |-
-    t_qd1.Set(1, tree.Raw(script_qd2.Call))
+    t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 - name: |-
     a class value from templ imports templ
   template: |-
@@ -359,13 +359,13 @@
   want: |-
     // DispatchTable maps the event names of cell and view to the functions that
     // bind their values and call their methods.
-    func (c *C) DispatchTable() live.DispatchTable {
-    	return live.DispatchTable{
-    		"C:Inc": func(lv live.Ctx, _ live.Event) error {
+    func (c *C) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"C:Inc": func(lv live.Ctx, _ livegen.Event) error {
     			c.Inc(lv)
     			return nil
     		},
-    		"C:Dec": func(lv live.Ctx, _ live.Event) error {
+    		"C:Dec": func(lv live.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
 - name: |-
     a field in parentheses gets the field's id
@@ -414,4 +414,4 @@
   template: |-
     templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }
   want: |-
-    markup_qd2, err_qd3 := live.Markup(lv, badge(3))
+    markup_qd2, err_qd3 := livegen.Markup(lv, badge(3))

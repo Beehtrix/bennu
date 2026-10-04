@@ -4,24 +4,24 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_twins is in twins_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_twins
 
-func twinsPageTree(lv live.Ctx, t *twins) (*tree.Tree, error) {
+func twinsPageTree(lv live.Ctx, t *twins) (*livegen.Tree, error) {
 	lv.Target(t)
-	t_qd1 := tree.New(twinsPageTreeStatics[0])
+	t_qd1 := livegen.New(twinsPageTreeStatics[0])
 	batch_qd4 := t.First.Consume(lv)
-	rows_qd3 := tree.NewStreamList(twinsPageTreeStatics[1], batch_qd4.Stream())
+	rows_qd3 := livegen.NewStreamList(twinsPageTreeStatics[1], batch_qd4.Ops())
 	for/*line twins.templ:10:8*/id, l := range batch_qd4.Items()/*line twins_live.go:19:90*/{
 		row_qd2 := rows_qd3.Row()
 		/*line twins.templ:11:14*/_key9_7 := id/*line twins_live.go:21:70*/
-		root_qd5 := tree.NewRoot(twinsPageTreeStatics[2])
-		root_qd5.Set(0, tree.Text(/*line twins.templ:11:14*/id/*line twins_live.go:23:85*/))
-		root_qd5.Set(1, tree.Text(/*line twins.templ:11:21*/l/*line twins_live.go:24:84*/))
+		root_qd5 := livegen.NewRoot(twinsPageTreeStatics[2])
+		root_qd5.Set(0, livegen.Text(/*line twins.templ:11:14*/id/*line twins_live.go:23:88*/))
+		root_qd5.Set(1, livegen.Text(/*line twins.templ:11:21*/l/*line twins_live.go:24:87*/))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key9_7); err_qd6 != nil {
 			return nil, err_qd6
@@ -29,20 +29,20 @@ func twinsPageTree(lv live.Ctx, t *twins) (*tree.Tree, error) {
 	}
 	t_qd1.Set(0, rows_qd3)
 	batch_qd9 := t.Second.Consume(lv)
-	rows_qd8 := tree.NewStreamList(twinsPageTreeStatics[3], batch_qd9.Stream())
+	rows_qd8 := livegen.NewStreamList(twinsPageTreeStatics[3], batch_qd9.Ops())
 	for/*line twins.templ:15:8*/id, l := range batch_qd9.Items()/*line twins_live.go:33:90*/{
 		row_qd7 := rows_qd8.Row()
 		/*line twins.templ:16:14*/_key14_7 := id/*line twins_live.go:35:71*/
-		root_qd10 := tree.NewRoot(twinsPageTreeStatics[4])
-		root_qd10.Set(0, tree.Text(/*line twins.templ:16:14*/id/*line twins_live.go:37:86*/))
-		root_qd10.Set(1, tree.Text(/*line twins.templ:16:21*/l/*line twins_live.go:38:85*/))
+		root_qd10 := livegen.NewRoot(twinsPageTreeStatics[4])
+		root_qd10.Set(0, livegen.Text(/*line twins.templ:16:14*/id/*line twins_live.go:37:89*/))
+		root_qd10.Set(1, livegen.Text(/*line twins.templ:16:21*/l/*line twins_live.go:38:88*/))
 		row_qd7.Set(0, root_qd10)
 		if err_qd11 := row_qd7.Add(_key14_7); err_qd11 != nil {
 			return nil, err_qd11
 		}
 	}
 	t_qd1.Set(1, rows_qd8)
-	t_qd1.Set(2, tree.Text(/*line twins.templ:19:40*/live.On(lv, t.ResetFirst)/*line twins_live.go:45:105*/))
+	t_qd1.Set(2, livegen.Text(/*line twins.templ:19:40*/live.On(lv, t.ResetFirst)/*line twins_live.go:45:108*/))
 	return t_qd1, nil
 }
 
@@ -58,9 +58,9 @@ var twinsPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (t *twins) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"twins:ResetFirst": func(lv live.Ctx, _ live.Event) error {
+func (t *twins) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"twins:ResetFirst": func(lv live.Ctx, _ livegen.Event) error {
 			t.ResetFirst(lv)
 			return nil
 		},

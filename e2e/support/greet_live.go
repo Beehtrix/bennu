@@ -5,30 +5,30 @@ package main
 import (
 	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_greet is in greet_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_greet
 
-func greetPageTree(lv live.Ctx, g *greeter) (*tree.Tree, error) {
+func greetPageTree(lv live.Ctx, g *greeter) (*livegen.Tree, error) {
 	lv.Target(g)
-	t_qd1 := tree.New(greetPageTreeStatics[0])
+	t_qd1 := livegen.New(greetPageTreeStatics[0])
 	script_qd2 := templ.ComponentScript(/*line greet.templ:13:32*/greet(g.Name)/*line greet_live.go:18:106*/)
-	t_qd1.Set(0, live.Scripts(lv, script_qd2))
-	t_qd1.Set(1, tree.Raw(script_qd2.Call))
+	t_qd1.Set(0, livegen.Scripts(lv, script_qd2))
+	t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 	script_qd3 := templ.ComponentScript(/*line greet.templ:14:32*/greet("other")/*line greet_live.go:21:107*/)
 	script_qd4 := templ.ComponentScript(/*line greet.templ:14:63*/templ.JSFuncCall("console.log", "over")/*line greet_live.go:22:132*/)
-	t_qd1.Set(2, live.Scripts(lv, script_qd3, script_qd4))
-	t_qd1.Set(3, tree.Raw(script_qd3.Call))
-	t_qd1.Set(4, tree.Raw(script_qd4.Call))
-	markup_qd5, err_qd6 := live.Markup(lv/*line greet.templ:16:4*/, greet("page")/*line greet_live.go:26:108*/)
+	t_qd1.Set(2, livegen.Scripts(lv, script_qd3, script_qd4))
+	t_qd1.Set(3, livegen.Raw(script_qd3.Call))
+	t_qd1.Set(4, livegen.Raw(script_qd4.Call))
+	markup_qd5, err_qd6 := livegen.Markup(lv/*line greet.templ:16:4*/, greet("page")/*line greet_live.go:26:111*/)
 	if err_qd6 != nil {
 		return nil, err_qd6
 	}
 	t_qd1.Set(5, markup_qd5)
-	t_qd1.Set(6, tree.Text(/*line greet.templ:17:35*/live.On(lv, g.Rename)/*line greet_live.go:31:101*/))
+	t_qd1.Set(6, livegen.Text(/*line greet.templ:17:35*/live.On(lv, g.Rename)/*line greet_live.go:31:104*/))
 	return t_qd1, nil
 }
 
@@ -40,9 +40,9 @@ var greetPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (g *greeter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"greeter:Rename": func(lv live.Ctx, _ live.Event) error {
+func (g *greeter) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"greeter:Rename": func(lv live.Ctx, _ livegen.Event) error {
 			g.Rename(lv)
 			return nil
 		},

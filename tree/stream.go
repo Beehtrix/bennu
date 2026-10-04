@@ -2,8 +2,8 @@
 
 package tree
 
-// Stream holds a streamed list's operations for the client.
-type Stream struct {
+// StreamOps holds a streamed list's operations for the client.
+type StreamOps struct {
 	Ref     string
 	Inserts []Insert
 	Deletes []string // the DOM ids of the rows to drop
@@ -19,8 +19,8 @@ type Insert struct {
 }
 
 // NewStream returns a stream's operations under its ref.
-func NewStream(ref string, inserts []Insert, deletes []string, reset bool) *Stream {
-	return &Stream{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
+func NewStreamOps(ref string, inserts []Insert, deletes []string, reset bool) *StreamOps {
+	return &StreamOps{Ref: ref, Inserts: inserts, Deletes: deletes, Reset: reset}
 }
 
 // NewInsert returns the insert of the row with the id and its placement.
@@ -29,7 +29,7 @@ func NewInsert(id string, at, limit int, updateOnly bool) Insert {
 }
 
 // Empty reports whether the stream has nothing for the client.
-func (s *Stream) Empty() bool {
+func (s *StreamOps) Empty() bool {
 	return len(s.Inserts) == 0 && len(s.Deletes) == 0 && !s.Reset
 }
 

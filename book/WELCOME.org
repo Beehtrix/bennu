@@ -207,7 +207,7 @@ the tree into HTML with =MarshalHTML=; the connected page uses trees to
 calculate differences.
 
 The tree renderer, =thermostatPageTree=, has the signature
-=func(lv live.Ctx, t *Thermostat) (*tree.Tree, error)=. The application passes
+=func(lv live.Ctx, t *Thermostat) (*livegen.Tree, error)=. The application passes
 it directly to =App.Handler=, as shown below, without a handwritten wrapper.
 templ also generates an HTML =Render= function. Tests compare its output
 with the tree's stitched HTML, and the library does not call it. The methods on

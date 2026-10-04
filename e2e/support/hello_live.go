@@ -4,15 +4,15 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_hello is in hello_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_hello
 
-func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_qd1 := tree.New(helloPageTreeStatics[0])
+func helloPageTree(lv live.Ctx) (*livegen.Tree, error) {
+	t_qd1 := livegen.New(helloPageTreeStatics[0])
 	return t_qd1, nil
 }
 

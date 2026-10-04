@@ -18,6 +18,7 @@ import (
 
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -636,8 +637,8 @@ type pinger struct{ ran chan string }
 
 func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID().String() }
 
-func (p *pinger) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ live.Event) error {
+func (p *pinger) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ livegen.Event) error {
 		p.Ping(lv)
 		return nil
 	}}
@@ -870,8 +871,8 @@ func TestMetaOverridesTheQueryString(t *testing.T) {
 // styled is a page state with one CSS component on two elements.
 type styled struct{ Pings int }
 
-func (s *styled) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"styled:Ping": func(live.Ctx, live.Event) error {
+func (s *styled) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{"styled:Ping": func(live.Ctx, livegen.Event) error {
 		s.Pings++
 		return nil
 	}}
@@ -882,9 +883,9 @@ var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
 func styledPage(lv live.Ctx, s *styled) (*tree.Tree, error) {
 	t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
-	t.Set(0, live.CSS(lv, card))
+	t.Set(0, livegen.CSS(lv, card))
 	t.Set(1, tree.Text(s.Pings))
-	t.Set(2, live.CSS(lv, card))
+	t.Set(2, livegen.CSS(lv, card))
 	return t, nil
 }
 

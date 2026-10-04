@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-
-	"github.com/bilus/live-templ/tree"
 )
 
 // Stream is a collection on the client, with the server's pending operations.
@@ -130,15 +128,34 @@ func newBatch[T any](ref string, entries []entry[T], deletes []string, reset boo
 // Items yields a row per id of the batch, the DOM id first.
 func (b *Batch[T]) Items() iter.Seq2[string, T] { return rows(b.entries) }
 
-// Stream returns the batch's operations, the latest first.
-func (b *Batch[T]) Stream() *tree.Stream {
-	inserts := make([]tree.Insert, 0, len(b.entries))
+// Ops is one render's operations on a stream, as the client applies them.
+type Ops struct {
+	Ref     string
+	Inserts []Insert
+	Deletes []string // the DOM ids of the rows to drop
+	Reset   bool     // drop every row of the stream before the inserts
+}
+
+// Insert is one row's insert, placed by the row's DOM id.
+type Insert struct {
+	ID         string
+	At         int  // 0 first, -1 last, n the position
+	Limit      int  // keep the first n rows, the last -n, or all for 0
+	UpdateOnly bool // patch an existing row, never add one
+}
+
+// Empty reports whether the operations change nothing on the client.
+func (o Ops) Empty() bool { return len(o.Inserts) == 0 && len(o.Deletes) == 0 && !o.Reset }
+
+// Ops returns the batch's operations, the latest first.
+func (b *Batch[T]) Ops() Ops {
+	inserts := make([]Insert, 0, len(b.entries))
 	for _, e := range slices.Backward(b.entries) {
-		inserts = append(inserts, tree.NewInsert(e.id, e.at, e.limit, e.updateOnly))
+		inserts = append(inserts, Insert{ID: e.id, At: e.at, Limit: e.limit, UpdateOnly: e.updateOnly})
 	}
 	deletes := slices.Clone(b.deletes)
 	slices.Reverse(deletes)
-	return tree.NewStream(b.ref, inserts, deletes, b.reset)
+	return Ops{Ref: b.ref, Inserts: inserts, Deletes: deletes, Reset: b.reset}
 }
 
 // rows yields each DOM id's latest entry, in the order of those entries.

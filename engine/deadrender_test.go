@@ -43,7 +43,7 @@ func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
 type crashPanel struct{ hello }
 
 func (crashPanel) Mount(lv interpreter.Ctx) (any, error) {
-	crash, _, err := interpreter.SessionCrash(lv)
+	crash, _, err := lv.LookupCrash()
 	return crash.Message, err
 }
 

@@ -8,9 +8,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -53,7 +54,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	if err != nil {
 		return message.Message{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewEvent(method, values)), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -119,7 +120,7 @@ func (t *translator) add(f wire.Frame) {
 	}
 }
 
-func (t *translator) VisitRender(r interpreter.Render) {
+func (t *translator) VisitRender(r effect.Render) {
 	rendered, err := wire.Rendered(r.Tree)
 	if err != nil {
 		t.err = err
@@ -128,7 +129,7 @@ func (t *translator) VisitRender(r interpreter.Render) {
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"rendered":%s,"liveview_version":%q}`, rendered, liveviewVersion)))
 }
 
-func (t *translator) VisitMorph(m interpreter.Morph) {
+func (t *translator) VisitMorph(m effect.Morph) {
 	diff, err := wire.Diff(m.Change)
 	if err != nil {
 		t.err = err
@@ -142,12 +143,12 @@ func (t *translator) VisitMorph(m interpreter.Morph) {
 	t.add(wire.Reply(t.request, fmt.Appendf(nil, `{"diff":%s}`, diff)))
 }
 
-func (t *translator) VisitCrash(c interpreter.Crash) {
+func (t *translator) VisitCrash(c effect.Crash) {
 	if c.Report.Phase == interpreter.PhaseJoin {
 		if t.suppressJoinCrash {
 			// An error reply would make the client reload the page and drop
 			// devtools, which shows this crash.
-			t.VisitRender(interpreter.NewRender(tree.New([]string{""})))
+			t.VisitRender(effect.NewRender(tree.New([]string{""})))
 			return
 		}
 		// A failed join receives an error reply with the reason.
@@ -158,7 +159,7 @@ func (t *translator) VisitCrash(c interpreter.Crash) {
 }
 
 // VisitCast leaves frame delivery to the native engine's process routing.
-func (t *translator) VisitCast(interpreter.Cast) {}
+func (t *translator) VisitCast(effect.Cast) {}
 
 // VisitWarn leaves the warnings to the process's monitors, as VisitCast does.
-func (t *translator) VisitWarn(interpreter.Warn) {}
+func (t *translator) VisitWarn(effect.Warn) {}

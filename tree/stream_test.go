@@ -15,7 +15,7 @@ func streamed(t *testing.T, ids ...string) *tree.Tree {
 	for i, id := range ids {
 		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
-	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", inserts, nil, false))
+	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStreamOps("users", inserts, nil, false))
 	for _, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
@@ -53,7 +53,7 @@ func TestCompareSkipsAnIdleStream(t *testing.T) {
 // TestCompareSendsADeleteWithoutRows checks a render with a delete alone is a change without rows.
 func TestCompareSendsADeleteWithoutRows(t *testing.T) {
 	deleting := tree.New([]string{"<ul>", "</ul>"})
-	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", nil, []string{"a"}, false)))
+	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStreamOps("users", nil, []string{"a"}, false)))
 	change, changed := tree.Compare(streamed(t, "a"), deleting)
 	if !changed {
 		t.Fatal("a delete was no change")

@@ -51,13 +51,13 @@ package main
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 type hello struct{}
 
 // helloTree gives the stateless template the state parameter Handler wants.
-func helloTree(lv live.Ctx, _ *hello) (*tree.Tree, error) { return helloPageTree(lv) }
+func helloTree(lv live.Ctx, _ *hello) (*livegen.Tree, error) { return helloPageTree(lv) }
 
 func mountHello(live.Ctx) (*hello, error) {
 	return &hello{}, nil
@@ -360,7 +360,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 #+end_src
 
@@ -493,7 +493,7 @@ func TestCounterHandlers(t *testing.T) {
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, live.Event{}); err != nil {
+	if err := table["counter:Inc"](lv, livegen.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

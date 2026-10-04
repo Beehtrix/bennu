@@ -562,15 +562,16 @@ an escape. Brackets remain unchanged because nothing parses a row id:
 the render records the state under that id, and dispatch compares its
 text. An empty key produces an empty =KeySegment=, which =WithID= rejects
 as a standalone id segment. Inside a row id, the empty key sits between
-brackets, as in =Items[]=. =RowID= and =KeySegment= belong to the =live=
-package, in =live/keys.go=. The sugar transform emits =live.RowID(...)=
-into a template that already imports =live=, and these helpers have no other
-callers. Escaping the slash and colon keeps keys from introducing the
-separators that =target.NewID= rejects inside a segment.
+brackets, as in =Items[]=. =RowID= and =KeySegment= belong to the =livegen=
+package, in =livegen/keys.go=. The sugar transform emits =livegen.RowID(...)=
+into a template, and the generator adds the package's import to the
+transformed file. These helpers have no other callers. Escaping the slash and
+colon keeps keys from introducing the separators that =target.NewID= rejects
+inside a segment.
 
 #+name: live-keys-imports
 #+begin_src go :tangle no :exports none
-package live
+package livegen
 
 import (
 	"fmt"
@@ -581,7 +582,7 @@ import (
 #+end_src
 
 #+name: live-row-id
-#+caption: live/keys.go
+#+caption: livegen/keys.go
 #+begin_src go :tangle no
 // RowID builds a row id from the name and keys formatted by KeySegment.
 func RowID(name string, keys ...any) string {
@@ -610,7 +611,7 @@ checks a key that is not a string. =TestRowIDJoinsTheKeys= checks that a
 row id joins two keys and escapes the slash in one of them.
 
 #+name: component-key-segment-cases
-#+header: :tangle live/testdata/testcases/key-segment.yaml
+#+header: :tangle livegen/testdata/testcases/key-segment.yaml
 #+caption: =TestKeySegment=
 | description    | key    | expected   |
 |----------------+--------+------------|
@@ -622,13 +623,13 @@ row id joins two keys and escapes the slash in one of them.
 
 #+name: live-keys-test-imports
 #+begin_src go :tangle no :exports none
-package live_test
+package livegen_test
 
 import (
 	"testing"
 
 	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 #+end_src
 
@@ -639,7 +640,7 @@ func TestKeySegment(t *testing.T) {
 	type testCase struct{ Description, Key, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/key-segment.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			if got := live.KeySegment(c.Key); got != c.Expected {
+			if got := livegen.KeySegment(c.Key); got != c.Expected {
 				t.Errorf("KeySegment(%q) = %q, want %q", c.Key, got, c.Expected)
 			}
 		})
@@ -648,14 +649,14 @@ func TestKeySegment(t *testing.T) {
 
 // TestRowIDJoinsTheKeys checks two joined keys and a slash escaped within one.
 func TestRowIDJoinsTheKeys(t *testing.T) {
-	if got := live.RowID("Rows", 2, "a/b"); got != "Rows[2][a%2Fb]" {
+	if got := livegen.RowID("Rows", 2, "a/b"); got != "Rows[2][a%2Fb]" {
 		t.Fatalf("RowID gave %q, want Rows[2][a%%2Fb]", got)
 	}
 }
 
 // TestKeySegmentFormatsAnInt checks a key that is not a string.
 func TestKeySegmentFormatsAnInt(t *testing.T) {
-	if got := live.KeySegment(42); got != "42" {
+	if got := livegen.KeySegment(42); got != "42" {
 		t.Fatalf("KeySegment(42) = %q, want 42", got)
 	}
 }
@@ -663,19 +664,23 @@ func TestKeySegmentFormatsAnInt(t *testing.T) {
 
 ** The messages
 
-The view interpreter accepts =Join= for the initial connected mount and
+The =message= package defines the messages a process consumes and the
+envelopes a connection puts around them (see Running page processes). It
+imports =effect= and =target=, so the connection can build messages without
+importing the interpreter. Both use the same vocabulary. The view interpreter accepts =Join= for the initial connected mount and
 render. An =Event= is a client's event: the handler method that the client
-named and the values it sent. The interpreter defines =Event= directly, and
-=live.Event= is an alias of =interpreter.Event=. =NewEvent= copies the
+named and the values it sent. =livegen.Event= is an alias of =message.Event=. =NewEvent= copies the
 values, so a handler cannot write into the map of the socket's read loop.
 =Value= returns one named value and whether the client sent it, and =Values=
 returns a copy of them all. Neither input needs a socket or a
 goroutine: the caller passes the value to =Handle= and receives its effects.
 
 A third message, =ServerEvent=, comes from another process of the same
-connection and carries the sender's topic and a payload. =Down= is such a
-payload: it tells a monitor that a process ended, with the crash report
-after a crash. See [[#development-mode][Development mode]] and
+connection and carries the sender's topic and a payload. The connection
+itself sends two payloads to a process's monitors, both defined in
+=message=. =Down= reports that a process ended and includes its crash report
+if it crashed. =Warnings= contains the warnings recorded while handling one
+message. See [[#development-mode][Development mode]] and
 [[#page-processes][Running page processes]]. The view interpreter passes a
 server event to the view's =HandleServerEvent= and renders again.
 
@@ -684,13 +689,14 @@ call. =ClientURL= remains untrusted; the interpreter compares it with =URL=.
 The socket chapter will establish those authenticated values from tokens.
 
 #+name: interp-msg
-#+caption: interpreter/msg.go
+#+caption: message/msg.go
 #+begin_src go :tangle no
-package interpreter
+package message
 
 import (
 	"maps"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/target"
 )
 
@@ -745,10 +751,16 @@ func NewServerEvent(from string, payload any) ServerEvent {
 
 // Down notifies a monitor that a process has ended. Crash contains the
 // report if the process crashed; otherwise it is nil.
-type Down struct{ Crash *CrashReport }
+type Down struct{ Crash *effect.CrashReport }
 
 // NewDown creates a process termination notice with an optional crash report.
-func NewDown(crash *CrashReport) Down { return Down{Crash: crash} }
+func NewDown(crash *effect.CrashReport) Down { return Down{Crash: crash} }
+
+// Warnings is the payload a monitor receives with a process's warnings.
+type Warnings struct{ List []effect.Warning }
+
+// NewWarnings creates the payload from list.
+func NewWarnings(list []effect.Warning) Warnings { return Warnings{List: list} }
 
 // Failure asks a process to crash for an engine failure outside the view:
 // an undecodable event payload or a panic during frame handling.
@@ -786,24 +798,31 @@ these to the process's monitors as a =Warnings= payload, and the interpreter
 knows no destination topic. These five values, =Render=, =Morph=, =Crash=,
 =Cast= and =Warn=, satisfy
 the =Effect= interface. Its visitor lets the caller interpret each result
-without adding transport details to view evaluation.
+without adding transport details to view evaluation. The =effect=
+package defines these effects, their visitor, and the crash report and
+warning record. It imports nothing from the interpreter, so the connection
+and devtools can read a process's results without depending on its
+implementation. The interpreter imports both =effect= and =message=.
+Together, these packages define the contract for another process backend,
+such as one built on Ergo.
 
 #+name: interp-effect
-#+caption: interpreter/effect.go
+#+caption: effect/effect.go
 #+begin_src go :tangle no
-package interpreter
+// Package effect defines what a process produces from a message.
+package effect
 
 import "github.com/bilus/live-templ/tree"
 
 // Effect is what a message produced in the process.
 type Effect interface {
 	// Accept calls the visitor's method for the effect's kind.
-	Accept(v effectVisitor)
+	Accept(v Visitor)
 	isEffect()
 }
 
-// effectVisitor handles each concrete effect type.
-type effectVisitor interface {
+// Visitor handles each concrete effect type.
+type Visitor interface {
 	VisitRender(r Render)
 	VisitMorph(m Morph)
 	VisitCrash(c Crash)
@@ -826,34 +845,47 @@ type Cast struct {
 	Payload any
 }
 
+// Warn is the effect holding the warnings one message's handling recorded.
+type Warn struct{ List []Warning }
+
+// Warning records a Warn message with its attributes and call site.
+type Warning struct {
+	Message   string
+	Attrs     [][2]string // attribute keys and values formatted as text
+	Component string      // component ID from the calling Ctx
+	Source    string      // Warn caller's file and line
+}
+
 func NewRender(t *tree.Tree) Render { return Render{Tree: t} }
 
 func NewMorph(c tree.Change) Morph { return Morph{Change: c} }
 
 func NewCrash(r CrashReport) Crash { return Crash{Report: r} }
 
-// NewCrashOf uses describe to build a Crash for phase from err.
-// Recovered panics supply frames, and a library panic's stack stays out of the message.
+// NewCrashOf builds a Crash for phase from err, with no event and no state.
 func NewCrashOf(phase string, err error) Crash {
-	message, frames := describe(err)
-	return NewCrash(CrashReport{Phase: phase, Message: message, Frames: frames})
+	return NewCrash(NewCrashReport(phase, "", nil, err, ""))
 }
-
-// NewInternalCrash calls NewCrashOf with PhaseInternal, preserving panic frames.
-// This phase identifies a library panic outside the view's code.
-func NewInternalCrash(err error) Crash { return NewCrashOf(PhaseInternal, err) }
 
 func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload} }
 
-func (r Render) Accept(v effectVisitor) { v.VisitRender(r) }
+// NewWarn creates the effect from list.
+func NewWarn(list []Warning) Warn { return Warn{List: list} }
 
-func (m Morph) Accept(v effectVisitor) { v.VisitMorph(m) }
+// NewWarning assembles a warning from its message and source details.
+func NewWarning(message string, attrs [][2]string, component, source string) Warning {
+	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
+}
 
-func (c Crash) Accept(v effectVisitor) { v.VisitCrash(c) }
+func (r Render) Accept(v Visitor) { v.VisitRender(r) }
 
-func (c Cast) Accept(v effectVisitor) { v.VisitCast(c) }
+func (m Morph) Accept(v Visitor) { v.VisitMorph(m) }
 
-func (w Warn) Accept(v effectVisitor) { v.VisitWarn(w) }
+func (c Crash) Accept(v Visitor) { v.VisitCrash(c) }
+
+func (c Cast) Accept(v Visitor) { v.VisitCast(c) }
+
+func (w Warn) Accept(v Visitor) { v.VisitWarn(w) }
 
 func (Render) isEffect() {}
 func (Morph) isEffect()  {}
@@ -892,6 +924,8 @@ import (
 	"log"
 	"net/url"
 
+	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -902,8 +936,8 @@ import (
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleClientEvent(lv Ctx, state any, e Event) (any, error)
-	HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error)
+	HandleClientEvent(lv Ctx, state any, e message.Event) (any, error)
+	HandleServerEvent(lv Ctx, state any, e message.ServerEvent) (any, error)
 }
 #+end_src
 
@@ -946,27 +980,27 @@ func New(v View) *Interpreter {
 
 // Handle processes m and returns its effects, along with a flag indicating
 // whether the process has ended.
-func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
+func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			effects, ended = s.withWarnings(s.crash(PhaseMessage, m, newPanicked(r))), true
+			effects, ended = s.withWarnings(s.crash(PhaseMessage, m, effect.NewPanicked(r))), true
 		}
 	}()
 	switch m := m.(type) {
-	case Join:
+	case message.Join:
 		return s.withWarnings(s.join(m)), s.dead()
-	case Event:
+	case message.Event:
 		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
 			return s.view.HandleClientEvent(s.lv, state, m)
 		})), s.dead()
-	case ServerEvent:
+	case message.ServerEvent:
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
-	case Failure:
+	case message.Failure:
 		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
@@ -990,8 +1024,8 @@ client's last tree, and that tree lives here.
 #+caption: interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
 // join mounts the connected view and returns its rendered tree.
-func (s *Interpreter) join(j Join) []Effect {
-	var effects []Effect
+func (s *Interpreter) join(j message.Join) []effect.Effect {
+	var effects []effect.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -1027,7 +1061,7 @@ if err != nil {
 	return err
 }
 s.tree = t
-effects = append(effects, NewRender(t))
+effects = append(effects, effect.NewRender(t))
 #+end_src
 
 Only the path and the query string count: the client sends a full URL, and the token
@@ -1061,6 +1095,7 @@ import (
 
 	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 
 // joinCase is a join test case: the token's URL and the client's.
@@ -1087,7 +1122,7 @@ mismatches.
 func TestJoinAcceptsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		if _, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client}); dead {
+		if _, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client}); dead {
 			t.Errorf("join with token %q and client %q was rejected", c.Token, c.Client)
 		}
 	}
@@ -1110,7 +1145,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 func TestJoinRejectsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/rejected-joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		effects, dead := s.Handle(interpreter.Join{URL: c.Token, ClientURL: c.Client})
+		effects, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client})
 		if !dead || !crashed(effects) {
 			t.Errorf("join with token %q and client %q replied %+v, want a crash", c.Token, c.Client, effects)
 		}
@@ -1151,17 +1186,17 @@ const (
 
 // crash logs the error and any panic stack, cancels the process context,
 // and returns a Crash effect containing the report.
-func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
-	log.Printf("interpreter: %s crashed the process: %v%s", during, err, stackText(err))
+func (s *Interpreter) crash(during string, m message.Msg, err error) []effect.Effect {
+	log.Printf("interpreter: %s crashed the process: %v%s", during, err, effect.StackText(err))
 	s.cancel()
-	return []Effect{NewCrash(newCrashReport(during, m, err, s.state))}
+	return []effect.Effect{effect.NewCrash(newCrashReport(during, m, err, s.state))}
 }
 
 // guard calls f and turns a recovered panic into an error with a stack.
 func guard(f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = newPanicked(r)
+			err = effect.NewPanicked(r)
 		}
 	}()
 	return f()
@@ -1192,7 +1227,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -1208,20 +1245,20 @@ func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
-func (p *lifetimePage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *lifetimePage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // crashed reports whether effects is the one Crash a dead process replies with.
-func crashed(effects []interpreter.Effect) bool {
+func crashed(effects []effect.Effect) bool {
 	if len(effects) != 1 {
 		return false
 	}
-	_, ok := effects[0].(interpreter.Crash)
+	_, ok := effects[0].(effect.Crash)
 	return ok
 }
 #+end_src
@@ -1234,7 +1271,7 @@ func crashed(effects []interpreter.Effect) bool {
 func TestCloseCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	if _, dead := s.Handle(interpreter.Join{}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join crashed")
 	}
 	if p.lv.Err() != nil {
@@ -1244,7 +1281,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(interpreter.Event{}); !dead {
+	if _, dead := s.Handle(message.Event{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -1257,8 +1294,8 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	s.Handle(interpreter.Join{})
-	effects, dead := s.Handle(interpreter.Event{})
+	s.Handle(message.Join{})
+	effects, dead := s.Handle(message.Event{})
 	if !dead || !crashed(effects) {
 		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}
@@ -1292,8 +1329,8 @@ reaches no handler, and the client rejoins. livetempl does the same.
 // It compares the new tree with the previous tree and returns a Morph
 // effect. A handler or render error, including a recovered panic,
 // ends the process with a crash report for the given phase.
-func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any, error)) []Effect {
-	var effects []Effect
+func (s *Interpreter) handle(during string, m message.Msg, handler func(state any) (any, error)) []effect.Effect {
+	var effects []effect.Effect
 	err := guard(func() error {
 		<<handle-and-render>>
 		return nil
@@ -1331,7 +1368,7 @@ if err != nil {
 }
 change, _ := tree.Compare(s.tree, next)
 s.tree = next
-effects = append(effects, NewMorph(change))
+effects = append(effects, effect.NewMorph(change))
 #+end_src
 
 The join, =handle= and =DeadRender= call the view's =Render= through
@@ -1389,7 +1426,9 @@ package interpreter_test
 import (
 	"testing"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -1398,11 +1437,11 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -1419,15 +1458,15 @@ func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 
 func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(interpreter.Join{}); dead {
+	if _, dead := s.Handle(message.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(interpreter.Event{})
+	effects, dead := s.Handle(message.Event{})
 	if dead {
 		t.Fatal("changed statics killed the process")
 	}
-	morph, ok := effects[0].(interpreter.Morph)
+	morph, ok := effects[0].(effect.Morph)
 	if !ok {
 		t.Fatalf("replied %+v, want a morph", effects)
 	}

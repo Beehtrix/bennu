@@ -31,10 +31,24 @@ import (
 	"reflect"
 	"runtime"
 
-	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/target"
+)
+#+end_src
+
+#+name: livegen-event-imports
+#+begin_src go :tangle no :exports none
+// Package livegen holds what livegen's generated code calls and names,
+// behind one import the generated files add themselves.
+package livegen
+
+import (
+	"fmt"
+
+	"github.com/a-h/templ"
+
 	"github.com/bilus/live-templ/internal/read"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 )
 #+end_src
 
@@ -145,7 +159,7 @@ match templ's render: a =SafeURL= as it is, any other string through templ's
 sanitizer.
 
 #+name: live-url
-#+caption: live/event.go
+#+caption: livegen/event.go
 #+begin_src go :tangle no
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it
 // is, any other string through templ's sanitizer.
@@ -513,9 +527,13 @@ the id among the components recorded during the last render.
 lookup reaches the handler. Routing belongs to the interpreter because it
 uses the interpreter's =Event=, =Ctx= and target table. The render records
 state through =Target=, and dispatch retrieves it through =TargetOf=, so
-both operations belong to the same package. The =live= package exposes
-=live.Event=, =live.DispatchTable= and =live.Param= for generated code.
-Livegen can therefore use the template file's existing =live= import.
+both operations belong to the same package. The =livegen= package exposes the interpreter's types and
+parameter reader to generated code as =livegen.Event=,
+=livegen.DispatchTable= and =livegen.Param=. The generated file imports
+=livegen=, so a template file imports =live= alone for =live.Ctx= and
+=live.On=. The =live= package provides the names a person writes in a
+template or handler, and =livegen= provides the names used only by generated
+code.
 
 #+name: interp-dispatch-imports
 #+begin_src go :tangle no :exports none
@@ -525,6 +543,7 @@ import (
 	"fmt"
 
 	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/message"
 )
 #+end_src
 
@@ -532,7 +551,7 @@ import (
 #+caption: interpreter/dispatch.go
 #+begin_src go :tangle no
 // Handler runs one method of the state with the event's values.
-type Handler func(lv Ctx, e Event) error
+type Handler func(lv Ctx, e message.Event) error
 
 // DispatchTable is a state type's event dispatch table, from event keys
 // to handlers. livegen writes one per state type, from the template's
@@ -544,7 +563,7 @@ type Dispatcher interface{ DispatchTable() DispatchTable }
 
 // Dispatch runs the entry the event's name has in the page's table, or
 // the handler of the nested component the name leads to.
-func Dispatch(lv Ctx, state any, e Event) error {
+func Dispatch(lv Ctx, state any, e message.Event) error {
 	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
 	}
@@ -565,7 +584,7 @@ func entry(state any, name string) (Handler, bool) {
 // the read package. livegen calls it from the dispatch table, once per
 // parameter, with the parameter's name taken from the key of the phx-
 // value attribute.
-func Param[T read.Readable](e Event, name string) (T, error) {
+func Param[T read.Readable](e message.Event, name string) (T, error) {
 	s, ok := e.Value(name)
 	if !ok {
 		var none T
@@ -580,11 +599,10 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 #+end_src
 
 #+name: live-dispatch
-#+caption: live/event.go
+#+caption: livegen/event.go
 #+begin_src go :tangle no
-// Event is a browser event, delivered to the handler it names. The
-// interpreter declares it, for the same reason it declares Ctx.
-type Event = interpreter.Event
+// Event is a browser event, delivered to the handler it names.
+type Event = message.Event
 
 // DispatchTable names the interpreter's table for the generated code.
 type DispatchTable = interpreter.DispatchTable
@@ -867,17 +885,18 @@ func TestAValueThatDoesNotBindCrashes(t *testing.T) {
 
 #+name: source-live-event-test-go-26
 #+begin_src go :tangle no :exports none
-package live_test
+package livegen_test
 
 import (
 	"fmt"
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/target"
+
 	"github.com/bilus/live-templ/internal/read"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/target"
 )
 #+end_src
 
@@ -887,10 +906,10 @@ import (
 // TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ
 // does and passes a =SafeURL= through unchanged.
 func TestURLWritesWhatTemplWrites(t *testing.T) {
-	if got, want := live.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
+	if got, want := livegen.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
 		t.Fatalf("URL sanitized to %q, templ to %q", got, want)
 	}
-	if got := live.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
+	if got := livegen.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
 		t.Fatalf("URL rewrote a SafeURL to %q", got)
 	}
 }
@@ -910,8 +929,8 @@ func roundTrip[T read.Readable](t *testing.T, v T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := interpreter.NewEvent(m, map[string]string{"v": fmt.Sprint(live.Arg(v))})
-	got, err := live.Param[T](e, "v")
+	e := message.NewEvent(m, map[string]string{"v": fmt.Sprint(livegen.Arg(v))})
+	got, err := livegen.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)
 	}
@@ -1145,7 +1164,7 @@ click can race with the render that removed it.
 #+caption: interpreter/dispatch.go
 #+begin_src go :tangle no
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
-func dispatchNested(lv Ctx, state any, e Event) error {
+func dispatchNested(lv Ctx, state any, e message.Event) error {
 	target, ok := lv.TargetOf(e.Method.ID)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())
@@ -1201,8 +1220,8 @@ type pinger struct{ ran chan string }
 
 func (p *pinger) Ping(lv live.Ctx) { p.ran <- lv.ID().String() }
 
-func (p *pinger) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ live.Event) error {
+func (p *pinger) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{"pinger:Ping": func(lv live.Ctx, _ livegen.Event) error {
 		p.Ping(lv)
 		return nil
 	}}

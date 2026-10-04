@@ -1,10 +1,11 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package interpreter
+package message
 
 import (
 	"maps"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/target"
 )
 
@@ -59,10 +60,16 @@ func NewServerEvent(from string, payload any) ServerEvent {
 
 // Down notifies a monitor that a process has ended. Crash contains the
 // report if the process crashed; otherwise it is nil.
-type Down struct{ Crash *CrashReport }
+type Down struct{ Crash *effect.CrashReport }
 
 // NewDown creates a process termination notice with an optional crash report.
-func NewDown(crash *CrashReport) Down { return Down{Crash: crash} }
+func NewDown(crash *effect.CrashReport) Down { return Down{Crash: crash} }
+
+// Warnings is the payload a monitor receives with a process's warnings.
+type Warnings struct{ List []effect.Warning }
+
+// NewWarnings creates the payload from list.
+func NewWarnings(list []effect.Warning) Warnings { return Warnings{List: list} }
 
 // Failure asks a process to crash for an engine failure outside the view:
 // an undecodable event payload or a panic during frame handling.

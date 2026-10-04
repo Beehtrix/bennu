@@ -4,17 +4,17 @@ package fixtures
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_fixtures is in fixtures_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_fixtures
 
-func probePageTree(lv live.Ctx, p *CtxProbe) (*tree.Tree, error) {
+func probePageTree(lv live.Ctx, p *CtxProbe) (*livegen.Tree, error) {
 	lv.Target(p)
-	t_qd1 := tree.New(probePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:8:22*/live.On(lv, p.Right)/*line fixtures_live.go:17:105*/))
+	t_qd1 := livegen.New(probePageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line fixtures.templ:8:22*/live.On(lv, p.Right)/*line fixtures_live.go:17:108*/))
 	return t_qd1, nil
 }
 
@@ -26,20 +26,20 @@ var probePageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (p *CtxProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"CtxProbe:Right": func(lv live.Ctx, _ live.Event) error {
+func (p *CtxProbe) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"CtxProbe:Right": func(lv live.Ctx, _ livegen.Event) error {
 			p.Right(lv)
 			return nil
 		},
 	}
 }
 
-func setterPageTree(lv live.Ctx, s *Setter) (*tree.Tree, error) {
+func setterPageTree(lv live.Ctx, s *Setter) (*livegen.Tree, error) {
 	lv.Target(s)
-	t_qd1 := tree.New(setterPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:12:22*/live.On(lv, s.Set)/*line fixtures_live.go:41:104*/))
-	t_qd1.Set(1, tree.Text(live.Arg[int](/*line fixtures.templ:12:57*/s.N/*line fixtures_live.go:42:103*/)))
+	t_qd1 := livegen.New(setterPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line fixtures.templ:12:22*/live.On(lv, s.Set)/*line fixtures_live.go:41:107*/))
+	t_qd1.Set(1, livegen.Text(livegen.Arg[int](/*line fixtures.templ:12:57*/s.N/*line fixtures_live.go:42:109*/)))
 	return t_qd1, nil
 }
 
@@ -51,10 +51,10 @@ var setterPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (s *Setter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Setter:Set": func(lv live.Ctx, e_qd1 live.Event) error {
-			n_qd2, err_qd3 := live.Param[int](e_qd1, "n")
+func (s *Setter) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Setter:Set": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 			if err_qd3 != nil {
 				return err_qd3
 			}
@@ -64,11 +64,11 @@ func (s *Setter) DispatchTable() live.DispatchTable {
 	}
 }
 
-func clickerPageTree(lv live.Ctx, c *Clicker) (*tree.Tree, error) {
+func clickerPageTree(lv live.Ctx, c *Clicker) (*livegen.Tree, error) {
 	lv.Target(c)
-	t_qd1 := tree.New(clickerPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:16:22*/live.On(lv, c.Ping)/*line fixtures_live.go:70:105*/))
-	t_qd1.Set(1, tree.Text(/*line fixtures.templ:16:46*/c.Pings/*line fixtures_live.go:71:92*/))
+	t_qd1 := livegen.New(clickerPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line fixtures.templ:16:22*/live.On(lv, c.Ping)/*line fixtures_live.go:70:108*/))
+	t_qd1.Set(1, livegen.Text(/*line fixtures.templ:16:46*/c.Pings/*line fixtures_live.go:71:95*/))
 	return t_qd1, nil
 }
 
@@ -80,20 +80,20 @@ var clickerPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (c *Clicker) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Clicker:Ping": func(lv live.Ctx, _ live.Event) error {
+func (c *Clicker) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Clicker:Ping": func(lv live.Ctx, _ livegen.Event) error {
 			c.Ping(lv)
 			return nil
 		},
 	}
 }
 
-func devProbePageTree(lv live.Ctx, p *DevProbe) (*tree.Tree, error) {
+func devProbePageTree(lv live.Ctx, p *DevProbe) (*livegen.Tree, error) {
 	lv.Target(p)
-	t_qd1 := tree.New(devProbePageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line fixtures.templ:20:22*/live.On(lv, p.Warn)/*line fixtures_live.go:95:105*/))
-	t_qd1.Set(1, tree.Text(/*line fixtures.templ:21:22*/live.On(lv, p.Boom)/*line fixtures_live.go:96:105*/))
+	t_qd1 := livegen.New(devProbePageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line fixtures.templ:20:22*/live.On(lv, p.Warn)/*line fixtures_live.go:95:108*/))
+	t_qd1.Set(1, livegen.Text(/*line fixtures.templ:21:22*/live.On(lv, p.Boom)/*line fixtures_live.go:96:108*/))
 	return t_qd1, nil
 }
 
@@ -105,13 +105,13 @@ var devProbePageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (p *DevProbe) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"DevProbe:Boom": func(lv live.Ctx, _ live.Event) error {
+func (p *DevProbe) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"DevProbe:Boom": func(lv live.Ctx, _ livegen.Event) error {
 			p.Boom(lv)
 			return nil
 		},
-		"DevProbe:Warn": func(lv live.Ctx, _ live.Event) error {
+		"DevProbe:Warn": func(lv live.Ctx, _ livegen.Event) error {
 			p.Warn(lv)
 			return nil
 		},

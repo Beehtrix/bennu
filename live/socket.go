@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -86,12 +87,12 @@ func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 
 // HandleClientEvent dispatches the event to a handler on state and
 // returns that state for rendering.
-func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
+func (v *view) HandleClientEvent(lv Ctx, state any, e message.Event) (any, error) {
 	return state, interpreter.Dispatch(lv, state, e)
 }
 
 // ServerEvent is a message from another view process on this connection.
-type ServerEvent = interpreter.ServerEvent
+type ServerEvent = message.ServerEvent
 
 // ServerEventHandler lets a view's state receive messages from other
 // processes through HandleServerEvent.

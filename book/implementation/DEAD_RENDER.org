@@ -339,6 +339,7 @@ import (
 	"log"
 	"net/url"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
 )
 #+end_src
@@ -389,7 +390,11 @@ func (e *Engine) view(name string) (interpreter.View, bool) {
 #+begin_src go :tangle no :exports none
 package interpreter
 
-import "log"
+import (
+	"log"
+
+	"github.com/bilus/live-templ/effect"
+)
 #+end_src
 
 #+name: render-helper
@@ -399,14 +404,14 @@ import "log"
 // The handlers' panic recovery guards both steps. Any failure is logged.
 // Failure returns no markup and a report with phase, error text and state after Mount.
 // For a panic, the report also contains stack frames.
-func DeadRender(v View, lv Ctx) (string, *CrashReport) {
+func DeadRender(v View, lv Ctx) (string, *effect.CrashReport) {
 	var state any
 	var html string
 	err := guard(func() error {
 		<<dead-render-mount-and-html>>
 	})
 	if err != nil {
-		log.Printf("interpreter: dead render crashed: %v%s", err, stackText(err))
+		log.Printf("interpreter: dead render crashed: %v%s", err, effect.StackText(err))
 		report := newCrashReport(PhaseDeadRender, nil, err, state)
 		return "", &report
 	}
@@ -576,7 +581,7 @@ func TestDeadRenderRejectsAnUnknownView(t *testing.T) {
 
 =TestDeadRenderShowsACrashInDevtools= pairs a view whose mount panics with
 =crashPanel=, a devtools view whose mount reads the crash message from its
-session through =interpreter.SessionCrash=. The test requires an error,
+session through =lv.LookupCrash()=. The test requires an error,
 devtools' markup containing the message, and no main container.
 =TestDeadRenderFailsWithoutDevtools= requires an error and no body when a
 mount fails without devtools.
@@ -593,7 +598,7 @@ func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
 type crashPanel struct{ hello }
 
 func (crashPanel) Mount(lv interpreter.Ctx) (any, error) {
-	crash, _, err := interpreter.SessionCrash(lv)
+	crash, _, err := lv.LookupCrash()
 	return crash.Message, err
 }
 

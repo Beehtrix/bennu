@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package live_test
+package livegen_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -19,7 +19,7 @@ func TestMarkup(t *testing.T) {
 		_, err := io.WriteString(w, "<i>3</i>")
 		return err
 	})
-	got, err := live.Markup(t.Context(), badge)
+	got, err := livegen.Markup(t.Context(), badge)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestMarkup(t *testing.T) {
 		t.Errorf("Markup gave %q, want <i>3</i>", got)
 	}
 	broken := templ.ComponentFunc(func(context.Context, io.Writer) error { return errors.New("broken") })
-	if _, err := live.Markup(t.Context(), broken); err == nil {
+	if _, err := livegen.Markup(t.Context(), broken); err == nil {
 		t.Error("Markup hid the component's error")
 	}
 }

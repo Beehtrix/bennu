@@ -6,7 +6,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 	"strconv"
 )
 
@@ -14,30 +14,30 @@ import (
 // drops it, so run livegen instead.
 var _ = livegen_dashboard
 
-func dashboardPageTree(lv live.Ctx, d *Dashboard) (*tree.Tree, error) {
+func dashboardPageTree(lv live.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	lv.Target(d)
-	t_qd1 := tree.New(dashboardPageTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line dashboard.templ:62:41*/d.Org/*line dashboard_live.go:20:92*/))
-	t_qd1.Set(1, tree.Text(/*line dashboard.templ:63:28*/live.For(lv, d.Filter)/*line dashboard_live.go:21:110*/))
-	t_qd1.Set(2, tree.Text(/*line dashboard.templ:63:66*/live.On(lv, d.Search)/*line dashboard_live.go:22:109*/))
-	t_qd1.Set(3, tree.Text(/*line dashboard.templ:63:90*/live.On(lv, d.Search)/*line dashboard_live.go:23:109*/))
+	t_qd1 := livegen.New(dashboardPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line dashboard.templ:62:41*/d.Org/*line dashboard_live.go:20:95*/))
+	t_qd1.Set(1, livegen.Text(/*line dashboard.templ:63:28*/live.For(lv, d.Filter)/*line dashboard_live.go:21:113*/))
+	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:63:66*/live.On(lv, d.Search)/*line dashboard_live.go:22:112*/))
+	t_qd1.Set(3, livegen.Text(/*line dashboard.templ:63:90*/live.On(lv, d.Search)/*line dashboard_live.go:23:112*/))
 	classes_qd2 := []any{/*line dashboard.templ:67:32*/templ.KV("unread", d.Unread() > 0)/*line dashboard_live.go:24:120*/}
-	t_qd1.Set(4, live.CSS(lv, classes_qd2...))
-	t_qd1.Set(5, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(6, tree.Text(/*line dashboard.templ:67:81*/live.On(lv, d.ToggleInbox)/*line dashboard_live.go:27:114*/))
-	t_qd1.Set(7, tree.Text(/*line dashboard.templ:67:99*/strconv.Itoa(d.Unread())/*line dashboard_live.go:28:112*/))
+	t_qd1.Set(4, livegen.CSS(lv, classes_qd2...))
+	t_qd1.Set(5, livegen.Text(livegen.Classes(classes_qd2...)))
+	t_qd1.Set(6, livegen.Text(/*line dashboard.templ:67:81*/live.On(lv, d.ToggleInbox)/*line dashboard_live.go:27:117*/))
+	t_qd1.Set(7, livegen.Text(/*line dashboard.templ:67:99*/strconv.Itoa(d.Unread())/*line dashboard_live.go:28:115*/))
 	classes_qd3 := []any{/*line dashboard.templ:68:36*/templ.KV("open", d.InboxOpen)/*line dashboard_live.go:29:115*/}
-	t_qd1.Set(8, live.CSS(lv, classes_qd3...))
-	t_qd1.Set(9, tree.Text(live.Classes(classes_qd3...)))
-	rows_qd5 := tree.NewList(dashboardPageTreeStatics[1])
+	t_qd1.Set(8, livegen.CSS(lv, classes_qd3...))
+	t_qd1.Set(9, livegen.Text(livegen.Classes(classes_qd3...)))
+	rows_qd5 := livegen.NewList(dashboardPageTreeStatics[1])
 	for/*line dashboard.templ:69:10*/_, n := range d.Notifications/*line dashboard_live.go:33:96*/{
 		row_qd4 := rows_qd5.Row()
 		/*line dashboard.templ:70:17*/_key68_9 := n.ID/*line dashboard_live.go:35:81*/
-		root_qd6 := tree.NewRoot(dashboardPageTreeStatics[2])
+		root_qd6 := livegen.NewRoot(dashboardPageTreeStatics[2])
 		classes_qd7 := []any{/*line dashboard.templ:70:32*/templ.KV("read", n.Read)/*line dashboard_live.go:37:111*/}
-		root_qd6.Set(0, live.CSS(lv, classes_qd7...))
-		root_qd6.Set(1, tree.Text(live.Classes(classes_qd7...)))
-		root_qd6.Set(2, tree.Text(/*line dashboard.templ:70:61*/n.Text/*line dashboard_live.go:40:97*/))
+		root_qd6.Set(0, livegen.CSS(lv, classes_qd7...))
+		root_qd6.Set(1, livegen.Text(livegen.Classes(classes_qd7...)))
+		root_qd6.Set(2, livegen.Text(/*line dashboard.templ:70:61*/n.Text/*line dashboard_live.go:40:101*/))
 		row_qd4.Set(0, root_qd6)
 		if err_qd8 := row_qd4.Add(_key68_9); err_qd8 != nil {
 			return nil, err_qd8
@@ -45,71 +45,71 @@ func dashboardPageTree(lv live.Ctx, d *Dashboard) (*tree.Tree, error) {
 	}
 	t_qd1.Set(10, rows_qd5)
 	classes_qd9 := []any{/*line dashboard.templ:74:18*/"avatar " + d.Me.Color/*line dashboard_live.go:47:108*/}
-	t_qd1.Set(11, live.CSS(lv, classes_qd9...))
-	t_qd1.Set(12, tree.Text(live.Classes(classes_qd9...)))
-	t_qd1.Set(13, tree.Text(/*line dashboard.templ:74:45*/d.Me.Initials/*line dashboard_live.go:50:102*/))
-	rows_qd11 := tree.NewList(dashboardPageTreeStatics[3])
+	t_qd1.Set(11, livegen.CSS(lv, classes_qd9...))
+	t_qd1.Set(12, livegen.Text(livegen.Classes(classes_qd9...)))
+	t_qd1.Set(13, livegen.Text(/*line dashboard.templ:74:45*/d.Me.Initials/*line dashboard_live.go:50:105*/))
+	rows_qd11 := livegen.NewList(dashboardPageTreeStatics[3])
 	for/*line dashboard.templ:78:9*/_, p := range d.Projects/*line dashboard_live.go:52:90*/{
 		row_qd10 := rows_qd11.Row()
 		/*line dashboard.templ:79:16*/_key77_8 := p.ID/*line dashboard_live.go:54:81*/
-		root_qd12 := tree.NewRoot(dashboardPageTreeStatics[4])
+		root_qd12 := livegen.NewRoot(dashboardPageTreeStatics[4])
 		classes_qd13 := []any{/*line dashboard.templ:79:31*/templ.KV("active", p.ID == d.Current)/*line dashboard_live.go:56:125*/}
-		root_qd12.Set(0, live.CSS(lv, classes_qd13...))
-		root_qd12.Set(1, tree.Text(live.Classes(classes_qd13...)))
-		root_qd12.Set(2, tree.Text(live.URL(/*line dashboard.templ:80:17*/"/dashboard?project="+p.Slug/*line dashboard_live.go:59:130*/)))
-		root_qd12.Set(3, tree.Text(/*line dashboard.templ:80:52*/p.Name/*line dashboard_live.go:60:98*/))
-		root_qd12.Set(4, tree.Text(/*line dashboard.templ:81:29*/strconv.Itoa(p.Open)/*line dashboard_live.go:61:113*/))
+		root_qd12.Set(0, livegen.CSS(lv, classes_qd13...))
+		root_qd12.Set(1, livegen.Text(livegen.Classes(classes_qd13...)))
+		root_qd12.Set(2, livegen.Text(livegen.URL(/*line dashboard.templ:80:17*/"/dashboard?project="+p.Slug/*line dashboard_live.go:59:136*/)))
+		root_qd12.Set(3, livegen.Text(/*line dashboard.templ:80:52*/p.Name/*line dashboard_live.go:60:102*/))
+		root_qd12.Set(4, livegen.Text(/*line dashboard.templ:81:29*/strconv.Itoa(p.Open)/*line dashboard_live.go:61:116*/))
 		row_qd10.Set(0, root_qd12)
 		if err_qd14 := row_qd10.Add(_key77_8); err_qd14 != nil {
 			return nil, err_qd14
 		}
 	}
 	t_qd1.Set(14, rows_qd11)
-	t_qd1.Set(15, tree.Text(/*line dashboard.templ:87:10*/d.Title/*line dashboard_live.go:68:95*/))
-	rows_qd16 := tree.NewList(dashboardPageTreeStatics[5])
+	t_qd1.Set(15, livegen.Text(/*line dashboard.templ:87:10*/d.Title/*line dashboard_live.go:68:98*/))
+	rows_qd16 := livegen.NewList(dashboardPageTreeStatics[5])
 	for/*line dashboard.templ:89:9*/_, s := range d.Stats/*line dashboard_live.go:70:87*/{
 		row_qd15 := rows_qd16.Row()
 		/*line dashboard.templ:90:17*/_key88_8 := s.Label/*line dashboard_live.go:72:84*/
-		root_qd17 := tree.NewRoot(dashboardPageTreeStatics[6])
+		root_qd17 := livegen.NewRoot(dashboardPageTreeStatics[6])
 		classes_qd18 := []any{/*line dashboard.templ:90:35*/"card " + s.Trend/*line dashboard_live.go:74:105*/}
-		root_qd17.Set(0, live.CSS(lv, classes_qd18...))
-		root_qd17.Set(1, tree.Text(live.Classes(classes_qd18...)))
-		root_qd17.Set(2, tree.Text(/*line dashboard.templ:91:34*/s.Label/*line dashboard_live.go:77:99*/))
-		root_qd17.Set(3, tree.Text(/*line dashboard.templ:92:29*/s.Value/*line dashboard_live.go:78:99*/))
-		root_qd17.Set(4, tree.Text(/*line dashboard.templ:93:29*/s.Delta/*line dashboard_live.go:79:99*/))
+		root_qd17.Set(0, livegen.CSS(lv, classes_qd18...))
+		root_qd17.Set(1, livegen.Text(livegen.Classes(classes_qd18...)))
+		root_qd17.Set(2, livegen.Text(/*line dashboard.templ:91:34*/s.Label/*line dashboard_live.go:77:103*/))
+		root_qd17.Set(3, livegen.Text(/*line dashboard.templ:92:29*/s.Value/*line dashboard_live.go:78:103*/))
+		root_qd17.Set(4, livegen.Text(/*line dashboard.templ:93:29*/s.Delta/*line dashboard_live.go:79:103*/))
 		row_qd15.Set(0, root_qd17)
 		if err_qd19 := row_qd15.Add(_key88_8); err_qd19 != nil {
 			return nil, err_qd19
 		}
 	}
 	t_qd1.Set(16, rows_qd16)
-	rows_qd21 := tree.NewList(dashboardPageTreeStatics[7])
+	rows_qd21 := livegen.NewList(dashboardPageTreeStatics[7])
 	for/*line dashboard.templ:98:9*/_, t := range d.Tabs()/*line dashboard_live.go:87:88*/{
 		row_qd20 := rows_qd21.Row()
 		/*line dashboard.templ:99:20*/_key97_8 := t.Status/*line dashboard_live.go:89:85*/
-		root_qd22 := tree.NewRoot(dashboardPageTreeStatics[8])
+		root_qd22 := livegen.NewRoot(dashboardPageTreeStatics[8])
 		classes_qd23 := []any{/*line dashboard.templ:99:39*/templ.KV("active", t.Active)/*line dashboard_live.go:91:116*/}
-		root_qd22.Set(0, live.CSS(lv, classes_qd23...))
-		root_qd22.Set(1, tree.Text(live.Classes(classes_qd23...)))
-		root_qd22.Set(2, tree.Text(/*line dashboard.templ:99:82*/live.On(lv, d.ShowStatus)/*line dashboard_live.go:94:118*/))
-		root_qd22.Set(3, tree.Text(live.Arg[string](/*line dashboard.templ:99:95*/t.Status/*line dashboard_live.go:95:118*/)))
-		root_qd22.Set(4, tree.Text(/*line dashboard.templ:99:109*/t.Label/*line dashboard_live.go:96:101*/))
-		root_qd22.Set(5, tree.Text(/*line dashboard.templ:99:121*/strconv.Itoa(t.Count)/*line dashboard_live.go:97:115*/))
+		root_qd22.Set(0, livegen.CSS(lv, classes_qd23...))
+		root_qd22.Set(1, livegen.Text(livegen.Classes(classes_qd23...)))
+		root_qd22.Set(2, livegen.Text(/*line dashboard.templ:99:82*/live.On(lv, d.ShowStatus)/*line dashboard_live.go:94:121*/))
+		root_qd22.Set(3, livegen.Text(livegen.Arg[string](/*line dashboard.templ:99:95*/t.Status/*line dashboard_live.go:95:124*/)))
+		root_qd22.Set(4, livegen.Text(/*line dashboard.templ:99:109*/t.Label/*line dashboard_live.go:96:104*/))
+		root_qd22.Set(5, livegen.Text(/*line dashboard.templ:99:121*/strconv.Itoa(t.Count)/*line dashboard_live.go:97:118*/))
 		row_qd20.Set(0, root_qd22)
 		if err_qd24 := row_qd20.Add(_key97_8); err_qd24 != nil {
 			return nil, err_qd24
 		}
 	}
 	t_qd1.Set(17, rows_qd21)
-	rows_qd26 := tree.NewList(dashboardPageTreeStatics[9])
+	rows_qd26 := livegen.NewList(dashboardPageTreeStatics[9])
 	for/*line dashboard.templ:107:10*/_, it := range d.Visible()/*line dashboard_live.go:105:95*/{
 		row_qd25 := rows_qd26.Row()
 		/*line dashboard.templ:108:17*/_key106_9 := it.ID/*line dashboard_live.go:107:85*/
-		root_qd27 := tree.NewRoot(dashboardPageTreeStatics[10])
+		root_qd27 := livegen.NewRoot(dashboardPageTreeStatics[10])
 		classes_qd28 := []any{/*line dashboard.templ:108:33*/templ.KV("selected", it.Selected)/*line dashboard_live.go:109:123*/}
-		root_qd27.Set(0, live.CSS(lv, classes_qd28...))
-		root_qd27.Set(1, tree.Text(live.Classes(classes_qd28...)))
-		child_qd29, err_qd30 := issueRowTree(/*line dashboard.templ:108:79*/lv.WithID(live.RowID("Visible()", _key106_9)), it/*line dashboard_live.go:112:154*/)
+		root_qd27.Set(0, livegen.CSS(lv, classes_qd28...))
+		root_qd27.Set(1, livegen.Text(livegen.Classes(classes_qd28...)))
+		child_qd29, err_qd30 := issueRowTree(/*line dashboard.templ:108:79*/lv.WithID(livegen.RowID("Visible()", _key106_9)), it/*line dashboard_live.go:112:157*/)
 		if err_qd30 != nil {
 			return nil, err_qd30
 		}
@@ -120,12 +120,12 @@ func dashboardPageTree(lv live.Ctx, d *Dashboard) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(18, rows_qd26)
-	rows_qd33 := tree.NewList(dashboardPageTreeStatics[11])
+	rows_qd33 := livegen.NewList(dashboardPageTreeStatics[11])
 	for/*line dashboard.templ:113:9*/_, e := range d.Activity/*line dashboard_live.go:124:92*/{
 		row_qd32 := rows_qd33.Row()
 		/*line dashboard.templ:114:21*/_key112_8 := e.ID/*line dashboard_live.go:126:84*/
-		root_qd34 := tree.NewRoot(dashboardPageTreeStatics[12])
-		child_qd35, err_qd36 := activityItemTree(/*line dashboard.templ:114:56*/lv.WithID(live.RowID("Activity", _key112_8)), e/*line dashboard_live.go:128:156*/)
+		root_qd34 := livegen.NewRoot(dashboardPageTreeStatics[12])
+		child_qd35, err_qd36 := activityItemTree(/*line dashboard.templ:114:56*/lv.WithID(livegen.RowID("Activity", _key112_8)), e/*line dashboard_live.go:128:159*/)
 		if err_qd36 != nil {
 			return nil, err_qd36
 		}
@@ -136,27 +136,27 @@ func dashboardPageTree(lv live.Ctx, d *Dashboard) (*tree.Tree, error) {
 		}
 	}
 	t_qd1.Set(19, rows_qd33)
-	rows_qd39 := tree.NewList(dashboardPageTreeStatics[13])
+	rows_qd39 := livegen.NewList(dashboardPageTreeStatics[13])
 	for/*line dashboard.templ:119:8*/_, m := range d.Team/*line dashboard_live.go:140:88*/{
 		row_qd38 := rows_qd39.Row()
 		/*line dashboard.templ:120:16*/_key118_7 := m.ID/*line dashboard_live.go:142:84*/
-		root_qd40 := tree.NewRoot(dashboardPageTreeStatics[14])
+		root_qd40 := livegen.NewRoot(dashboardPageTreeStatics[14])
 		classes_qd41 := []any{/*line dashboard.templ:120:31*/m.Class()/*line dashboard_live.go:144:98*/}
-		root_qd40.Set(0, live.CSS(lv, classes_qd41...))
-		root_qd40.Set(1, tree.Text(live.Classes(classes_qd41...)))
+		root_qd40.Set(0, livegen.CSS(lv, classes_qd41...))
+		root_qd40.Set(1, livegen.Text(livegen.Classes(classes_qd41...)))
 		classes_qd42 := []any{/*line dashboard.templ:121:20*/"avatar " + m.Person.Color/*line dashboard_live.go:147:116*/}
-		root_qd40.Set(2, live.CSS(lv, classes_qd42...))
-		root_qd40.Set(3, tree.Text(live.Classes(classes_qd42...)))
-		root_qd40.Set(4, tree.Text(/*line dashboard.templ:121:51*/m.Person.Initials/*line dashboard_live.go:150:112*/))
-		root_qd40.Set(5, tree.Text(/*line dashboard.templ:122:27*/m.Person.Name/*line dashboard_live.go:151:108*/))
-		root_qd40.Set(6, tree.Text(/*line dashboard.templ:123:27*/m.Role/*line dashboard_live.go:152:101*/))
+		root_qd40.Set(2, livegen.CSS(lv, classes_qd42...))
+		root_qd40.Set(3, livegen.Text(livegen.Classes(classes_qd42...)))
+		root_qd40.Set(4, livegen.Text(/*line dashboard.templ:121:51*/m.Person.Initials/*line dashboard_live.go:150:115*/))
+		root_qd40.Set(5, livegen.Text(/*line dashboard.templ:122:27*/m.Person.Name/*line dashboard_live.go:151:111*/))
+		root_qd40.Set(6, livegen.Text(/*line dashboard.templ:123:27*/m.Role/*line dashboard_live.go:152:104*/))
 		row_qd38.Set(0, root_qd40)
 		if err_qd43 := row_qd38.Add(_key118_7); err_qd43 != nil {
 			return nil, err_qd43
 		}
 	}
 	t_qd1.Set(20, rows_qd39)
-	t_qd1.Set(21, tree.Text(/*line dashboard.templ:127:13*/d.Footer/*line dashboard_live.go:159:98*/))
+	t_qd1.Set(21, livegen.Text(/*line dashboard.templ:127:13*/d.Footer/*line dashboard_live.go:159:102*/))
 	return t_qd1, nil
 }
 
@@ -182,9 +182,9 @@ var dashboardPageTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (d *Dashboard) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Dashboard:Search": func(lv live.Ctx, e_qd1 live.Event) error {
+func (d *Dashboard) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Dashboard:Search": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&d.Filter, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -195,58 +195,58 @@ func (d *Dashboard) DispatchTable() live.DispatchTable {
 				d.Search(lv)
 			})
 		},
-		"Dashboard:ShowStatus": func(lv live.Ctx, e_qd1 live.Event) error {
-			status_qd2, err_qd3 := live.Param[string](e_qd1, "status")
+		"Dashboard:ShowStatus": func(lv live.Ctx, e_qd1 livegen.Event) error {
+			status_qd2, err_qd3 := livegen.Param[string](e_qd1, "status")
 			if err_qd3 != nil {
 				return err_qd3
 			}
 			d.ShowStatus(lv, status_qd2)
 			return nil
 		},
-		"Dashboard:ToggleInbox": func(lv live.Ctx, _ live.Event) error {
+		"Dashboard:ToggleInbox": func(lv live.Ctx, _ livegen.Event) error {
 			d.ToggleInbox(lv)
 			return nil
 		},
 	}
 }
 
-func issueRowTree(lv live.Ctx, it *issue) (*tree.Tree, error) {
+func issueRowTree(lv live.Ctx, it *issue) (*livegen.Tree, error) {
 	lv.Target(it)
-	t_qd1 := tree.New(issueRowTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line dashboard.templ:132:19*/it.Key/*line dashboard_live.go:216:95*/))
-	t_qd1.Set(1, tree.Text(live.URL(/*line dashboard.templ:133:30*/"/dashboard?issue="+it.Key/*line dashboard_live.go:217:125*/)))
-	t_qd1.Set(2, tree.Text(/*line dashboard.templ:133:63*/it.Title/*line dashboard_live.go:218:97*/))
+	t_qd1 := livegen.New(issueRowTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line dashboard.templ:132:19*/it.Key/*line dashboard_live.go:216:98*/))
+	t_qd1.Set(1, livegen.Text(livegen.URL(/*line dashboard.templ:133:30*/"/dashboard?issue="+it.Key/*line dashboard_live.go:217:131*/)))
+	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:133:63*/it.Title/*line dashboard_live.go:218:101*/))
 	classes_qd2 := []any{/*line dashboard.templ:134:20*/"status " + it.Status/*line dashboard_live.go:219:109*/}
-	t_qd1.Set(3, live.CSS(lv, classes_qd2...))
-	t_qd1.Set(4, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(5, tree.Text(/*line dashboard.templ:134:46*/it.Status/*line dashboard_live.go:222:98*/))
+	t_qd1.Set(3, livegen.CSS(lv, classes_qd2...))
+	t_qd1.Set(4, livegen.Text(livegen.Classes(classes_qd2...)))
+	t_qd1.Set(5, livegen.Text(/*line dashboard.templ:134:46*/it.Status/*line dashboard_live.go:222:102*/))
 	classes_qd3 := []any{/*line dashboard.templ:135:14*/"priority p" + strconv.Itoa(it.Priority)/*line dashboard_live.go:223:128*/}
-	t_qd1.Set(6, live.CSS(lv, classes_qd3...))
-	t_qd1.Set(7, tree.Text(live.Classes(classes_qd3...)))
-	t_qd1.Set(8, tree.Text(/*line dashboard.templ:135:59*/"P"+strconv.Itoa(it.Priority)/*line dashboard_live.go:226:119*/))
+	t_qd1.Set(6, livegen.CSS(lv, classes_qd3...))
+	t_qd1.Set(7, livegen.Text(livegen.Classes(classes_qd3...)))
+	t_qd1.Set(8, livegen.Text(/*line dashboard.templ:135:59*/"P"+strconv.Itoa(it.Priority)/*line dashboard_live.go:226:122*/))
 	classes_qd4 := []any{/*line dashboard.templ:136:37*/"avatar " + it.Assignee.Color/*line dashboard_live.go:227:117*/}
-	t_qd1.Set(9, live.CSS(lv, classes_qd4...))
-	t_qd1.Set(10, tree.Text(live.Classes(classes_qd4...)))
-	t_qd1.Set(11, tree.Text(/*line dashboard.templ:136:71*/it.Assignee.Initials/*line dashboard_live.go:230:111*/))
-	t_qd1.Set(12, tree.Text(/*line dashboard.templ:136:103*/it.Assignee.Name/*line dashboard_live.go:231:108*/))
-	rows_qd6 := tree.NewList(issueRowTreeStatics[1])
+	t_qd1.Set(9, livegen.CSS(lv, classes_qd4...))
+	t_qd1.Set(10, livegen.Text(livegen.Classes(classes_qd4...)))
+	t_qd1.Set(11, livegen.Text(/*line dashboard.templ:136:71*/it.Assignee.Initials/*line dashboard_live.go:230:114*/))
+	t_qd1.Set(12, livegen.Text(/*line dashboard.templ:136:103*/it.Assignee.Name/*line dashboard_live.go:231:111*/))
+	rows_qd6 := livegen.NewList(issueRowTreeStatics[1])
 	for/*line dashboard.templ:138:7*/_, l := range it.Labels/*line dashboard_live.go:233:91*/{
 		row_qd5 := rows_qd6.Row()
 		/*line dashboard.templ:139:16*/_key137_6 := l.Name/*line dashboard_live.go:235:86*/
-		root_qd7 := tree.NewRoot(issueRowTreeStatics[2])
+		root_qd7 := livegen.NewRoot(issueRowTreeStatics[2])
 		classes_qd8 := []any{/*line dashboard.templ:139:33*/"label " + l.Color/*line dashboard_live.go:237:107*/}
-		root_qd7.Set(0, live.CSS(lv, classes_qd8...))
-		root_qd7.Set(1, tree.Text(live.Classes(classes_qd8...)))
-		root_qd7.Set(2, tree.Text(/*line dashboard.templ:139:56*/l.Name/*line dashboard_live.go:240:99*/))
+		root_qd7.Set(0, livegen.CSS(lv, classes_qd8...))
+		root_qd7.Set(1, livegen.Text(livegen.Classes(classes_qd8...)))
+		root_qd7.Set(2, livegen.Text(/*line dashboard.templ:139:56*/l.Name/*line dashboard_live.go:240:103*/))
 		row_qd5.Set(0, root_qd7)
 		if err_qd9 := row_qd5.Add(_key137_6); err_qd9 != nil {
 			return nil, err_qd9
 		}
 	}
 	t_qd1.Set(13, rows_qd6)
-	t_qd1.Set(14, tree.Text(/*line dashboard.templ:142:20*/it.Due/*line dashboard_live.go:247:96*/))
-	t_qd1.Set(15, tree.Text(/*line dashboard.templ:144:38*/live.On(lv, it.Select)/*line dashboard_live.go:248:113*/))
-	t_qd1.Set(16, tree.Text(/*line dashboard.templ:145:39*/live.On(lv, it.Archive)/*line dashboard_live.go:249:114*/))
+	t_qd1.Set(14, livegen.Text(/*line dashboard.templ:142:20*/it.Due/*line dashboard_live.go:247:99*/))
+	t_qd1.Set(15, livegen.Text(/*line dashboard.templ:144:38*/live.On(lv, it.Select)/*line dashboard_live.go:248:116*/))
+	t_qd1.Set(16, livegen.Text(/*line dashboard.templ:145:39*/live.On(lv, it.Archive)/*line dashboard_live.go:249:117*/))
 	return t_qd1, nil
 }
 
@@ -260,33 +260,33 @@ var issueRowTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (it *issue) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"issue:Archive": func(lv live.Ctx, _ live.Event) error {
+func (it *issue) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"issue:Archive": func(lv live.Ctx, _ livegen.Event) error {
 			it.Archive(lv)
 			return nil
 		},
-		"issue:Select": func(lv live.Ctx, _ live.Event) error {
+		"issue:Select": func(lv live.Ctx, _ livegen.Event) error {
 			it.Select(lv)
 			return nil
 		},
 	}
 }
 
-func activityItemTree(lv live.Ctx, e *event) (*tree.Tree, error) {
+func activityItemTree(lv live.Ctx, e *event) (*livegen.Tree, error) {
 	lv.Target(e)
-	t_qd1 := tree.New(activityItemTreeStatics[0])
+	t_qd1 := livegen.New(activityItemTreeStatics[0])
 	classes_qd2 := []any{/*line dashboard.templ:150:16*/"avatar " + e.Actor.Color/*line dashboard_live.go:279:113*/}
-	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
-	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
-	t_qd1.Set(2, tree.Text(/*line dashboard.templ:150:46*/e.Actor.Initials/*line dashboard_live.go:282:106*/))
-	t_qd1.Set(3, tree.Text(/*line dashboard.templ:151:10*/e.Actor.Name/*line dashboard_live.go:283:102*/))
-	t_qd1.Set(4, tree.Text(/*line dashboard.templ:151:31*/e.Verb/*line dashboard_live.go:284:95*/))
-	t_qd1.Set(5, tree.Text(live.URL(/*line dashboard.templ:151:50*/"/dashboard?issue="+e.Target/*line dashboard_live.go:285:127*/)))
-	t_qd1.Set(6, tree.Text(/*line dashboard.templ:151:85*/e.Target/*line dashboard_live.go:286:97*/))
-	t_qd1.Set(7, tree.Text(/*line dashboard.templ:152:10*/e.Ago/*line dashboard_live.go:287:94*/))
-	t_qd1.Set(8, tree.Text(/*line dashboard.templ:153:36*/live.On(lv, e.React)/*line dashboard_live.go:288:110*/))
-	t_qd1.Set(9, tree.Text(/*line dashboard.templ:153:48*/"+"+strconv.Itoa(e.Reactions)/*line dashboard_live.go:289:119*/))
+	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
+	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:150:46*/e.Actor.Initials/*line dashboard_live.go:282:109*/))
+	t_qd1.Set(3, livegen.Text(/*line dashboard.templ:151:10*/e.Actor.Name/*line dashboard_live.go:283:105*/))
+	t_qd1.Set(4, livegen.Text(/*line dashboard.templ:151:31*/e.Verb/*line dashboard_live.go:284:98*/))
+	t_qd1.Set(5, livegen.Text(livegen.URL(/*line dashboard.templ:151:50*/"/dashboard?issue="+e.Target/*line dashboard_live.go:285:133*/)))
+	t_qd1.Set(6, livegen.Text(/*line dashboard.templ:151:85*/e.Target/*line dashboard_live.go:286:101*/))
+	t_qd1.Set(7, livegen.Text(/*line dashboard.templ:152:10*/e.Ago/*line dashboard_live.go:287:97*/))
+	t_qd1.Set(8, livegen.Text(/*line dashboard.templ:153:36*/live.On(lv, e.React)/*line dashboard_live.go:288:113*/))
+	t_qd1.Set(9, livegen.Text(/*line dashboard.templ:153:48*/"+"+strconv.Itoa(e.Reactions)/*line dashboard_live.go:289:122*/))
 	return t_qd1, nil
 }
 
@@ -298,9 +298,9 @@ var activityItemTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (e *event) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"event:React": func(lv live.Ctx, _ live.Event) error {
+func (e *event) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"event:React": func(lv live.Ctx, _ livegen.Event) error {
 			e.React(lv)
 			return nil
 		},

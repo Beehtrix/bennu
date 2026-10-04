@@ -20,7 +20,7 @@ func streamed(t *testing.T, statics, rows string) *tree.List {
 	for i, row := range keyed {
 		inserts[i] = tree.NewInsert(row[0], -1, 0, false)
 	}
-	return fill(t, tree.NewStreamList(decode[[]string](t, statics), tree.NewStream("users", inserts, nil, false)), rows)
+	return fill(t, tree.NewStreamList(decode[[]string](t, statics), tree.NewStreamOps("users", inserts, nil, false)), rows)
 }
 
 // TestRenderedStreamListsTheInserts checks a streamed list writes its ref and one insert per row.
@@ -55,7 +55,7 @@ func TestStreamDiffSendsTheRowsWhole(t *testing.T) {
 
 // TestStreamWritesDeletesAndReset checks the deleted ids and the reset flag, with and without rows.
 func TestStreamWritesDeletesAndReset(t *testing.T) {
-	s := tree.NewStream("users", []tree.Insert{tree.NewInsert("users-1", -1, 0, false)}, []string{"users-2"}, true)
+	s := tree.NewStreamOps("users", []tree.Insert{tree.NewInsert("users-1", -1, 0, false)}, []string{"users-2"}, true)
 	l := fill(t, tree.NewStreamList([]string{"<li>", "</li>"}, s), `[["users-1","a"]]`)
 	got, err := wire.Rendered(inList(l))
 	if err != nil {
@@ -65,7 +65,7 @@ func TestStreamWritesDeletesAndReset(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("Rendered gave %s, want %s", got, want)
 	}
-	deleting := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", nil, []string{"users-1"}, false))
+	deleting := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStreamOps("users", nil, []string{"users-1"}, false))
 	change, _ := tree.Compare(inList(l), inList(deleting))
 	got, err = wire.Diff(change)
 	if err != nil {
@@ -89,7 +89,7 @@ func TestStreamInserts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := tree.NewStream("users", []tree.Insert{tree.NewInsert("a", at, limit, c.UpdateOnly == "true")}, nil, false)
+			s := tree.NewStreamOps("users", []tree.Insert{tree.NewInsert("a", at, limit, c.UpdateOnly == "true")}, nil, false)
 			l := fill(t, tree.NewStreamList([]string{"<li>", "</li>"}, s), `[["a","a"]]`)
 			got, err := wire.Rendered(inList(l))
 			if err != nil {

@@ -6,7 +6,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -22,21 +24,21 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestWarnReachesTheEffects checks the contents of the mount's Warn effect.
 func TestWarnReachesTheEffects(t *testing.T) {
-	effects, _ := interpreter.New(warningPage{}).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	effects, _ := interpreter.New(warningPage{}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
 	}
-	w, ok := effects[1].(interpreter.Warn)
+	w, ok := effects[1].(effect.Warn)
 	if !ok || len(w.List) != 1 {
 		t.Fatalf("the second effect is %#v, want one warning", effects[1])
 	}

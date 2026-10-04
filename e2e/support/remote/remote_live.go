@@ -4,18 +4,18 @@ package remote
 
 import (
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // livegen_remote is in remote_templ.go as livegen wrote it. A stock templ generate
 // drops it, so run livegen instead.
 var _ = livegen_remote
 
-func PanelTree(lv live.Ctx, h *Hand) (*tree.Tree, error) {
+func PanelTree(lv live.Ctx, h *Hand) (*livegen.Tree, error) {
 	lv.Target(h)
-	t_qd1 := tree.New(PanelTreeStatics[0])
-	t_qd1.Set(0, tree.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:17:87*/))
-	t_qd1.Set(1, tree.Text(/*line remote.templ:8:61*/live.On(lv, h.Inc)/*line remote_live.go:18:98*/))
+	t_qd1 := livegen.New(PanelTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:17:90*/))
+	t_qd1.Set(1, livegen.Text(/*line remote.templ:8:61*/live.On(lv, h.Inc)/*line remote_live.go:18:102*/))
 	return t_qd1, nil
 }
 
@@ -27,9 +27,9 @@ var PanelTreeStatics = [][]string{
 
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (h *Hand) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"Hand:Inc": func(lv live.Ctx, _ live.Event) error {
+func (h *Hand) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Hand:Inc": func(lv live.Ctx, _ livegen.Event) error {
 			h.Inc(lv)
 			return nil
 		},

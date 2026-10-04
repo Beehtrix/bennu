@@ -15,8 +15,8 @@
   want: |-
     row_qd2 := rows_qd3.Row()
     		_key6_6 := s
-    		root_qd4 := tree.NewRoot(pTreeStatics[2])
-    		root_qd4.Set(0, tree.Text(s))
+    		root_qd4 := livegen.NewRoot(pTreeStatics[2])
+    		root_qd4.Set(0, livegen.Text(s))
     		row_qd2.Set(0, root_qd4)
 - name: |-
     the loop's slot holds the list
@@ -62,8 +62,8 @@
   want: |-
     n := len(s)
     		_key5_5 := s
-    		root_qd4 := tree.NewRoot(pTreeStatics[2])
-    		root_qd4.Set(0, tree.Text(strconv.Itoa(n)))
+    		root_qd4 := livegen.NewRoot(pTreeStatics[2])
+    		root_qd4.Set(0, livegen.Text(strconv.Itoa(n)))
 - name: |-
     a nested loop fills a row's slot
   state: |-
@@ -96,7 +96,7 @@
     			break
     		}
     		_key5_5 := s
-    		root_qd4 := tree.NewRoot(
+    		root_qd4 := livegen.NewRoot(
 - name: |-
     a component in a row
   state: |-
@@ -109,7 +109,7 @@
     	}
     }
   want: |-
-    child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)
+    child_qd5, err_qd6 := childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
 - name: |-
     a stream loop consumes the batch
   state: |-
@@ -138,7 +138,7 @@
     	</tbody>
     }
   want: |-
-    live.Markup(lv, badge(u.Name))
+    livegen.Markup(lv, badge(u.Name))
 - name: |-
     a stream's list carries the batch's operations
   state: |-
@@ -152,7 +152,7 @@
     	</tbody>
     }
   want: |-
-    rows_qd3 := tree.NewStreamList(pTreeStatics[1], batch_qd4.Stream())
+    rows_qd3 := livegen.NewStreamList(pTreeStatics[1], batch_qd4.Ops())
 - name: |-
     a handler takes a loop variable's value
   state: |-
@@ -164,7 +164,7 @@
     	}
     }
   want: |-
-    root_qd4.Set(1, tree.Text(live.Arg[int](i)))
+    root_qd4.Set(1, livegen.Text(livegen.Arg[int](i)))
 - name: |-
     a key from a code block
   state: |-
@@ -178,7 +178,7 @@
     	}
     }
   want: |-
-    childTree(lv.WithID(live.RowID("Items", _key6_5)), it)
+    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
 - name: |-
     a loop over another parameter
   state: |-
@@ -191,7 +191,7 @@
     	}
     }
   want: |-
-    childTree(lv.WithID(live.RowID("xs", _key6_5)), it)
+    childTree(lv.WithID(livegen.RowID("xs", _key6_5)), it)
 - name: |-
     a state argument from a code block
   state: |-
@@ -205,7 +205,7 @@
     	}
     }
   want: |-
-    childTree(lv.WithID(live.RowID("Items", _key6_5)), c)
+    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), c)
 - name: |-
     a handler on the element gets its type's table
   state: |-
@@ -217,9 +217,9 @@
     	}
     }
   want: |-
-    func (c *C) DispatchTable() live.DispatchTable {
-    	return live.DispatchTable{
-    		"C:Bump": func(lv live.Ctx, _ live.Event) error {
+    func (c *C) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"C:Bump": func(lv live.Ctx, _ livegen.Event) error {
     			c.Bump(lv)
     			return nil
     		},
@@ -232,9 +232,9 @@
   template: |-
     templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }
   want: |-
-    func (s *S) DispatchTable() live.DispatchTable {
-    	return live.DispatchTable{
-    		"S:Hit": func(lv live.Ctx, _ live.Event) error {
+    func (s *S) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"S:Hit": func(lv live.Ctx, _ livegen.Event) error {
     			s.Hit(lv)
     			return nil
     		},
@@ -248,7 +248,7 @@
     templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }
     templ p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }
   want: |-
-    "C:Dec": func(lv live.Ctx, _ live.Event) error {
+    "C:Dec": func(lv live.Ctx, _ livegen.Event) error {
     			c.Dec(lv)
     			return nil
     		},
@@ -264,9 +264,9 @@
     	}
     }
   want: |-
-    func (b *B) DispatchTable() live.DispatchTable {
-    	return live.DispatchTable{
-    		"B:Clear": func(lv live.Ctx, _ live.Event) error {
+    func (b *B) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"B:Clear": func(lv live.Ctx, _ livegen.Event) error {
     			b.Clear(lv)
     			return nil
     		},

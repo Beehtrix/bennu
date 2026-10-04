@@ -1,25 +1,26 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package live_test
+package livegen_test
 
 import (
 	"fmt"
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/target"
+
 	"github.com/bilus/live-templ/internal/read"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/live-templ/message"
+	"github.com/bilus/live-templ/target"
 )
 
 // TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ
 // does and passes a =SafeURL= through unchanged.
 func TestURLWritesWhatTemplWrites(t *testing.T) {
-	if got, want := live.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
+	if got, want := livegen.URL("javascript:alert(1)"), string(templ.URL("javascript:alert(1)")); got != want {
 		t.Fatalf("URL sanitized to %q, templ to %q", got, want)
 	}
-	if got := live.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
+	if got := livegen.URL(templ.SafeURL("javascript:trusted()")); got != "javascript:trusted()" {
 		t.Fatalf("URL rewrote a SafeURL to %q", got)
 	}
 }
@@ -35,8 +36,8 @@ func roundTrip[T read.Readable](t *testing.T, v T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := interpreter.NewEvent(m, map[string]string{"v": fmt.Sprint(live.Arg(v))})
-	got, err := live.Param[T](e, "v")
+	e := message.NewEvent(m, map[string]string{"v": fmt.Sprint(livegen.Arg(v))})
+	got, err := livegen.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)
 	}

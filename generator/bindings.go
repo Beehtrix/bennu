@@ -8,15 +8,17 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/templsrc"
 )
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method           target.Method // the handler without a component id, such as cell:Inc
+	key              string // the table's key, the receiver's type and the method, such as cell:Inc
+	typ              string // the receiver's base type name
+	method           string // the method's name
 	field            string
 	sig              gosrc.Signature
 	lv               bool // the entry passes lv, also for a method missing from the scan
@@ -24,21 +26,21 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(method target.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
-	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
+func newHandlerBinding(key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(method target.Method, sig gosrc.Signature, lv bool) handlerBinding {
-	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
+func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) handlerBinding {
+	return handlerBinding{key: key, typ: typ, method: method, sig: sig, lv: lv, receiverRecorded: true}
 }
 
 // event returns the binding's event name, without a component id.
 //
-//	"profile:Changed": func(lv live.Ctx, e_qd1 live.Event) error {
+//	"profile:Changed": func(lv live.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^ ^^^^^^^
 //	 type    method   the receiver's type, not the field's name Profile
-func (h handlerBinding) event() string { return h.method.Key() }
+func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
@@ -56,16 +58,16 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, found := typ.Method(ref.method)
-		method, err := target.NewMethod(target.NewReceiver(target.View(), base), ref.method)
+		key, err := livegen.EntryKey(base, ref.method)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("live.On(lv, %s): %w", ref, err)
 		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
 		if ref.recorded {
-			list = append(list, newRecordedBinding(method, sig, passLv))
+			list = append(list, newRecordedBinding(key, base, ref.method, sig, passLv))
 			continue
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, passLv, fill))
+		list = append(list, newHandlerBinding(key, base, ref.method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
 }
@@ -90,7 +92,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 		for _, h := range bindings {
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.BaseType)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typ)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
 				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
@@ -265,41 +267,31 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 // formPath is the import path of the form package.
 const formPath = "github.com/bilus/live-templ/form"
 
-// receiverType returns the handler method's receiver base type and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (target.BaseType, gosrc.Type, error) {
+// receiverType returns the handler method's receiver base type name and the type's declarations.
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
 		ref, err := walkTypePath(state.Type, r.typePath, pkg)
 		if err != nil {
-			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+			return "", gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
 		}
 		selected = ref
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
 	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
 		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
-		return baseTypeOf(decl, r, typ)
+		return decl.Name, typ, nil
 	}
 	typ, _ := pkg.Type(selected) // zero when the scan did not see it
-	return baseTypeOf(selected, r, typ)
-}
-
-// baseTypeOf converts a scanned type reference to a base type and returns the type's declarations.
-// It returns an error if the name is not a Go identifier.
-func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (target.BaseType, gosrc.Type, error) {
-	base, err := target.NewBaseType(ref.Name)
-	if err != nil {
-		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
-	}
-	return base, typ, nil
+	return selected.Name, typ, nil
 }
 
 // walkTypePath follows fields and [] steps to a receiver's package type.

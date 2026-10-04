@@ -10,7 +10,7 @@
     }
   want: |-
     templ p(lv live.Ctx, b *B) {
-    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, s := range b.Items {
     		{{ _key3_5 := s }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
@@ -31,7 +31,7 @@
   want: |-
     templ p(lv live.Ctx, b *B) {
     	<ul>
-    		{{ /* dead render only */ _keys4_6 := live.NewKeys() }}
+    		{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}
     		for _, it := range b.Items {
     			{{ k := it.ID }}
     			{{ _key4_6 := k }}
@@ -54,12 +54,12 @@
     }
   want: |-
     templ p(lv live.Ctx, b *B) {
-    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for i, r := range b.Grid {
     		{{ _key3_5 := i }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		<tr>
-    			{{ /* dead render only */ _keys5_7 := live.NewKeys() }}
+    			{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}
     			for _, c := range r {
     				{{ _key5_7 := c }}
     				{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}
@@ -79,7 +79,7 @@
     }
   want: |-
     templ p(lv live.Ctx, b *B) {
-    	{{ /* dead render only */ _keys3_5 := live.NewKeys() }}
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
@@ -101,7 +101,7 @@
     templ p(lv live.Ctx, t *T) {
     	<tbody id="users" phx-update="stream">
     		{{ /* stream */ _ = t.Users }}
-    		{{ /* dead render only */ _keys4_6 := live.NewKeys() }}
+    		{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}
     		for id, u := range t.Users.Items() {
     			{{ _key4_6 := id }}
     			{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}

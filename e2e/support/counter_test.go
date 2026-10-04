@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // TestCounterTreeMatchesRender checks the hand-written tree against templ's
@@ -39,7 +39,7 @@ func TestCounterHandlers(t *testing.T) {
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, live.Event{}); err != nil {
+	if err := table["counter:Inc"](lv, livegen.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {

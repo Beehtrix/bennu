@@ -9,14 +9,14 @@ import (
 
 	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 
 // TestWalkPageHasNoTable checks that the generated page state has no dispatch
 // table, so an event for the hand must reach it through the component lookup.
 func TestWalkPageHasNoTable(t *testing.T) {
 	var state any = &walk{}
-	if _, ok := state.(interface{ DispatchTable() live.DispatchTable }); ok {
+	if _, ok := state.(interface{ DispatchTable() livegen.DispatchTable }); ok {
 		t.Fatal("the walk page has a table, so nothing goes through the lookup")
 	}
 }

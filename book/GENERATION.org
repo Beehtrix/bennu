@@ -52,8 +52,8 @@ import (
 	"github.com/bilus/live-templ/tree"
 )
 
-func helloPageTree(lv live.Ctx) (*tree.Tree, error) {
-	t_qd1 := tree.New(helloPageTreeStatics[0])
+func helloPageTree(lv live.Ctx) (*livegen.Tree, error) {
+	t_qd1 := livegen.New(helloPageTreeStatics[0])
 	return t_qd1, nil
 }
 
@@ -67,9 +67,61 @@ var helloPageTreeStatics = [][]string{
 Every template declares the live page's =Ctx= as its first parameter, and any
 other parameters after it. There are none in this particular example.
 
-The generated function passes =helloPageTreeStatics[0]= to =tree.New=.
+The generated function passes =helloPageTreeStatics[0]= to =livegen.New=.
 That slice contains one string with the whole template HTML, because
 =helloPage= has no dynamic parts. The package variable follows the function.
+
+A generated file imports two library packages: =live= for the template's
+=Ctx= parameter and =livegen= for the code that builds the render tree.
+=livegen.New=, =livegen.NewRoot=, =livegen.NewList= and
+=livegen.NewStreamList= create trees and lists, and =livegen.Text=,
+=livegen.Raw= and =livegen.If= fill slots. These functions forward calls
+to =tree=, and =livegen.Tree= aliases =tree.Tree=. The generated function
+returns a =*livegen.Tree=, so the file never imports =tree= and an
+application package compiles against =live= and =livegen= alone.
+=livegen.Text= keeps the =Stringable= constraint, which =tree= exports
+for it.
+
+#+name: livegen-tree
+#+caption: livegen/tree.go
+#+begin_src go :tangle livegen/tree.go
+package livegen
+
+import (
+	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/live-templ/tree"
+)
+
+// Tree is the render tree a tree function returns.
+type Tree = tree.Tree
+
+// Text escapes a template expression's value for a slot, as templ does.
+func Text[T tree.Stringable](v T) tree.Markup { return tree.Text(v) }
+
+// Raw puts markup a caller escaped itself into a slot.
+func Raw(s string) tree.Markup { return tree.Raw(s) }
+
+// If writes s for a boolean attribute when the condition holds, nothing otherwise.
+func If(cond bool, s string) tree.Markup { return tree.If(cond, s) }
+
+// New creates a tree over the statics, each slot holding empty markup.
+func New(statics []string) *Tree { return tree.New(statics) }
+
+// NewRoot creates a tree marked as a row's one element.
+func NewRoot(statics []string) *Tree { return tree.NewRoot(statics) }
+
+// NewList creates an empty list of rows over the statics.
+func NewList(statics []string) *tree.List { return tree.NewList(statics) }
+
+// NewStreamList creates a stream's list over the statics, with the batch's operations.
+func NewStreamList(statics []string, ops stream.Ops) *tree.List {
+	inserts := make([]tree.Insert, 0, len(ops.Inserts))
+	for _, in := range ops.Inserts {
+		inserts = append(inserts, tree.NewInsert(in.ID, in.At, in.Limit, in.UpdateOnly))
+	}
+	return tree.NewStreamList(statics, tree.NewStreamOps(ops.Ref, inserts, ops.Deletes, ops.Reset))
+}
+#+end_src
 
 ** The CLI
 :PROPERTIES:
@@ -144,6 +196,7 @@ import (
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/templsrc"
 	"github.com/bilus/live-templ/transform"
 )
 #+end_src
@@ -207,7 +260,16 @@ scan. =parseTemplate= parses a template and applies every transform to it
 with that scan. =generateFile= calls =parseTemplate=, and so does
 =packageTemplates=, the parse of the package's templates for the groups on
 a state type and the handlers on recorded receivers, so both read the
-transformed tree.
+transformed tree. The transforms insert calls to =livegen.NewKeys= and
+=livegen.RowID= into the template, and =templ='s generator copies those
+calls into the dead render's file. A template imports =live= alone, so
+=parseTemplate= adds the =livegen= import to the transformed file when
+needed. To detect that need, =importLivegen= writes the transformed template
+as =templ='s formatter would and looks for the package name followed by a
+dot. If the name occurs and the file does not already import the package,
+it prepends the import to the file's Go declarations. =usedImports= sees
+that import too and keeps it for the tree function's file when the body
+names =livegen=.
 
 #+name: parse-template
 #+begin_src go :tangle generator/generator.go
@@ -220,7 +282,39 @@ func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error)
 	if err := transform.ApplyAll(tf, pkg); err != nil {
 		return nil, err
 	}
+	if err := importLivegen(tf); err != nil {
+		return nil, err
+	}
 	return tf, nil
+}
+
+// importLivegen imports the livegen package into a transformed file that names it.
+func importLivegen(tf *parser.TemplateFile) error {
+	var b bytes.Buffer
+	if err := tf.Write(&b); err != nil {
+		return fmt.Errorf("write the transformed template: %w", err)
+	}
+	if !livegenName.MatchString(b.String()) {
+		return nil
+	}
+	for _, n := range tf.Nodes {
+		g, ok := n.(*parser.TemplateFileGoExpression)
+		if !ok {
+			continue
+		}
+		imports, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
+		if err != nil {
+			return err
+		}
+		for _, imp := range imports {
+			if imp.Path == templsrc.LivegenPkgPath {
+				return nil
+			}
+		}
+	}
+	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %q", templsrc.LivegenPkgPath)}}
+	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
+	return nil
 }
 #+end_src
 
@@ -380,7 +474,6 @@ import (
 	"fmt"
 	"go/format"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -389,7 +482,6 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
-	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -627,7 +719,7 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
-	used := []gosrc.Import{gosrc.NewImport(reflect.TypeFor[tree.Tree]().PkgPath(), "")}
+	var used []gosrc.Import
 	add := func(imp gosrc.Import) {
 		if !slices.ContainsFunc(used, func(u gosrc.Import) bool {
 			return u.Path == imp.Path && names.Name(dir, u) == names.Name(dir, imp)
@@ -647,8 +739,14 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
 	}
+	if livegenName.MatchString(body) {
+		add(gosrc.NewImport(templsrc.LivegenPkgPath, ""))
+	}
 	return used, nil
 }
+
+// livegenName matches a use of the livegen package's name.
+var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(templsrc.LivegenPkgName) + `\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -725,8 +823,8 @@ table, since typing the slots checks the template against its state type, as
 =generateTreeFunc= starts a new =staticsTable= with =newStaticsTable= for
 each tree function. The tree function's emitter and the loop and root slot
 emitters call =ref= with their statics and write the returned expression into
-a call to =tree.New=, =tree.NewList= or =tree.NewRoot=. For a stream's loop, the loop slot
-writes =tree.NewStreamList= instead of =tree.NewList= and passes the
+a call to =livegen.New=, =livegen.NewList= or =livegen.NewRoot=. For a stream's loop, the loop slot
+writes =livegen.NewStreamList= instead of =livegen.NewList= and passes the
 batch's operations to the constructor. The table has one
 entry per statics slice: the template's own tree first, then each loop's list
 and each row's root tree as the emitters reach them. After the function,
@@ -749,7 +847,7 @@ A live template that takes =lv= alone has no state to record, so
 Each slot emitter writes the statement that sets its value. A slot's
 expression comes from the template, through =marked=, so a compile
 error in the expression points at the template line. An argument slot goes
-inside =live.Arg= for its parameter's type, and the compiler checks the type.
+inside =livegen.Arg= for its parameter's type, and the compiler checks the type.
 =writeCodeBlocks= writes the template's Go code blocks in their places between
 the slots, through =marked= too.
 
@@ -757,11 +855,11 @@ the slots, through =marked= too.
 #+begin_src go :tangle generator/live_qudy.go
 // generateTreeFunc writes the tree rendering function.
 //
-//	func boardPageTree(lv live.Ctx, b *board) (*tree.Tree, error) {
+//	func boardPageTree(lv live.Ctx, b *board) (*livegen.Tree, error) {
 //	     ^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
 //	     renderTreeFuncName(t.Name), then t.Params
 //	  lv.Target(b)                              lv and state.Name, for a template with a state
-//	  t_qd1 := tree.New(boardPageTreeStatics[0])
+//	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	slots, err := typedArgSlots(t, g.pkg)
@@ -776,12 +874,12 @@ func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	name := renderTreeFuncName(t.Name)
 	g.statics = newStaticsTable(name)
 	statics := g.statics.ref(t.statics)
-	//`func ~name(~@t.Params) (*tree.Tree, error) {
+	//`func ~name(~@t.Params) (*livegen.Tree, error) {
 	if state, err := t.State(); err == nil {
 		lv, _ := t.Lv()
 		//`	~{lv}.Target(~{state.Name})
 	}
-	//`	~local := tree.New(~statics)
+	//`	~local := livegen.New(~statics)
 	for i, s := range slots {
 		g.writeCodeBlocks(t.codes, i)
 		s.set(g, local, i)
@@ -957,7 +1055,7 @@ import (
 #+end_src
 
 #+begin_src go :tangle generator/arg_slot.go
-// argSlot renders a handler's argument inside live.Arg for the
+// argSlot renders a handler's argument inside livegen.Arg for the
 // parameter's type, so the compiler checks the type.
 type argSlot struct {
 	excerpt
@@ -966,12 +1064,12 @@ type argSlot struct {
 
 func newArgSlot(f excerpt, typ gosrc.TypeRef) argSlot { return argSlot{excerpt: f, typ: typ} }
 
-// set writes the argument's statement, with the parameter's type in live.Arg.
+// set writes the argument's statement, with the parameter's type in livegen.Arg.
 //
 //	<button class="pick" phx-click={ c.Pick } phx-value-item={ item }>pick</button>    Pick(lv live.Ctx, item string)
 //	                                                           ^^^^
 //	                                                           the excerpt
-//	root_qd15.Set(2, tree.Text(live.Arg[string](item)))
+//	root_qd15.Set(2, livegen.Text(livegen.Arg[string](item)))
 //	^^^^^^^^^     ^                     ^^^^^^  ^^^^
 //	tree          i                     typ     the excerpt, between its line directives
 func (s argSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
@@ -1006,12 +1104,12 @@ func newBoolAttrSlot(f excerpt, name string) boolAttrSlot {
 	return boolAttrSlot{excerpt: f, name: name}
 }
 
-// set writes the boolean attribute's statement, a tree.If on the condition.
+// set writes the boolean attribute's statement, a livegen.If on the condition.
 //
 //	<input type="checkbox" name="agree" checked?={ s.Profile.Agree }/>
 //	                                    ^^^^^^^    ^^^^^^^^^^^^^^^
 //	                                    name       the excerpt
-//	t_qd1.Set(7, tree.If(s.Profile.Agree, " checked"))
+//	t_qd1.Set(7, livegen.If(s.Profile.Agree, " checked"))
 //	^^^^^     ^          ^^^^^^^^^^^^^^^  ^^^^^^^^^^
 //	tree      i          the excerpt      " " + name
 func (s boolAttrSlot) set(g *liveGenerator, tree string, i int) { setValue(g, tree, i, s) }
@@ -1119,7 +1217,7 @@ expression from =marked=. =marked= returns that expression between a line
 directive to the template and a line directive back to the generated file.
 The class slot has a =set= of its own: it writes its expression once, into a
 temporary, and sets its value and the element's style slot from it. The
-style attribute's slot has one too, since =live.Style= can fail, and so does
+style attribute's slot has one too, since =livegen.Style= can fail, and so does
 the scripts slot, which sets several dynamics.
 
 #+name: livegen-slot-values
@@ -1133,23 +1231,23 @@ func setValue(g *liveGenerator, tree string, i int, v value) {
 
 func (s textSlot) write(g *liveGenerator) {
 	text := g.marked(s.excerpt)
-	//`tree.Text(~text)\
+	//`livegen.Text(~text)\
 }
 
 func (s argSlot) write(g *liveGenerator) {
 	arg := g.marked(s.excerpt)
-	//`tree.Text(live.Arg[~s.typ.Text](~arg))\
+	//`livegen.Text(livegen.Arg[~s.typ.Text](~arg))\
 }
 
 func (s urlSlot) write(g *liveGenerator) {
 	url := g.marked(s.excerpt)
-	//`tree.Text(live.URL(~url))\
+	//`livegen.Text(livegen.URL(~url))\
 }
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	cond := g.marked(s.excerpt)
 	attr := " " + s.name
-	//`tree.If(~cond, ~"attr)\
+	//`livegen.If(~cond, ~"attr)\
 }
 
 // set writes the class list once, for the style slot and the attribute's slot.
@@ -1157,22 +1255,22 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //	<a class={ class } href={ href }>x</a>
 //	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
 //	classes_qd2 := []any{class}
-//	t_qd1.Set(0, live.CSS(lv, classes_qd2...))
-//	t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))
+//	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
+//	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
 	//`classes# := []any{~classes}
-	//`~{tree}.Set(~{s.style}, live.CSS(~{s.lv}, classes#...))
-	//`~{tree}.Set(~i, tree.Text(live.Classes(classes#...)))
+	//`~{tree}.Set(~{s.style}, livegen.CSS(~{s.lv}, classes#...))
+	//`~{tree}.Set(~i, livegen.Text(livegen.Classes(classes#...)))
 }
 
 func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	values := g.marked(s.excerpt)
-	//`style#, err# := live.Style(~values)
+	//`style#, err# := livegen.Style(~values)
 	//`if err# != nil {
 	//`	return nil, err#
 	//`}
-	//`~{tree}.Set(~i, tree.Text(style#))
+	//`~{tree}.Set(~i, livegen.Text(style#))
 }
 
 // set writes the scripts' slot before the element and each call's slot.
@@ -1181,8 +1279,8 @@ func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 //	^                            ^^^^^^^^^^^^^  the call; its own slot c.at sits inside the quotes
 //	slot i, in front of the element
 //	script_qd2 := templ.ComponentScript(greet(g.Name))
-//	t_qd1.Set(0, live.Scripts(lv, script_qd2))
-//	t_qd1.Set(1, tree.Raw(script_qd2.Call))
+//	t_qd1.Set(0, livegen.Scripts(lv, script_qd2))
+//	t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	names := make([]string, len(s.calls))
 	for k, c := range s.calls {
@@ -1190,10 +1288,10 @@ func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 		name, value := names[k], g.marked(c.excerpt)
 		//`~name := templ.ComponentScript(~value)
 	}
-	//`~{tree}.Set(~i, live.Scripts(~{s.lv}, ~@names))
+	//`~{tree}.Set(~i, livegen.Scripts(~{s.lv}, ~@names))
 	for k, c := range s.calls {
 		name := names[k]
-		//`~{tree}.Set(~{c.at}, tree.Raw(~{name}.Call))
+		//`~{tree}.Set(~{c.at}, livegen.Raw(~{name}.Call))
 	}
 }
 #+end_src
@@ -1542,7 +1640,7 @@ func newCodeBlock(code excerpt, before int) codeBlock {
 //
 //	/* stream */ _ = t.Users                              the next loop's stream, no code block
 //	                 ^^^^^^^
-//	/* dead render only */ _keys4_6 := live.NewKeys()     skipped, the dead render's own code
+//	/* dead render only */ _keys4_6 := livegen.NewKeys()     skipped, the dead render's own code
 //	_key4_6 := id                                         in a row: the key as written, and a code block like any other
 //	           ^^
 //	n := len(s)                                           a code block; n joins the locals
@@ -1665,24 +1763,24 @@ about it in that regard.
 
 An attribute with an expression opens a slot between the attribute's quotes,
 so the value renders like any other dynamic. templ renders most such values as
-escaped text, and =tree.Text= matches that. Five kinds get a slot of their own.
+escaped text, and =livegen.Text= matches that. Five kinds get a slot of their own.
 A URL attribute, =href= on a link, =action= on a form or =data= on an object,
-goes through templ's sanitizer, so the tree writes it through =live.URL=. A
+goes through templ's sanitizer, so the tree writes it through =livegen.URL=. A
 boolean attribute, =checked?={ done }=, appears when its expression holds, so
-the tree writes it through =tree.If=. A class attribute can hold several
+the tree writes it through =livegen.If=. A class attribute can hold several
 values, =class={ "cell", templ.KV("on", c.On) }=, and templ joins their class
-names, so the tree writes it through =live.Classes=. A =phx-value= expression is a text slot
+names, so the tree writes it through =livegen.Classes=. A =phx-value= expression is a text slot
 too, and the element records its excerpt for the check described later.
 A style attribute, =style={ "color: red", templ.KV("font-weight: bold", on) }=,
 goes through templ's sanitizer for style values, so the tree writes it through
-=live.Style=. A value can be a function that returns an error, and then
-=live.Style= fails, and the tree with it, like templ's render. A script
+=livegen.Style=. A value can be a function that returns an error, and then
+=livegen.Style= fails, and the tree with it, like templ's render. A script
 attribute, =onclick={ greet(name) }=, holds a script component. templ writes
 the component's function into a script element in front of the element, once
 per render, and its call into the attribute unchanged. So the element gets a
 scripts slot in front of it, which runs each script expression once, into a
-temporary, and sets itself through =live.Scripts= and each script attribute
-through =tree.Raw=. The function comes with the dead render. A function that
+temporary, and sets itself through =livegen.Scripts= and each script attribute
+through =livegen.Raw=. The function comes with the dead render. A function that
 first appears in a patch never runs, see [[#templ-differences][Differences
 from templ]].
 {{{missing(Spread attributes are rejected for now.)}}}
@@ -1692,30 +1790,31 @@ the component's style element in front of the element, and its class name
 into the attribute. So an element with a class expression gets a second
 slot, a style slot, in front of it. The class slot runs the expression once,
 into a temporary, and sets both dynamics from it: the style elements through
-=live.CSS=, and the class names through =live.Classes=. The style slot only
+=livegen.CSS=, and the class names through =livegen.Classes=. The style slot only
 holds its place. templ accepts two class attributes on one element, so the
 parser passes the element's style slots to =consumeAttrs=, and each class
 attribute takes the next one. The style slot stays empty without a CSS
 component. templ writes a component's style
 once per render, at its first use, and records it in the render's context.
-=live.CSS= passes lv to templ, and =Render= gives lv a fresh templ context for
+=livegen.CSS= passes lv to templ, and =Render= gives lv a fresh templ context for
 every render, so the tree writes each style once per render too. Plain calls
 share that record.
 
-#+begin_src go :tangle live/class.go :exports none
-package live
+#+begin_src go :tangle livegen/class.go :exports none
+package livegen
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
-#+caption: live/class.go
-#+begin_src go :tangle live/class.go
+#+caption: livegen/class.go
+#+begin_src go :tangle livegen/class.go
 // Classes converts class attribute values to class names according to
 // templ's rules.
 func Classes(classes ...any) string {
@@ -1737,7 +1836,7 @@ func Classes(classes ...any) string {
 
 // CSS uses templ to render style elements for CSS components in classes.
 // It takes lv as a Ctx, not as a context.Context, so a call copies no lv to the heap.
-func CSS(lv Ctx, classes ...any) tree.Markup {
+func CSS(lv interpreter.Ctx, classes ...any) tree.Markup {
 	if plainClasses(classes) {
 		return ""
 	}
@@ -1762,43 +1861,44 @@ func plainClasses(classes []any) bool {
 }
 #+end_src
 
-=live.Style= calls templ's runtime function for style values, which the
+=livegen.Style= calls templ's runtime function for style values, which the
 generated code of a templ template calls too.
 
-#+begin_src go :tangle live/style.go :exports none
-package live
+#+begin_src go :tangle livegen/style.go :exports none
+package livegen
 
 import templruntime "github.com/a-h/templ/runtime"
 #+end_src
 
-#+caption: live/style.go
-#+begin_src go :tangle live/style.go
+#+caption: livegen/style.go
+#+begin_src go :tangle livegen/style.go
 // Style renders a style attribute's values the way templ writes them.
 func Style(values ...any) (string, error) {
 	return templruntime.SanitizeStyleAttributeValues(values...)
 }
 #+end_src
 
-=live.Scripts= writes the script elements of script components through
+=livegen.Scripts= writes the script elements of script components through
 templ, which skips a function already in the render's templ context.
 
-#+begin_src go :tangle live/script.go :exports none
-package live
+#+begin_src go :tangle livegen/script.go :exports none
+package livegen
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
-#+caption: live/script.go
-#+begin_src go :tangle live/script.go
+#+caption: livegen/script.go
+#+begin_src go :tangle livegen/script.go
 // Scripts renders the script elements of script components, through templ.
 // It takes lv as a Ctx, as CSS does.
-func Scripts(lv Ctx, scripts ...templ.ComponentScript) tree.Markup {
+func Scripts(lv interpreter.Ctx, scripts ...templ.ComponentScript) tree.Markup {
 	var b strings.Builder
 	if err := templ.RenderScriptItems(lv, &b, scripts...); err != nil {
 		panic(fmt.Sprintf("live: internal error: RenderScriptItems fails only on a write, a strings.Builder fails no write, and it returned %v", err))
@@ -1917,8 +2017,8 @@ func TestAStyleErrorFailsTheTree(t *testing.T) {
 // styled is a page state with one CSS component on two elements.
 type styled struct{ Pings int }
 
-func (s *styled) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{"styled:Ping": func(live.Ctx, live.Event) error {
+func (s *styled) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{"styled:Ping": func(live.Ctx, livegen.Event) error {
 		s.Pings++
 		return nil
 	}}
@@ -1929,9 +2029,9 @@ var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
 func styledPage(lv live.Ctx, s *styled) (*tree.Tree, error) {
 	t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
-	t.Set(0, live.CSS(lv, card))
+	t.Set(0, livegen.CSS(lv, card))
 	t.Set(1, tree.Text(s.Pings))
-	t.Set(2, live.CSS(lv, card))
+	t.Set(2, livegen.CSS(lv, card))
 	return t, nil
 }
 #+end_src
@@ -2723,10 +2823,10 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			want.WriteString("\tt_qd1 := tree.New(pTreeStatics[0])\n")
+			want.WriteString("\tt_qd1 := livegen.New(pTreeStatics[0])\n")
 			if c.Slots != "" {
 				for i, expr := range strings.Split(c.Slots, ", ") {
-					fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+					fmt.Fprintf(&want, "\tt_qd1.Set(%d, livegen.Text(%s))\n", i, expr)
 				}
 			}
 			statics := fmt.Sprintf("var pTreeStatics = [][]string{\n\t{%s},\n", c.Statics)
@@ -2754,8 +2854,8 @@ generated file of each test case below.
 | one element                                            | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"<h1>hi</h1>"~                                                                                                                                                                         |
 | nested elements                                        | ~templ p(lv live.Ctx) { <div><b>hi</b></div> }~                                                                                                              | ~"<div><b>hi</b></div>"~                                                                                                                                                                |
 | constant attribute                                     | ~templ p(lv live.Ctx) { <div id="x">hi</div> }~                                                                                                              | ~"<div id=\"x\">hi</div>"~                                                                                                                                                              |
-| one slot                                               | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~t_qd1.Set(0, tree.Text(s))~                                                                                                                                                             |
-| a parameter named t                                    | ~templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }~                                                                                                            | ~t_qd1 := tree.New~                                                                                                                                                                      |
+| one slot                                               | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~t_qd1.Set(0, livegen.Text(s))~                                                                                                                                                             |
+| a parameter named t                                    | ~templ p(lv live.Ctx, t *T) { <h1>{ t.N }</h1> }~                                                                                                            | ~t_qd1 := livegen.New~                                                                                                                                                                      |
 | slot splits the statics                                | ~templ p(lv live.Ctx) { <h1>{ s }</h1> }~                                                                                                                    | ~[][]string{\n\t{"<h1>", "</h1>"},~                                                                                                                                                             |
 | parameters reach the signature                         | ~templ p(lv live.Ctx, n int) { <h1>{ n }</h1> }~                                                                                                             | ~func pTree(lv live.Ctx, n int)~                                                                                                                                                        |
 | the imports the signature names                        | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                                       | ~"github.com/bilus/live-templ/live"~                                                                                                                                                    |
@@ -2764,38 +2864,38 @@ generated file of each test case below.
 | an alias of templ and templ itself                     | ~import t "github.com/a-h/templ"\n\ntempl p(lv live.Ctx, s string) { <b>{ t.EscapeString(s) }{ templ.EscapeString(s) }</b> }~                                | ~"github.com/a-h/templ"\n\tt "github.com/a-h/templ"~                                                                                                                                    |
 | the reference to livegen's guard                      | ~templ p(lv live.Ctx) { <h1>hi</h1> }~                                                                                                       | ~var _ = livegen_p~
 | live.On opens a slot for the event name                | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~var pTreeStatics = [][]string{\n\t{"<b phx-click=\"", "\">hi</b>"},~                                                                                                                                    |
-| the event name slot calls On with the template's lv    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~tree.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
-| lv by another name                                     | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~tree.Text(live.On(l, c.Inc))~                                                                                                                                                          |
-| a sugared handler gets lv                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~tree.Text(live.On(lv, c.Inc))~
+| the event name slot calls On with the template's lv    | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~livegen.Text(live.On(lv, c.Inc))~                                                                                                                                                         |
+| lv by another name                                     | ~templ p(l live.Ctx, c *C) { <b phx-click={ live.On(l, c.Inc) }>hi</b> }~                                                                                    | ~livegen.Text(live.On(l, c.Inc))~                                                                                                                                                          |
+| a sugared handler gets lv                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }~                                                                                               | ~livegen.Text(live.On(lv, c.Inc))~
 | a component call gets the field's id                   | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { <div>@child(lv, &b.Left)</div> }~                                                        | ~childTree(lv.WithID("Left"), &b.Left)~
-| the dispatch table                                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~func (c *C) DispatchTable() live.DispatchTable~                                                                                                                                        |
+| the dispatch table                                     | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                                  | ~func (c *C) DispatchTable() livegen.DispatchTable~                                                                                                                                        |
 | each handler once, sorted                              | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>a</b><b phx-click={ live.On(lv, c.Dec) }>b</b><b phx-click={ live.On(lv, c.Inc) }>c</b> }~ | <<generate-each-handler-once-sorted-want>> |
 | an attribute expression opens a slot inside the quotes | ~templ p(lv live.Ctx, s string) { <p title={ s }>x</p> }~                                                                                                    | ~var pTreeStatics = [][]string{\n\t{"<p title=\"", "\">x</p>"},~                                                                                                                                         |
-| a URL attribute goes through the sanitizer             | ~templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }~                                                                                                     | ~tree.Text(live.URL(u))~                                                                                                                                                                |
-| a boolean attribute comes and goes with its expression | ~templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }~                                                                                                   | ~tree.If(b, " checked")~                                                                                                                                                                |
+| a URL attribute goes through the sanitizer             | ~templ p(lv live.Ctx, u string) { <a href={ u }>x</a> }~                                                                                                     | ~livegen.Text(livegen.URL(u))~                                                                                                                                                                |
+| a boolean attribute comes and goes with its expression | ~templ p(lv live.Ctx, b bool) { <input checked?={ b }/> }~                                                                                                   | ~livegen.If(b, " checked")~                                                                                                                                                                |
 | a constant boolean attribute                           | ~templ p(lv live.Ctx) { <input checked/> }~                                                                                                                  | ~"<input checked>"~                                                                                                                                                                     |
 | a class expression runs once, into a temporary         | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~classes_qd2 := []any{"a", templ.KV("b", b.On)}~ |
-| a class joins its values by templ's rules              | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~t_qd1.Set(1, tree.Text(live.Classes(classes_qd2...)))~ |
+| a class joins its values by templ's rules              | ~templ p(lv live.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }~ | ~t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))~ |
 | a class expression opens a style slot before the element | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~var pTreeStatics = [][]string{\n\t{"", "<p class=\"", "\">x</p>"},~ |
-| the style slot renders the CSS components              | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~t_qd1.Set(0, live.CSS(lv, classes_qd2...))~ |
-| two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, live.CSS(lv, classes_qd3...))~ |
-| a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := live.Style(s)~ |
-| the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, tree.Text(style_qd2))~ |
-| a code block runs before the slot after it             | ~templ p(lv live.Ctx, s string) { {{ x := s + "!" }} <b>{ x }</b> }~ | ~x := s + "!"\n\tt_qd1.Set(0, tree.Text(x))~ |
+| the style slot renders the CSS components              | ~templ p(lv live.Ctx) { <p class={ card() }>x</p> }~ | ~t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))~ |
+| two class attributes pair with their style slots in order | ~templ p(lv live.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }~ | ~t_qd1.Set(1, livegen.CSS(lv, classes_qd3...))~ |
+| a style expression goes through templ's sanitizer      | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~style_qd2, err_qd3 := livegen.Style(s)~ |
+| the style slot sets the sanitized value                | ~templ p(lv live.Ctx, s string) { <p style={ s }>x</p> }~ | ~t_qd1.Set(0, livegen.Text(style_qd2))~ |
+| a code block runs before the slot after it             | ~templ p(lv live.Ctx, s string) { {{ x := s + "!" }} <b>{ x }</b> }~ | ~x := s + "!"\n\tt_qd1.Set(0, livegen.Text(x))~ |
 | a doctype is static                                    | ~templ p(lv live.Ctx) { <!DOCTYPE html> }~ | ~[][]string{\n\t{"<!doctype html>"},~ |
 | a style element is static                              | ~templ p(lv live.Ctx) { <style>.a { color: red; }</style> }~ | ~[][]string{\n\t{"<style>.a { color: red; }</style>"},~ |
 | a script element is static                             | ~templ p(lv live.Ctx) { <script>let a = 1;</script> }~ | ~[][]string{\n\t{"<script>let a = 1;</script>"},~ |
 | a returning marker's text in an attribute value is static | ~templ p(lv live.Ctx) { <p title="/*@back@*/">x</p> }~ | ~[][]string{\n\t{"<p title=\"/*@back@*/\">x</p>"},~ |
 | an opening marker's text in an attribute value is static | ~templ p(lv live.Ctx) { <p title="/*@at ">x</p> }~ | ~[][]string{\n\t{"<p title=\"/*@at \">x</p>"},~ |
-| a marker's text in an expression's string literal | ~templ p(lv live.Ctx) { <p>{ "/*@back@*/" }</p> }~ | ~t_qd1.Set(0, tree.Text("/*@back@*/"))~ |
+| a marker's text in an expression's string literal | ~templ p(lv live.Ctx) { <p>{ "/*@back@*/" }</p> }~ | ~t_qd1.Set(0, livegen.Text("/*@back@*/"))~ |
 | a script attribute from an expression opens a slot     | ~templ p(lv live.Ctx, u string) { <script src={ u }></script> }~ | ~[][]string{\n\t{"<script src=\"", "\"></script>"},~ |
 | a style element attribute from an expression opens a slot | ~templ p(lv live.Ctx, m string) { <style media={ m }>.a{}</style> }~ | ~[][]string{\n\t{"<style media=\"", "\">.a{}</style>"},~ |
 | a class expression on a script is plain text           | ~templ p(lv live.Ctx, c string) { <script class={ c }></script> }~ | ~[][]string{\n\t{"<script class=\"", "\"></script>"},~ |
 | a script attribute runs its expression once, into a temporary | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~script_qd2 := templ.ComponentScript(s)~ |
-| the scripts slot renders the element's script items    | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(0, live.Scripts(lv, script_qd2))~ |
-| a script attribute writes the call as it is            | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(1, tree.Raw(script_qd2.Call))~ |
-| two script attributes share one scripts slot           | ~templ p(lv live.Ctx, a, b templ.ComponentScript) { <b onclick={ a } onmouseover={ b }>x</b> }~ | ~t_qd1.Set(0, live.Scripts(lv, script_qd2, script_qd3))~ |
-| an hx-on attribute is a script attribute               | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }~ | ~t_qd1.Set(1, tree.Raw(script_qd2.Call))~ |
+| the scripts slot renders the element's script items    | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(0, livegen.Scripts(lv, script_qd2))~ |
+| a script attribute writes the call as it is            | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b onclick={ s }>x</b> }~ | ~t_qd1.Set(1, livegen.Raw(script_qd2.Call))~ |
+| two script attributes share one scripts slot           | ~templ p(lv live.Ctx, a, b templ.ComponentScript) { <b onclick={ a } onmouseover={ b }>x</b> }~ | ~t_qd1.Set(0, livegen.Scripts(lv, script_qd2, script_qd3))~ |
+| an hx-on attribute is a script attribute               | ~templ p(lv live.Ctx, s templ.ComponentScript) { <b hx-on:click={ s }>x</b> }~ | ~t_qd1.Set(1, livegen.Raw(script_qd2.Call))~ |
 | a class value from templ imports templ                 | ~templ p(lv live.Ctx, b *B) { <p class={ templ.KV("b", b.On) }>x</p> }~ | ~"github.com/a-h/templ"~ |
 | a component call nests the callee's tree               | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left)</div> }~                                                                               | <<generate-a-component-call-nests-the-callee-s-tree-want>> |
 | a component call passes its other arguments along      | ~templ p(lv live.Ctx, b *B) { <div>@child(lv.WithID("Left"), &b.Left, "title")</div> }~                                                                      | ~childTree(lv.WithID("#Left"), &b.Left, "title")~                                                                                                                                        |
@@ -2813,11 +2913,11 @@ generated file of each test case below.
 | a state from a code block                              | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B) { {{ l := &b.Left }} <div>@child(lv, l)</div> }~ | ~childTree(lv.WithID("@child"), l)~ |
 | a state from another parameter                         | ~templ child(lv live.Ctx, c *C) { <b>x</b> } templ p(lv live.Ctx, b *B, extra *C) { <div>@child(lv, extra)</div> }~ | ~childTree(lv.WithID("@child"), extra)~ |
 | a template from another package keeps its package      | ~templ p(lv live.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }~                                                                                  | ~ui.CounterTree(lv.WithID("UI"), &b.UI)~ |
-| a plain call renders the callee's markup               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }~                                                            | ~markup_qd2, err_qd3 := live.Markup(lv, badge(3))~ |
+| a plain call renders the callee's markup               | ~templ badge(n int) { <i>{ n }</i> } templ p(lv live.Ctx, b *B) { <div>@badge(3)</div> }~                                                            | ~markup_qd2, err_qd3 := livegen.Markup(lv, badge(3))~ |
 
 #+name: generate-each-handler-once-sorted-want
 #+begin_src go -i :exports none
-"C:Dec": func(lv live.Ctx, _ live.Event) error {
+"C:Dec": func(lv live.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 			return nil
 		},
@@ -2842,13 +2942,13 @@ childTree(lv.WithID("Left~2"), &b.Left)
 #+begin_src go -i :exports none
 // DispatchTable maps the event names of cell and view to the functions that
 // bind their values and call their methods.
-func (c *C) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"C:Inc": func(lv live.Ctx, _ live.Event) error {
+func (c *C) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"C:Inc": func(lv live.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
-		"C:Dec": func(lv live.Ctx, _ live.Event) error {
+		"C:Dec": func(lv live.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 #+end_src
 
@@ -2940,13 +3040,13 @@ two handlers, so its state gets this method beside the tree rendering function:
 #+begin_src go :tangle no
 // DispatchTable maps the template's event names to the functions that
 // bind their values and call their methods.
-func (c *counter) DispatchTable() live.DispatchTable {
-	return live.DispatchTable{
-		"counter:Dec": func(lv live.Ctx, _ live.Event) error {
+func (c *counter) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"counter:Dec": func(lv live.Ctx, _ livegen.Event) error {
 			c.Dec(lv)
 			return nil
 		},
-		"counter:Inc": func(lv live.Ctx, _ live.Event) error {
+		"counter:Inc": func(lv live.Ctx, _ livegen.Event) error {
 			c.Inc(lv)
 			return nil
 		},
@@ -3209,18 +3309,61 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/templsrc"
 )
+#+end_src
+
+The generator calls =livegen.NewComponentID= and =livegen.EntryKey= instead of
+constructing =target.Method= values, leaving =target= as an implementation
+detail behind =live= and =livegen=, the package shared by the generator and its
+generated code. =NewComponentID= calls the runtime's constructor, so it
+validates component id segments by the runtime's rules. =EntryKey= builds a
+dispatch table key such as =cell:Inc= from the receiver type's name and the
+method's name, using the same validation and text as =Dispatch= when it looks
+up an event, so the generated table and the dispatcher agree by construction.
+A =handlerBinding= keeps the type name and method name read from the source,
+along with the key returned by =EntryKey=.
+
+#+name: livegen-target
+#+caption: livegen/target.go
+#+begin_src go :tangle livegen/target.go
+package livegen
+
+import (
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/target"
+)
+
+// NewComponentID returns the id with the segments, or an error for an empty
+// segment or one holding a slash or a colon.
+func NewComponentID(segments ...string) (live.ComponentID, error) {
+	return target.NewID(segments...)
+}
+
+// EntryKey returns a dispatch table's key for a method of the type, as Dispatch looks it up.
+func EntryKey(typeName, method string) (string, error) {
+	base, err := target.NewBaseType(typeName)
+	if err != nil {
+		return "", err
+	}
+	m, err := target.NewMethod(target.NewReceiver(target.View(), base), method)
+	if err != nil {
+		return "", err
+	}
+	return m.Key(), nil
+}
 #+end_src
 
 #+name: livegen-handler-binding
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method           target.Method // the handler without a component id, such as cell:Inc
+	key              string // the table's key, the receiver's type and the method, such as cell:Inc
+	typ              string // the receiver's base type name
+	method           string // the method's name
 	field            string
 	sig              gosrc.Signature
 	lv               bool // the entry passes lv, also for a method missing from the scan
@@ -3228,21 +3371,21 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(method target.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
-	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
+func newHandlerBinding(key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(method target.Method, sig gosrc.Signature, lv bool) handlerBinding {
-	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
+func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) handlerBinding {
+	return handlerBinding{key: key, typ: typ, method: method, sig: sig, lv: lv, receiverRecorded: true}
 }
 
 // event returns the binding's event name, without a component id.
 //
-//	"profile:Changed": func(lv live.Ctx, e_qd1 live.Event) error {
+//	"profile:Changed": func(lv live.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^ ^^^^^^^
 //	 type    method   the receiver's type, not the field's name Profile
-func (h handlerBinding) event() string { return h.method.Key() }
+func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the element's handlers with their signatures and fills.
 func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
@@ -3260,16 +3403,16 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, found := typ.Method(ref.method)
-		method, err := target.NewMethod(target.NewReceiver(target.View(), base), ref.method)
+		key, err := livegen.EntryKey(base, ref.method)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("live.On(lv, %s): %w", ref, err)
 		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
 		if ref.recorded {
-			list = append(list, newRecordedBinding(method, sig, passLv))
+			list = append(list, newRecordedBinding(key, base, ref.method, sig, passLv))
 			continue
 		}
-		list = append(list, newHandlerBinding(method, ref.field, sig, passLv, fill))
+		list = append(list, newHandlerBinding(key, base, ref.method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
 }
@@ -3297,7 +3440,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 		for _, h := range bindings {
 			prev, ok := seen[h.event()]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.method.BaseType)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typ)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
 				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
@@ -3351,8 +3494,8 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	}
 	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
-	//`func (~state.Name ~state.Type.Text) DispatchTable() live.DispatchTable {
-	//`	return live.DispatchTable{
+	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
+	//`	return livegen.DispatchTable{
 	for _, e := range entries {
 		g.generateDispatchEntry(e.recv, e.h)
 	}
@@ -3373,8 +3516,8 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 	}
 	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
 	//`// functions that bind their values and call their methods.
-	//`func (~recv *~typeName) DispatchTable() live.DispatchTable {
-	//`	return live.DispatchTable{
+	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
+	//`	return livegen.DispatchTable{
 	for _, r := range list {
 		g.generateDispatchEntry(recv, r.h)
 	}
@@ -3385,7 +3528,7 @@ func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBi
 #+end_src
 
 An entry maps an event's name to a function that reads the method's parameters
-from the event and calls the method. The client sends strings, so =live.Param=
+from the event and calls the method. The client sends strings, so =livegen.Param=
 converts each to its parameter's type. A value that cannot be converted crashes
 the live page process. The entry calls the method on the table's receiver,
 the state the lookup found. For a handler on a form field, the entry calls
@@ -3410,11 +3553,11 @@ its output lines inside =qudyCapture=, which returns them as a string.
 #+begin_src go :tangle generator/live_qudy.go
 // generateDispatchEntry writes a table entry that calls the handler on recv.
 //
-//	"item:Add": func(lv live.Ctx, e_qd1 live.Event) error {
+//	"item:Add": func(lv live.Ctx, e_qd1 livegen.Event) error {
 //	 ^^^^^^^^                     ^^^^^
-//	 h.method.Key()               the event, named once a parameter reads it
-//		n_qd2, err_qd3 := live.Param[int](e_qd1, "n")     one per value parameter
-//		i.Add(lv, n_qd2)                                  recv.h.method.Name(args)
+//	 h.key                        the event, named once a parameter reads it
+//		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter
+//		i.Add(lv, n_qd2)                                  recv.h.method(args)
 func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
@@ -3422,15 +3565,15 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	if len(params) > 0 || h.fill != "" {
 		event = qudyGensym("e")
 	}
-	key := h.method.Key()
-	//`~"key: func(lv live.Ctx, ~event live.Event) error {
+	key := h.key
+	//`~"key: func(lv live.Ctx, ~event livegen.Event) error {
 	var args []string
 	if h.lv {
 		args = append(args, "lv")
 	}
 	for _, p := range params {
 		local := qudyGensym(p.Name)
-		//`	~local, err# := live.Param[~p.Type.Text](~event, ~"p.Name)
+		//`	~local, err# := livegen.Param[~p.Type.Text](~event, ~"p.Name)
 		//`	if err# != nil {
 		//`		return err#
 		//`	}
@@ -3452,10 +3595,10 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	}
 	if formField != "" {
 		//`	return form.Update(&~formField, func() {
-		//`		~recv.~h.method.Name(~@args)
+		//`		~recv.~h.method(~@args)
 		//`	})
 	} else {
-		//`	~recv.~h.method.Name(~@args)
+		//`	~recv.~h.method(~@args)
 		//`	return nil
 	}
 	//`},
@@ -3502,7 +3645,7 @@ func valueParams(sig gosrc.Signature) []gosrc.Param {
 }
 #+end_src
 
-A parameter's type has to be one =live.Param= converts from a string, by
+A parameter's type has to be one =livegen.Param= converts from a string, by
 value: =string=, =int=, =int64=, =float64= or =bool=. A form field may
 also hold such a type behind a pointer, which =form.Decode= leaves nil for an
 empty input, so =fillable= admits the pointer and =bindable= does not.
@@ -3660,7 +3803,7 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 #+end_src
 
 To generate a tree rendering function =generateTreeFunc= needs type information
-for all the template's slots, to wrap them in =live.Arg= which ensures
+for all the template's slots, to wrap them in =livegen.Arg= which ensures
 compile-time type safety.
 
 #+name: livegen-type-slots
@@ -3806,27 +3949,27 @@ source.
 #+caption: =TestParameters=
 | name                                                  | state                                                                                                | template                                                                                                                                     | want                                                                      |
 |-------------------------------------------------------+------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------|
-| a parameter binds from its attribute                  | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                              |
+| a parameter binds from its attribute                  | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~                              |
 | the entry passes the bound value                      | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                                  | ~c.Add(lv, n_qd2)~                                                         |
 | the attribute may come first                          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-value-n="5" phx-click={ live.On(lv, c.Add) }>hi</b> }~                                                  | ~c.Add(lv, n_qd2)~                                                         |
 | two parameters bind in order                          | ~type C struct{}; func (c *C) Move(lv live.Ctx, x int, y string) {}~                                 | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }~                                 | ~c.Move(lv, x_qd2, y_qd4)~                                                  |
 | two handlers on one element share its values          | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}; func (c *C) Key(lv live.Ctx, k string) {}~ | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-keyup={ live.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }~ | ~c.Key(lv, k_qd2)~                                                         |
-| a handler without parameters ignores the event        | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~                                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                  | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~                        |
+| a handler without parameters ignores the event        | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~                                                   | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Inc) }>hi</b> }~                                                                  | ~"C:Inc": func(lv live.Ctx, _ livegen.Event) error {~                        |
 | a handler without lv                                  | ~type C struct{}; func (c *C) Tick() {}~                                                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Tick() }>hi</b> }~                                                                            | <<parameters-a-handler-without-lv-want>> |
-| a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := live.Param[int](e_qd1, "n")~                          |
-| the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~tree.Text(live.Arg[int](/*line~                                         |
+| a sugared call binds its value                        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")~                          |
+| the value of a sugared call goes into the tree        | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ c.Add(lv, 5) }>hi</b> }~                                                                        | ~livegen.Text(livegen.Arg[int](/*line~                                         |
 | a method the scan cannot see is called as written     | ~type B struct{}; func (b *B) Reset(lv live.Ctx) {}; type C struct{ B }~                             | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Reset) }>hi</b> }~                                                                | ~c.Reset(lv)~                                                             |
 | an expression opens a slot inside the attribute       | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~var pTreeStatics = [][]string{\n\t{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"},~ |
-| an expression gets a witness for the parameter's type | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~tree.Text(live.Arg[int](/*line~                                          |
+| an expression gets a witness for the parameter's type | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~livegen.Text(livegen.Arg[int](/*line~                                          |
 | the directives return to the generated file           | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }~                                              | ~c.N/*line~                                                               |
 | a component call's arguments carry directives         | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <div>@child(lv.WithID("Left"), &c.Left)</div> }~                                                               | ~p.templ:5:42*/lv.WithID("#Left"), &c.Left/*line~                          |
-| an expression is left to the compiler                 | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }~                                           | ~live.Arg[int](~                                                          |
-| a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Inc) } }>hi</b> }~ | ~"C:Inc": func(lv live.Ctx, _ live.Event) error {~ |
-| a value in a conditional attribute gets a witness | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }~ | ~tree.Text(live.Arg[int](/*line~ |
+| an expression is left to the compiler                 | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~                                            | ~templ p(lv live.Ctx, c *C) { <b phx-click={ live.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }~                                           | ~livegen.Arg[int](~                                                          |
+| a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Inc) } }>hi</b> }~ | ~"C:Inc": func(lv live.Ctx, _ livegen.Event) error {~ |
+| a value in a conditional attribute gets a witness | ~type C struct{}; func (c *C) Add(lv live.Ctx, n int) {}~ | ~templ p(lv live.Ctx, c *C) { <b if c.On { phx-click={ live.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }~ | ~livegen.Text(livegen.Arg[int](/*line~ |
 
 #+name: parameters-a-handler-without-lv-want
 #+begin_src go -i :exports none
-"C:Tick": func(lv live.Ctx, _ live.Event) error {
+"C:Tick": func(lv live.Ctx, _ livegen.Event) error {
 			c.Tick()
 #+end_src
 
@@ -3896,7 +4039,7 @@ file.
 package generator
 
 import (
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/live"
 )
 #+end_src
 
@@ -3907,7 +4050,7 @@ import (
 type componentSlot struct {
 	excerpt
 	callee   string
-	id       target.ID
+	id       live.ComponentID
 	key      string // an id from an expression, as Go source: "#" + b.Key
 	state    string
 	children bool        // the call passes children
@@ -3915,7 +4058,7 @@ type componentSlot struct {
 	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
-func newComponentSlot(callee string, id target.ID, key, state string, children bool, args excerpt) componentSlot {
+func newComponentSlot(callee string, id live.ComponentID, key, state string, children bool, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 
@@ -4002,8 +4145,9 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
@@ -4029,7 +4173,7 @@ func parseComponentCallArgs(call gosrc.Call) (lv, state string, rest []string, o
 //	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the slot, between the statics
 //	                ^^^^^^^^^^^^^^^^^^^^^^^^^^   its excerpt: cellPanelTree(lv.WithID("Left"), &b.Left)
 //	<li>@badge(it.ID)</li>
-//	     ^^^^^^^^^^^^  a plain call's excerpt: live.Markup(lv, badge(it.ID))
+//	     ^^^^^^^^^^^^  a plain call's excerpt: livegen.Markup(lv, badge(it.ID))
 func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) error {
 	expr := n.Expression.Value
 	call, err := gosrc.ParseCall(expr)
@@ -4069,7 +4213,7 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 
 // consumeRowCall opens a row call's slot under the row id the sugar wrote.
 //
-//	<li key={ it.ID }>@rowCounter(lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
+//	<li key={ it.ID }>@rowCounter(lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter"), &it.Counter)</li>
 //	                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the excerpt
 //	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  the row id: name Items, keys _key13_7
 //	                                                                          ^^^^^^^^^^^^^^^^^^  stripped by withoutFieldIDs
@@ -4103,14 +4247,14 @@ func (mp *markupParser) consumeRowCall(n *parser.TemplElementExpression, call go
 	return nil
 }
 
-// rowIDOf reads the name and the key variables out of a live.RowID call.
+// rowIDOf reads the name and the key variables out of a livegen.RowID call.
 //
-//	live.RowID("Rows", _key14_8, _key16_10)
+//	livegen.RowID("Rows", _key14_8, _key16_10)
 //	           ^^^^^^  ^^^^^^^^^^^^^^^^^^^
 //	           name    keys, one per loop around the call
 func rowIDOf(expr string) (string, []string, bool) {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || call.Fun != templsrc.LivePkgName+".RowID" || len(call.Args) < 2 {
+	if err != nil || call.Fun != templsrc.LivegenPkgName+".RowID" || len(call.Args) < 2 {
 		return "", nil, false
 	}
 	name, err := gosrc.ParseStringLiteral(call.Args[0])
@@ -4131,7 +4275,7 @@ func (mp *markupParser) keyVars() []string {
 
 // withoutFieldIDs removes the field WithID calls after a row id.
 //
-//	lv.WithID(live.RowID("Items", _key13_7)).WithID("Counter")
+//	lv.WithID(livegen.RowID("Items", _key13_7)).WithID("Counter")
 //	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  what remains
 //	                                        ^^^^^^^^^^^^^^^^^^  stripped, with any literal WithID after it
 func withoutFieldIDs(arg string) string {
@@ -4239,21 +4383,21 @@ func isTemplateName(fun string) bool {
 //	lv.WithID(b.Key)     no id, the key expression b.Key
 //	          ^^^^^
 //	lv                   the empty id, for a call without WithID
-func componentID(arg, lv string) (target.ID, string, error) {
+func componentID(arg, lv string) (live.ComponentID, string, error) {
 	if arg == lv {
-		return target.View(), "", nil
+		return live.ComponentID{}, "", nil // the view's own id, the empty one
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return target.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return live.ComponentID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	written := call.Args[0]
 	id, err := gosrc.ParseStringLiteral(written)
 	isStringLiteral := err == nil
 	if !isStringLiteral {
-		return target.View(), written, nil
+		return live.ComponentID{}, written, nil
 	}
-	parsed, err := target.NewID(id)
+	parsed, err := livegen.NewComponentID(id)
 	return parsed, "", err
 }
 #+end_src
@@ -4294,7 +4438,7 @@ A call whose first argument is not =lv=, alone or with =WithID=, is a plain
 templ call, such as =@badge(3)=. Its callee may be a plain template, a Go
 function or a template of another package, and livegen needs none of their
 signatures. The dead render gets the callee's markup from templ. The live
-tree gets the same markup through =live.Markup=, which renders the component
+tree gets the same markup through =livegen.Markup=, which renders the component
 with =lv= as its context, so a plain slot holds the component's HTML as one
 value. livegen rejects a plain call with children for now, since the live
 tree would need the children's markup too.
@@ -4327,7 +4471,7 @@ arguments points at the template.
 #+begin_src go :tangle generator/slots_qudy.go
 func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 	call := g.marked(s.excerpt)
-	//`markup#, err# := live.Markup(~{s.lv}, ~call)
+	//`markup#, err# := livegen.Markup(~{s.lv}, ~call)
 	//`if err# != nil {
 	//`	return nil, err#
 	//`}
@@ -4335,10 +4479,10 @@ func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 }
 #+end_src
 
-=live.Markup= lives in the =live= package, since the generated code calls it.
+=livegen.Markup= lives in the =livegen= package, since the generated code calls it.
 
-#+begin_src go :tangle live/markup.go :exports none
-package live
+#+begin_src go :tangle livegen/markup.go :exports none
+package livegen
 
 import (
 	"context"
@@ -4349,8 +4493,8 @@ import (
 )
 #+end_src
 
-#+caption: live/markup.go
-#+begin_src go :tangle live/markup.go
+#+caption: livegen/markup.go
+#+begin_src go :tangle livegen/markup.go
 // Markup renders a plain templ component as the markup of a tree's slot.
 func Markup(ctx context.Context, c templ.Component) (tree.Markup, error) {
 	var b strings.Builder
@@ -4361,8 +4505,8 @@ func Markup(ctx context.Context, c templ.Component) (tree.Markup, error) {
 }
 #+end_src
 
-#+begin_src go :tangle live/markup_test.go :exports none
-package live_test
+#+begin_src go :tangle livegen/markup_test.go :exports none
+package livegen_test
 
 import (
 	"context"
@@ -4371,7 +4515,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 	"github.com/bilus/live-templ/tree"
 )
 #+end_src
@@ -4379,13 +4523,13 @@ import (
 TestMarkup checks that Markup returns a component's markup, or its error.
 
 #+name: TestMarkup
-#+begin_src go :tangle live/markup_test.go :comments org
+#+begin_src go :tangle livegen/markup_test.go :comments org
 func TestMarkup(t *testing.T) {
 	badge := templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
 		_, err := io.WriteString(w, "<i>3</i>")
 		return err
 	})
-	got, err := live.Markup(t.Context(), badge)
+	got, err := livegen.Markup(t.Context(), badge)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4393,7 +4537,7 @@ func TestMarkup(t *testing.T) {
 		t.Errorf("Markup gave %q, want <i>3</i>", got)
 	}
 	broken := templ.ComponentFunc(func(context.Context, io.Writer) error { return errors.New("broken") })
-	if _, err := live.Markup(t.Context(), broken); err == nil {
+	if _, err := livegen.Markup(t.Context(), broken); err == nil {
 		t.Error("Markup hid the component's error")
 	}
 }
@@ -4708,7 +4852,7 @@ import (
 
 	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/livegen"
 )
 #+end_src
 
@@ -4719,7 +4863,7 @@ table, so an event for the hand must reach it through the component lookup.
 #+begin_src go :tangle e2e/support/walk_test.go :comments org
 func TestWalkPageHasNoTable(t *testing.T) {
 	var state any = &walk{}
-	if _, ok := state.(interface{ DispatchTable() live.DispatchTable }); ok {
+	if _, ok := state.(interface{ DispatchTable() livegen.DispatchTable }); ok {
 		t.Fatal("the walk page has a table, so nothing goes through the lookup")
 	}
 }
@@ -4854,7 +4998,7 @@ func newTableEntry(template, recv string, h handlerBinding) tableEntry {
 }
 
 // key returns the event name the entry answers.
-func (e tableEntry) key() string { return e.h.method.Key() }
+func (e tableEntry) key() string { return e.h.key }
 
 // sameHandler reports whether two entries call one handler on one state.
 func (e tableEntry) sameHandler(o tableEntry) bool {
@@ -4986,8 +5130,7 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 		}
 		for _, h := range bindings {
 			if h.receiverRecorded {
-				base := h.method.BaseType.String()
-				g.recorded[base] = append(g.recorded[base], newRecordedBindingOf(t.Name, h))
+				g.recorded[h.typ] = append(g.recorded[h.typ], newRecordedBindingOf(t.Name, h))
 			}
 		}
 	}
@@ -5052,7 +5195,7 @@ func TestOneTablePerStateType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(out, "DispatchTable() live.DispatchTable"); got != 1 {
+	if got := strings.Count(out, "DispatchTable() livegen.DispatchTable"); got != 1 {
 		t.Fatalf("livegen wrote %d tables for C, want one:\n%s", got, out)
 	}
 }
@@ -6683,9 +6826,9 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
 		//`~batch := ~{s.stream}.Consume(~{s.lv})
-		//`~rows := tree.NewStreamList(~statics, ~{batch}.Stream())
+		//`~rows := livegen.NewStreamList(~statics, ~{batch}.Ops())
 	} else {
-		//`~rows := tree.NewList(~statics)
+		//`~rows := livegen.NewList(~statics)
 	}
 	//`for ~header {
 	//`	~row := ~{rows}.Row()
@@ -6704,7 +6847,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	root := qudyGensym("root")
 	statics := g.statics.ref(s.statics)
-	//`~root := tree.NewRoot(~statics)
+	//`~root := livegen.NewRoot(~statics)
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, root, j)
@@ -6726,7 +6869,7 @@ A click in a row's component, =@counter(lv, &it.Counter)=, must find
 the component's state after the loop variables have gone out of scope.
 The sugar transform builds its id from the loop's collection, the row's
 key and the field after the element: =Items[3]/Counter=. It writes
-=live.RowID= followed by a further =WithID= in the template (see
+=livegen.RowID= followed by a further =WithID= in the template (see
 [[file:TRANSFORMS.org::#sugar][=lv=, written once]]). Both renders give
 the button the event name =Items[3]/Counter/counter:Inc=. The component's
 tree function records its state under the id, allowing dispatch to find
@@ -6772,24 +6915,24 @@ nested loop, a guard and a stale row.
 #+caption: =TestLoops=
 | name                                    | state                                                                      | template                                                                                                                                                | want                                                                                                                                          |
 |-----------------------------------------+----------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------|
-| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd2 := rows_qd3.Row()\n\t\t_key6_6 := s\n\t\troot_qd4 := tree.NewRoot(pTreeStatics[2])\n\t\troot_qd4.Set(0, tree.Text(s))\n\t\trow_qd2.Set(0, root_qd4)~ |
+| a row per element                       | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~row_qd2 := rows_qd3.Row()\n\t\t_key6_6 := s\n\t\troot_qd4 := livegen.NewRoot(pTreeStatics[2])\n\t\troot_qd4.Set(0, livegen.Text(s))\n\t\trow_qd2.Set(0, root_qd4)~ |
 | the loop's slot holds the list           | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~                                        | ~t_qd1.Set(0, rows_qd3)~                                                                                                    |
 | a row is added under its key           | ~type B struct{ Items []string }~ | ~templ p(lv live.Ctx, b *B) {\n\t<ul>\n\t\tfor _, s := range b.Items {\n\t\t\t<li key={ s }>{ s }</li>\n\t\t}\n\t</ul>\n}~ | ~if err_qd5 := row_qd2.Add(_key6_6); err_qd5 != nil {\n\t\t\treturn nil, err_qd5\n\t\t}~ |
-| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(pTreeStatics[2])\n\t\troot_qd4.Set(0, tree.Text(strconv.Itoa(n)))~                                                                                 |
+| a code block runs once per row          | ~type B struct{ Items []string }~                                          | ~templ p(lv live.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t{{ n := len(s) }}\n\t\t<b key={ s }>{ strconv.Itoa(n) }</b>\n\t}\n}~                            | ~n := len(s)\n\t\t_key5_5 := s\n\t\troot_qd4 := livegen.NewRoot(pTreeStatics[2])\n\t\troot_qd4.Set(0, livegen.Text(strconv.Itoa(n)))~                                                                                 |
 | a nested loop fills a row's slot        | ~type B struct{ Grid [][]string }~                                         | ~templ p(lv live.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~root_qd4.Set(0, rows_qd6)~                                                                                                  |
-| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := tree.NewRoot(~                                                                         |
-| a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
+| a break before the row's markup         | ~type B struct{ Items []string; N int }~                                   | ~templ p(lv live.Ctx, b *B) {\n\tfor i, s := range b.Items {\n\t\t{{ if i >= b.N { break } }}\n\t\t<b key={ s }>{ s }</b>\n\t}\n}~                                | ~if i >= b.N {\n\t\t\tbreak\n\t\t}\n\t\t_key5_5 := s\n\t\troot_qd4 := livegen.NewRoot(~                                                                         |
+| a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
-| a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |
-| a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3 := tree.NewStreamList(pTreeStatics[1], batch_qd4.Stream())~ |
-| a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
-| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
-| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("xs", _key6_5)), it)~ |
-| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("Items", _key6_5)), c)~ |
-| a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"C:Bump": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
-| a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"S:Hit": func(lv live.Ctx, _ live.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
-| a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv live.Ctx) {}; func (c *C) Dec(lv live.Ctx) {}~ | ~templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv live.Ctx, _ live.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
-| the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; func (b *B) Clear(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() live.DispatchTable {\n\treturn live.DispatchTable{\n\t\t"B:Clear": func(lv live.Ctx, _ live.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~livegen.Markup(lv, badge(u.Name))~ |
+| a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3 := livegen.NewStreamList(pTreeStatics[1], batch_qd4.Ops())~ |
+| a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, livegen.Text(livegen.Arg[int](i)))~                                                                                                 |
+| a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)~ |
+| a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("xs", _key6_5)), it)~ |
+| a state argument from a code block      | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ c := it }}\n\t\t<div key={ it.ID }>@child(lv, c)</div>\n\t}\n}~ | ~childTree(lv.WithID(livegen.RowID("Items", _key6_5)), c)~ |
+| a handler on the element gets its type's table | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"C:Bump": func(lv live.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"S:Hit": func(lv live.Ctx, _ livegen.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv live.Ctx) {}; func (c *C) Dec(lv live.Ctx) {}~ | ~templ cell(lv live.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv live.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv live.Ctx, _ livegen.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
+| the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv live.Ctx) {}; func (b *B) Clear(lv live.Ctx) {}~ | ~templ p(lv live.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"B:Clear": func(lv live.Ctx, _ livegen.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 
 #+name: loop-rejects
 #+header: :tangle generator/testdata/testcases/loop-rejects.yaml
@@ -6797,7 +6940,7 @@ nested loop, a guard and a stale row.
 | name                                   | state                                                         | template                                                                                                                                           | rejects                                     |
 |----------------------------------------+---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------|
 | a call with an id in a row              | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID("x"), it)</div>\n\t}\n}~ | gets its id from the row's key |
-| a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID(live.RowID("Items", it.ID)), it)</div>\n\t}\n}~ | gets its id from the row's key |
+| a call with a row id of other keys      | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv.WithID(livegen.RowID("Items", it.ID)), it)</div>\n\t}\n}~ | gets its id from the row's key |
 | the address of a copy of the element    | ~type B struct{ Items []C }; type C struct{ ID int }~         | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, &it)</div>\n\t}\n}~ | address of a copy of the element |
 | a call before the element with the key  | ~type B struct{ Items []*C }; type C struct{ ID int }~        | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<b>@child(lv, it)</b>\n\t\t<i key={ it.ID }>x</i>\n\t}\n}~ | must follow the element with the key |
 | a break in a stream row                 | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t{{ if u.Name == "" { break } }}\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | renders every pending insert |
@@ -7878,7 +8021,7 @@ state list the same rows when the dead render goes first.
 #+caption: The loop of the users page, as livegen writes it into e2e/support/users_live.go
 #+begin_src go :tangle no
 	batch_qd4 := u.Users.Consume(lv)
-	rows_qd3 := tree.NewStreamList(usersPageTreeStatics[1], batch_qd4.Stream())
+	rows_qd3 := livegen.NewStreamList(usersPageTreeStatics[1], batch_qd4.Ops())
 	for id, user := range batch_qd4.Items() {
 #+end_src
 
@@ -9382,7 +9525,7 @@ func (s condSlot) setSwitch(g *liveGenerator, tree string, i int) {
 func (b condBranch) set(g *liveGenerator, tree string, i int) {
 	branch := qudyGensym("branch")
 	statics := g.statics.ref(b.statics)
-	//`~branch := tree.New(~statics)
+	//`~branch := livegen.New(~statics)
 	for j, slot := range b.slots {
 		g.writeCodeBlocks(b.codes, j)
 		slot.set(g, branch, j)
@@ -9453,10 +9596,10 @@ checking the rejection of a templ node that livegen cannot render.
 #+caption: =TestConds=
 | name                                  | state                                         | template                                                                                                                            | want    |
 |---------------------------------------+-----------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------+---------|
-| a branch sets its own tree            | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<b>{ b.Name }</b>\n\t}\n}~                                                          | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tbranch_qd2.Set(0, tree.Text(b.Name))\n\t\tt_qd1.Set(0, branch_qd2)\n\t} else {\n\t\tbranch_qd3 := tree.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)~ |
+| a branch sets its own tree            | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t<b>{ b.Name }</b>\n\t}\n}~                                                          | ~branch_qd2 := livegen.New(pTreeStatics[1])\n\t\tbranch_qd2.Set(0, livegen.Text(b.Name))\n\t\tt_qd1.Set(0, branch_qd2)\n\t} else {\n\t\tbranch_qd3 := livegen.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)~ |
 | an else if keeps its init statement   | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif n := len(b.Name); n > 1 {\n\t\t<b>{ b.Name }</b>\n\t} else if b.On {\n\t\t<i>on</i>\n\t}\n}~ | ~n := len(b.Name); n > 1~ |
-| a code block runs in its branch       | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ n := len(b.Name) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                    | ~branch_qd2 := tree.New(pTreeStatics[1])\n\t\tn := len(b.Name)\n\t\tbranch_qd2.Set(0, tree.Text(strconv.Itoa(n)))~ |
-| a switch gets an empty default        | ~type B struct{ Mode string }~                | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.Mode {\n\tcase "a":\n\t\t<b>a</b>\n\t}\n}~ | ~default:\n\t\tbranch_qd3 := tree.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)\n\t}~ |
+| a code block runs in its branch       | ~type B struct{ On bool; Name string }~       | ~templ p(lv live.Ctx, b *B) {\n\tif b.On {\n\t\t{{ n := len(b.Name) }}\n\t\t<b>{ strconv.Itoa(n) }</b>\n\t}\n}~                    | ~branch_qd2 := livegen.New(pTreeStatics[1])\n\t\tn := len(b.Name)\n\t\tbranch_qd2.Set(0, livegen.Text(strconv.Itoa(n)))~ |
+| a switch gets an empty default        | ~type B struct{ Mode string }~                | ~templ p(lv live.Ctx, b *B) {\n\tswitch b.Mode {\n\tcase "a":\n\t\t<b>a</b>\n\t}\n}~ | ~default:\n\t\tbranch_qd3 := livegen.New(pTreeStatics[2])\n\t\tt_qd1.Set(0, branch_qd3)\n\t}~ |
 
 #+name: livegen-cond-rejects-cases
 #+header: :tangle generator/testdata/testcases/cond-rejects.yaml
@@ -10152,7 +10295,7 @@ produce an explanation. Conditional attributes are supported syntax, so
 
 Two =TestParameters= cases check that a handler in a conditional attribute
 gets an entry in the dispatch table and that a value in one gets a
-=live.Arg[int]= witness for its parameter's type.
+=livegen.Arg[int]= witness for its parameter's type.
 
 *** The attribute specs
 
@@ -10292,41 +10435,31 @@ instructs the author to write the method without =live.On=.
 // formPath is the import path of the form package.
 const formPath = "github.com/bilus/live-templ/form"
 
-// receiverType returns the handler method's receiver base type and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (target.BaseType, gosrc.Type, error) {
+// receiverType returns the handler method's receiver base type name and the type's declarations.
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
 		ref, err := walkTypePath(state.Type, r.typePath, pkg)
 		if err != nil {
-			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+			return "", gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
 		}
 		selected = ref
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
+			return "", gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
 	if decl, ok := pkg.DeclaringType(selected, r.method); ok {
 		typ, _ := pkg.Type(decl) // DeclaringType found it in the scan
-		return baseTypeOf(decl, r, typ)
+		return decl.Name, typ, nil
 	}
 	typ, _ := pkg.Type(selected) // zero when the scan did not see it
-	return baseTypeOf(selected, r, typ)
-}
-
-// baseTypeOf converts a scanned type reference to a base type and returns the type's declarations.
-// It returns an error if the name is not a Go identifier.
-func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (target.BaseType, gosrc.Type, error) {
-	base, err := target.NewBaseType(ref.Name)
-	if err != nil {
-		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
-	}
-	return base, typ, nil
+	return selected.Name, typ, nil
 }
 
 // walkTypePath follows fields and [] steps to a receiver's package type.
@@ -10372,7 +10505,7 @@ the method, and the entry does not declare a local.
 
 #+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
-		"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+		"Profile:Validate": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -10581,7 +10714,7 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none
-"Profile:Validate": func(lv live.Ctx, e_qd1 live.Event) error {
+"Profile:Validate": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -10596,7 +10729,7 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 
 #+name: forms-a-page-handler-fills-the-form-for-names-want
 #+begin_src go -i :exports none
-"S:Save": func(lv live.Ctx, e_qd1 live.Event) error {
+"S:Save": func(lv live.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -10610,13 +10743,13 @@ func livegenBeside(t *testing.T, fixture, template string) (string, error) {
 
 #+name: forms-a-page-handler-without-for-fills-nothing-want
 #+begin_src go -i :exports none
-"S:Save": func(lv live.Ctx, _ live.Event) error {
+"S:Save": func(lv live.Ctx, _ livegen.Event) error {
 			s.Save(lv)
 #+end_src
 
 #+name: forms-a-click-on-a-form-field-s-handler-fills-nothing-want
 #+begin_src go -i :exports none
-"Profile:Validate": func(lv live.Ctx, _ live.Event) error {
+"Profile:Validate": func(lv live.Ctx, _ livegen.Event) error {
 			s.MyForm.Validate(lv)
 #+end_src
 
@@ -10996,7 +11129,7 @@ location through formatting and directive placement.
 | fixture  | want                                                                                                  |
 |----------+-------------------------------------------------------------------------------------------------------|
 | missing  | ~t.Missing undefined~                                                                                 |
-| mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to live.Arg[int]~ |
+| mismatch | ~p.templ:8:58: cannot use t.Name (variable of type string) as int value in argument to livegen.Arg[int]~ |
 | mismatch | ~p.templ:9:36: t.Missing undefined~                                                                   |
 | mismatch | ~p_live.go:34:6: t.Missing undefined~                                                                 |
 | cases    | ~p.templ:11:10: t.Missing undefined~                                                                  |

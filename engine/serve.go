@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 
+	"github.com/bilus/live-templ/effect"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
@@ -137,14 +138,14 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 // failed delivery, crashTopic closes the topic and writes the reply itself.
 // That direct reply produces no monitor report.
 func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
-	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewFailure(phase, err))) {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewFailure(phase, err))) {
 		return nil
 	}
 	procs.CloseSession(f.Topic)
 	if f.Event == "phx_join" {
 		phase = interpreter.PhaseJoin
 	}
-	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []interpreter.Effect{interpreter.NewCrashOf(phase, err)})
+	reply := message.NewReply(f.Topic, f.JoinRef, f.Ref, []effect.Effect{effect.NewCrashOf(phase, err)})
 	frames, err := framesOf(reply, e.suppressJoinCrash(f.Topic))
 	if err != nil {
 		return err
@@ -235,7 +236,7 @@ func joinClaims(
 // spawnJoin validates the topic against ViewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
-	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
+	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// Bind the topic to the signed view name through the same ID

@@ -111,7 +111,7 @@ state, which the interpreter then passes to =Render= for the next render.
 #+begin_src go :tangle no
 // HandleClientEvent dispatches the event to a handler on state and
 // returns that state for rendering.
-func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
+func (v *view) HandleClientEvent(lv Ctx, state any, e message.Event) (any, error) {
 	return state, interpreter.Dispatch(lv, state, e)
 }
 #+end_src
@@ -126,7 +126,7 @@ the next render. A state without =ServerEventHandler= ignores the event.
 #+caption: live/socket.go
 #+begin_src go :tangle no
 // ServerEvent is a message from another view process on this connection.
-type ServerEvent = interpreter.ServerEvent
+type ServerEvent = message.ServerEvent
 
 // ServerEventHandler lets a view's state receive messages from other
 // processes through HandleServerEvent.

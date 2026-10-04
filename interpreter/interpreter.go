@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/url"
 
+	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -20,8 +22,8 @@ import (
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleClientEvent(lv Ctx, state any, e Event) (any, error)
-	HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error)
+	HandleClientEvent(lv Ctx, state any, e message.Event) (any, error)
+	HandleServerEvent(lv Ctx, state any, e message.ServerEvent) (any, error)
 }
 
 // Interpreter handles messages for one live view process. Calls to Handle
@@ -46,27 +48,27 @@ func New(v View) *Interpreter {
 
 // Handle processes m and returns its effects, along with a flag indicating
 // whether the process has ended.
-func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
+func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			effects, ended = s.withWarnings(s.crash(PhaseMessage, m, newPanicked(r))), true
+			effects, ended = s.withWarnings(s.crash(PhaseMessage, m, effect.NewPanicked(r))), true
 		}
 	}()
 	switch m := m.(type) {
-	case Join:
+	case message.Join:
 		return s.withWarnings(s.join(m)), s.dead()
-	case Event:
+	case message.Event:
 		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
 			return s.view.HandleClientEvent(s.lv, state, m)
 		})), s.dead()
-	case ServerEvent:
+	case message.ServerEvent:
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
-	case Failure:
+	case message.Failure:
 		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
@@ -75,8 +77,8 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 }
 
 // join mounts the connected view and returns its rendered tree.
-func (s *Interpreter) join(j Join) []Effect {
-	var effects []Effect
+func (s *Interpreter) join(j message.Join) []effect.Effect {
+	var effects []effect.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
 		if err != nil {
@@ -96,7 +98,7 @@ func (s *Interpreter) join(j Join) []Effect {
 			return err
 		}
 		s.tree = t
-		effects = append(effects, NewRender(t))
+		effects = append(effects, effect.NewRender(t))
 		return nil
 	})
 	if err != nil {
@@ -131,17 +133,17 @@ const (
 
 // crash logs the error and any panic stack, cancels the process context,
 // and returns a Crash effect containing the report.
-func (s *Interpreter) crash(during string, m Msg, err error) []Effect {
-	log.Printf("interpreter: %s crashed the process: %v%s", during, err, stackText(err))
+func (s *Interpreter) crash(during string, m message.Msg, err error) []effect.Effect {
+	log.Printf("interpreter: %s crashed the process: %v%s", during, err, effect.StackText(err))
 	s.cancel()
-	return []Effect{NewCrash(newCrashReport(during, m, err, s.state))}
+	return []effect.Effect{effect.NewCrash(newCrashReport(during, m, err, s.state))}
 }
 
 // guard calls f and turns a recovered panic into an error with a stack.
 func guard(f func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = newPanicked(r)
+			err = effect.NewPanicked(r)
 		}
 	}()
 	return f()
@@ -159,8 +161,8 @@ func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 // It compares the new tree with the previous tree and returns a Morph
 // effect. A handler or render error, including a recovered panic,
 // ends the process with a crash report for the given phase.
-func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any, error)) []Effect {
-	var effects []Effect
+func (s *Interpreter) handle(during string, m message.Msg, handler func(state any) (any, error)) []effect.Effect {
+	var effects []effect.Effect
 	err := guard(func() error {
 		state, err := handler(s.state)
 		if err != nil {
@@ -173,7 +175,7 @@ func (s *Interpreter) handle(during string, m Msg, handler func(state any) (any,
 		}
 		change, _ := tree.Compare(s.tree, next)
 		s.tree = next
-		effects = append(effects, NewMorph(change))
+		effects = append(effects, effect.NewMorph(change))
 		return nil
 	})
 	if err != nil {

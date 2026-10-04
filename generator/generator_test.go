@@ -29,10 +29,10 @@ func TestMarkupParser(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want strings.Builder
-			want.WriteString("\tt_qd1 := tree.New(pTreeStatics[0])\n")
+			want.WriteString("\tt_qd1 := livegen.New(pTreeStatics[0])\n")
 			if c.Slots != "" {
 				for i, expr := range strings.Split(c.Slots, ", ") {
-					fmt.Fprintf(&want, "\tt_qd1.Set(%d, tree.Text(%s))\n", i, expr)
+					fmt.Fprintf(&want, "\tt_qd1.Set(%d, livegen.Text(%s))\n", i, expr)
 				}
 			}
 			statics := fmt.Sprintf("var pTreeStatics = [][]string{\n\t{%s},\n", c.Statics)
@@ -144,7 +144,7 @@ func TestOneTablePerStateType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(out, "DispatchTable() live.DispatchTable"); got != 1 {
+	if got := strings.Count(out, "DispatchTable() livegen.DispatchTable"); got != 1 {
 		t.Fatalf("livegen wrote %d tables for C, want one:\n%s", got, out)
 	}
 }

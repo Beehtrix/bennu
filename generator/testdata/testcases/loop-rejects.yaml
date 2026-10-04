@@ -21,7 +21,7 @@
     templ child(lv live.Ctx, c *C) { <b>x</b> }
     templ p(lv live.Ctx, b *B) {
     	for _, it := range b.Items {
-    		<div key={ it.ID }>@child(lv.WithID(live.RowID("Items", it.ID)), it)</div>
+    		<div key={ it.ID }>@child(lv.WithID(livegen.RowID("Items", it.ID)), it)</div>
     	}
     }
   rejects: |-
