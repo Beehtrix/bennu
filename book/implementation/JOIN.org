@@ -933,62 +933,6 @@ func TestServeReturnsWhenCtxEnds(t *testing.T) {
 }
 #+end_src
 
-=TestAPanicWhileEncodingCrashesItsView= checks isolation with a tree that
-fails during encoding. It joins =broken=, whose =Render= sets the first slot
-to nil through the exported =Tree.Dyns= field. =Tree.Set= stores empty markup
-for nil, but direct assignment through =Dyns= bypasses =Set=, leaving the
-encoder to call a method on nil. The test requires =phx_error= on the view's
-topic, then a heartbeat reply to show that the connection continues serving.
-Finally, closing the socket must make =Serve= return =io.EOF=: the socket's
-closure, rather than the view's encoding panic, ends the connection.
-
-#+name: TestAPanicWhileEncodingCrashesItsView
-#+caption: engine/serve_test.go
-#+begin_src go :tangle no
-// broken sets a slot to nil through Dyns to make the encoder panic.
-type broken struct{ hello }
-
-func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
-	t := tree.New([]string{"<p>", "</p>"})
-	t.Dyns[0] = nil
-	return t, nil
-}
-
-// TestAPanicWhileEncodingCrashesItsView requires phx_error for the view
-// whose reply panics during encoding, then a heartbeat reply to prove the
-// connection continues serving until the socket closes.
-func TestAPanicWhileEncodingCrashesItsView(t *testing.T) {
-	e := newEngine()
-	e.RegisterView("/broken", broken{})
-	sock, sink := newFakeSocket(), newFrameSink()
-	served := make(chan error, 1)
-	go func() { served <- e.Serve(t.Context(), sock, sink) }()
-
-	const url = "http://example.com/broken"
-	session, static, err := e.SignView("/broken", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
-
-	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "lv:"+engine.ViewID("/broken") {
-		t.Fatalf("the join answered %s on %s, want phx_error on the view's topic", f.Event, f.Topic)
-	}
-	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
-	if f := sink.next(t); f.Event != "phx_reply" || f.Topic != "phoenix" {
-		t.Fatalf("the heartbeat answered %s on %s, want its reply", f.Event, f.Topic)
-	}
-	close(sock.in)
-	if err := <-served; !errors.Is(err, io.EOF) {
-		t.Fatalf("Serve = %v, want io.EOF", err)
-	}
-}
-#+end_src
-
 The recovery tests distinguish a failed frame from a failed connection.
 =TestServeEndsOnAPanicWhileReading= makes the socket panic in the reader
 goroutine. =TestServeEndsOnAPanicInItsLoop= sends a heartbeat to a writer

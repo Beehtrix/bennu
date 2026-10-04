@@ -321,3 +321,4 @@
 - Editorial: component.BaseType replaces Receiver.Type, Method.At is gone, NoID's comment.
 - Fixed the space after a nested branch inside a branch or a row.
 - Examples share the e2e helpers and run as Playwright projects.
+- Tree keeps its fields to itself.

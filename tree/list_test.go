@@ -45,8 +45,8 @@ func TestAddRejectsASecondAdd(t *testing.T) {
 	if err := row.Add("b"); err == nil {
 		t.Fatal("Add accepted one row twice")
 	}
-	if len(l.Rows) != 1 {
-		t.Fatalf("the list has %d rows, want 1", len(l.Rows))
+	if l.Len() != 1 {
+		t.Fatalf("the list has %d rows, want 1", l.Len())
 	}
 }
 

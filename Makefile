@@ -54,3 +54,20 @@ ifneq (,$(filter setup,$(MAKECMDGOALS)))
 setup:
 	cd e2e && npm ci && npx playwright install chromium
 endif
+
+DEPGRAPH ?= go run github.com/bilus/Scratchpad/go-depgraph/cmd/depgraph@latest
+DIAGRAM = book/diagrams/packages.svg
+LAYERS = $(wildcard book/diagrams/layers.toml)
+
+.PHONY: diagram
+diagram: generate
+	@mkdir -p $(dir $(DIAGRAM))
+	$(DEPGRAPH) \
+		-exclude 'e2e/...' \
+		-exclude 'internal/conformance' \
+		-exclude 'internal/testcases' \
+		-exclude 'live/internal/fixtures' \
+		-exclude 'gosrc/internal/methodcases/...' \
+		-allow-peers \
+		$(if $(LAYERS),-layers $(LAYERS),) -o $(DIAGRAM) .
+	open $(DIAGRAM)

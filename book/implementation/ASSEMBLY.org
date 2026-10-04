@@ -201,6 +201,8 @@ package tree
 import (
 	"errors"
 	"fmt"
+	"iter"
+	"slices"
 	"strconv"
 )
 
@@ -611,8 +613,6 @@ package tree
 <<TestServeRepliesToAJoin>>
 
 <<TestServeReturnsWhenCtxEnds>>
-
-<<TestAPanicWhileEncodingCrashesItsView>>
 
 <<TestServeEndsOnAPanicWhileReading>>
 

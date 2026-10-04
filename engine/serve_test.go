@@ -128,49 +128,6 @@ func TestServeReturnsWhenCtxEnds(t *testing.T) {
 	}
 }
 
-// broken sets a slot to nil through Dyns to make the encoder panic.
-type broken struct{ hello }
-
-func (broken) Render(interpreter.Ctx, any) (*tree.Tree, error) {
-	t := tree.New([]string{"<p>", "</p>"})
-	t.Dyns[0] = nil
-	return t, nil
-}
-
-// TestAPanicWhileEncodingCrashesItsView requires phx_error for the view
-// whose reply panics during encoding, then a heartbeat reply to prove the
-// connection continues serving until the socket closes.
-func TestAPanicWhileEncodingCrashesItsView(t *testing.T) {
-	e := newEngine()
-	e.RegisterView("/broken", broken{})
-	sock, sink := newFakeSocket(), newFrameSink()
-	served := make(chan error, 1)
-	go func() { served <- e.Serve(t.Context(), sock, sink) }()
-
-	const url = "http://example.com/broken"
-	session, static, err := e.SignView("/broken", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/broken"), payload)
-
-	if f := sink.next(t); f.Event != "phx_error" || f.Topic != "lv:"+engine.ViewID("/broken") {
-		t.Fatalf("the join answered %s on %s, want phx_error on the view's topic", f.Event, f.Topic)
-	}
-	sock.in <- []byte(`["2","2","phoenix","heartbeat",{}]`)
-	if f := sink.next(t); f.Event != "phx_reply" || f.Topic != "phoenix" {
-		t.Fatalf("the heartbeat answered %s on %s, want its reply", f.Event, f.Topic)
-	}
-	close(sock.in)
-	if err := <-served; !errors.Is(err, io.EOF) {
-		t.Fatalf("Serve = %v, want io.EOF", err)
-	}
-}
-
 // panicSocket makes every ReadMessage call panic.
 type panicSocket struct{}
 

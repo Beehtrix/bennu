@@ -33,7 +33,17 @@ html := t.MarshalHTML()
 =Text= escapes a value for HTML; =Raw= accepts markup without escaping it
 again. =If= produces either supplied markup or an empty string, which is
 useful for a boolean attribute. A slot holds markup or a nested tree, and
-=New= initializes its slots with empty markup. =Set= rejects a nil argument.
+=New= initializes its slots with empty markup. =Set= stores empty markup for a
+nil argument.
+The tree's statics, slots and root mark are unexported. Construction through
+=New= or =NewRoot= keeps the slots in agreement with the statics, and =Set=
+is the only way to change a slot. Every slot therefore holds markup, a
+tree or a list, never nil. =Set= still permits a tree to contain itself, directly or through a
+list with that tree in one of its rows. The stitcher and the wire follow
+this cycle until the stack overflows. Go cannot recover from a stack
+overflow, so the server process ends. The wire reads the tree from
+outside the package through =Statics=, =Dyns= and =Root=. The =Dyns= iterator yields each slot's index
+and value in order without exposing the slots for assignment.
 
 #+name: tree-imports
 #+caption: tree/tree.go
@@ -45,6 +55,8 @@ package tree
 import (
 	"fmt"
 	"html"
+	"iter"
+	"slices"
 )
 #+end_src
 
@@ -105,9 +117,9 @@ func If(cond bool, s string) Markup {
 }
 
 type Tree struct {
-	Statics []string // shared statics; a tree never changes them
-	Dyns    []Dyn
-	Root    bool // the tree is a row's one element, tracked by the client
+	statics []string // shared statics; a tree never changes them
+	dyns    []Dyn
+	root    bool // the tree is a row's one element, tracked by the client
 }
 
 // New creates a new [Tree] with len(statics)-1 dynamic slots, each
@@ -117,22 +129,29 @@ func New(statics []string) *Tree {
 	for i := range dyns {
 		dyns[i] = Markup("")
 	}
-	return &Tree{Statics: statics, Dyns: dyns}
+	return &Tree{statics: statics, dyns: dyns}
 }
 
 // NewRoot creates a tree marked as a row's one element.
 func NewRoot(statics []string) *Tree {
 	t := New(statics)
-	t.Root = true
+	t.root = true
 	return t
 }
 
-// Set stores v in slot i, substituting empty markup when v is nil
-// or holds a nil *Tree or *List.
+// Statics returns the statics shared with the template.
+func (t *Tree) Statics() []string { return t.statics }
+
+// Dyns yields slot indexes and values in order.
+func (t *Tree) Dyns() iter.Seq2[int, Dyn] { return slices.All(t.dyns) }
+
+// Root reports whether the tree is marked as a row's one element.
+func (t *Tree) Root() bool { return t.root }
+
+// Set stores markup, non-nil trees or lists, and substitutes empty markup for anything else.
 func (t *Tree) Set(i int, v Dyn) {
 	switch d := v.(type) {
-	case nil:
-		v = Markup("")
+	case Markup:
 	case *Tree:
 		if d == nil {
 			v = Markup("")
@@ -141,8 +160,10 @@ func (t *Tree) Set(i int, v Dyn) {
 		if d == nil {
 			v = Markup("")
 		}
+	default:
+		v = Markup("")
 	}
-	t.Dyns[i] = v
+	t.dyns[i] = v
 }
 
 func (t *Tree) Accept(v visitor) { v.VisitTree(t) }
@@ -161,7 +182,10 @@ new kind arrives: the stitcher below, the wire encoder of
 The tree itself knows nothing of the wire or the diff.
 
 The =Dyn= interface has an unexported method as well, so it's "sealed" in
-that every kind of value lives in this package.
+that every kind of value lives in this package. A type in another package can still implement =Dyn= by
+embedding a =*Tree=, a =*List= or a =Dyn=: embedding promotes the
+unexported method along with the others. =Set= stores empty markup for
+values of these types, as described below.
 
 templ pairs its own two calls, one to render the expression and one to escape
 the result, so =Text= follows the same algorithm, to ensure the output is the
@@ -206,17 +230,17 @@ func newStitcher(b []byte) *stitcher { return &stitcher{b: b} }
 func (s *stitcher) VisitMarkup(m Markup) { s.b = append(s.b, m...) }
 
 func (s *stitcher) VisitTree(t *Tree) {
-	for i, static := range t.Statics {
+	for i, static := range t.statics {
 		s.b = append(s.b, static...)
-		if i < len(t.Dyns) {
-			t.Dyns[i].Accept(s)
+		if i < len(t.dyns) {
+			t.dyns[i].Accept(s)
 		}
 	}
 }
 
 // VisitList appends each row's markup in order, repeating the list's statics.
 func (s *stitcher) VisitList(l *List) {
-	for _, row := range l.Rows {
+	for _, row := range l.rows {
 		s.VisitTree(row)
 	}
 }
@@ -227,17 +251,17 @@ type htmlLen int
 func (n *htmlLen) VisitMarkup(m Markup) { *n += htmlLen(len(m)) }
 
 func (n *htmlLen) VisitTree(t *Tree) {
-	for i, static := range t.Statics {
+	for i, static := range t.statics {
 		*n += htmlLen(len(static))
-		if i < len(t.Dyns) {
-			t.Dyns[i].Accept(n)
+		if i < len(t.dyns) {
+			t.dyns[i].Accept(n)
 		}
 	}
 }
 
 // VisitList counts markup bytes for every row, including its statics.
 func (n *htmlLen) VisitList(l *List) {
-	for _, row := range l.Rows {
+	for _, row := range l.rows {
 		n.VisitTree(row)
 	}
 }
@@ -276,7 +300,13 @@ func TestIfIsTheStringOrNothing(t *testing.T) {
 =tree.New= opens a slot per gap in the statics and fills each with empty
 markup. =Set= also stores empty markup when its argument is nil or holds
 a nil =*Tree= or =*List=. An interface holding a nil pointer is not equal
-to nil, so =v == nil= alone cannot catch all three cases. This keeps slot
+to nil, so =v == nil= alone cannot catch all three cases. =Set= does the
+same for a value of a type from another package, even one that embeds a
+non-nil tree. Embedding a =*Tree=, a =*List= or a =Dyn= gives such a type
+the methods of =Dyn=. The promoted =Accept= passes the embedded value to
+the visitor, so a zero value can pass nil to the stitcher or wire encoder
+and cause a panic. =Set= accepts only =Markup=, a non-nil =*Tree= or a
+non-nil =*List=, and every other value becomes empty markup. This keeps slot
 values non-nil: the HTML stitcher, diff and wire encoder read them without
 a nil check. A nil slot value would make a visitor call a method on nil
 and panic.
@@ -289,6 +319,18 @@ func TestSetStoresEmptyMarkupForNil(t *testing.T) {
 	var nilTree *tree.Tree
 	var nilList *tree.List
 	for _, v := range []tree.Dyn{nil, nilTree, nilList} {
+		p := tree.New([]string{"<p>", "</p>"})
+		p.Set(0, v)
+		if got := string(p.MarshalHTML()); got != "<p></p>" {
+			t.Errorf("after Set(0, %#v) the tree renders %q, want <p></p>", v, got)
+		}
+	}
+}
+
+// TestSetStoresEmptyMarkupForAForeignType checks that foreign types embedding Tree, List or Dyn render empty slots.
+func TestSetStoresEmptyMarkupForAForeignType(t *testing.T) {
+	inner := tree.New([]string{"x"})
+	for _, v := range []tree.Dyn{struct{ *tree.Tree }{}, struct{ *tree.Tree }{inner}, struct{ *tree.List }{}, struct{ tree.Dyn }{}} {
 		p := tree.New([]string{"<p>", "</p>"})
 		p.Set(0, v)
 		if got := string(p.MarshalHTML()); got != "<p></p>" {
@@ -346,10 +388,10 @@ func TestTextMatchesTemplEscaping(t *testing.T) {
 
 A =for= in a template renders its body once per element. Every row has the
 body's statics, and only its dynamics differ, so a slot holds the rows as a
-=List=: one set of statics, a tree per row, and a key per row. A row is a
-tree over the list's statics. The list's =Row= creates it, and the row's
-=Add= appends it to that list under the row's key, the template's =key=
-expression, as text. A row reaches only its own list, so every row of a
+=List=: one set of statics, a tree per row, and a key per row. A row holds a
+tree over its list's statics. The list's =Row= creates the row, whose =Set=
+fills the tree's slots. The row's =Add= appends that tree to its list under
+the template's =key= expression converted to text. A row reaches only its own list, so every row of a
 list has the list's statics. =Add= returns an error for a repeated key,
 since the differ finds a row by its key, and for a second =Add= of one row.
 The set of keys behind the first check is =Keys=, and the dead render uses
@@ -358,6 +400,14 @@ as its rows in order, and the wire sends it as one
 set of statics with each row's dynamics, see
 [[file:implementation/WIRE.org::#wire-rows][Rows on the wire]]; the keys
 stay on the server. A list with no rows stitches as nothing.
+
+A list's fields are also unexported, so rows enter the list only through
+=Row().Add=. The wire reads the list through =Statics=, =Len=, =Rows= and
+=Stream=. The =Rows= iterator yields each row's position and tree in order.
+A =Row= holds its tree in an unexported field and provides its own =Set=
+method to store values in that tree. A row is therefore not a slot value,
+and callers can neither put it in another tree's slot nor replace its
+tree with one over different statics.
 
 A row whose body is one element renders that element as a tree marked as a
 root, =NewRoot=, inside the row. The client gives such a tree an identity
@@ -369,15 +419,32 @@ of its own and keeps its DOM node when the row moves, see
 #+begin_src go :tangle no
 // List is a loop's slot value: keyed rows over one set of statics.
 type List struct {
-	Statics []string
-	Rows    []*Tree
-	Keys    []string
-	Stream  *Stream // the operations of a streamed list, nil for a keyed loop
+	statics []string
+	rows    []*Tree
+	keys    []string
+	stream  *Stream // the operations of a streamed list, nil for a keyed loop
 	set     *Keys
 }
 
 // NewList creates an empty list of rows over the statics.
-func NewList(statics []string) *List { return &List{Statics: statics} }
+func NewList(statics []string) *List { return &List{statics: statics} }
+
+// NewStreamList creates an empty list with the given statics and stream operations.
+func NewStreamList(statics []string, s *Stream) *List {
+	return &List{statics: statics, stream: s}
+}
+
+// Statics returns the statics shared by all rows.
+func (l *List) Statics() []string { return l.statics }
+
+// Len returns the number of rows.
+func (l *List) Len() int { return len(l.rows) }
+
+// Rows yields row positions and trees in insertion order.
+func (l *List) Rows() iter.Seq2[int, *Tree] { return slices.All(l.rows) }
+
+// Stream returns the stream operations, or nil for a keyed loop.
+func (l *List) Stream() *Stream { return l.stream }
 
 // Row creates a row over the list's statics, for the row's Add.
 func (l *List) Row() *Row { return newRow(l) }
@@ -391,8 +458,8 @@ func (l *List) add(key any, row *Tree) error {
 	if err := l.set.add(k); err != nil {
 		return err
 	}
-	l.Rows = append(l.Rows, row)
-	l.Keys = append(l.Keys, k)
+	l.rows = append(l.rows, row)
+	l.keys = append(l.keys, k)
 	return nil
 }
 
@@ -408,21 +475,24 @@ func keyText(key any) string {
 	return fmt.Sprint(key)
 }
 
-// Row is a row of one list, a tree over the list's statics.
+// Row is a row of one list, holding a tree over the list's statics.
 type Row struct {
-	*Tree
+	tree  *Tree
 	list  *List
 	added bool
 }
 
-func newRow(l *List) *Row { return &Row{Tree: New(l.Statics), list: l} }
+func newRow(l *List) *Row { return &Row{tree: New(l.statics), list: l} }
+
+// Set stores v in the row's slot i through Tree.Set.
+func (r *Row) Set(i int, v Dyn) { r.tree.Set(i, v) }
 
 // Add appends the row to its list under the key, once.
 func (r *Row) Add(key any) error {
 	if r.added {
 		return errors.New("tree: the row is in its list already")
 	}
-	if err := r.list.add(key, r.Tree); err != nil {
+	if err := r.list.add(key, r.tree); err != nil {
 		return err
 	}
 	r.added = true
@@ -506,8 +576,8 @@ func TestAddRejectsASecondAdd(t *testing.T) {
 	if err := row.Add("b"); err == nil {
 		t.Fatal("Add accepted one row twice")
 	}
-	if len(l.Rows) != 1 {
-		t.Fatalf("the list has %d rows, want 1", len(l.Rows))
+	if l.Len() != 1 {
+		t.Fatalf("the list has %d rows, want 1", l.Len())
 	}
 }
 #+end_src
@@ -599,13 +669,13 @@ func (Diff) change() {}
 // Compare returns what changed from old to new: the changed slots, or the
 // whole tree when its statics changed, and whether anything did.
 func Compare(old, new *Tree) (Change, bool) {
-	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
+	if len(old.dyns) != len(new.dyns) || !slices.Equal(old.statics, new.statics) {
 		return new, true
 	}
 	var d Diff     // allocate at the first change; most trees have none
 	var c comparer // reuse one comparer across all slots
-	for i, dyn := range new.Dyns {
-		c = newComparer(old.Dyns[i])
+	for i, dyn := range new.dyns {
+		c = newComparer(old.dyns[i])
 		dyn.Accept(&c)
 		if c.change == nil {
 			continue
@@ -646,7 +716,7 @@ func (c *comparer) VisitTree(t *Tree) {
 // VisitList compares rows by position, or takes a list over other statics whole.
 func (c *comparer) VisitList(l *List) {
 	old, ok := c.old.(*List)
-	if !ok || !slices.Equal(old.Statics, l.Statics) {
+	if !ok || !slices.Equal(old.statics, l.statics) {
 		c.change = l
 		return
 	}
@@ -683,16 +753,16 @@ func (ListDiff) change() {}
 
 // compareLists finds the rows that changed, moved or arrived, by key.
 func compareLists(old, new *List) (Change, bool) {
-	if new.Stream != nil {
+	if new.stream != nil {
 		return streamDiff(new)
 	}
 	at := map[string]int{}
-	for j, k := range old.Keys {
+	for j, k := range old.keys {
 		at[k] = j
 	}
-	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(new.Rows)}
-	for i, row := range new.Rows {
-		j, found := at[new.Keys[i]]
+	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(new.rows)}
+	for i, row := range new.rows {
+		j, found := at[new.keys[i]]
 		if !found {
 			d.Rows[i] = row
 			continue
@@ -700,11 +770,11 @@ func compareLists(old, new *List) (Change, bool) {
 		if j != i {
 			d.Moves[i] = j
 		}
-		if sub, changed := Compare(old.Rows[j], row); changed {
+		if sub, changed := Compare(old.rows[j], row); changed {
 			d.Rows[i] = sub
 		}
 	}
-	if len(d.Rows) == 0 && len(d.Moves) == 0 && len(new.Rows) == len(old.Rows) {
+	if len(d.Rows) == 0 && len(d.Moves) == 0 && len(new.rows) == len(old.rows) {
 		return nil, false
 	}
 	return d, true
@@ -717,7 +787,9 @@ A stream is a collection the server does not hold between renders, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]: the rows of a
 render are the inserts pending since the last one, and the client keeps the
 rows. A streamed list carries a =Stream=, the operations for the client
-under the stream's ref. An insert gives a row's DOM id, which is also the
+under the stream's ref. =NewStreamList= creates the list with its stream's
+operations. =NewList= creates a keyed loop's list, whose stream is nil.
+An insert specifies a row's DOM id, which is also the
 row's key, the row's position, the limit on the client's rows, and whether
 the insert only updates an existing row. The list holds every insert of the
 render, the latest first, so an id may have several. The client adds no row
@@ -764,11 +836,11 @@ func (s *Stream) Empty() bool {
 
 // streamDiff sends a stream's rows whole with its operations, or nothing when idle.
 func streamDiff(l *List) (Change, bool) {
-	if l.Stream.Empty() {
+	if l.stream.Empty() {
 		return nil, false
 	}
-	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(l.Rows), Stream: l.Stream}
-	for i, row := range l.Rows {
+	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(l.rows), Stream: l.stream}
+	for i, row := range l.rows {
 		d.Rows[i] = row
 	}
 	return d, true
@@ -794,17 +866,18 @@ import (
 // streamed returns a page with a streamed list, one raw row per id.
 func streamed(t *testing.T, ids ...string) *tree.Tree {
 	t.Helper()
-	l := tree.NewList([]string{"<li>", "</li>"})
 	inserts := make([]tree.Insert, len(ids))
 	for i, id := range ids {
+		inserts[i] = tree.NewInsert(id, -1, 0, false)
+	}
+	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", inserts, nil, false))
+	for _, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
 		if err := row.Add(id); err != nil {
 			t.Fatal(err)
 		}
-		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
-	l.Stream = tree.NewStream("users", inserts, nil, false)
 	page := tree.New([]string{"<ul>", "</ul>"})
 	page.Set(0, l)
 	return page
@@ -843,8 +916,8 @@ func TestCompareSkipsAnIdleStream(t *testing.T) {
 #+begin_src go :tangle no :exports none
 // TestCompareSendsADeleteWithoutRows checks a render with a delete alone is a change without rows.
 func TestCompareSendsADeleteWithoutRows(t *testing.T) {
-	deleting := streamed(t)
-	deleting.Dyns[0].(*tree.List).Stream = tree.NewStream("users", nil, []string{"a"}, false)
+	deleting := tree.New([]string{"<ul>", "</ul>"})
+	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", nil, []string{"a"}, false)))
 	change, changed := tree.Compare(streamed(t, "a"), deleting)
 	if !changed {
 		t.Fatal("a delete was no change")

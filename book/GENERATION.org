@@ -725,7 +725,9 @@ table, since typing the slots checks the template against its state type, as
 =generateTreeFunc= starts a new =staticsTable= with =newStaticsTable= for
 each tree function. The tree function's emitter and the loop and root slot
 emitters call =ref= with their statics and write the returned expression into
-a call to =tree.New=, =tree.NewList= or =tree.NewRoot=. The table has one
+a call to =tree.New=, =tree.NewList= or =tree.NewRoot=. For a stream's loop, the loop slot
+writes =tree.NewStreamList= instead of =tree.NewList= and passes the
+batch's operations to the constructor. The table has one
 entry per statics slice: the template's own tree first, then each loop's list
 and each row's root tree as the emitters reach them. After the function,
 =writeStatics= writes the table as a =[][]string= package variable whose name
@@ -6750,8 +6752,7 @@ func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
 		//`~batch := ~{s.stream}.Consume(~{s.lv})
-		//`~rows := tree.NewList(~statics)
-		//`~{rows}.Stream = ~{batch}.Stream()
+		//`~rows := tree.NewStreamList(~statics, ~{batch}.Stream())
 	} else {
 		//`~rows := tree.NewList(~statics)
 	}
@@ -6849,7 +6850,7 @@ nested loop, a guard and a stale row.
 | a component in a row                    | ~type B struct{ Items []*C }; type C struct{ ID int }~                     | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~                       | ~child_qd5, err_qd6 := childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
 | a stream loop consumes the batch        | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~batch_qd4 := t.Users.Consume(lv)~ |
 | a plain call in a stream row | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ badge(name string) { <b>{ name }</b> }\ntempl p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }>@badge(u.Name)</tr>\n\t\t}\n\t</tbody>\n}~ | ~live.Markup(lv, badge(u.Name))~ |
-| a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3.Stream = batch_qd4.Stream()~ |
+| a stream's list carries the batch's operations | ~type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }~ | ~templ p(lv live.Ctx, t *T) {\n\t<tbody id="users" phx-update="stream">\n\t\tfor id, u := range t.Users.Items() {\n\t\t\t<tr id={ id }><td>{ u.Name }</td></tr>\n\t\t}\n\t</tbody>\n}~ | ~rows_qd3 := tree.NewStreamList(pTreeStatics[1], batch_qd4.Stream())~ |
 | a handler takes a loop variable's value | ~type B struct{ Items []string }; func (b *B) Pick(lv live.Ctx, i int) {}~ | ~templ p(lv live.Ctx, b *B) {\n\tfor i := range b.Items {\n\t\t<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>\n\t}\n}~                                  | ~root_qd4.Set(1, tree.Text(live.Arg[int](i)))~                                                                                                 |
 | a key from a code block                 | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t{{ k := it.ID }}\n\t\t<div key={ k }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("Items", _key6_5)), it)~ |
 | a loop over another parameter           | ~type B struct{ Items []*C }; type C struct{ ID int }~ | ~templ child(lv live.Ctx, c *C) { <b>x</b> }\ntempl p(lv live.Ctx, b *B, xs []*C) {\n\tfor _, it := range xs {\n\t\t<div key={ it.ID }>@child(lv, it)</div>\n\t}\n}~ | ~childTree(lv.WithID(live.RowID("xs", _key6_5)), it)~ |
@@ -7979,8 +7980,7 @@ state list the same rows when the dead render goes first.
 #+caption: The loop of the users page, as livegen writes it into e2e/support/users_live.go
 #+begin_src go :tangle no
 	batch_qd4 := u.Users.Consume(lv)
-	rows_qd3 := tree.NewList(usersPageTreeStatics[1])
-	rows_qd3.Stream = batch_qd4.Stream()
+	rows_qd3 := tree.NewStreamList(usersPageTreeStatics[1], batch_qd4.Stream())
 	for id, user := range batch_qd4.Items() {
 #+end_src
 

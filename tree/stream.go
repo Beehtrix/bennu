@@ -35,11 +35,11 @@ func (s *Stream) Empty() bool {
 
 // streamDiff sends a stream's rows whole with its operations, or nothing when idle.
 func streamDiff(l *List) (Change, bool) {
-	if l.Stream.Empty() {
+	if l.stream.Empty() {
 		return nil, false
 	}
-	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(l.Rows), Stream: l.Stream}
-	for i, row := range l.Rows {
+	d := ListDiff{Rows: map[int]Change{}, Moves: map[int]int{}, Count: len(l.rows), Stream: l.stream}
+	for i, row := range l.rows {
 		d.Rows[i] = row
 	}
 	return d, true

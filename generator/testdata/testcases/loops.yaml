@@ -152,7 +152,7 @@
     	</tbody>
     }
   want: |-
-    rows_qd3.Stream = batch_qd4.Stream()
+    rows_qd3 := tree.NewStreamList(pTreeStatics[1], batch_qd4.Stream())
 - name: |-
     a handler takes a loop variable's value
   state: |-

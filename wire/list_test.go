@@ -14,16 +14,13 @@ import (
 // rows builds a list from JSON statics and keyed rows.
 func rows(t *testing.T, statics, rows string) *tree.List {
 	t.Helper()
-	var s []string
-	var r [][]string
-	if err := json.Unmarshal([]byte(statics), &s); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(rows), &r); err != nil {
-		t.Fatal(err)
-	}
-	l := tree.NewList(s)
-	for _, keyed := range r {
+	return fill(t, tree.NewList(decode[[]string](t, statics)), rows)
+}
+
+// fill adds rows given as JSON to the list, each row its key first.
+func fill(t *testing.T, l *tree.List, rows string) *tree.List {
+	t.Helper()
+	for _, keyed := range decode[[][]string](t, rows) {
 		row := l.Row()
 		for i, d := range keyed[1:] {
 			row.Set(i, tree.Raw(d))
@@ -33,6 +30,16 @@ func rows(t *testing.T, statics, rows string) *tree.List {
 		}
 	}
 	return l
+}
+
+// decode unmarshals a test case's JSON into T.
+func decode[T any](t *testing.T, text string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // inList puts a list into the one slot of a page.

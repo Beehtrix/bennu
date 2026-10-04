@@ -7,6 +7,8 @@ package tree
 import (
 	"fmt"
 	"html"
+	"iter"
+	"slices"
 )
 
 // Tree holds the results of rendering a template: the statics and the dynamic
@@ -63,9 +65,9 @@ func If(cond bool, s string) Markup {
 }
 
 type Tree struct {
-	Statics []string // shared statics; a tree never changes them
-	Dyns    []Dyn
-	Root    bool // the tree is a row's one element, tracked by the client
+	statics []string // shared statics; a tree never changes them
+	dyns    []Dyn
+	root    bool // the tree is a row's one element, tracked by the client
 }
 
 // New creates a new [Tree] with len(statics)-1 dynamic slots, each
@@ -75,22 +77,29 @@ func New(statics []string) *Tree {
 	for i := range dyns {
 		dyns[i] = Markup("")
 	}
-	return &Tree{Statics: statics, Dyns: dyns}
+	return &Tree{statics: statics, dyns: dyns}
 }
 
 // NewRoot creates a tree marked as a row's one element.
 func NewRoot(statics []string) *Tree {
 	t := New(statics)
-	t.Root = true
+	t.root = true
 	return t
 }
 
-// Set stores v in slot i, substituting empty markup when v is nil
-// or holds a nil *Tree or *List.
+// Statics returns the statics shared with the template.
+func (t *Tree) Statics() []string { return t.statics }
+
+// Dyns yields slot indexes and values in order.
+func (t *Tree) Dyns() iter.Seq2[int, Dyn] { return slices.All(t.dyns) }
+
+// Root reports whether the tree is marked as a row's one element.
+func (t *Tree) Root() bool { return t.root }
+
+// Set stores markup, non-nil trees or lists, and substitutes empty markup for anything else.
 func (t *Tree) Set(i int, v Dyn) {
 	switch d := v.(type) {
-	case nil:
-		v = Markup("")
+	case Markup:
 	case *Tree:
 		if d == nil {
 			v = Markup("")
@@ -99,8 +108,10 @@ func (t *Tree) Set(i int, v Dyn) {
 		if d == nil {
 			v = Markup("")
 		}
+	default:
+		v = Markup("")
 	}
-	t.Dyns[i] = v
+	t.dyns[i] = v
 }
 
 func (t *Tree) Accept(v visitor) { v.VisitTree(t) }

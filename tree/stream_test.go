@@ -11,17 +11,18 @@ import (
 // streamed returns a page with a streamed list, one raw row per id.
 func streamed(t *testing.T, ids ...string) *tree.Tree {
 	t.Helper()
-	l := tree.NewList([]string{"<li>", "</li>"})
 	inserts := make([]tree.Insert, len(ids))
 	for i, id := range ids {
+		inserts[i] = tree.NewInsert(id, -1, 0, false)
+	}
+	l := tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", inserts, nil, false))
+	for _, id := range ids {
 		row := l.Row()
 		row.Set(0, tree.Raw(id))
 		if err := row.Add(id); err != nil {
 			t.Fatal(err)
 		}
-		inserts[i] = tree.NewInsert(id, -1, 0, false)
 	}
-	l.Stream = tree.NewStream("users", inserts, nil, false)
 	page := tree.New([]string{"<ul>", "</ul>"})
 	page.Set(0, l)
 	return page
@@ -51,8 +52,8 @@ func TestCompareSkipsAnIdleStream(t *testing.T) {
 
 // TestCompareSendsADeleteWithoutRows checks a render with a delete alone is a change without rows.
 func TestCompareSendsADeleteWithoutRows(t *testing.T) {
-	deleting := streamed(t)
-	deleting.Dyns[0].(*tree.List).Stream = tree.NewStream("users", nil, []string{"a"}, false)
+	deleting := tree.New([]string{"<ul>", "</ul>"})
+	deleting.Set(0, tree.NewStreamList([]string{"<li>", "</li>"}, tree.NewStream("users", nil, []string{"a"}, false)))
 	change, changed := tree.Compare(streamed(t, "a"), deleting)
 	if !changed {
 		t.Fatal("a delete was no change")

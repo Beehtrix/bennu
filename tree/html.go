@@ -25,17 +25,17 @@ func newStitcher(b []byte) *stitcher { return &stitcher{b: b} }
 func (s *stitcher) VisitMarkup(m Markup) { s.b = append(s.b, m...) }
 
 func (s *stitcher) VisitTree(t *Tree) {
-	for i, static := range t.Statics {
+	for i, static := range t.statics {
 		s.b = append(s.b, static...)
-		if i < len(t.Dyns) {
-			t.Dyns[i].Accept(s)
+		if i < len(t.dyns) {
+			t.dyns[i].Accept(s)
 		}
 	}
 }
 
 // VisitList appends each row's markup in order, repeating the list's statics.
 func (s *stitcher) VisitList(l *List) {
-	for _, row := range l.Rows {
+	for _, row := range l.rows {
 		s.VisitTree(row)
 	}
 }
@@ -46,17 +46,17 @@ type htmlLen int
 func (n *htmlLen) VisitMarkup(m Markup) { *n += htmlLen(len(m)) }
 
 func (n *htmlLen) VisitTree(t *Tree) {
-	for i, static := range t.Statics {
+	for i, static := range t.statics {
 		*n += htmlLen(len(static))
-		if i < len(t.Dyns) {
-			t.Dyns[i].Accept(n)
+		if i < len(t.dyns) {
+			t.dyns[i].Accept(n)
 		}
 	}
 }
 
 // VisitList counts markup bytes for every row, including its statics.
 func (n *htmlLen) VisitList(l *List) {
-	for _, row := range l.Rows {
+	for _, row := range l.rows {
 		n.VisitTree(row)
 	}
 }

@@ -389,9 +389,15 @@ those events reach their destinations.
 
 =run= calls =loop= through =safe.Run= and defers closing the interpreter.
 The view's mount, handlers and render already run in its worker under
-recovery. Encoding belongs there too: it uses the tree the view built,
-and a broken tree can make the encoder panic. For example, assigning nil
-to a slot through =Tree.Dyns= bypasses =Tree.Set='s handling of nil. Recovery
+recovery. Encoding belongs there too: it uses the tree the view built. Slots
+change only through =Set=, which replaces nil and values of other
+packages' types with empty markup. The encoder can therefore write every
+slot value, and an encoding panic indicates a fault in livetempl's encoder.
+The worker recovers from that panic, ending the view's process while the
+connection continues serving. A tree that contains itself is an exception:
+encoding follows the cycle until the stack overflows. Go cannot recover
+from a stack overflow, so the entire server process ends.
+Recovery
 around =loop= covers the worker's code around =Handle= and the encoding in
 =reply=. An encoder's error returns through =loop= to =run=. Either failure
 becomes an internal crash of that process. =crashed= logs the error and

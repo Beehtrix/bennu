@@ -38,13 +38,13 @@ func (Diff) change() {}
 // Compare returns what changed from old to new: the changed slots, or the
 // whole tree when its statics changed, and whether anything did.
 func Compare(old, new *Tree) (Change, bool) {
-	if len(old.Dyns) != len(new.Dyns) || !slices.Equal(old.Statics, new.Statics) {
+	if len(old.dyns) != len(new.dyns) || !slices.Equal(old.statics, new.statics) {
 		return new, true
 	}
 	var d Diff     // allocate at the first change; most trees have none
 	var c comparer // reuse one comparer across all slots
-	for i, dyn := range new.Dyns {
-		c = newComparer(old.Dyns[i])
+	for i, dyn := range new.dyns {
+		c = newComparer(old.dyns[i])
 		dyn.Accept(&c)
 		if c.change == nil {
 			continue
@@ -85,7 +85,7 @@ func (c *comparer) VisitTree(t *Tree) {
 // VisitList compares rows by position, or takes a list over other statics whole.
 func (c *comparer) VisitList(l *List) {
 	old, ok := c.old.(*List)
-	if !ok || !slices.Equal(old.Statics, l.Statics) {
+	if !ok || !slices.Equal(old.statics, l.statics) {
 		c.change = l
 		return
 	}

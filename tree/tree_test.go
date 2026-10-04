@@ -35,3 +35,15 @@ func TestSetStoresEmptyMarkupForNil(t *testing.T) {
 		}
 	}
 }
+
+// TestSetStoresEmptyMarkupForAForeignType checks that foreign types embedding Tree, List or Dyn render empty slots.
+func TestSetStoresEmptyMarkupForAForeignType(t *testing.T) {
+	inner := tree.New([]string{"x"})
+	for _, v := range []tree.Dyn{struct{ *tree.Tree }{}, struct{ *tree.Tree }{inner}, struct{ *tree.List }{}, struct{ tree.Dyn }{}} {
+		p := tree.New([]string{"<p>", "</p>"})
+		p.Set(0, v)
+		if got := string(p.MarshalHTML()); got != "<p></p>" {
+			t.Errorf("after Set(0, %#v) the tree renders %q, want <p></p>", v, got)
+		}
+	}
+}

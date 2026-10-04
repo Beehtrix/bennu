@@ -39,11 +39,11 @@ func (e *encoder) VisitMarkup(m tree.Markup) { e.raw(string(m)) }
 
 func (e *encoder) VisitTree(t *tree.Tree) {
 	e.b.WriteString(`{"s":`)
-	e.statics(t.Statics)
-	if t.Root {
+	e.statics(t.Statics())
+	if t.Root() {
 		e.b.WriteString(`,"r":1`)
 	}
-	for i, d := range t.Dyns {
+	for i, d := range t.Dyns() {
 		e.b.WriteString(`,"`)
 		e.b.WriteString(strconv.Itoa(i))
 		e.b.WriteString(`":`)
@@ -65,29 +65,29 @@ func (e *encoder) raw(v any) {
 // VisitList writes a list as the client's keyed comprehension, by position.
 func (e *encoder) VisitList(l *tree.List) {
 	e.b.WriteString(`{"s":`)
-	e.statics(l.Statics)
-	e.b.WriteString(`,"k":`)
-	indexes := make([]int, len(l.Rows))
-	for i := range indexes {
-		indexes[i] = i
+	e.statics(l.Statics())
+	e.b.WriteString(`,"k":{`)
+	for i, row := range l.Rows() {
+		e.key(i)
+		e.row(row)
+		e.b.WriteByte(',')
 	}
-	e.keyed(indexes, false, len(l.Rows), func(i int) { e.row(l.Rows[i]) })
-	if l.Stream != nil {
-		e.stream(l.Stream)
+	e.count(false, l.Len())
+	if s := l.Stream(); s != nil {
+		e.stream(s)
 	}
 	e.b.WriteByte('}')
 }
 
-// keyed writes the "k" map with the rows, the move flag and the count.
-func (e *encoder) keyed(indexes []int, moved bool, count int, write func(i int)) {
-	e.b.WriteByte('{')
-	for _, i := range indexes {
-		e.b.WriteByte('"')
-		e.b.WriteString(strconv.Itoa(i))
-		e.b.WriteString(`":`)
-		write(i)
-		e.b.WriteByte(',')
-	}
+// key writes a position as an entry name in the "k" map.
+func (e *encoder) key(i int) {
+	e.b.WriteByte('"')
+	e.b.WriteString(strconv.Itoa(i))
+	e.b.WriteString(`":`)
+}
+
+// count ends the "k" map with the move flag and the count.
+func (e *encoder) count(moved bool, count int) {
 	if moved {
 		e.b.WriteString(`"km":true,`)
 	}
@@ -101,7 +101,7 @@ func (e *encoder) row(t *tree.Tree) {
 	e.rows++
 	defer func() { e.rows-- }()
 	e.b.WriteByte('{')
-	for i, d := range t.Dyns {
+	for i, d := range t.Dyns() {
 		if i > 0 {
 			e.b.WriteByte(',')
 		}
@@ -148,30 +148,38 @@ func (e *encoder) VisitListDiff(d tree.ListDiff) {
 		}
 	}
 	slices.Sort(indexes)
-	e.b.WriteString(`{"k":`)
-	e.keyed(indexes, len(d.Moves) > 0, d.Count, func(i int) {
-		from, moved := d.Moves[i]
-		change, changed := d.Rows[i]
-		if moved && !changed {
-			e.b.WriteString(strconv.Itoa(from))
-			return
-		}
-		if moved {
-			e.b.WriteByte('[')
-			e.b.WriteString(strconv.Itoa(from))
-			e.b.WriteByte(',')
-		}
-		if row, ok := change.(*tree.Tree); ok {
-			e.row(row)
-		} else {
-			change.AcceptChange(e)
-		}
-		if moved {
-			e.b.WriteByte(']')
-		}
-	})
+	e.b.WriteString(`{"k":{`)
+	for _, i := range indexes {
+		e.key(i)
+		e.rowChange(d, i)
+		e.b.WriteByte(',')
+	}
+	e.count(len(d.Moves) > 0, d.Count)
 	if d.Stream != nil {
 		e.stream(d.Stream)
 	}
 	e.b.WriteByte('}')
+}
+
+// rowChange writes the list diff's change for the row at position i.
+func (e *encoder) rowChange(d tree.ListDiff, i int) {
+	from, moved := d.Moves[i]
+	change, changed := d.Rows[i]
+	if moved && !changed {
+		e.b.WriteString(strconv.Itoa(from))
+		return
+	}
+	if moved {
+		e.b.WriteByte('[')
+		e.b.WriteString(strconv.Itoa(from))
+		e.b.WriteByte(',')
+	}
+	if row, ok := change.(*tree.Tree); ok {
+		e.row(row)
+	} else {
+		change.AcceptChange(e)
+	}
+	if moved {
+		e.b.WriteByte(']')
+	}
 }
