@@ -46,14 +46,9 @@ next steps after the method call.
 
 ** Two renderers for the same content
 
-=livegen= uses templ's tooling to produce an HTML renderer and also generates
-a render-tree function. The caller supplies only the tree function to a
-=Component=:
-
-#+caption: A component wraps the generated tree function.
-#+begin_src go :tangle no :noweb yes inline
-<<counter-component-wrapper>>
-#+end_src
+=livegen= uses templ's tooling to produce an HTML renderer and generates a
+tree renderer for the same template. For the counter, the tree renderer is
+=counterPageTree=, which the caller passes directly to =App.Handler=.
 
 templ's HTML renderer provides the comparison for the =...TreeMatchesRender=
 tests and =TestRenderMatchesTempl=. These tests check livegen's tree by
@@ -79,7 +74,7 @@ renderers and dispatch entries from the template and Go source.
 
 ** The first request produces HTML
 
-The caller registers the component function and mount function under a
+The caller registers the tree function and mount function under a
 route, together with the client assets and socket endpoint:
 
 #+caption: Registering the counter.

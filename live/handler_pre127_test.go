@@ -11,13 +11,14 @@ import (
 
 	"github.com/bilus/live-templ/internal/testcases"
 	"github.com/bilus/live-templ/live"
+	"github.com/bilus/live-templ/tree"
 )
 
 type state struct{}
 type other struct{}
 
-func page(live.Ctx, *state) live.Component { return live.Component{} }
-func mount(live.Ctx) (*state, error)       { return &state{}, nil }
+func page(live.Ctx, *state) (*tree.Tree, error) { return tree.New([]string{""}), nil }
+func mount(live.Ctx) (*state, error)            { return &state{}, nil }
 
 // TestHandlerArgumentShapes pins the contract of Handler: the accepted and the
 // rejected argument shapes.
@@ -27,9 +28,10 @@ func TestHandlerArgumentShapes(t *testing.T) {
 	pairs := map[string]pair{
 		"matching pair":              {page, mount},
 		"page is not a func":         {"nope", mount},
-		"page takes a value":         {func(live.Ctx, state) live.Component { return live.Component{} }, mount},
-		"page takes no Ctx":          {func(*state) live.Component { return live.Component{} }, mount},
+		"page takes a value":         {func(live.Ctx, state) (*tree.Tree, error) { return nil, nil }, mount},
+		"page takes no Ctx":          {func(*state) (*tree.Tree, error) { return nil, nil }, mount},
 		"page returns nothing":       {func(live.Ctx, *state) {}, mount},
+		"page omits the error":       {func(live.Ctx, *state) *tree.Tree { return nil }, mount},
 		"mount is not a func":        {page, 42},
 		"mount takes no Ctx":         {page, func() (*state, error) { return nil, nil }},
 		"mount returns another type": {page, func(live.Ctx) (*other, error) { return nil, nil }},

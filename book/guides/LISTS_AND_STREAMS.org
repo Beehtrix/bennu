@@ -146,7 +146,7 @@ mux.Handle(app.Handler("/todos", todoFeedPageComponent, mountTodoFeed(store)))
 #+end_src
 
 The =todoFeedPageComponent= pairs the page's template with its tree
-renderer, just as =thermostatPageComponent= does in the Welcome chapter's
+renderer, just as =thermostatPageTree= does in the Welcome chapter's
 [[#code-generation][code generation]] section. Its definition is omitted here.
 
 The page calls the returned mount function for the dead render and for

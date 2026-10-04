@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/url"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/tree"
 )
 
@@ -21,7 +20,7 @@ import (
 type View interface {
 	Mount(lv Ctx) (any, error)
 	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleClientEvent(lv Ctx, state any, e component.Event) (any, error)
+	HandleClientEvent(lv Ctx, state any, e Event) (any, error)
 	HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error)
 }
 
@@ -65,9 +64,9 @@ func (s *Interpreter) Handle(m Msg) (effects []Effect, ended bool) {
 	switch m := m.(type) {
 	case Join:
 		return s.withWarnings(s.join(m)), s.dead()
-	case ClientEvent:
+	case Event:
 		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
-			return s.view.HandleClientEvent(s.lv, state, m.Event)
+			return s.view.HandleClientEvent(s.lv, state, m)
 		})), s.dead()
 	case ServerEvent:
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {

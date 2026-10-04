@@ -13,10 +13,10 @@ func main() {
     app := live.NewApp()
 
     mux := http.NewServeMux()
-    mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
-	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent,
+    mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
+	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageTree,
 		mountHouseThermostat))
-	mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat,
+	mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
 		live.WithSession(func(req *http.Request) (map[string]string, error) {
 			c, err := req.Cookie("user")
 			if err != nil {
@@ -24,7 +24,7 @@ func main() {
 			}
 			return map[string]string{"user": c.Value}, nil
 		})))
-	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent,
+	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
 		mountUserHouseThermostat, live.WithSession(readSession)))
     mux.Handle(app.Assets())
     mux.Handle(app.Socket())

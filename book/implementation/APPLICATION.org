@@ -5,150 +5,13 @@ handle an event. The caller already has template rendering functions and
 methods on a Go type. The live package adapts those functions to the
 interpreter's =View= interface.
 
-The first adapter is a =Component=, from the =component= package. It holds
-one function, which builds its render tree. The view adapter uses that tree
-for both the dead render and the live connection.
-
-** Holding the tree function
-
-The server needs HTML for the GET and a render tree for the live connection.
-Both use the component's tree: the dead render stitches it into HTML with
-=MarshalHTML=, and the join sends it to the client. =Component= therefore
-needs only the tree function, as =counterComponent= shows for the counter.
-
-#+name: source-live-component-go-1
-#+begin_src go :tangle no :exports none
-package component
-
-import (
-	"context"
-	"errors"
-
-	"github.com/bilus/live-templ/tree"
-)
-#+end_src
-
-#+name: component-type
-#+caption: component/component.go
-#+begin_src go :tangle no
-// Component holds the function that builds
-// its render tree.
-type Component struct {
-	renderTree func(ctx context.Context) (*tree.Tree, error)
-}
-#+end_src
-
-=New= takes the tree function and returns an error if it is nil.
-It needs no HTML renderer.[fn:complete-component]
-
-#+name: component-new
-#+caption: component/component.go
-#+begin_src go :tangle no
-// New builds a Component, returning an error for a nil tree function.
-func New(renderTree func(ctx context.Context) (*tree.Tree, error)) (Component, error) {
-	if renderTree == nil {
-		return Component{}, errors.New("component: New: renderTree must not be nil")
-	}
-	return Component{renderTree: renderTree}, nil
-}
-#+end_src
-
-The component function returns a =Component= directly. =Must= converts a
-construction error into a panic, allowing =counterComponent= to return the
-result of =New= in that form.
-
-#+name: component-must
-#+caption: component/component.go
-#+begin_src go :tangle no
-// Must returns New's component, and panics on its error.
-func Must(c Component, err error) Component {
-	if err != nil {
-		panic(err)
-	}
-	return c
-}
-#+end_src
-
-During the join and after each event, the server calls =RenderTree= to obtain
-the structured representation for comparison and transmission.
-
-#+name: component-render-tree
-#+caption: component/component.go
-#+begin_src go :tangle no
-// RenderTree generates the render tree from the markup; the join
-// payload sent over a WebSocket is built from it.
-func (c Component) RenderTree(ctx context.Context) (*tree.Tree, error) {
-	return c.renderTree(ctx)
-}
-#+end_src
-
-=Component= delegates =RenderTree= to the supplied function. The test
-below[fn:component-rendering] checks that the component returns its tree
-and that =MarshalHTML= stitches the tree into the expected markup.
-
-#+name: source-live-component-test-go-7
-#+begin_src go :tangle no :exports none
-package component_test
-
-import (
-	"context"
-	"testing"
-
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/tree"
-)
-#+end_src
-
-#+name: TestNewRequiresATreeFunction
-#+caption: component/component_test.go
-#+begin_src go :tangle no
-// TestNewRequiresATreeFunction checks that New rejects
-// a nil tree function.
-func TestNewRequiresATreeFunction(t *testing.T) {
-	if _, err := component.New(nil); err == nil {
-		t.Error("New accepted a nil tree function")
-	}
-}
-#+end_src
-
-#+name: TestComponent
-#+caption: component/component_test.go
-#+begin_src go :tangle no
-// TestComponent checks the returned tree stitches to the expected markup.
-func TestComponent(t *testing.T) {
-	const markup = "<p>hi</p>"
-	c, err := component.New(func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{markup}), nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr, err := c.RenderTree(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(tr.MarshalHTML()); got != markup {
-		t.Fatalf("the tree stitches to %q, want %q", got, markup)
-	}
-}
-#+end_src
-
-
-The live package exposes the type under the name =live.Component=, as it
-does the interpreter's context under =live.Ctx= below, so a page function
-reads =func(live.Ctx, *T) live.Component=. The constructors stay in the
-=component= package, as =component.New= and =component.Must=.
-
-#+name: live-component
-#+caption: live/component.go
-#+begin_src go :tangle no
-package live
-
-import "github.com/bilus/live-templ/component"
-
-// Component is a component, for the signatures of the live package.
-type Component = component.Component
-#+end_src
+=App.Handler= takes a tree function and a mount function directly. For a
+page template with state, livegen generates the tree function with the
+signature =func(lv live.Ctx, state *T) (*tree.Tree, error)=. The application
+needs no handwritten wrapper such as =counterComponent=, and the API has no
+=Component= struct or =RenderTree= method. The view adapter below stores
+the tree function and calls it for the dead render and every render on the
+live connection.
 
 The live package exposes the interpreter's context under the name =live.Ctx=.
 This alias preserves the same URL, session, cancellation and component-id
@@ -166,5 +29,3 @@ import "github.com/bilus/live-templ/interpreter"
 type Ctx = interpreter.Ctx
 #+end_src
 
-[fn:complete-component] [[TestNewRequiresATreeFunction]]
-[fn:component-rendering] [[TestComponent]]

@@ -8,8 +8,9 @@ import (
 	"runtime"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/interpreter"
 )
 
 // On returns a handler method's event name, for a phx-* attribute.
@@ -18,7 +19,7 @@ func On(lv Ctx, f any) string {
 	if v.Kind() != reflect.Func {
 		panic(fmt.Sprintf("live: On wants a method, got %T", f))
 	}
-	m, err := component.NewMethodFromFunc(lv.ID(), runtime.FuncForPC(v.Pointer()).Name())
+	m, err := target.NewMethodFromFunc(lv.ID(), runtime.FuncForPC(v.Pointer()).Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: On: %v", err))
 	}
@@ -31,11 +32,11 @@ func For[T any](lv Ctx, v T) string {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	base, err := component.NewBaseType(t.Name())
+	base, err := target.NewBaseType(t.Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: For: %v", err))
 	}
-	return component.NewReceiver(lv.ID(), base).String()
+	return target.NewReceiver(lv.ID(), base).String()
 }
 
 // URL is a URL attribute's value the way templ writes it: a SafeURL as it
@@ -50,50 +51,14 @@ func URL[T ~string](s T) string {
 
 // Event is a browser event, delivered to the handler it names. The
 // interpreter declares it, for the same reason it declares Ctx.
-type Event = component.Event
+type Event = interpreter.Event
 
-// DispatchTable is a state type's event dispatch table, from event names
-// to handlers. livegen writes one per state type, from the template's
-// live.On calls and the methods' signatures.
-type DispatchTable map[string]func(lv Ctx, e Event) error
+// DispatchTable names the interpreter's table for the generated code.
+type DispatchTable = interpreter.DispatchTable
 
-// dispatcher is what a state type with a dispatch table satisfies.
-type dispatcher interface{ DispatchTable() DispatchTable }
-
-// dispatch runs the entry the event's name has in the page's table, or
-// the handler of the nested component the name leads to.
-func dispatch(lv Ctx, state any, e Event) error {
-	if handler, ok := entry(state, e.Method.String()); ok {
-		return handler(lv, e)
-	}
-	return dispatchNested(lv, state, e)
-}
-
-// entry is the state's dispatch table entry under name, when it has one.
-func entry(state any, name string) (func(Ctx, Event) error, bool) {
-	table, ok := state.(dispatcher)
-	if !ok {
-		return nil, false
-	}
-	handler, ok := table.DispatchTable()[name]
-	return handler, ok
-}
-
-// Param reads the event's value for a handler parameter as T, through
-// the read package. livegen calls it from the dispatch table, once per
-// parameter, with the parameter's name taken from the key of the phx-
-// value attribute.
+// Param reads a handler parameter from the event, for the generated table.
 func Param[T read.Readable](e Event, name string) (T, error) {
-	s, ok := e.Value(name)
-	if !ok {
-		var none T
-		return none, fmt.Errorf("live: event %s: no value for %s", e.Method, name)
-	}
-	v, err := read.FromString[T](s)
-	if err != nil {
-		return v, fmt.Errorf("live: event %s: %s: %w", e.Method, name, err)
-	}
-	return v, nil
+	return interpreter.Param[T](e, name)
 }
 
 // Arg is the compile-time witness of a phx-value expression type;
@@ -101,21 +66,3 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 // tree rendering function, so an expression of another type is a
 // compile error.
 func Arg[T read.Readable](v T) T { return v }
-
-// dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
-func dispatchNested(lv Ctx, state any, e Event) error {
-	target, ok := lv.TargetOf(e.Method.ID)
-	if !ok {
-		lv.Warn("live: an event for a component the last render did not include", "event", e.Method.String())
-		return nil
-	}
-	key := e.Method.Key()
-	handler, ok := entry(target, key)
-	if !ok {
-		return fmt.Errorf("live: no handler %q on %T: run livegen", key, target)
-	}
-	for _, id := range e.Method.ID.Segments() {
-		lv = lv.WithID(id)
-	}
-	return handler(lv, e)
-}

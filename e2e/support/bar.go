@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // bar is a page state whose width is a CSS component's argument.
@@ -20,12 +16,4 @@ func (b *bar) Grow(lv live.Ctx) { b.Width += 50 }
 
 func mountBar(live.Ctx) (*bar, error) {
 	return &bar{Width: 100}, nil
-}
-
-func barComponent(lv live.Ctx, b *bar) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return barPageTree(lv, b)
-		},
-	))
 }

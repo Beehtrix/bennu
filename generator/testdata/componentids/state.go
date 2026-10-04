@@ -3,11 +3,8 @@
 package p
 
 import (
-	"context"
-
 	"fixture/ui"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -88,9 +85,5 @@ func NewB(on bool) *B {
 	}
 }
 
-// PageComponent returns the page's component, built from page and pageTree.
-func PageComponent(lv live.Ctx, b *B) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return pageTree(lv, b) },
-	))
-}
+// PageTree exports the page's tree function for the probe's test.
+func PageTree(lv live.Ctx, b *B) (*tree.Tree, error) { return pageTree(lv, b) }

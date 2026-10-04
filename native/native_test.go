@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/native"
@@ -61,7 +60,7 @@ func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -101,7 +100,7 @@ func joinOf(topic, joinRef, ref string, j interpreter.Join) message.Message {
 
 // eventOf addresses a client event on topic, without refs.
 func eventOf(topic string) message.Message {
-	return message.NewMessage(topic, "", "", interpreter.ClientEvent{})
+	return message.NewMessage(topic, "", "", interpreter.Event{})
 }
 
 // inbox collects a connection's replies as they arrive.
@@ -160,7 +159,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", interpreter.Join{View: "p"}))
 	const n = 50
 	for i := range n {
-		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.ClientEvent{}))
+		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), interpreter.Event{}))
 	}
 
 	waitFor(t, "all replies", func() bool { return len(in.got()) == n+1 })
@@ -309,7 +308,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 
 	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.Event{}))
 	<-p.entered
 	if p.mountCtx().Err() != nil {
 		t.Fatal("the Ctx ended before the leave")
@@ -325,7 +324,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 
 	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", interpreter.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", interpreter.ClientEvent{}))
+	c.Deliver(message.NewMessage("t", "4", "5", interpreter.Event{}))
 	<-p.entered
 	c.Close()
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
@@ -427,7 +426,7 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), interpreter.ClientEvent{}))
+			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), interpreter.Event{}))
 		}
 		close(done)
 	}()

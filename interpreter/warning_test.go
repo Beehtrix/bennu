@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -23,7 +22,7 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 

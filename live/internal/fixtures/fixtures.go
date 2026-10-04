@@ -4,9 +4,6 @@
 package fixtures
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -19,12 +16,8 @@ func NewCtxProbe(saw chan string) *CtxProbe { return &CtxProbe{saw: saw} }
 // Right sends the house path value of the Ctx.
 func (p *CtxProbe) Right(lv live.Ctx) { p.saw <- lv.PathValue("house") }
 
-// ProbePage is the probe's component.
-func ProbePage(lv live.Ctx, p *CtxProbe) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return probePageTree(lv, p)
-	}))
-}
+// ProbePage exports the CtxProbe page's tree function for the tests.
+func ProbePage(lv live.Ctx, p *CtxProbe) (*tree.Tree, error) { return probePageTree(lv, p) }
 
 // Setter is a page state with one handler that takes a parameter.
 type Setter struct {
@@ -40,12 +33,8 @@ func (s *Setter) Set(lv live.Ctx, n int) {
 	s.set <- n
 }
 
-// SetterPage is the setter's component.
-func SetterPage(lv live.Ctx, s *Setter) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return setterPageTree(lv, s)
-	}))
-}
+// SetterPage exports the Setter page's tree function for the tests.
+func SetterPage(lv live.Ctx, s *Setter) (*tree.Tree, error) { return setterPageTree(lv, s) }
 
 // Clicker is a page state that counts its handler's runs.
 type Clicker struct {
@@ -61,12 +50,8 @@ func (c *Clicker) Ping(lv live.Ctx) {
 	c.clicked <- "Ping"
 }
 
-// ClickerPage is the clicker's component.
-func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return clickerPageTree(lv, c)
-	}))
-}
+// ClickerPage exports the Clicker page's tree function for the tests.
+func ClickerPage(lv live.Ctx, c *Clicker) (*tree.Tree, error) { return clickerPageTree(lv, c) }
 
 // DevProbe supplies warning and panic handlers for development tests.
 type DevProbe struct{ Left int }
@@ -80,9 +65,5 @@ func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 // Boom panics with the test value "boom".
 func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
-// DevProbePage builds the probe's live component.
-func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return devProbePageTree(lv, p)
-	}))
-}
+// DevProbePage exports the DevProbe page's tree function for the tests.
+func DevProbePage(lv live.Ctx, p *DevProbe) (*tree.Tree, error) { return devProbePageTree(lv, p) }

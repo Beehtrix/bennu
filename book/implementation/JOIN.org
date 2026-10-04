@@ -20,7 +20,7 @@ through a shared writer.
 
 The view process returns effects, but the client expects frames. The =engine=
 package translates between the two beside its read loop. On input it
-constructs =Join= and =ClientEvent= messages; on output it turns effects into
+constructs =Join= and =Event= messages; on output it turns effects into
 replies or error frames. Package =wire= defines the frame format and its JSON
 encoding. The interpreter needs neither package to manage view state.
 
@@ -29,8 +29,8 @@ decode events, while =framesOf= and the =translator= encode replies beside
 the =liveviewVersion= constant.
 
 On the way in, =spawnJoin= builds a =Join= from the verified token, and
-=messageOf= reads an event frame's payload into a =ClientEvent=: the
-handler's name under =event=, which =component.ParseMethod= reads into a
+=messageOf= reads an event frame's payload into an =Event=: the
+handler's name under =event=, which =target.ParseMethod= reads into a
 =Method=, and the phx-value attributes as the object under
 =value=. The client sends attribute values as strings. A JavaScript hook can
 push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
@@ -50,9 +50,9 @@ inputs, such as the id of the edited record. The template puts that data in
 =phx-value= attributes on the =<form>= element, and the client sends those
 attributes as a JSON object under another key, =meta=. For a =phx-change= event,
 the client also puts the name of the changed input in =meta=, under =_target=.
-=messageOf= decodes the query string into the =ClientEvent='s values. It then
+=messageOf= decodes the query string into the =Event='s values. It then
 copies each entry of =meta= into those values. A handler reads each value from
-the =ClientEvent=, whether the client sent it in =meta= or in the query string
+the =Event=, whether the client sent it in =meta= or in the query string
 (see [[file:implementation/FORMS.org::#forms][Forms]]).
 
 #+begin_aside
@@ -68,10 +68,10 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
@@ -107,7 +107,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		if err := json.Unmarshal(body.Value, &encoded); err != nil {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
-		sent, err := form.Values(encoded)
+		sent, err := formValues(encoded)
 		if err != nil {
 			return message.Message{}, err
 		}
@@ -116,11 +116,11 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	for k, v := range body.Meta {
 		values[k] = valueText(v)
 	}
-	method, err := component.ParseMethod(body.Event)
+	method, err := target.ParseMethod(body.Event)
 	if err != nil {
 		return message.Message{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(component.NewEvent(method, values))), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -135,6 +135,49 @@ func valueText(v any) string {
 	default:
 		return fmt.Sprint(v)
 	}
+}
+#+end_src
+
+The engine decodes form input at the protocol boundary. Phoenix 1.2.8
+handles this in its channel: =decode_event_type("form", ...)= calls
+=Plug.Conn.Query.decode= before merging =meta=, so its form code never sees
+the query string. Here, the unexported =formValues= lives beside =messageOf=
+in =engine/translate.go= and decodes the string with =url.ParseQuery=.
+
+For a repeated key, =formValues= keeps the last value, following Plug's
+rule. Thus =agree=false&agree=true= gives =agree=true=: a checked checkbox
+overrides the hidden false input that =CheckboxHiddenInput= puts before it
+(see [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]).
+The map also retains the client's =_unused_<name>= markers, which distinguish
+an untouched input from an edited input with empty text. =form.Decode=
+reads these markers through =form.UnusedKey=. If the query string cannot be
+parsed, =formValues= returns an error beginning with "event form value",
+which crashes the view.
+
+{{{missing(The decoder retains all values for checkbox groups and multiple
+selects.)}}}
+
+#+begin_aside
+*Phoenix vs livetempl:* Plug keeps the last value of a repeated key.
+livetempl uses the same rule for a form event's values.
+#+end_aside
+
+#+name: engine-form-values
+#+caption: engine/translate.go
+#+begin_src go :tangle no
+// formValues reads a form event's query string into its keys' last values.
+func formValues(encoded string) (map[string]string, error) {
+	query, err := url.ParseQuery(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("event form value: %w", err)
+	}
+	values := make(map[string]string, len(query))
+	for name, texts := range query {
+		if len(texts) > 0 {
+			values[name] = texts[len(texts)-1]
+		}
+	}
+	return values, nil
 }
 #+end_src
 
@@ -800,15 +843,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -826,7 +868,7 @@ func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -836,7 +878,7 @@ func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.Serve
 
 // newEngine registers hello with a signer for the tests.
 func newEngine() *engine.Engine {
-	e := engine.New(token.Signer{Secret: []byte("test secret"), MaxAge: time.Hour})
+	e := engine.New([]byte("test secret"), time.Hour)
 	e.RegisterView("/hello", hello{})
 	return e
 }
@@ -909,6 +951,65 @@ func TestServeRepliesToAJoin(t *testing.T) {
 	reply := sink.next(t)
 	if reply.Event != "phx_reply" || !strings.Contains(string(reply.Payload), `"rendered"`) {
 		t.Fatalf("reply = %s %s, want a phx_reply with the rendered tree", reply.Event, reply.Payload)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
+	}
+}
+#+end_src
+
+=TestServeKeepsTheLastValueOfAFormKey= checks that decoding preserves the
+values delivered to a view's handler. It joins a view that records its
+client events, then sends a form event whose query string repeats a key
+and includes an unused marker and another key. The handler must receive
+the repeated key's last value, the marker and the other key.
+
+#+name: TestServeKeepsTheLastValueOfAFormKey
+#+caption: engine/serve_test.go
+#+begin_src go :tangle no
+// recorder hands each client event to its channel.
+type recorder struct {
+	hello
+	events chan interpreter.Event
+}
+
+func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.Event) (any, error) {
+	r.events <- e
+	return state, nil
+}
+
+// TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
+func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
+	e := newEngine()
+	events := make(chan interpreter.Event, 1)
+	e.RegisterView("/recorder", recorder{events: events})
+	sock, sink := newFakeSocket(), newFrameSink()
+	served := make(chan error, 1)
+	go func() { served <- e.Serve(t.Context(), sock, sink) }()
+
+	const url = "http://example.com/recorder"
+	session, static, err := e.SignView("/recorder", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topic := "lv:" + engine.ViewID("/recorder")
+	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
+	sink.next(t)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&_csrf_token=x"}]`, topic)
+
+	select {
+	case ev := <-events:
+		want := map[string]string{"agree": "on", "_unused_age": "", "_csrf_token": "x"}
+		if got := ev.Values(); !maps.Equal(got, want) {
+			t.Fatalf("the view got %v, want %v", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the view got no event")
 	}
 	close(sock.in)
 	if err := <-served; !errors.Is(err, io.EOF) {
@@ -1036,7 +1137,6 @@ func TestServeRecoversAPanicWhileHandlingAFrame(t *testing.T) {
 package live_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1050,7 +1150,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/tree"
@@ -1058,10 +1157,8 @@ import (
 
 type greeting struct{}
 
-func greetingPage(live.Ctx, *greeting) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
-	}))
+func greetingPage(live.Ctx, *greeting) (*tree.Tree, error) {
+	return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
 }
 
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
@@ -1663,12 +1760,8 @@ func (c *Clicker) Ping(lv live.Ctx) {
 	c.clicked <- "Ping"
 }
 
-// ClickerPage is the clicker's component.
-func ClickerPage(lv live.Ctx, c *Clicker) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return clickerPageTree(lv, c)
-	}))
-}
+// ClickerPage exports the Clicker page's tree function for the tests.
+func ClickerPage(lv live.Ctx, c *Clicker) (*tree.Tree, error) { return clickerPageTree(lv, c) }
 #+end_src
 
 #+name: TestEventRunsTheHandler

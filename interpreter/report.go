@@ -39,8 +39,8 @@ const stateLimit = 8 << 10
 func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
 	var event string
 	var values map[string]string
-	if e, ok := m.(ClientEvent); ok {
-		event, values = e.Event.Method.String(), e.Event.Values()
+	if e, ok := m.(Event); ok {
+		event, values = e.Method.String(), e.Values()
 	}
 	message, frames := describe(err)
 	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: stateText(state)}

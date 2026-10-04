@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+
+	"github.com/bilus/live-templ/tree"
 )
 
-// Handler serves a stateful live page at path: page maps the state
-// struct to its live.Component, mount builds the state. The path
+// Handler serves a stateful live page at path: page is the tree function
+// livegen writes for the page's template, mount builds the state. The path
 // identifies the page in its session tokens, and its hash is the id of
 // the container the page renders into, so two pages cannot share one.
 // Mount runs on the HTTP GET, again on the WebSocket join, and again on
@@ -19,16 +21,15 @@ import (
 // the pre-go1.27 form: Go methods could not have type parameters before
 // 1.27, so page and mount are typed `any` here and validated by
 // reflection when the route is registered (a mispaired call panics at
-// startup). page must be a func(live.Ctx, *T) Component and mount a
-// func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
+// startup). page must be a func(live.Ctx, *T) (*tree.Tree, error) and
+// mount a func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
 // generic and the same call sites are checked by the compiler instead.
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
-	componentType := reflect.TypeFor[Component]()
-	if pt.Kind() != reflect.Func || pt.NumIn() != 2 || pt.In(0) != reflect.TypeFor[Ctx]() || pt.NumOut() != 1 ||
-	    pt.Out(0) != componentType || pt.In(1).Kind() != reflect.Pointer {
-	    panic(fmt.Sprintf("live: Handler: page must be func(live.Ctx, *T) live.Component, got %T", page))
+	if pt.Kind() != reflect.Func || pt.NumIn() != 2 || pt.In(0) != reflect.TypeFor[Ctx]() || pt.NumOut() != 2 ||
+	    pt.Out(0) != reflect.TypeFor[*tree.Tree]() || pt.Out(1) != reflect.TypeFor[error]() || pt.In(1).Kind() != reflect.Pointer {
+	    panic(fmt.Sprintf("live: Handler: page must be func(live.Ctx, *T) (*tree.Tree, error), got %T", page))
 	}
 	stateType := pt.In(1) // *T
 	
@@ -39,8 +40,13 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 	    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
 	        stateType, mount))
 	}
-	view := func(lv Ctx, state any) Component {
-		return pv.Call([]reflect.Value{reflect.ValueOf(lv), reflect.ValueOf(state)})[0].Interface().(Component)
+	view := func(lv Ctx, state any) (*tree.Tree, error) {
+		out := pv.Call([]reflect.Value{reflect.ValueOf(lv), reflect.ValueOf(state)})
+		var err error
+		if !out[1].IsNil() {
+			err = out[1].Interface().(error)
+		}
+		return out[0].Interface().(*tree.Tree), err
 	}
 	mountFn := func(lv Ctx) (any, error) {
 		out := mv.Call([]reflect.Value{reflect.ValueOf(lv)})

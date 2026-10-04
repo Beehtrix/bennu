@@ -18,32 +18,8 @@
 <<counter-join-spec>>
 #+end_src
 
-#+begin_src go :tangle component/component.go :noweb yes :exports none
-<<source-live-component-go-1>>
-
-<<component-type>>
-
-<<component-new>>
-
-<<component-must>>
-
-<<component-render-tree>>
-#+end_src
-
-#+begin_src go :tangle component/component_test.go :noweb yes :exports none
-<<source-live-component-test-go-7>>
-
-<<TestNewRequiresATreeFunction>>
-
-<<TestComponent>>
-#+end_src
-
 #+begin_src go :tangle live/app.go :noweb yes :exports none
 <<app-file>>
-#+end_src
-
-#+begin_src go :tangle live/component.go :noweb yes :exports none
-<<live-component>>
 #+end_src
 
 #+begin_src go :tangle live/ctx.go :noweb yes :exports none
@@ -60,13 +36,13 @@
 <<ctx-with-id>>
 #+end_src
 
-#+begin_src go :tangle component/id.go :noweb yes :exports none
+#+begin_src go :tangle target/id.go :noweb yes :exports none
 <<component-id-imports>>
 
 <<component-id>>
 #+end_src
 
-#+begin_src go :tangle component/method.go :noweb yes :exports none
+#+begin_src go :tangle target/method.go :noweb yes :exports none
 <<component-method-imports>>
 
 <<component-method>>
@@ -74,7 +50,7 @@
 <<component-method-from-func>>
 #+end_src
 
-#+begin_src go :tangle component/method_test.go :noweb yes :exports none
+#+begin_src go :tangle target/method_test.go :noweb yes :exports none
 <<component-method-test-imports>>
 
 <<TestParseMethodReadsTheParts>>
@@ -86,15 +62,7 @@
 <<TestNewMethodFromFuncRejects>>
 #+end_src
 
-#+begin_src go :tangle component/event.go :noweb yes :exports none
-<<component-event>>
-#+end_src
-
-#+begin_src go :tangle component/event_test.go :noweb yes :exports none
-<<TestNewEventCopiesTheValues>>
-#+end_src
-
-#+begin_src go :tangle component/id_test.go :noweb yes :exports none
+#+begin_src go :tangle target/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 
 <<TestPlusNestsTheRightID>>
@@ -102,17 +70,18 @@
 <<TestNewIDRejects>>
 #+end_src
 
-#+begin_src go :tangle component/row.go :noweb yes :exports none
-<<component-row-imports>>
+#+begin_src go :tangle live/keys.go :noweb yes :exports none
+<<live-keys-imports>>
 
-<<component-row>>
+<<live-keys>>
+
+<<live-row-id>>
 #+end_src
 
-#+begin_src go :tangle component/row_test.go :noweb yes :exports none
-<<component-row-test-imports>>
+#+begin_src go :tangle live/keys_test.go :noweb yes :exports none
+<<live-keys-test-imports>>
 
 <<TestKeySegment>>
-
 #+end_src
 
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
@@ -535,6 +504,12 @@ package tree
 <<live-url>>
 
 <<live-dispatch>>
+#+end_src
+
+#+begin_src go :tangle interpreter/dispatch.go :noweb yes :exports none
+<<interp-dispatch-imports>>
+
+<<interp-dispatch>>
 
 <<dispatch-lookup>>
 #+end_src
@@ -612,6 +587,8 @@ package tree
 
 <<TestServeRepliesToAJoin>>
 
+<<TestServeKeepsTheLastValueOfAFormKey>>
+
 <<TestServeReturnsWhenCtxEnds>>
 
 <<TestServeEndsOnAPanicWhileReading>>
@@ -649,6 +626,8 @@ package tree
 <<engine-translate-imports>>
 
 <<engine-message-of>>
+
+<<engine-form-values>>
 
 <<engine-frames-of>>
 #+end_src
@@ -861,12 +840,6 @@ package tree
 <<TestDecodeSkipsOnlyAnUntouchedEmptyInput>>
 #+end_src
 
-#+begin_src go :tangle form/values_test.go :noweb yes :exports none
-<<source-form-values-test-go-42>>
-
-<<TestValuesKeepsTheLastValueOfEachKey>>
-#+end_src
-
 #+begin_src go :tangle e2e/support/signup_test.go :noweb yes :exports none
 <<source-e2e-support-signup-test-go-46>>
 
@@ -889,7 +862,7 @@ package tree
 <<signup-on-submit-spec>>
 #+end_src
 
-#+begin_src go :tangle read/read.go :noweb yes :exports none
+#+begin_src go :tangle internal/read/read.go :noweb yes :exports none
 <<source-read-read-go-1>>
 
 <<read-readable>>
@@ -903,7 +876,7 @@ package tree
 <<read-check>>
 #+end_src
 
-#+begin_src go :tangle read/read_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/read/read_test.go :noweb yes :exports none
 <<source-read-read-test-go-2>>
 
 <<TestFromString>>

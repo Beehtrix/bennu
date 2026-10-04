@@ -16,7 +16,6 @@ import (
 	_ "github.com/bilus/live-templ/live"
 	_ "github.com/bilus/live-templ/message"
 	_ "github.com/bilus/live-templ/native"
-	_ "github.com/bilus/live-templ/read"
 	_ "github.com/bilus/live-templ/stream"
 	_ "github.com/bilus/live-templ/templsrc"
 	_ "github.com/bilus/live-templ/token"

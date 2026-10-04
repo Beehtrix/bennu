@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // condAttrs holds the state of the conditional attributes page.
@@ -39,9 +35,3 @@ func (c *condAttrs) Inc(lv live.Ctx) { c.Count++ }
 
 // Add adds n to the count.
 func (c *condAttrs) Add(lv live.Ctx, n int) { c.Count += n }
-
-func condAttrsComponent(lv live.Ctx, c *condAttrs) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condAttrsPageTree(lv, c) },
-	))
-}

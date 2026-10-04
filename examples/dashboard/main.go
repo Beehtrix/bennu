@@ -13,7 +13,7 @@ func main() {
 	app := live.NewApp()
 
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/dashboard", dashboardComponent, mountDashboard))
+	mux.Handle(app.Handler("/dashboard", dashboardPageTree, mountDashboard))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
 

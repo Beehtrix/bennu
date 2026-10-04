@@ -3,12 +3,8 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // twins is the page state of /twins, two streams under one name.
@@ -35,12 +31,4 @@ func letter(l string) any { return l }
 // ResetFirst resets the first stream to its letters.
 func (t *twins) ResetFirst(lv live.Ctx) {
 	t.First.Reset([]string{"a", "b"})
-}
-
-func twinsComponent(lv live.Ctx, t *twins) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return twinsPageTree(lv, t)
-		},
-	))
 }

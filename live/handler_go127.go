@@ -4,21 +4,26 @@
 
 package live
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/bilus/live-templ/tree"
+)
 
 // Handler serves a stateful live page at path, and returns the mux
 // pattern to register it under along with the handler itself:
-// mux.Handle(app.Handler(...)). The path identifies the page in its
+// mux.Handle(app.Handler(...)). page is the tree function livegen writes
+// for the page's template. The path identifies the page in its
 // session tokens, so two pages cannot share one. Mount runs on the GET,
 // on the join, and on every reconnect, so it must be safe to repeat.
 func (app App) Handler[T any](
 	path string,
-	page func(lv Ctx, state *T) Component,
+	page func(lv Ctx, state *T) (*tree.Tree, error),
 	mount func(Ctx) (*T, error),
 	options ...Option,
 ) (string, http.Handler) {
 	return newPageHandler(app, path,
-		func(lv Ctx, state any) Component { return page(lv, state.(*T)) },
+		func(lv Ctx, state any) (*tree.Tree, error) { return page(lv, state.(*T)) },
 		func(lv Ctx) (any, error) { return mount(lv) },
 		options)
 }

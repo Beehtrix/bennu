@@ -11,7 +11,7 @@ import (
 	"net/http"
 
 	"github.com/bilus/live-templ/engine"
-	"github.com/bilus/live-templ/token"
+	"github.com/bilus/live-templ/tree"
 )
 
 // App holds the shared configuration and view registry for live pages.
@@ -34,7 +34,7 @@ func NewApp(opts ...AppOption) App {
 		opt(&o)
 	}
 	app := App{
-		engine:   engine.New(token.Signer{Secret: secret, MaxAge: sessionMaxAge}),
+		engine:   engine.New(secret, sessionMaxAge),
 		devtools: o.devtools,
 	}
 	if app.devtools != nil {
@@ -54,10 +54,10 @@ const devtoolsName = "devtools"
 
 // WithDevTools installs a development view alongside every page.
 // Page processes forward their warnings to this view.
-func WithDevTools[T any](render func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
+func WithDevTools[T any](render func(lv Ctx, state *T) (*tree.Tree, error), mount func(Ctx) (*T, error)) AppOption {
 	return func(o *appOptions) {
 		o.devtools = newView(devtoolsName,
-			func(lv Ctx, state any) Component { return render(lv, state.(*T)) },
+			func(lv Ctx, state any) (*tree.Tree, error) { return render(lv, state.(*T)) },
 			func(lv Ctx) (any, error) { return mount(lv) })
 	}
 }

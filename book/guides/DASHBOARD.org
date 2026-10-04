@@ -496,35 +496,11 @@ func (d *Dashboard) Visible() []*issue {
 }
 #+end_src
 
-~dashboardComponent~ supplies a tree function to ~live.Component~, following
-the thermostat example's ~livegen.go~. That function calls the generated
-~dashboardPageTree~ with the dashboard state. The dead render stitches
-the tree into HTML with ~MarshalHTML~, and the join sends the tree.
-
-~main~ registers the page at ~/dashboard~, along with the client assets
-and the socket, then listens on ~127.0.0.1:4001~.
-
-#+name: dashboard-component
-#+caption: examples/dashboard/component.go
-#+begin_src go :tangle no
-package main
-
-import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
-)
-
-func dashboardComponent(lv live.Ctx, d *Dashboard) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return dashboardPageTree(lv, d)
-		},
-	))
-}
-#+end_src
+~main~ registers ~/dashboard~ with the generated ~dashboardPageTree~
+function. This function renders the dashboard state as a tree: the dead
+render stitches it into HTML with ~MarshalHTML~, and the join sends it to
+the client. The same mux serves the assets and the socket, and the server
+listens on ~127.0.0.1:4001~.
 
 #+name: dashboard-main
 #+caption: examples/dashboard/main.go
@@ -542,7 +518,7 @@ func main() {
 	app := live.NewApp()
 
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/dashboard", dashboardComponent, mountDashboard))
+	mux.Handle(app.Handler("/dashboard", dashboardPageTree, mountDashboard))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
 
@@ -810,10 +786,6 @@ replace github.com/bilus/live-templ => ../..
 
 #+begin_src go :tangle examples/dashboard/dashboard.go :noweb yes :exports none
 <<dashboard-state>>
-#+end_src
-
-#+begin_src go :tangle examples/dashboard/component.go :noweb yes :exports none
-<<dashboard-component>>
 #+end_src
 
 #+begin_src go :tangle examples/dashboard/main.go :noweb yes :exports none

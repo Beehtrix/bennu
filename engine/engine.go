@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/token"
@@ -23,10 +24,12 @@ type Engine struct {
 	devtools string // devtools' view name, or "" without development mode
 }
 
-// New creates an empty view registry and uses signer to sign and verify
-// the views' tokens.
-func New(signer token.Signer) *Engine {
-	return &Engine{signer: signer, views: map[string]interpreter.View{}}
+// New creates an empty view registry whose tokens secret signs and maxAge expires.
+func New(secret []byte, maxAge time.Duration) *Engine {
+	return &Engine{
+		signer: token.Signer{Secret: secret, MaxAge: maxAge},
+		views:  map[string]interpreter.View{},
+	}
 }
 
 // RegisterView registers v under name for later joins. It panics if name

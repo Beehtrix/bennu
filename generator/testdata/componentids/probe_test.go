@@ -76,7 +76,7 @@ func newReport(events, routes, errs []string) report {
 func TestProbe(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/page", p.PageComponent, mount))
+	mux.Handle(app.Handler("/page", p.PageTree, mount))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -127,7 +127,7 @@ func pageEvents(t *testing.T, srv *httptest.Server, on bool) ([]string, error) {
 	}
 	dead := eventsIn(body)
 	lv := interpreter.NewCtx(t.Context(), "/page", &url.URL{Path: "/page"}, nil, false)
-	tr, err := p.PageComponent(lv, p.NewB(on)).RenderTree(t.Context())
+	tr, err := p.PageTree(lv, p.NewB(on))
 	if err != nil {
 		return nil, err
 	}

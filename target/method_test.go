@@ -1,12 +1,12 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-package component_test
+package target_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/internal/testcases"
 )
 
@@ -14,7 +14,7 @@ func TestParseMethodReadsTheParts(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedID, ExpectedType, ExpectedName, ExpectedKey string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			m, err := component.ParseMethod(c.Name)
+			m, err := target.ParseMethod(c.Name)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +38,7 @@ func TestParseMethodRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			_, err := component.ParseMethod(c.Name)
+			_, err := target.ParseMethod(c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("ParseMethod answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -50,11 +50,11 @@ func TestNewMethodFromFuncReadsTheName(t *testing.T) {
 	type testCase struct{ Description, Name, ID, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/methods-from-func.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			id := component.NoID()
+			id := target.View()
 			if c.ID != "" {
-				id = component.MustID(c.ID)
+				id = target.MustID(c.ID)
 			}
-			m, err := component.NewMethodFromFunc(id, c.Name)
+			m, err := target.NewMethodFromFunc(id, c.Name)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,7 +69,7 @@ func TestNewMethodFromFuncRejects(t *testing.T) {
 	type testCase struct{ Description, Name, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/method-from-func-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			_, err := component.NewMethodFromFunc(component.NoID(), c.Name)
+			_, err := target.NewMethodFromFunc(target.View(), c.Name)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("NewMethodFromFunc answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}

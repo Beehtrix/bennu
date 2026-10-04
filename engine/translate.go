@@ -5,10 +5,10 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/message"
 	"github.com/bilus/live-templ/tree"
@@ -40,7 +40,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		if err := json.Unmarshal(body.Value, &encoded); err != nil {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
-		sent, err := form.Values(encoded)
+		sent, err := formValues(encoded)
 		if err != nil {
 			return message.Message{}, err
 		}
@@ -49,11 +49,11 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	for k, v := range body.Meta {
 		values[k] = valueText(v)
 	}
-	method, err := component.ParseMethod(body.Event)
+	method, err := target.ParseMethod(body.Event)
 	if err != nil {
 		return message.Message{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewClientEvent(component.NewEvent(method, values))), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.NewEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -68,6 +68,21 @@ func valueText(v any) string {
 	default:
 		return fmt.Sprint(v)
 	}
+}
+
+// formValues reads a form event's query string into its keys' last values.
+func formValues(encoded string) (map[string]string, error) {
+	query, err := url.ParseQuery(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("event form value: %w", err)
+	}
+	values := make(map[string]string, len(query))
+	for name, texts := range query {
+		if len(texts) > 0 {
+			values[name] = texts[len(texts)-1]
+		}
+	}
+	return values, nil
 }
 
 // liveviewVersion is the client version the join reply names.

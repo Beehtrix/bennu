@@ -2,13 +2,7 @@
 
 package main
 
-import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
-)
+import "github.com/bilus/live-templ/live"
 
 // counter is the page state: one count, and nothing else.
 type counter struct {
@@ -23,11 +17,3 @@ func mountCounter(live.Ctx) (*counter, error) {
 func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 
 func (c *counter) Dec(lv live.Ctx) { c.Count-- }
-
-func counterComponent(lv live.Ctx, c *counter) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return counterPageTree(lv, c)
-		},
-	))
-}

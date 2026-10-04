@@ -68,6 +68,8 @@ diagram: generate
 		-exclude 'internal/testcases' \
 		-exclude 'live/internal/fixtures' \
 		-exclude 'gosrc/internal/methodcases/...' \
+		-exclude 'internal/read' \
+		-exclude 'internal/safe' \
 		-allow-peers \
 		$(if $(LAYERS),-layers $(LAYERS),) -o $(DIAGRAM) .
 	open $(DIAGRAM)

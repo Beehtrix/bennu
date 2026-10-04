@@ -3,20 +3,14 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
 type hello struct{}
 
-func helloComponent(lv live.Ctx, _ *hello) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
-	))
-}
+// helloTree gives the stateless template the state parameter Handler wants.
+func helloTree(lv live.Ctx, _ *hello) (*tree.Tree, error) { return helloPageTree(lv) }
 
 func mountHello(live.Ctx) (*hello, error) {
 	return &hello{}, nil

@@ -1,13 +1,10 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // freeShipping is the total, in cents, that ships for free.
@@ -156,9 +153,3 @@ func memberPrice(cents int) int { return cents * 9 / 10 }
 
 // money formats cents as dollars.
 func money(cents int) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
-
-func shopComponent(lv live.Ctx, s *shop) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return shopPageTree(lv, s) },
-	))
-}

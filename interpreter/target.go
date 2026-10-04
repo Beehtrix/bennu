@@ -2,7 +2,7 @@
 
 package interpreter
 
-import "github.com/bilus/live-templ/component"
+import "github.com/bilus/live-templ/target"
 
 // targets maps component ids to states from the last live render.
 type targets struct{ byID map[string]any }
@@ -26,7 +26,7 @@ func (c Ctx) Target(state any) Ctx {
 }
 
 // TargetOf returns the state recorded at id during the last render.
-func (c Ctx) TargetOf(id component.ID) (any, bool) {
+func (c Ctx) TargetOf(id target.ID) (any, bool) {
 	if c.targets == nil {
 		return nil, false
 	}

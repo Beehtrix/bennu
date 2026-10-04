@@ -88,7 +88,7 @@ func (e *Engine) SignView(name, url string, session map[string]string) (sessionT
 #+end_src
 
 =sessionMaxAge= stays in =live/session.go=. =NewApp= passes this lifetime to
-the signer when it constructs the engine.
+=engine.New=, which gives it to the signer.
 
 #+name: session-token
 #+caption: live/session.go

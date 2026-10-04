@@ -2,7 +2,11 @@
 
 package interpreter
 
-import "github.com/bilus/live-templ/component"
+import (
+	"maps"
+
+	"github.com/bilus/live-templ/target"
+)
 
 // Msg is an interpreter input. Its implementations define the process
 // message protocol.
@@ -21,11 +25,25 @@ type Join struct {
 	Session   map[string]string
 }
 
-// ClientEvent delivers a browser event to a view process.
-type ClientEvent struct{ component.Event }
+// Event delivers a client's event, with the method it named and its values.
+type Event struct {
+	Method target.Method
+	values map[string]string
+}
 
-// NewClientEvent wraps a component's event.
-func NewClientEvent(e component.Event) ClientEvent { return ClientEvent{Event: e} }
+// NewEvent returns a method's event with a copy of the values.
+func NewEvent(m target.Method, values map[string]string) Event {
+	return Event{Method: m, values: maps.Clone(values)}
+}
+
+// Value returns the named value and whether the client sent it.
+func (e Event) Value(key string) (string, bool) {
+	v, ok := e.values[key]
+	return v, ok
+}
+
+// Values returns a copy of the event's values.
+func (e Event) Values() map[string]string { return maps.Clone(e.values) }
 
 // ServerEvent delivers a payload from another process on the same
 // connection and identifies the sender by topic.
@@ -58,6 +76,6 @@ type Failure struct {
 func NewFailure(phase string, err error) Failure { return Failure{Phase: phase, Err: err} }
 
 func (Join) isMsg()        {}
-func (ClientEvent) isMsg() {}
+func (Event) isMsg()       {}
 func (ServerEvent) isMsg() {}
 func (Failure) isMsg()     {}

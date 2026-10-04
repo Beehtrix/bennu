@@ -32,7 +32,7 @@ func main() {
     app := live.NewApp()
 
     mux := http.NewServeMux()
-    mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
+    mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
 	<<house-thermostat-route>>
 	<<user-thermostat-route>>
 	<<user-house-thermostat-route>>
@@ -150,10 +150,6 @@ func TestThermostatTreeMatchesRender(t *testing.T) {
 
 #+begin_src go :tangle examples/thermostat/support.go :noweb yes :exports none
 <<welcome-source-8>>
-#+end_src
-
-#+begin_src go :tangle examples/thermostat/livegen.go :noweb yes :exports none
-<<thermostat-livegen>>
 #+end_src
 
 #+begin_src go :tangle examples/thermostat/livegen_test.go :noweb yes :exports none

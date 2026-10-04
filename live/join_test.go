@@ -3,7 +3,6 @@
 package live_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/live/internal/fixtures"
 	"github.com/bilus/live-templ/tree"
@@ -25,10 +23,8 @@ import (
 
 type greeting struct{}
 
-func greetingPage(live.Ctx, *greeting) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
-	}))
+func greetingPage(live.Ctx, *greeting) (*tree.Tree, error) {
+	return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
 }
 
 func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
@@ -650,12 +646,10 @@ func (p *pinger) DispatchTable() live.DispatchTable {
 // pingBoard holds two nested components, which its render records.
 type pingBoard struct{ Left, Right pinger }
 
-func pingBoardPage(lv live.Ctx, b *pingBoard) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		lv.WithID("Left").Target(&b.Left)
-		lv.WithID("Right").Target(&b.Right)
-		return tree.New([]string{"<p>board</p>"}), nil
-	}))
+func pingBoardPage(lv live.Ctx, b *pingBoard) (*tree.Tree, error) {
+	lv.WithID("Left").Target(&b.Left)
+	lv.WithID("Right").Target(&b.Right)
+	return tree.New([]string{"<p>board</p>"}), nil
 }
 
 // TestEventReachesANestedComponent checks that =Right/pinger:Ping= runs a handler under
@@ -886,14 +880,12 @@ func (s *styled) DispatchTable() live.DispatchTable {
 // card is a CSS component, as a css block builds one.
 var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
-func styledPage(lv live.Ctx, s *styled) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
-		t.Set(0, live.CSS(lv, card))
-		t.Set(1, tree.Text(s.Pings))
-		t.Set(2, live.CSS(lv, card))
-		return t, nil
-	}))
+func styledPage(lv live.Ctx, s *styled) (*tree.Tree, error) {
+	t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
+	t.Set(0, live.CSS(lv, card))
+	t.Set(1, tree.Text(s.Pings))
+	t.Set(2, live.CSS(lv, card))
+	return t, nil
 }
 
 // TestEveryRenderWritesAStyleOnce checks the fresh context on a page written by

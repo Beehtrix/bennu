@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
@@ -23,7 +23,7 @@ func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, component.Event) (any, error) {
+func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, interpreter.Event) (any, error) {
 	panic("boom")
 }
 
@@ -35,11 +35,11 @@ func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interprete
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
 	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	method, err := component.ParseMethod("panicPage:Boom")
+	method, err := target.ParseMethod("panicPage:Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effects, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, map[string]string{"id": "7"})))
+	effects, _ := s.Handle(interpreter.NewEvent(method, map[string]string{"id": "7"}))
 	c, ok := effects[0].(interpreter.Crash)
 	if !ok {
 		t.Fatalf("the event replied %#v, want a crash", effects)
@@ -97,7 +97,7 @@ func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	p.Treeless = true
 	return state, nil
 }
@@ -118,11 +118,11 @@ func TestRenderWithoutATreeCrashes(t *testing.T) {
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
 	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	method, err := component.ParseMethod("treelessPage:Clear")
+	method, err := target.ParseMethod("treelessPage:Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handled, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, nil)))
+	handled, _ := s.Handle(interpreter.NewEvent(method, nil))
 	wantNoTree(t, handled, interpreter.PhaseClientEvent)
 }
 
@@ -166,7 +166,7 @@ func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
 func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
 
-func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 

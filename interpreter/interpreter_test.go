@@ -5,7 +5,6 @@ package interpreter_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -15,7 +14,7 @@ type brokenPage struct{ renders int }
 
 func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -40,7 +39,7 @@ func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(interpreter.ClientEvent{})
+	effects, dead := s.Handle(interpreter.Event{})
 	if dead {
 		t.Fatal("changed statics killed the process")
 	}

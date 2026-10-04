@@ -206,37 +206,13 @@ describe the same content for the same state. The initial request stitches
 the tree into HTML with =MarshalHTML=; the connected page uses trees to
 calculate differences.
 
-A /component/ holds the function that builds its render tree. The following
-handwritten function supplies it for a particular thermostat state:
-
-#+caption: examples/thermostat/livegen.go
-#+name: thermostat-livegen
-#+begin_src go :tangle no
-package main
-
-import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
-)
-
-func thermostatPageComponent(lv live.Ctx, t *Thermostat) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return thermostatPageTree(lv, t)
-		},
-	))
-}
-
-#+end_src
-
-=thermostatPageTree= builds the component's tree. templ also generates an
-HTML =Render= function, which tests use to check the tree's stitched HTML;
-the library does not call it. =component.Must= unwraps the result of =component.New=,
-panicking if construction fails. The methods on =Thermostat= remain ordinary
-Go methods; generated dispatch code calls them when events arrive.
+The tree renderer, =thermostatPageTree=, has the signature
+=func(lv live.Ctx, t *Thermostat) (*tree.Tree, error)=. The application passes
+it directly to =App.Handler=, as shown below, without a handwritten wrapper.
+templ also generates an HTML =Render= function. Tests compare its output
+with the tree's stitched HTML, and the library does not call it. The methods on
+=Thermostat= remain ordinary Go methods, called by the generated dispatch
+code when events arrive.
 
 ** Serving the page
 
@@ -247,7 +223,7 @@ A standard =http.ServeMux= can serve the thermostat:
 #+begin_src go :tangle no
 app := live.NewApp()
 mux := http.NewServeMux()
-mux.Handle(app.Handler("/thermostat", thermostatPageComponent, mountThermostat))
+mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
 mux.Handle(app.Assets())
 mux.Handle(app.Socket())
 
@@ -276,7 +252,7 @@ names a value to read through =lv.PathValue=:
 #+caption: examples/thermostat/main.go
 #+name: house-thermostat-route
 #+begin_src go
-mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageComponent,
+mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageTree,
 	mountHouseThermostat))
 #+end_src
 
@@ -314,7 +290,7 @@ This example reads a cookie named =user=:
 #+caption: examples/thermostat/main.go
 #+name: user-thermostat-route
 #+begin_src go
-mux.Handle(app.Handler("/my/thermostat", thermostatPageComponent, mountUserThermostat,
+mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
 	live.WithSession(func(req *http.Request) (map[string]string, error) {
 		c, err := req.Cookie("user")
 		if err != nil {
@@ -368,7 +344,7 @@ Register that mount with both a wildcard route and a session reader:
 #+caption: examples/thermostat/main.go
 #+name: user-house-thermostat-route
 #+begin_src go :lit-hide yes
-mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageComponent,
+mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
 	mountUserHouseThermostat, live.WithSession(readSession)))
 #+end_src
 

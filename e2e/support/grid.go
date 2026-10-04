@@ -3,12 +3,9 @@
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // gcell is a cell of the grid page: an id and a count.
@@ -69,11 +66,3 @@ func (g *grid) Bump(lv live.Ctx) { g.Rows[0].Cells[1].N++ }
 
 // ReverseRows reverses the rows.
 func (g *grid) ReverseRows(lv live.Ctx) { slices.Reverse(g.Rows) }
-
-func gridComponent(lv live.Ctx, g *grid) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return gridPageTree(lv, g)
-		},
-	))
-}

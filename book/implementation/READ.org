@@ -30,12 +30,12 @@ package read_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/internal/read"
 )
 #+end_src
 
 #+name: read-readable
-#+caption: read/read.go
+#+caption: internal/read/read.go
 #+begin_src go :tangle no
 // Readable is the set of types that can be read from strings.
 type Readable interface {
@@ -44,7 +44,7 @@ type Readable interface {
 #+end_src
 
 #+name: read-from-string
-#+caption: read/read.go
+#+caption: internal/read/read.go
 #+begin_src go :tangle no
 // FromString reads s as T.
 func FromString[T Readable](s string) (T, error) {
@@ -67,7 +67,7 @@ func FromString[T Readable](s string) (T, error) {
 #+end_src
 
 #+name: TestFromString
-#+caption: read/read_test.go
+#+caption: internal/read/read_test.go
 #+begin_src go :tangle no
 // TestFromString reads one value of each type, and rejects a word as an int.
 // reads checks that s reads as want.
@@ -96,7 +96,7 @@ entry instantiates =FromString= for its type, so the compiler rejects an
 entry outside =Readable=. The table must also include every supported type.
 
 #+name: read-by-name
-#+caption: read/read.go
+#+caption: internal/read/read.go
 #+begin_src go :tangle no
 // byName is the same set by each type's name, with a reader for each.
 var byName = map[string]func(string) error{
@@ -115,7 +115,7 @@ func check[T Readable](s string) error {
 #+end_src
 
 #+name: read-reads
-#+caption: read/read.go
+#+caption: internal/read/read.go
 #+begin_src go :tangle no
 // Reads reports whether read reads the type named.
 func Reads(name string) bool {
@@ -125,7 +125,7 @@ func Reads(name string) bool {
 #+end_src
 
 #+name: read-check
-#+caption: read/read.go
+#+caption: internal/read/read.go
 #+begin_src go :tangle no
 // Check reads s as the type named and reports the reader's verdict.
 func Check(name, s string) error {
@@ -138,7 +138,7 @@ func Check(name, s string) error {
 #+end_src
 
 #+name: TestByName
-#+caption: read/read_test.go
+#+caption: internal/read/read_test.go
 #+begin_src go :tangle no
 // TestByName asks by name for types and values, known and unknown.
 func TestByName(t *testing.T) {

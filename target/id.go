@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 // Package component identifies the components nested in a live page.
-package component
+package target
 
 import (
 	"fmt"
@@ -14,12 +14,12 @@ type ID struct {
 	outer   *ID
 }
 
-// NoID returns the page's own id, an empty component id.
-func NoID() ID { return ID{} }
+// View returns the view's own id, the empty id the component path starts at.
+func View() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.
 func NewID(segments ...string) (ID, error) {
-	id := NoID()
+	id := View()
 	for _, segment := range segments {
 		if err := checkPart("an id", segment); err != nil {
 			return ID{}, err
@@ -52,7 +52,7 @@ func MustID(segments ...string) ID {
 // ParseID returns the id that a slash-joined string names.
 func ParseID(joined string) (ID, error) {
 	if joined == "" {
-		return NoID(), nil
+		return View(), nil
 	}
 	return NewID(strings.Split(joined, "/")...)
 }

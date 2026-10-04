@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // devProbe provides warning and panic handlers for the test page.
@@ -19,11 +15,6 @@ func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 // Boom panics with the test value "boom".
 func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
-func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return devProbePageTree(lv, p) },
-	))
-}
 
 // mountDevProbe records a mount warning and creates a probe with two items.
 func mountDevProbe(lv live.Ctx) (*devProbe, error) {

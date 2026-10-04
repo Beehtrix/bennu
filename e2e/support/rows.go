@@ -3,12 +3,9 @@
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // item is an item of the rows page, with a counter of its own.
@@ -92,11 +89,3 @@ func (r *rows) RemoveLast(lv live.Ctx) {
 
 // ToggleFilter hides or shows the hidden items in #first.
 func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
-
-func rowsComponent(lv live.Ctx, r *rows) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return rowsPageTree(lv, r)
-		},
-	))
-}

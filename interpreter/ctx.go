@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 )
 
 // Ctx supplies callbacks with the process context and page information
@@ -29,7 +29,7 @@ type Ctx struct {
 	connected bool
 
 	// id is the component id, built by WithID.
-	id component.ID
+	id target.ID
 
 	// refs counts the refs of the page's streams.
 	refs *int
@@ -68,7 +68,7 @@ func NewCtx(
 		pathValues: matchPath(pattern, u.Path),
 		session:    session,
 		connected:  connected,
-		id:         component.NoID(),
+		id:         target.View(),
 		refs:       new(int),
 		warnings:   newWarnings(connected),
 		targets:    newTargets(connected),
@@ -101,12 +101,12 @@ func matchPath(pattern, path string) map[string]string {
 
 // WithID returns the Ctx of the nested component with the id.
 func (c Ctx) WithID(id string) Ctx {
-	c.id = c.id.Plus(component.MustID(id))
+	c.id = c.id.Plus(target.MustID(id))
 	return c
 }
 
 // ID returns the component id, the page's own for a Ctx without WithID.
-func (c Ctx) ID() component.ID { return c.id }
+func (c Ctx) ID() target.ID { return c.id }
 
 // WithContext returns a copy of the Ctx over ctx.
 func (c Ctx) WithContext(ctx context.Context) Ctx {

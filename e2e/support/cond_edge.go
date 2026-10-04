@@ -3,13 +3,10 @@
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // condEdge holds the state of the conditionals' edge-case page.
@@ -74,10 +71,4 @@ func (c *condEdge) ShowRowsAgain(lv live.Ctx) { c.ShowRows = true }
 func (c *condEdge) ShowRowsReset(lv live.Ctx) {
 	c.ShowRows = true
 	c.Rows.Reset(edgeRows())
-}
-
-func condEdgeComponent(lv live.Ctx, c *condEdge) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condEdgePageTree(lv, c) },
-	))
 }

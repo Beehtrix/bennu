@@ -600,7 +600,7 @@ import whenever the generated body names =templ.=. When the body calls
 writes for a handler that fills a form field of the state uses =form.Decode=
 to decode the event into that field, and the template file need not import
 the package. These added imports use the packages' own names because
-livegen's code refers to them as =tree.=, =templ.=, =component.= and =form.=.
+livegen's code refers to them as =tree.=, =templ.= and =form.=.
 =gosrc.NewImport= is exported so the generator can build these imports.
 An import is added only if no import already has both its path and its
 name. A template expression using the form package as =f= can therefore
@@ -1927,14 +1927,12 @@ func (s *styled) DispatchTable() live.DispatchTable {
 // card is a CSS component, as a css block builds one.
 var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
-func styledPage(lv live.Ctx, s *styled) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
-		t.Set(0, live.CSS(lv, card))
-		t.Set(1, tree.Text(s.Pings))
-		t.Set(2, live.CSS(lv, card))
-		return t, nil
-	}))
+func styledPage(lv live.Ctx, s *styled) (*tree.Tree, error) {
+	t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
+	t.Set(0, live.CSS(lv, card))
+	t.Set(1, tree.Text(s.Pings))
+	t.Set(2, live.CSS(lv, card))
+	return t, nil
 }
 #+end_src
 
@@ -2047,11 +2045,7 @@ templ barPage(lv live.Ctx, b *bar) {
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // bar is a page state whose width is a CSS component's argument.
@@ -2064,14 +2058,6 @@ func (b *bar) Grow(lv live.Ctx) { b.Width += 50 }
 
 func mountBar(live.Ctx) (*bar, error) {
 	return &bar{Width: 100}, nil
-}
-
-func barComponent(lv live.Ctx, b *bar) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return barPageTree(lv, b)
-		},
-	))
 }
 #+end_src
 
@@ -2141,11 +2127,7 @@ templ doctypePage(lv live.Ctx) {
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // raw is a page state whose values reach a style and a script element.
@@ -2166,14 +2148,6 @@ func (r *raw) Toggle(lv live.Ctx) {
 
 func mountRaw(live.Ctx) (*raw, error) {
 	return &raw{Media: "all"}, nil
-}
-
-func rawComponent(lv live.Ctx, r *raw) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return rawPageTree(lv, r)
-		},
-	))
 }
 #+end_src
 
@@ -2303,11 +2277,7 @@ templ greetPage(lv live.Ctx, g *greeter) {
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // greeter is a page state whose name is a script component's argument.
@@ -2320,14 +2290,6 @@ func (g *greeter) Rename(lv live.Ctx) { g.Name = "bob" }
 
 func mountGreeter(live.Ctx) (*greeter, error) {
 	return &greeter{Name: "alice"}, nil
-}
-
-func greetComponent(lv live.Ctx, g *greeter) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return greetPageTree(lv, g)
-		},
-	))
 }
 #+end_src
 
@@ -3247,9 +3209,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/internal/read"
 	"github.com/bilus/live-templ/templsrc"
 )
 #+end_src
@@ -3258,7 +3220,7 @@ import (
 #+begin_src go :tangle generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method           component.Method // the handler without a component id, such as cell:Inc
+	method           target.Method // the handler without a component id, such as cell:Inc
 	field            string
 	sig              gosrc.Signature
 	lv               bool // the entry passes lv, also for a method missing from the scan
@@ -3266,12 +3228,12 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+func newHandlerBinding(method target.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
 	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(method component.Method, sig gosrc.Signature, lv bool) handlerBinding {
+func newRecordedBinding(method target.Method, sig gosrc.Signature, lv bool) handlerBinding {
 	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
 }
 
@@ -3298,7 +3260,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, found := typ.Method(ref.method)
-		method, err := component.NewMethod(component.NewReceiver(component.NoID(), base), ref.method)
+		method, err := target.NewMethod(target.NewReceiver(target.View(), base), ref.method)
 		if err != nil {
 			return nil, err
 		}
@@ -3934,7 +3896,7 @@ file.
 package generator
 
 import (
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 )
 #+end_src
 
@@ -3945,7 +3907,7 @@ import (
 type componentSlot struct {
 	excerpt
 	callee   string
-	id       component.ID
+	id       target.ID
 	key      string // an id from an expression, as Go source: "#" + b.Key
 	state    string
 	children bool        // the call passes children
@@ -3953,7 +3915,7 @@ type componentSlot struct {
 	loops    []loopScope // the loops around a call in a row, the outermost first
 }
 
-func newComponentSlot(callee string, id component.ID, key, state string, children bool, args excerpt) componentSlot {
+func newComponentSlot(callee string, id target.ID, key, state string, children bool, args excerpt) componentSlot {
 	return componentSlot{excerpt: args, callee: callee, id: id, key: key, state: state, children: children}
 }
 
@@ -4040,7 +4002,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 )
@@ -4277,21 +4239,21 @@ func isTemplateName(fun string) bool {
 //	lv.WithID(b.Key)     no id, the key expression b.Key
 //	          ^^^^^
 //	lv                   the empty id, for a call without WithID
-func componentID(arg, lv string) (component.ID, string, error) {
+func componentID(arg, lv string) (target.ID, string, error) {
 	if arg == lv {
-		return component.NoID(), "", nil
+		return target.View(), "", nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return target.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	written := call.Args[0]
 	id, err := gosrc.ParseStringLiteral(written)
 	isStringLiteral := err == nil
 	if !isStringLiteral {
-		return component.NoID(), written, nil
+		return target.View(), written, nil
 	}
-	parsed, err := component.NewID(id)
+	parsed, err := target.NewID(id)
 	return parsed, "", err
 }
 #+end_src
@@ -4495,11 +4457,7 @@ The board's state holds a cell for each side, and the cell has the handler.
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // cell is a nested component's state: one count.
@@ -4516,14 +4474,6 @@ type board struct {
 
 func mountBoard(live.Ctx) (*board, error) {
 	return &board{}, nil
-}
-
-func boardComponent(lv live.Ctx, b *board) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return boardPageTree(lv, b)
-		},
-	))
 }
 #+end_src
 
@@ -4734,12 +4684,8 @@ func (h *Hand) Inc(lv live.Ctx) { h.Count++ }
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/e2e/support/remote"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // walk is the page state: the hand under the id Hand.
@@ -4749,14 +4695,6 @@ type walk struct {
 
 func mountWalk(live.Ctx) (*walk, error) {
 	return &walk{}, nil
-}
-
-func walkComponent(lv live.Ctx, w *walk) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return walkPageTree(lv, w)
-		},
-	))
 }
 #+end_src
 
@@ -5370,18 +5308,15 @@ arguments for the cases through plain, nested and promoted fields,
 pointers, slices, a grid, a map, types from another package, and methods
 that return counters. It also gets the =Clear= handler from =Base= by
 promotion.
-=PageComponent= builds a =live.Component= using the generated =pageTree=
-function, as the e2e pages do.
+=PageTree= exports the generated =pageTree= function for the probe's test,
+which is in another package.
 
 #+begin_src go :tangle generator/testdata/componentids/state.go :exports none
 package p
 
 import (
-	"context"
-
 	"fixture/ui"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
@@ -5465,12 +5400,8 @@ func NewB(on bool) *B {
 	}
 }
 
-// PageComponent returns the page's component, built from page and pageTree.
-func PageComponent(lv live.Ctx, b *B) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return pageTree(lv, b) },
-	))
-}
+// PageTree exports the page's tree function for the probe's test.
+func PageTree(lv live.Ctx, b *B) (*tree.Tree, error) { return pageTree(lv, b) }
 #+end_src
 
 The =ui= package supplies two templates: =ui.Counter= with state =ui.Tally=,
@@ -5617,7 +5548,7 @@ name in the same pass give an error.
 func TestProbe(t *testing.T) {
 	app := live.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/page", p.PageComponent, mount))
+	mux.Handle(app.Handler("/page", p.PageTree, mount))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -5668,7 +5599,7 @@ func pageEvents(t *testing.T, srv *httptest.Server, on bool) ([]string, error) {
 	}
 	dead := eventsIn(body)
 	lv := interpreter.NewCtx(t.Context(), "/page", &url.URL{Path: "/page"}, nil, false)
-	tr, err := p.PageComponent(lv, p.NewB(on)).RenderTree(t.Context())
+	tr, err := p.PageTree(lv, p.NewB(on))
 	if err != nil {
 		return nil, err
 	}
@@ -6957,13 +6888,10 @@ of =/rows=; the rest of the rows page comes with the components in loops.
 package main
 
 import (
-	"context"
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // todo is an item of the list page: an id and a title.
@@ -7078,14 +7006,6 @@ func (l *list) Remove(lv live.Ctx, id int) {
 
 // Tag records the value a row sent.
 func (l *list) Tag(lv live.Ctx, n int) { l.Tagged = n }
-
-func listComponent(lv live.Ctx, l *list) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return listPageTree(lv, l)
-		},
-	))
-}
 #+end_src
 
 #+caption: e2e/support/list.templ
@@ -7143,12 +7063,9 @@ templ listPage(lv live.Ctx, l *list) {
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // item is an item of the rows page, with a counter of its own.
@@ -7232,14 +7149,6 @@ func (r *rows) RemoveLast(lv live.Ctx) {
 
 // ToggleFilter hides or shows the hidden items in #first.
 func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
-
-func rowsComponent(lv live.Ctx, r *rows) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return rowsPageTree(lv, r)
-		},
-	))
-}
 #+end_src
 
 #+caption: e2e/support/rows.templ
@@ -7326,12 +7235,9 @@ templ badge(n int) {
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // gcell is a cell of the grid page: an id and a count.
@@ -7392,14 +7298,6 @@ func (g *grid) Bump(lv live.Ctx) { g.Rows[0].Cells[1].N++ }
 
 // ReverseRows reverses the rows.
 func (g *grid) ReverseRows(lv live.Ctx) { slices.Reverse(g.Rows) }
-
-func gridComponent(lv live.Ctx, g *grid) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return gridPageTree(lv, g)
-		},
-	))
-}
 #+end_src
 
 #+caption: e2e/support/grid.templ
@@ -8027,17 +7925,14 @@ user.
 package main
 
 import (
-	"context"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // User is a row of the users page.
@@ -8234,14 +8129,6 @@ func status(u User) string {
 		return "active"
 	}
 	return "inactive"
-}
-
-func usersComponent(lv live.Ctx, u *users) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return usersPageTree(lv, u)
-		},
-	))
 }
 #+end_src
 
@@ -8575,12 +8462,8 @@ and the ref has to fit into the client's CSS selector, whatever the name.
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // twins is the page state of /twins, two streams under one name.
@@ -8607,14 +8490,6 @@ func letter(l string) any { return l }
 // ResetFirst resets the first stream to its letters.
 func (t *twins) ResetFirst(lv live.Ctx) {
 	t.First.Reset([]string{"a", "b"})
-}
-
-func twinsComponent(lv live.Ctx, t *twins) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return twinsPageTree(lv, t)
-		},
-	))
 }
 #+end_src
 
@@ -8755,11 +8630,7 @@ using =Mode= to select a case or the default. Its spec runs without a
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // cond holds the conditionals page's state.
@@ -8811,12 +8682,6 @@ func (c *cond) ToggleCounter(lv live.Ctx) { c.ShowCounter = !c.ShowCounter }
 
 // Pick selects the item of a row.
 func (c *cond) Pick(lv live.Ctx, item string) { c.Selected = item }
-
-func condComponent(lv live.Ctx, c *cond) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condPageTree(lv, c) },
-	))
-}
 #+end_src
 
 #+begin_src go :tangle e2e/support/cond.templ
@@ -8944,13 +8809,10 @@ Each section of the page holds one shape:
 package main
 
 import (
-	"context"
 	"slices"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // condEdge holds the state of the conditionals' edge-case page.
@@ -9015,12 +8877,6 @@ func (c *condEdge) ShowRowsAgain(lv live.Ctx) { c.ShowRows = true }
 func (c *condEdge) ShowRowsReset(lv live.Ctx) {
 	c.ShowRows = true
 	c.Rows.Reset(edgeRows())
-}
-
-func condEdgeComponent(lv live.Ctx, c *condEdge) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condEdgePageTree(lv, c) },
-	))
 }
 #+end_src
 
@@ -10004,11 +9860,7 @@ mark and passes.
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // condAttrs holds the state of the conditional attributes page.
@@ -10040,12 +9892,6 @@ func (c *condAttrs) Inc(lv live.Ctx) { c.Count++ }
 
 // Add adds n to the count.
 func (c *condAttrs) Add(lv live.Ctx, n int) { c.Count += n }
-
-func condAttrsComponent(lv live.Ctx, c *condAttrs) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condAttrsPageTree(lv, c) },
-	))
-}
 #+end_src
 
 #+begin_src go :tangle e2e/support/cond_attrs.templ
@@ -10447,21 +10293,21 @@ instructs the author to write the method without =live.On=.
 const formPath = "github.com/bilus/live-templ/form"
 
 // receiverType returns the handler method's receiver base type and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (component.BaseType, gosrc.Type, error) {
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (target.BaseType, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
 		ref, err := walkTypePath(state.Type, r.typePath, pkg)
 		if err != nil {
-			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
 		}
 		selected = ref
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
+			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
@@ -10475,10 +10321,10 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (componen
 
 // baseTypeOf converts a scanned type reference to a base type and returns the type's declarations.
 // It returns an error if the name is not a Go identifier.
-func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (component.BaseType, gosrc.Type, error) {
-	base, err := component.NewBaseType(ref.Name)
+func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (target.BaseType, gosrc.Type, error) {
+	base, err := target.NewBaseType(ref.Name)
 	if err != nil {
-		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 	}
 	return base, typ, nil
 }

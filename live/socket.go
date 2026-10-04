@@ -81,13 +81,13 @@ func (v *view) Mount(lv Ctx) (any, error) {
 // Render builds the state's tree with a newly initialized templ context.
 func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 	lv = lv.WithContext(templ.InitializeContext(lv))
-	return v.render(lv, state).RenderTree(lv)
+	return v.render(lv, state)
 }
 
 // HandleClientEvent dispatches the event to a handler on state and
 // returns that state for rendering.
 func (v *view) HandleClientEvent(lv Ctx, state any, e Event) (any, error) {
-	return state, dispatch(lv, state, e)
+	return state, interpreter.Dispatch(lv, state, e)
 }
 
 // ServerEvent is a message from another view process on this connection.

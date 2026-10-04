@@ -5,22 +5,19 @@
 package devtool
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // Enable adds the devtools view to each page.
-func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount) }
+func Enable() live.AppOption { return live.WithDevTools(devtoolsPageTree, mount) }
 
 // devtools holds the warnings and crash report displayed for a page.
 // Open controls the warnings panel; URL supplies the destination for
@@ -133,11 +130,4 @@ func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFra
 // frameText formats a stack frame as function file:line.
 func frameText(f interpreter.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
-}
-
-// devtoolsComponent builds the component for the devtools view.
-func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return devtoolsPageTree(lv, d)
-	}))
 }

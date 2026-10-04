@@ -1976,27 +1976,14 @@ block.
 
 The set is =live.NewKeys=, a =tree.Keys= behind a name the template file
 imports already, and =live.RowID= builds a row id from a loop's name and the
-keys of the loops around a call, through =component.RowID= (see
+keys of the loops around a call (see
 [[file:implementation/STATE.org::#row-keys][A component in a row]]).
 
-#+begin_src go :tangle live/keys.go :exports none
-package live
-
-import (
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/tree"
-)
-#+end_src
-
 #+name: live-keys
-#+begin_src go :tangle live/keys.go
+#+caption: live/keys.go
+#+begin_src go :tangle no
 // NewKeys creates the set of keys a dead render checks a loop against.
 func NewKeys() *tree.Keys { return tree.NewKeys() }
-#+end_src
-
-#+begin_src go :tangle live/keys.go
-// RowID forwards the name and keys to component.RowID.
-func RowID(name string, keys ...any) string { return component.RowID(name, keys...) }
 #+end_src
 
 Each test case of =TestKeys= gives a template and its transformed version. The

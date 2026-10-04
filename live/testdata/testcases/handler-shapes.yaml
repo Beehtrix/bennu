@@ -21,6 +21,10 @@
   blames: |-
     page
 - name: |-
+    page omits the error
+  blames: |-
+    page
+- name: |-
     mount is not a func
   blames: |-
     mount

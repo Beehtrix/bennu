@@ -7,9 +7,10 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
+	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/read"
 )
 
 // TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ
@@ -30,11 +31,11 @@ func TestURLWritesWhatTemplWrites(t *testing.T) {
 // as T, the way a dispatch table entry reads a value.
 func roundTrip[T read.Readable](t *testing.T, v T) {
 	t.Helper()
-	m, err := component.ParseMethod("T:Set")
+	m, err := target.ParseMethod("T:Set")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := component.NewEvent(m, map[string]string{"v": fmt.Sprint(live.Arg(v))})
+	e := interpreter.NewEvent(m, map[string]string{"v": fmt.Sprint(live.Arg(v))})
 	got, err := live.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)

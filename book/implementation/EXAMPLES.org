@@ -22,8 +22,10 @@ that state; the connected page will get fresh state on join.
 *** The HTML before the connection
 
 The hello page makes the first response easy to inspect. It has no changing
-values, but the caller supplies a component function and a mount function,
-just as for the counter.
+values, but the caller supplies a tree function and a mount function,
+just as for the counter. The template has no state parameter, so neither does the
+generated =helloPageTree=. The one-line =helloTree= adapter accepts the
+unused state parameter required by =Handler= and calls =helloPageTree(lv)=.
 
 #+name: hello-templ
 #+caption: e2e/support/hello.templ
@@ -48,20 +50,14 @@ rendering functions from the template.
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/tree"
 )
 
 type hello struct{}
 
-func helloComponent(lv live.Ctx, _ *hello) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return helloPageTree(lv) },
-	))
-}
+// helloTree gives the stateless template the state parameter Handler wants.
+func helloTree(lv live.Ctx, _ *hello) (*tree.Tree, error) { return helloPageTree(lv) }
 
 func mountHello(live.Ctx) (*hello, error) {
 	return &hello{}, nil
@@ -81,7 +77,7 @@ calling =app.engine.DeadRender=. The engine looks up the registered view
 and constructs a disconnected =interpreter.Ctx= from the request's
 context, URL and session. =interpreter.DeadRender= takes that view and
 context. It calls the view's =Mount=, which calls
-=mountHello=, then =Render=, which builds the tree through =helloComponent=
+=mountHello=, then =Render=, which builds the tree through =helloTree=
 in a fresh templ context. The result is the tree's =MarshalHTML= output
 as a string. These steps run through =guard=, so a failure or panic is logged
 and returns a crash report instead of markup:
@@ -280,28 +276,19 @@ The Go type supplies the state and the button handlers. =mountCounter= is the
 [[term-mount][mount function]]: the server calls it to create the initial state.
 =Inc= and =Dec= change the count without rendering HTML themselves.
 
-=counterComponent= supplies a function that calls =counterPageTree(lv, c)=
-to build the tree for this state. The caller supplies this wrapper; livegen
-generates the tree renderer and the event dispatch table from the template
-and Go methods. templ's =counterPage(lv, c).Render= supplies the HTML for
-the tree comparison test below.
+livegen generates =counterPageTree=, the tree renderer for this state, and
+the event dispatch table from the template and Go methods. templ's
+=counterPage(lv, c).Render= supplies the HTML for the tree comparison test
+below.
 
 #+name: counter-handler
 #+caption: e2e/support/counter.go
 #+begin_src go :tangle no :noweb yes :exports none
 package main
 
-import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
-)
+import "github.com/bilus/live-templ/live"
 
 <<counter-state-and-handlers>>
-
-<<counter-component-wrapper>>
 #+end_src
 
 #+name: counter-state-and-handlers
@@ -322,25 +309,14 @@ func (c *counter) Inc(lv live.Ctx) { c.Count++ }
 func (c *counter) Dec(lv live.Ctx) { c.Count-- }
 #+end_src
 
-The state methods do not render a page. The component function supplies
-the tree function for the current state.
-
-#+name: counter-component-wrapper
-#+caption: Wrapping the counter's tree function.
-#+begin_src go :tangle no
-func counterComponent(lv live.Ctx, c *counter) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return counterPageTree(lv, c)
-		},
-	))
-}
-#+end_src
+The state methods do not render a page. livegen generates
+=counterPageTree= from the template to render the page for the current
+state.
 
 *** Registering the page
 
-The caller creates an =App= and registers the counter under =/counter=. The
-component function renders the page, and the mount function creates its state.
+The caller creates an =App= and registers =/counter= with two functions:
+=counterPageTree= renders the page, and =mountCounter= creates its state.
 The same mux serves the JavaScript assets and the WebSocket endpoint.
 
 #+name: counter-registration
@@ -348,7 +324,7 @@ The same mux serves the JavaScript assets and the WebSocket endpoint.
 #+begin_src go :tangle no
 app := live.NewApp()
 mux := http.NewServeMux()
-mux.Handle(app.Handler("/counter", counterComponent, mountCounter))
+mux.Handle(app.Handler("/counter", counterPageTree, mountCounter))
 mux.Handle(app.Assets())
 mux.Handle(app.Socket())
 #+end_src
@@ -383,8 +359,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/live-templ/live"
 )
 #+end_src
 
@@ -517,7 +493,7 @@ func TestCounterHandlers(t *testing.T) {
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
 	}
-	if err := table["counter:Inc"](lv, component.Event{}); err != nil {
+	if err := table["counter:Inc"](lv, live.Event{}); err != nil {
 		t.Fatal(err)
 	}
 	if c.Count != 1 {
@@ -613,13 +589,10 @@ the typed values. The signup page has an email, an age, and a checkbox.
 package main
 
 import (
-	"context"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 #+end_src
 
@@ -751,14 +724,6 @@ message red.
 #+name: source-e2e-support-signup-go-45
 #+begin_src go :tangle no :exports none
 func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
-
-func signupComponent(lv live.Ctx, s *signup) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return signupPageTree(lv, s)
-		},
-	))
-}
 #+end_src
 
 #+name: source-e2e-support-signup-test-go-46
@@ -998,14 +963,6 @@ type signupOnSubmit struct {
 func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
 
 func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
-
-func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return signupOnSubmitPageTree(lv, s)
-		},
-	))
-}
 #+end_src
 
 #+name: source-e2e-support-signup-templ-53

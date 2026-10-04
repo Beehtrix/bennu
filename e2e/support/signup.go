@@ -3,13 +3,10 @@
 package main
 
 import (
-	"context"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // signup is the page state, with the signup form and the last saved email.
@@ -53,14 +50,6 @@ func (s *signup) Save(lv live.Ctx) {
 
 func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
 
-func signupComponent(lv live.Ctx, s *signup) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return signupPageTree(lv, s)
-		},
-	))
-}
-
 // signupOnSubmit is the signup page state for a form without phx-change.
 type signupOnSubmit struct {
 	Profile profile
@@ -71,11 +60,3 @@ type signupOnSubmit struct {
 func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
 
 func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
-
-func signupOnSubmitComponent(lv live.Ctx, s *signupOnSubmit) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return signupOnSubmitPageTree(lv, s)
-		},
-	))
-}

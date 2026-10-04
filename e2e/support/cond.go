@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // cond holds the conditionals page's state.
@@ -59,9 +55,3 @@ func (c *cond) ToggleCounter(lv live.Ctx) { c.ShowCounter = !c.ShowCounter }
 
 // Pick selects the item of a row.
 func (c *cond) Pick(lv live.Ctx, item string) { c.Selected = item }
-
-func condComponent(lv live.Ctx, c *cond) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return condPageTree(lv, c) },
-	))
-}

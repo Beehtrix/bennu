@@ -62,10 +62,10 @@ const devtoolsName = "devtools"
 
 // WithDevTools installs a development view alongside every page.
 // Page processes forward their warnings to this view.
-func WithDevTools[T any](render func(lv Ctx, state *T) Component, mount func(Ctx) (*T, error)) AppOption {
+func WithDevTools[T any](render func(lv Ctx, state *T) (*tree.Tree, error), mount func(Ctx) (*T, error)) AppOption {
 	return func(o *appOptions) {
 		o.devtools = newView(devtoolsName,
-			func(lv Ctx, state any) Component { return render(lv, state.(*T)) },
+			func(lv Ctx, state any) (*tree.Tree, error) { return render(lv, state.(*T)) },
 			func(lv Ctx) (any, error) { return mount(lv) })
 	}
 }
@@ -229,7 +229,7 @@ with a panic's stack, cancels the process's context and replies with a
 
 The report holds the phase and the error's text. For a client event, it
 includes the event's name as the client sent it and its values, which
-=component.Event.Values= returns as a copy. It prints the state with =%+v=
+=Event.Values= returns as a copy. It prints the state with =%+v=
 and cuts it at 8 KB on a valid UTF-8 boundary. A panic adds stack frames;
 a returned error has none.
 
@@ -303,8 +303,8 @@ const stateLimit = 8 << 10
 func newCrashReport(phase string, m Msg, err error, state any) CrashReport {
 	var event string
 	var values map[string]string
-	if e, ok := m.(ClientEvent); ok {
-		event, values = e.Event.Method.String(), e.Event.Values()
+	if e, ok := m.(Event); ok {
+		event, values = e.Method.String(), e.Values()
 	}
 	message, frames := describe(err)
 	return CrashReport{Phase: phase, Event: event, Values: values, Message: message, Frames: frames, State: stateText(state)}
@@ -424,7 +424,7 @@ reads the page's URL from =lv= and keeps it in the state. =HandleServerEvent=
 keeps the report from a =Down= payload that holds one. A =Down= without a
 crash report changes nothing.
 
-=devtoolsComponent= wraps the templ markup: a div with the id
+=devtoolsPageTree= wraps the templ markup: a div with the id
 =live-templ-devtools= holds the badge, a button with the id
 =live-templ-devtools-badge=. The badge shows =Seen=, the count of every
 warning received, even after older rows leave the panel. Before the first
@@ -454,18 +454,15 @@ the page's URL loads the page again.
 package devtool
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 <<devtool-page>>
@@ -475,7 +472,7 @@ import (
 #+caption: devtool/devtool.go
 #+begin_src go :tangle no
 // Enable adds the devtools view to each page.
-func Enable() live.AppOption { return live.WithDevTools(devtoolsComponent, mount) }
+func Enable() live.AppOption { return live.WithDevTools(devtoolsPageTree, mount) }
 
 // devtools holds the warnings and crash report displayed for a page.
 // Open controls the warnings panel; URL supplies the destination for
@@ -588,13 +585,6 @@ func framesWhere(r interpreter.CrashReport, library bool) []interpreter.StackFra
 // frameText formats a stack frame as function file:line.
 func frameText(f interpreter.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
-}
-
-// devtoolsComponent builds the component for the devtools view.
-func devtoolsComponent(lv live.Ctx, d *devtools) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return devtoolsPageTree(lv, d)
-	}))
 }
 #+end_src
 
@@ -862,12 +852,8 @@ func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 // Boom panics with the test value "boom".
 func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
 
-// DevProbePage builds the probe's live component.
-func DevProbePage(lv live.Ctx, p *DevProbe) live.Component {
-	return component.Must(component.New(func(context.Context) (*tree.Tree, error) {
-		return devProbePageTree(lv, p)
-	}))
-}
+// DevProbePage exports the DevProbe page's tree function for the tests.
+func DevProbePage(lv live.Ctx, p *DevProbe) (*tree.Tree, error) { return devProbePageTree(lv, p) }
 #+end_src
 
 The socket-level tests use =devServer= and =fetch= to obtain a GET's
@@ -1202,7 +1188,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -1219,7 +1204,7 @@ func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -1277,7 +1262,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/internal/safe"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
@@ -1292,7 +1277,7 @@ func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, component.Event) (any, error) {
+func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, interpreter.Event) (any, error) {
 	panic("boom")
 }
 
@@ -1304,11 +1289,11 @@ func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interprete
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
 	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	method, err := component.ParseMethod("panicPage:Boom")
+	method, err := target.ParseMethod("panicPage:Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effects, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, map[string]string{"id": "7"})))
+	effects, _ := s.Handle(interpreter.NewEvent(method, map[string]string{"id": "7"}))
 	c, ok := effects[0].(interpreter.Crash)
 	if !ok {
 		t.Fatalf("the event replied %#v, want a crash", effects)
@@ -1366,7 +1351,7 @@ func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	p.Treeless = true
 	return state, nil
 }
@@ -1387,11 +1372,11 @@ func TestRenderWithoutATreeCrashes(t *testing.T) {
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
 	s.Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
-	method, err := component.ParseMethod("treelessPage:Clear")
+	method, err := target.ParseMethod("treelessPage:Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handled, _ := s.Handle(interpreter.NewClientEvent(component.NewEvent(method, nil)))
+	handled, _ := s.Handle(interpreter.NewEvent(method, nil))
 	wantNoTree(t, handled, interpreter.PhaseClientEvent)
 }
 
@@ -1442,7 +1427,7 @@ func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
 
 func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
 
-func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -1500,11 +1485,7 @@ templ devProbePage(lv live.Ctx, p *devProbe) {
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // devProbe provides warning and panic handlers for the test page.
@@ -1516,11 +1497,6 @@ func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
 // Boom panics with the test value "boom".
 func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
 
-func devProbeComponent(lv live.Ctx, p *devProbe) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) { return devProbePageTree(lv, p) },
-	))
-}
 
 // mountDevProbe records a mount warning and creates a probe with two items.
 func mountDevProbe(lv live.Ctx) (*devProbe, error) {

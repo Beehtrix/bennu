@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/gosrc/internal/methodcases"
 	"github.com/bilus/live-templ/internal/testcases"
@@ -39,7 +39,7 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 			if !ok {
 				t.Fatalf("no method value for %s.%s", c.Selected, c.Method)
 			}
-			m, err := component.NewMethodFromFunc(component.NoID(), runtime.FuncForPC(reflect.ValueOf(value).Pointer()).Name())
+			m, err := target.NewMethodFromFunc(target.View(), runtime.FuncForPC(reflect.ValueOf(value).Pointer()).Name())
 			if err != nil {
 				t.Fatal(err)
 			}

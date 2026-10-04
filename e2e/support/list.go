@@ -3,13 +3,10 @@
 package main
 
 import (
-	"context"
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // todo is an item of the list page: an id and a title.
@@ -124,11 +121,3 @@ func (l *list) Remove(lv live.Ctx, id int) {
 
 // Tag records the value a row sent.
 func (l *list) Tag(lv live.Ctx, n int) { l.Tagged = n }
-
-func listComponent(lv live.Ctx, l *list) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return listPageTree(lv, l)
-		},
-	))
-}

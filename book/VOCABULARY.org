@@ -54,7 +54,9 @@ definition links to its own entry.
   [[term-component-id][component id]] when there is one.
 - <<term-dispatch-target>> dispatch target :: the state of the
   [[term-nested-component][nested component]] named by an id. The live render
-  records this state under the id for subsequent events.
+  records this state under the id for subsequent events. The =target= package
+  holds the parts of an event's address that identify this state and its
+  handler.
 - <<term-row-id>> row id :: the id of a component called in a loop row, formed
   from the collection's name and the row's key in brackets, as in =Items[3]=.
   The row's render records the component under this id.

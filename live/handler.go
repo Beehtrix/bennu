@@ -6,6 +6,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+
+	"github.com/bilus/live-templ/tree"
 )
 
 // newPageHandler implements both forms of App.Handler: the generic method
@@ -15,7 +17,7 @@ import (
 func newPageHandler(
 	app App,
 	path string,
-	render func(lv Ctx, state any) Component,
+	render func(lv Ctx, state any) (*tree.Tree, error),
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {

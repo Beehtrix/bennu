@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // cell is a nested component's state: one count.
@@ -24,12 +20,4 @@ type board struct {
 
 func mountBoard(live.Ctx) (*board, error) {
 	return &board{}, nil
-}
-
-func boardComponent(lv live.Ctx, b *board) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return boardPageTree(lv, b)
-		},
-	))
 }

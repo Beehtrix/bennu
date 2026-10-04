@@ -8,15 +8,15 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/read"
+	"github.com/bilus/live-templ/internal/read"
 	"github.com/bilus/live-templ/templsrc"
 )
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
-	method           component.Method // the handler without a component id, such as cell:Inc
+	method           target.Method // the handler without a component id, such as cell:Inc
 	field            string
 	sig              gosrc.Signature
 	lv               bool // the entry passes lv, also for a method missing from the scan
@@ -24,12 +24,12 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(method component.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+func newHandlerBinding(method target.Method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
 	return handlerBinding{method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
 // newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(method component.Method, sig gosrc.Signature, lv bool) handlerBinding {
+func newRecordedBinding(method target.Method, sig gosrc.Signature, lv bool) handlerBinding {
 	return handlerBinding{method: method, sig: sig, lv: lv, receiverRecorded: true}
 }
 
@@ -56,7 +56,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 			fill = ref.target.field
 		}
 		sig, found := typ.Method(ref.method)
-		method, err := component.NewMethod(component.NewReceiver(component.NoID(), base), ref.method)
+		method, err := target.NewMethod(target.NewReceiver(target.View(), base), ref.method)
 		if err != nil {
 			return nil, err
 		}
@@ -266,21 +266,21 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 const formPath = "github.com/bilus/live-templ/form"
 
 // receiverType returns the handler method's receiver base type and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (component.BaseType, gosrc.Type, error) {
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (target.BaseType, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
 		ref, err := walkTypePath(state.Type, r.typePath, pkg)
 		if err != nil {
-			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
+			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("%s: %w", r, err)
 		}
 		selected = ref
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, r.field)
 		if err != nil {
-			return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
+			return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w, or write %s without live.On for a handler on another field", r, err, r)
 		}
 		selected = field
 	}
@@ -294,10 +294,10 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (componen
 
 // baseTypeOf converts a scanned type reference to a base type and returns the type's declarations.
 // It returns an error if the name is not a Go identifier.
-func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (component.BaseType, gosrc.Type, error) {
-	base, err := component.NewBaseType(ref.Name)
+func baseTypeOf(ref gosrc.TypeRef, r handlerRef, typ gosrc.Type) (target.BaseType, gosrc.Type, error) {
+	base, err := target.NewBaseType(ref.Name)
 	if err != nil {
-		return component.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
+		return target.BaseType{}, gosrc.Type{}, fmt.Errorf("live.On(lv, %s): %w", r, err)
 	}
 	return base, typ, nil
 }

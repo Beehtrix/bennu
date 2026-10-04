@@ -12,7 +12,7 @@ import (
 func main() {
 	app := live.NewApp(devtool.Enable())
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/shop", shopComponent, mountShop))
+	mux.Handle(app.Handler("/shop", shopPageTree, mountShop))
 	mux.Handle(app.Assets())
 	mux.Handle(app.Socket())
 	log.Println("serving http://127.0.0.1:4002/shop")

@@ -5,7 +5,7 @@ go 1.27
 replace github.com/bilus/live-templ => ../..
 
 require (
-	github.com/a-h/templ v0.3.1020
+	github.com/a-h/templ v0.3.1070
 	github.com/bilus/live-templ v0.0.0-00010101000000-000000000000
 )
 

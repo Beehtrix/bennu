@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // greeter is a page state whose name is a script component's argument.
@@ -20,12 +16,4 @@ func (g *greeter) Rename(lv live.Ctx) { g.Name = "bob" }
 
 func mountGreeter(live.Ctx) (*greeter, error) {
 	return &greeter{Name: "alice"}, nil
-}
-
-func greetComponent(lv live.Ctx, g *greeter) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return greetPageTree(lv, g)
-		},
-	))
 }

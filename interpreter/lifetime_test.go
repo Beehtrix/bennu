@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/interpreter"
 	"github.com/bilus/live-templ/tree"
 )
@@ -23,7 +22,7 @@ func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
@@ -55,7 +54,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(interpreter.ClientEvent{}); !dead {
+	if _, dead := s.Handle(interpreter.Event{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -65,7 +64,7 @@ func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
 	s.Handle(interpreter.Join{})
-	effects, dead := s.Handle(interpreter.ClientEvent{})
+	effects, dead := s.Handle(interpreter.Event{})
 	if !dead || !crashed(effects) {
 		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}

@@ -3,11 +3,7 @@
 package main
 
 import (
-	"context"
-
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
 )
 
 // raw is a page state whose values reach a style and a script element.
@@ -28,12 +24,4 @@ func (r *raw) Toggle(lv live.Ctx) {
 
 func mountRaw(live.Ctx) (*raw, error) {
 	return &raw{Media: "all"}, nil
-}
-
-func rawComponent(lv live.Ctx, r *raw) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return rawPageTree(lv, r)
-		},
-	))
 }

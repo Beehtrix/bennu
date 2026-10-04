@@ -3,17 +3,14 @@
 package main
 
 import (
-	"context"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/form"
 	"github.com/bilus/live-templ/live"
 	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
 )
 
 // User is a row of the users page.
@@ -210,12 +207,4 @@ func status(u User) string {
 		return "active"
 	}
 	return "inactive"
-}
-
-func usersComponent(lv live.Ctx, u *users) live.Component {
-	return component.Must(component.New(
-		func(context.Context) (*tree.Tree, error) {
-			return usersPageTree(lv, u)
-		},
-	))
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/component"
+	"github.com/bilus/live-templ/target"
 	"github.com/bilus/live-templ/gosrc"
 	"github.com/bilus/live-templ/templsrc"
 )
@@ -243,20 +243,20 @@ func isTemplateName(fun string) bool {
 //	lv.WithID(b.Key)     no id, the key expression b.Key
 //	          ^^^^^
 //	lv                   the empty id, for a call without WithID
-func componentID(arg, lv string) (component.ID, string, error) {
+func componentID(arg, lv string) (target.ID, string, error) {
 	if arg == lv {
-		return component.NoID(), "", nil
+		return target.View(), "", nil
 	}
 	call, err := gosrc.ParseCall(arg)
 	if err != nil || call.Fun != lv+".WithID" || len(call.Args) != 1 {
-		return component.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
+		return target.ID{}, "", fmt.Errorf("want %s, alone or with WithID, as the first argument", lv)
 	}
 	written := call.Args[0]
 	id, err := gosrc.ParseStringLiteral(written)
 	isStringLiteral := err == nil
 	if !isStringLiteral {
-		return component.NoID(), written, nil
+		return target.View(), written, nil
 	}
-	parsed, err := component.NewID(id)
+	parsed, err := target.NewID(id)
 	return parsed, "", err
 }

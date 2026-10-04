@@ -8,15 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/component"
 	"github.com/bilus/live-templ/engine"
 	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/token"
 	"github.com/bilus/live-templ/tree"
 	"github.com/bilus/live-templ/wire"
 )
@@ -30,7 +29,7 @@ func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ component.Event) (any, error) {
+func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ interpreter.Event) (any, error) {
 	return state, nil
 }
 
@@ -40,7 +39,7 @@ func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter.Serve
 
 // newEngine registers hello with a signer for the tests.
 func newEngine() *engine.Engine {
-	e := engine.New(token.Signer{Secret: []byte("test secret"), MaxAge: time.Hour})
+	e := engine.New([]byte("test secret"), time.Hour)
 	e.RegisterView("/hello", hello{})
 	return e
 }
@@ -109,6 +108,55 @@ func TestServeRepliesToAJoin(t *testing.T) {
 	reply := sink.next(t)
 	if reply.Event != "phx_reply" || !strings.Contains(string(reply.Payload), `"rendered"`) {
 		t.Fatalf("reply = %s %s, want a phx_reply with the rendered tree", reply.Event, reply.Payload)
+	}
+	close(sock.in)
+	if err := <-served; !errors.Is(err, io.EOF) {
+		t.Fatalf("Serve = %v, want io.EOF", err)
+	}
+}
+
+// recorder hands each client event to its channel.
+type recorder struct {
+	hello
+	events chan interpreter.Event
+}
+
+func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e interpreter.Event) (any, error) {
+	r.events <- e
+	return state, nil
+}
+
+// TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
+func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
+	e := newEngine()
+	events := make(chan interpreter.Event, 1)
+	e.RegisterView("/recorder", recorder{events: events})
+	sock, sink := newFakeSocket(), newFrameSink()
+	served := make(chan error, 1)
+	go func() { served <- e.Serve(t.Context(), sock, sink) }()
+
+	const url = "http://example.com/recorder"
+	session, static, err := e.SignView("/recorder", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	topic := "lv:" + engine.ViewID("/recorder")
+	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
+	sink.next(t)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&_csrf_token=x"}]`, topic)
+
+	select {
+	case ev := <-events:
+		want := map[string]string{"agree": "on", "_unused_age": "", "_csrf_token": "x"}
+		if got := ev.Values(); !maps.Equal(got, want) {
+			t.Fatalf("the view got %v, want %v", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the view got no event")
 	}
 	close(sock.in)
 	if err := <-served; !errors.Is(err, io.EOF) {
