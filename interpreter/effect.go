@@ -17,6 +17,7 @@ type effectVisitor interface {
 	VisitMorph(m Morph)
 	VisitCrash(c Crash)
 	VisitCast(c Cast)
+	VisitWarn(w Warn)
 }
 
 // Render is the page's tree, a join's effect.
@@ -61,7 +62,11 @@ func (c Crash) Accept(v effectVisitor) { v.VisitCrash(c) }
 
 func (c Cast) Accept(v effectVisitor) { v.VisitCast(c) }
 
+func (w Warn) Accept(v effectVisitor) { v.VisitWarn(w) }
+
 func (Render) isEffect() {}
 func (Morph) isEffect()  {}
 func (Crash) isEffect()  {}
 func (Cast) isEffect()   {}
+
+func (Warn) isEffect() {}

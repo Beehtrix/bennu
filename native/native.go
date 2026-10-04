@@ -106,7 +106,7 @@ func (c *Conn[T]) loop(w *topicWorker) (*interpreter.CrashReport, error) {
 			return nil, nil
 		case m := <-w.mbox:
 			effects, ended := w.interp.Handle(m.Msg)
-			effects, casts := splitCasts(effects)
+			effects, casts := splitCasts(effects, w.monitors)
 			if len(effects) > 0 {
 				queued, err := c.reply(m.Reply(effects))
 				if err != nil || !queued {
@@ -134,12 +134,18 @@ func (c *Conn[T]) crashed(w *topicWorker, err error) *interpreter.CrashReport {
 	return &crash.Report
 }
 
-// splitCasts partitions effects into Casts and all remaining effects.
-func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts []interpreter.Cast) {
+// splitCasts takes the Casts out of effects, with a Cast of a Warnings
+// payload to each monitor for a Warn effect, and returns the reply's effects.
+func splitCasts(effects []interpreter.Effect, monitors []string) (rest []interpreter.Effect, casts []interpreter.Cast) {
 	for _, e := range effects {
-		if c, ok := e.(interpreter.Cast); ok {
-			casts = append(casts, c)
-		} else {
+		switch e := e.(type) {
+		case interpreter.Cast:
+			casts = append(casts, e)
+		case interpreter.Warn:
+			for _, to := range monitors {
+				casts = append(casts, interpreter.NewCast(to, interpreter.NewWarnings(e.List)))
+			}
+		default:
 			rest = append(rest, e)
 		}
 	}

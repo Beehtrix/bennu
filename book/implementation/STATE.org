@@ -779,9 +779,12 @@ even when the engine detects the failure outside the view.
 
 
 The interpreter returns a =Render= with the initial tree, a =Morph= with a
-change, or a =Crash= with its crash report. After a message with warnings,
-it also returns a =Cast=, which sends them to another process of the
-connection. These four values, =Render=, =Morph=, =Crash= and =Cast=, satisfy
+change, or a =Crash= with its crash report. A handler may send a payload to another process of the connection
+with a =Cast=. If handling a message calls =lv.Warn=, the interpreter also
+returns a =Warn= effect with the recorded warnings. The connection delivers
+these to the process's monitors as a =Warnings= payload, and the interpreter
+knows no destination topic. These five values, =Render=, =Morph=, =Crash=,
+=Cast= and =Warn=, satisfy
 the =Effect= interface. Its visitor lets the caller interpret each result
 without adding transport details to view evaluation.
 
@@ -805,6 +808,7 @@ type effectVisitor interface {
 	VisitMorph(m Morph)
 	VisitCrash(c Crash)
 	VisitCast(c Cast)
+	VisitWarn(w Warn)
 }
 
 // Render is the page's tree, a join's effect.
@@ -849,10 +853,14 @@ func (c Crash) Accept(v effectVisitor) { v.VisitCrash(c) }
 
 func (c Cast) Accept(v effectVisitor) { v.VisitCast(c) }
 
+func (w Warn) Accept(v effectVisitor) { v.VisitWarn(w) }
+
 func (Render) isEffect() {}
 func (Morph) isEffect()  {}
 func (Crash) isEffect()  {}
 func (Cast) isEffect()   {}
+
+func (Warn) isEffect() {}
 #+end_src
 
 
@@ -908,8 +916,10 @@ from the interpreter's own code, outside the join and the event, and crashes
 the process, so the reply is a =Crash= and the next message finds the
 process dead.
 
-The interpreter also stores the topic of the process that gets the view's
-warnings. The option =WithWarningsTo= sets that topic; =New= takes options.
+When handling a message calls =lv.Warn=, the interpreter returns the
+recorded warnings as a =Warn= effect after the message's other effects.
+The connection delivers the warnings to the process's monitors, so the
+interpreter stores no destination topic.
 
 #+name: interp-type
 #+caption: interpreter/interpreter.go
@@ -918,8 +928,6 @@ warnings. The option =WithWarningsTo= sets that topic; =New= takes options.
 // must be serial; once the process ends, it ignores further messages.
 type Interpreter struct {
 	view View
-	// warnTo names the warning recipient's topic; empty disables forwarding.
-	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
 	// handler can stop its I/O when the process ends.
 	ctx    context.Context
@@ -930,14 +938,10 @@ type Interpreter struct {
 	tree  *tree.Tree
 }
 
-// New creates an [Interpreter] for v and applies opts.
-func New(v View, opts ...Option) *Interpreter {
+// New creates an [Interpreter] for v.
+func New(v View) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Interpreter{view: v, ctx: ctx, cancel: cancel}
-	for _, opt := range opts {
-		opt(s)
-	}
-	return s
+	return &Interpreter{view: v, ctx: ctx, cancel: cancel}
 }
 
 // Handle processes m and returns its effects, along with a flag indicating

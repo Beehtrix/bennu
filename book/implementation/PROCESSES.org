@@ -372,8 +372,11 @@ delivers the join. A message other than a join is a wiring bug: =Spawn= logs
 it and closes the interpreter.
 
 The worker's loop, =loop=, handles one message at a time through =Handle=.
-It replies with the effects other than =Cast=, using the message's ids,
-then routes each =Cast= as a server event from the sending process. Each
+It removes =Cast= and =Warn= effects before replying with the remaining
+effects and the message's ids. It then routes each =Cast= as a server event
+from the sending process. For a =Warn= effect, it sends a =Warnings=
+payload in such an event to each of the process's monitors, the same
+processes that receive its =Down=. Each
 event uses the receiving process's topic and join ref. Delivery does not
 wait for mailbox space: a full mailbox drops the =Cast= and logs the drop;
 a topic with no process also drops it. Sending the reply first puts the
@@ -460,7 +463,7 @@ func (c *Conn[T]) loop(w *topicWorker) (*interpreter.CrashReport, error) {
 			return nil, nil
 		case m := <-w.mbox:
 			effects, ended := w.interp.Handle(m.Msg)
-			effects, casts := splitCasts(effects)
+			effects, casts := splitCasts(effects, w.monitors)
 			if len(effects) > 0 {
 				queued, err := c.reply(m.Reply(effects))
 				if err != nil || !queued {
@@ -488,12 +491,18 @@ func (c *Conn[T]) crashed(w *topicWorker, err error) *interpreter.CrashReport {
 	return &crash.Report
 }
 
-// splitCasts partitions effects into Casts and all remaining effects.
-func splitCasts(effects []interpreter.Effect) (rest []interpreter.Effect, casts []interpreter.Cast) {
+// splitCasts takes the Casts out of effects, with a Cast of a Warnings
+// payload to each monitor for a Warn effect, and returns the reply's effects.
+func splitCasts(effects []interpreter.Effect, monitors []string) (rest []interpreter.Effect, casts []interpreter.Cast) {
 	for _, e := range effects {
-		if c, ok := e.(interpreter.Cast); ok {
-			casts = append(casts, c)
-		} else {
+		switch e := e.(type) {
+		case interpreter.Cast:
+			casts = append(casts, e)
+		case interpreter.Warn:
+			for _, to := range monitors {
+				casts = append(casts, interpreter.NewCast(to, interpreter.NewWarnings(e.List)))
+			}
+		default:
 			rest = append(rest, e)
 		}
 	}
@@ -738,22 +747,21 @@ func (e *Engine) RegisterView(name string, v interpreter.View) {
 
 =Serve= creates one native connection per client connection and closes it
 when it returns. For each join, =Serve= boots the view's interpreter through
-=BootView= with the view's options, then passes it to =Spawn= with the view's
-monitors. The native connection therefore never holds the registry.
+=BootView=, then passes it to =Spawn= with the view's monitors. The native connection therefore never holds the registry.
 
 #+name: engine-boot
 #+caption: engine/engine.go
 #+begin_src go :tangle no
-// BootView creates an interpreter for a registered view and applies opts.
+// BootView creates an interpreter for a registered view.
 // It returns an error if name is absent from the registry.
-func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
+func (e *Engine) BootView(name string) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
 	v, ok := e.views[name]
 	e.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("unknown view %q", name)
 	}
-	return interpreter.New(v, opts...), nil
+	return interpreter.New(v), nil
 }
 #+end_src
 
@@ -791,6 +799,7 @@ type page struct {
 	inUse   atomic.Int32
 	gate    chan struct{} // non-nil: Mount waits until closed
 	panics  bool
+	warns   bool // Mount warns once
 	err     error
 	tree    *tree.Tree
 	wait    bool                         // wait for context cancellation in HandleClientEvent
@@ -806,6 +815,9 @@ func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	}
 	if p.panics {
 		panic("scripted page panic")
+	}
+	if p.warns {
+		lv.Warn("scripted page warning")
 	}
 	p.mu.Lock()
 	p.urls = append(p.urls, lv.URL.String())
@@ -1181,6 +1193,9 @@ func TestDeliverToUnknownTopicDrops(t *testing.T) {
 =TestMonitorGetsTheCrashReport= spawns a monitor and a view whose mount
 panics, with the monitor's topic. It checks that the monitor gets a down
 message from the view's topic with the crash report.
+=TestMonitorGetsTheWarnings= spawns a view whose mount warns, with the same
+monitor, and checks that the monitor gets the warning as a server event
+from the view's topic.
 
 #+name: TestMonitorGetsTheCrashReport
 #+caption: native/native_test.go
@@ -1202,6 +1217,26 @@ func TestMonitorGetsTheCrashReport(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the monitor got no down message")
+	}
+}
+
+// TestMonitorGetsTheWarnings checks that a monitor receives a process's
+// warnings as a Warnings payload from the process's topic.
+func TestMonitorGetsTheWarnings(t *testing.T) {
+	c, _ := newConn(t)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{warns: true}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		w, ok := e.Payload.(interpreter.Warnings)
+		if !ok || e.From != "t" || len(w.List) != 1 || w.List[0].Message != "scripted page warning" {
+			t.Fatalf("the monitor got %+v, want t's warning", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no warnings")
 	}
 }
 #+end_src

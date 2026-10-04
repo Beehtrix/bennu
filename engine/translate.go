@@ -159,3 +159,6 @@ func (t *translator) VisitCrash(c interpreter.Crash) {
 
 // VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(interpreter.Cast) {}
+
+// VisitWarn leaves the warnings to the process's monitors, as VisitCast does.
+func (t *translator) VisitWarn(interpreter.Warn) {}

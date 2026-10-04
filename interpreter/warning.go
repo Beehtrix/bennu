@@ -23,10 +23,16 @@ func newWarning(message string, attrs [][2]string, component, source string) War
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
-// Warnings groups the warnings from one message for delivery in a Cast.
+// Warn is the effect holding the warnings one message's handling recorded.
+type Warn struct{ List []Warning }
+
+// NewWarn creates the effect from list.
+func NewWarn(list []Warning) Warn { return Warn{List: list} }
+
+// Warnings is the payload a monitor receives with a process's warnings.
 type Warnings struct{ List []Warning }
 
-// NewWarnings creates a warning payload from list.
+// NewWarnings creates the payload from list.
 func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
 
 // warnings collects a process's warnings between resets.
@@ -72,14 +78,6 @@ func attrsOf(args []any) [][2]string {
 	return attrs
 }
 
-// Option applies a setting to an Interpreter.
-type Option func(*Interpreter)
-
-// WithWarningsTo sets the topic that receives the process's warnings.
-func WithWarningsTo(topic string) Option {
-	return func(s *Interpreter) { s.warnTo = topic }
-}
-
 // resetWarnings takes the accumulated warnings and empties the collection.
 // It returns nil for a dead render.
 func (c Ctx) resetWarnings() []Warning {
@@ -93,13 +91,11 @@ func (c Ctx) resetWarnings() []Warning {
 	return list
 }
 
-// withWarnings appends one Cast containing the message's warnings after
-// its other effects. It clears the collected warnings even if there is
-// no destination; Warn has already written them to the log.
+// withWarnings appends the message's warnings as one Warn effect after its others.
 func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 	list := s.lv.resetWarnings()
-	if len(list) == 0 || s.warnTo == "" {
+	if len(list) == 0 {
 		return effects
 	}
-	return append(effects, NewCast(s.warnTo, NewWarnings(list)))
+	return append(effects, NewWarn(list))
 }

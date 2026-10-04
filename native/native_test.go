@@ -26,6 +26,7 @@ type page struct {
 	inUse   atomic.Int32
 	gate    chan struct{} // non-nil: Mount waits until closed
 	panics  bool
+	warns   bool // Mount warns once
 	err     error
 	tree    *tree.Tree
 	wait    bool                         // wait for context cancellation in HandleClientEvent
@@ -41,6 +42,9 @@ func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	}
 	if p.panics {
 		panic("scripted page panic")
+	}
+	if p.warns {
+		lv.Warn("scripted page warning")
 	}
 	p.mu.Lock()
 	p.urls = append(p.urls, lv.URL.String())
@@ -374,6 +378,26 @@ func TestMonitorGetsTheCrashReport(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the monitor got no down message")
+	}
+}
+
+// TestMonitorGetsTheWarnings checks that a monitor receives a process's
+// warnings as a Warnings payload from the process's topic.
+func TestMonitorGetsTheWarnings(t *testing.T) {
+	c, _ := newConn(t)
+	defer c.Close()
+
+	monitor := &page{infos: make(chan interpreter.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", interpreter.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{warns: true}), joinOf("t", "2", "2", interpreter.Join{View: "p"}), "m")
+	select {
+	case e := <-monitor.infos:
+		w, ok := e.Payload.(interpreter.Warnings)
+		if !ok || e.From != "t" || len(w.List) != 1 || w.List[0].Message != "scripted page warning" {
+			t.Fatalf("the monitor got %+v, want t's warning", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the monitor got no warnings")
 	}
 }
 

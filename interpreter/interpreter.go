@@ -28,8 +28,6 @@ type View interface {
 // must be serial; once the process ends, it ignores further messages.
 type Interpreter struct {
 	view View
-	// warnTo names the warning recipient's topic; empty disables forwarding.
-	warnTo string
 	// ctx is the process's context. crash and Close cancel it, so a
 	// handler can stop its I/O when the process ends.
 	ctx    context.Context
@@ -40,14 +38,10 @@ type Interpreter struct {
 	tree  *tree.Tree
 }
 
-// New creates an [Interpreter] for v and applies opts.
-func New(v View, opts ...Option) *Interpreter {
+// New creates an [Interpreter] for v.
+func New(v View) *Interpreter {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Interpreter{view: v, ctx: ctx, cancel: cancel}
-	for _, opt := range opts {
-		opt(s)
-	}
-	return s
+	return &Interpreter{view: v, ctx: ctx, cancel: cancel}
 }
 
 // Handle processes m and returns its effects, along with a flag indicating

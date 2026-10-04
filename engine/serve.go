@@ -233,7 +233,7 @@ func joinClaims(
 }
 
 // spawnJoin validates the topic against ViewID of the verified view,
-// then boots and spawns its interpreter with the view's options and monitors.
+// then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, interpreter.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
@@ -243,7 +243,7 @@ func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims se
 	if f.Topic != "lv:"+ViewID(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
-	v, err := e.BootView(claims.View, e.viewOptions(claims.View)...)
+	v, err := e.BootView(claims.View)
 	if err != nil {
 		return err
 	}

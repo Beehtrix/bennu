@@ -47,16 +47,16 @@ func (e *Engine) RegisterView(name string, v interpreter.View) {
 	e.views[name] = v
 }
 
-// BootView creates an interpreter for a registered view and applies opts.
+// BootView creates an interpreter for a registered view.
 // It returns an error if name is absent from the registry.
-func (e *Engine) BootView(name string, opts ...interpreter.Option) (*interpreter.Interpreter, error) {
+func (e *Engine) BootView(name string) (*interpreter.Interpreter, error) {
 	e.mu.Lock()
 	v, ok := e.views[name]
 	e.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("unknown view %q", name)
 	}
-	return interpreter.New(v, opts...), nil
+	return interpreter.New(v), nil
 }
 
 // ViewID derives a stable DOM ID from name. The container and the
@@ -74,16 +74,6 @@ func (e *Engine) RegisterDevTools(name string, v interpreter.View) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.devtools = name
-}
-
-// viewOptions directs a view's warnings to registered devtools.
-// Devtools itself, or a view without devtools, gets no options.
-func (e *Engine) viewOptions(name string) []interpreter.Option {
-	topic, ok := e.devtoolsTopic(name)
-	if !ok {
-		return nil
-	}
-	return []interpreter.Option{interpreter.WithWarningsTo(topic)}
 }
 
 // viewMonitors names registered devtools as the view's monitor.

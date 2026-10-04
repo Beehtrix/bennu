@@ -89,17 +89,17 @@ holds a pointer to the list, so copies made by =WithID=
 for nested components record into the same list. A mutex guards the list
 because a handler may start goroutines that warn.
 
-=WithWarningsTo(topic)= is an interpreter option that names the topic of the
-process that gets the view's warnings. =interpreter.New= takes options, and
-the engine's =BootView= passes them on.
-
 After each message, =withWarnings= takes the recorded warnings from =lv=
-through =resetWarnings= and sends them to the destination topic.
-=resetWarnings= returns the list and clears it while holding the list's
-mutex, so the interpreter never touches the list itself. =withWarnings=
-adds one =Cast= effect after the message's own effects, with a =Warnings=
-payload holding the list. It does the same after a crash. Without a
-destination, it drops the list, since =Warn= has logged each warning.
+through =resetWarnings=. That method returns the list and clears it while
+holding its mutex, so the interpreter never accesses the list directly.
+If there are warnings, =withWarnings= appends them as one =Warn= effect
+after the message's other effects, including after a crash. The interpreter
+names no destination. The connection sends the warnings as a =Warnings=
+payload to the process's monitors, which also receive its =Down=.
+Devtools therefore gets a view's warnings by monitoring it. A process
+without monitors loses no warnings from the log: =Ctx.Warn= has already
+logged each one. =Warn= and =Warnings= are separate types for the effect
+and the event payload, just as =Crash= and =Down= are for a crash.
 
 #+begin_src go :tangle interpreter/warning.go :noweb yes :exports none
 package interpreter
@@ -131,10 +131,16 @@ func newWarning(message string, attrs [][2]string, component, source string) War
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
-// Warnings groups the warnings from one message for delivery in a Cast.
+// Warn is the effect holding the warnings one message's handling recorded.
+type Warn struct{ List []Warning }
+
+// NewWarn creates the effect from list.
+func NewWarn(list []Warning) Warn { return Warn{List: list} }
+
+// Warnings is the payload a monitor receives with a process's warnings.
 type Warnings struct{ List []Warning }
 
-// NewWarnings creates a warning payload from list.
+// NewWarnings creates the payload from list.
 func NewWarnings(list []Warning) Warnings { return Warnings{List: list} }
 
 // warnings collects a process's warnings between resets.
@@ -180,14 +186,6 @@ func attrsOf(args []any) [][2]string {
 	return attrs
 }
 
-// Option applies a setting to an Interpreter.
-type Option func(*Interpreter)
-
-// WithWarningsTo sets the topic that receives the process's warnings.
-func WithWarningsTo(topic string) Option {
-	return func(s *Interpreter) { s.warnTo = topic }
-}
-
 // resetWarnings takes the accumulated warnings and empties the collection.
 // It returns nil for a dead render.
 func (c Ctx) resetWarnings() []Warning {
@@ -201,15 +199,13 @@ func (c Ctx) resetWarnings() []Warning {
 	return list
 }
 
-// withWarnings appends one Cast containing the message's warnings after
-// its other effects. It clears the collected warnings even if there is
-// no destination; Warn has already written them to the log.
+// withWarnings appends the message's warnings as one Warn effect after its others.
 func (s *Interpreter) withWarnings(effects []Effect) []Effect {
 	list := s.lv.resetWarnings()
-	if len(list) == 0 || s.warnTo == "" {
+	if len(list) == 0 {
 		return effects
 	}
-	return append(effects, NewCast(s.warnTo, NewWarnings(list)))
+	return append(effects, NewWarn(list))
 }
 #+end_src
 
@@ -638,14 +634,12 @@ templ devtoolsPage(lv live.Ctx, d *devtools) {
 
 ** Devtools beside the page
 
-The engine's =viewOptions(name)= returns the options of a view's interpreter. In
-development mode, every view but devtools gets =WithWarningsTo= with
-devtools' topic: =lv:= followed by the id derived from devtools' name.
-Devtools gets none, or its own warnings would come back to it. Without development mode,
-no view gets options.
-
-The engine's =viewMonitors(name)= returns a view process's monitors. In development
-mode, every view but devtools gets devtools' topic as its monitor.
+The engine's =viewMonitors(name)= returns a view process's monitors.
+In development mode, every view except devtools gets devtools' topic as
+its monitor: =lv:= followed by the id derived from devtools' name. This
+one list gives devtools both the view's warnings and its =Down=.
+Devtools itself has no monitor, which prevents its own warnings from
+returning to it. Without development mode, no view has a monitor.
 
 The engine's =suppressJoinCrash(topic)= tells the reply pump whether a
 failed join on =topic= gets an empty page instead of an error. In
@@ -653,8 +647,8 @@ development mode it does for every topic but devtools' own, so devtools
 shows the page's crash and still restarts after its own.
 
 =RegisterDevTools(name, v)= registers =v= as a view and records =name= as
-devtools' name. A later call replaces the recorded name. Both =viewOptions=
-and =viewMonitors= find the topic through =devtoolsTopic(name)=, which
+devtools' name. A later call replaces the recorded name. =viewMonitors=
+finds the topic through =devtoolsTopic(name)=, which
 returns =lv:= followed by =ViewID= of devtools' name. It returns false when
 no devtools is registered or when =name= is devtools' own name.
 
@@ -669,16 +663,6 @@ func (e *Engine) RegisterDevTools(name string, v interpreter.View) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.devtools = name
-}
-
-// viewOptions directs a view's warnings to registered devtools.
-// Devtools itself, or a view without devtools, gets no options.
-func (e *Engine) viewOptions(name string) []interpreter.Option {
-	topic, ok := e.devtoolsTopic(name)
-	if !ok {
-		return nil
-	}
-	return []interpreter.Option{interpreter.WithWarningsTo(topic)}
 }
 
 // viewMonitors names registered devtools as the view's monitor.
@@ -814,15 +798,19 @@ func SessionCrash(lv Ctx) (CrashReport, bool, error) {
 }
 #+end_src
 
-A =Cast= adds no frame. The native engine takes the Casts out of a
-message's effects before the reply, so none reaches the translation.
-=VisitCast= belongs to the translator in =engine/translate.go=.
+A =Cast= adds no frame, and neither does a =Warn= effect. The native
+engine takes both out of a message's effects before the reply, so neither
+reaches the translation. =VisitCast= and =VisitWarn= belong to the
+translator in =engine/translate.go=.
 
 #+name: engine-frames-of-development
 #+caption: engine/translate.go
 #+begin_src go :tangle no
 // VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(interpreter.Cast) {}
+
+// VisitWarn leaves the warnings to the process's monitors, as VisitCast does.
+func (t *translator) VisitWarn(interpreter.Warn) {}
 #+end_src
 
 ** Tests
@@ -1212,16 +1200,15 @@ func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ interpreter
 	return state, nil
 }
 
-// TestWarnReachesTheEffects checks the destination and contents of the mount's warning Cast.
+// TestWarnReachesTheEffects checks the contents of the mount's Warn effect.
 func TestWarnReachesTheEffects(t *testing.T) {
-	effects, _ := interpreter.New(warningPage{}, interpreter.WithWarningsTo("dev")).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
+	effects, _ := interpreter.New(warningPage{}).Handle(interpreter.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
 	}
-	c, ok := effects[1].(interpreter.Cast)
-	w, isWarnings := c.Payload.(interpreter.Warnings)
-	if !ok || c.To != "dev" || !isWarnings || len(w.List) != 1 {
-		t.Fatalf("the second effect is %#v, want one warning sent to dev", effects[1])
+	w, ok := effects[1].(interpreter.Warn)
+	if !ok || len(w.List) != 1 {
+		t.Fatalf("the second effect is %#v, want one warning", effects[1])
 	}
 	if got := w.List[0]; got.Message != "low stock" || !reflect.DeepEqual(got.Attrs, [][2]string{{"left", "2"}}) || got.Source == "" {
 		t.Fatalf("the warning is %+v", got)
