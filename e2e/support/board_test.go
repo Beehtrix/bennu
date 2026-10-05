@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 // TestBoardTreeMatchesRender checks the nested trees stitch to templ's render of

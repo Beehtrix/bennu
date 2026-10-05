@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // freeShipping is the total, in cents, that ships for free.
@@ -41,7 +41,7 @@ type shop struct {
 }
 
 // mountShop starts a guest with an empty cart.
-func mountShop(live.Ctx) (*shop, error) { return newShop(), nil }
+func mountShop(bennu.Ctx) (*shop, error) { return newShop(), nil }
 
 // newShop returns a guest's shop with an empty cart and three products.
 func newShop() *shop {
@@ -53,34 +53,34 @@ func newShop() *shop {
 }
 
 // SignIn marks the shopper as signed in.
-func (s *shop) SignIn(lv live.Ctx) { s.SignedIn = true }
+func (s *shop) SignIn(lv bennu.Ctx) { s.SignedIn = true }
 
 // SignOut marks the shopper as signed out, without membership.
-func (s *shop) SignOut(lv live.Ctx) { s.SignedIn, s.Member = false, false }
+func (s *shop) SignOut(lv bennu.Ctx) { s.SignedIn, s.Member = false, false }
 
 // Join makes a signed-in shopper a member.
-func (s *shop) Join(lv live.Ctx) { s.Member = s.SignedIn }
+func (s *shop) Join(lv bennu.Ctx) { s.Member = s.SignedIn }
 
 // Leave ends the membership.
-func (s *shop) Leave(lv live.Ctx) { s.Member = false }
+func (s *shop) Leave(lv bennu.Ctx) { s.Member = false }
 
 // PayByCard picks the card as the payment method.
-func (s *shop) PayByCard(lv live.Ctx) { s.Payment = "card" }
+func (s *shop) PayByCard(lv bennu.Ctx) { s.Payment = "card" }
 
 // PayByInvoice picks the invoice as the payment method.
-func (s *shop) PayByInvoice(lv live.Ctx) { s.Payment = "invoice" }
+func (s *shop) PayByInvoice(lv bennu.Ctx) { s.Payment = "invoice" }
 
 // Next moves the guide to its next step.
-func (s *shop) Next(lv live.Ctx) { s.Step = min(s.Step+1, steps) }
+func (s *shop) Next(lv bennu.Ctx) { s.Step = min(s.Step+1, steps) }
 
 // Back moves the guide to its previous step.
-func (s *shop) Back(lv live.Ctx) { s.Step = max(s.Step-1, 1) }
+func (s *shop) Back(lv bennu.Ctx) { s.Step = max(s.Step-1, 1) }
 
 // Reset returns to a guest with an empty cart, at the guide's first step.
-func (s *shop) Reset(lv live.Ctx) { *s = *newShop() }
+func (s *shop) Reset(lv bennu.Ctx) { *s = *newShop() }
 
 // Add puts a product in the cart, or adds one to its line.
-func (s *shop) Add(lv live.Ctx, name string) {
+func (s *shop) Add(lv bennu.Ctx, name string) {
 	if i := s.find(name); i >= 0 {
 		s.Cart[i].Qty++
 		return
@@ -93,14 +93,14 @@ func (s *shop) Add(lv live.Ctx, name string) {
 }
 
 // More adds one to a line.
-func (s *shop) More(lv live.Ctx, name string) {
+func (s *shop) More(lv bennu.Ctx, name string) {
 	if i := s.find(name); i >= 0 {
 		s.Cart[i].Qty++
 	}
 }
 
 // Less takes one from a line, and removes the line at zero.
-func (s *shop) Less(lv live.Ctx, name string) {
+func (s *shop) Less(lv bennu.Ctx, name string) {
 	i := s.find(name)
 	if i < 0 {
 		return
@@ -112,14 +112,14 @@ func (s *shop) Less(lv live.Ctx, name string) {
 }
 
 // Wrap toggles a line's gift wrap.
-func (s *shop) Wrap(lv live.Ctx, name string) {
+func (s *shop) Wrap(lv bennu.Ctx, name string) {
 	if i := s.find(name); i >= 0 {
 		s.Cart[i].Gift = !s.Cart[i].Gift
 	}
 }
 
 // Details opens or closes a line's list of options.
-func (s *shop) Details(lv live.Ctx, name string) {
+func (s *shop) Details(lv bennu.Ctx, name string) {
 	if i := s.find(name); i >= 0 {
 		s.Cart[i].Open = !s.Cart[i].Open
 	}

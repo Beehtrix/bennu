@@ -6,11 +6,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 func main() {
-	app := live.NewApp()
+	app := bennu.NewApp()
 
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/dashboard", dashboardPageTree, mountDashboard))

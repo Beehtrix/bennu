@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 // signupEvent is a form event's values, for a decode.

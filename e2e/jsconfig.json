@@ -3,7 +3,7 @@
 {
   "compilerOptions": {
     "paths": {
-      "livetempl-e2e/*": ["helpers/*"]
+      "Bennu-e2e/*": ["helpers/*"]
     }
   }
 }

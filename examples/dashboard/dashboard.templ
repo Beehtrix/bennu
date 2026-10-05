@@ -5,10 +5,10 @@ package main
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ dashboardPage(lv live.Ctx, d *Dashboard) {
+templ dashboardPage(lv bennu.Ctx, d *Dashboard) {
 	<style>
 		body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #1f2937; background: #f3f4f6; }
 		.app { display: grid; grid-template: "top top top" 56px "nav main team" 1fr / 220px 1fr 240px; min-height: 100vh; }
@@ -60,7 +60,7 @@ templ dashboardPage(lv live.Ctx, d *Dashboard) {
 	<div id="app" class="app">
 		<header class="topbar">
 			<a class="brand" href="/dashboard">{ d.Org }</a>
-			<form id="search" for={ live.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+			<form id="search" for={ bennu.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
 				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
 			</form>
 			<div class="inbox">
@@ -128,7 +128,7 @@ templ dashboardPage(lv live.Ctx, d *Dashboard) {
 	</div>
 }
 
-templ issueRow(lv live.Ctx, it *issue) {
+templ issueRow(lv bennu.Ctx, it *issue) {
 	<td class="id">{ it.Key }</td>
 	<td class="title"><a href={ "/dashboard?issue=" + it.Key }>{ it.Title }</a></td>
 	<td><span class={ "status " + it.Status }>{ it.Status }</span></td>
@@ -146,7 +146,7 @@ templ issueRow(lv live.Ctx, it *issue) {
 	</td>
 }
 
-templ activityItem(lv live.Ctx, e *event) {
+templ activityItem(lv bennu.Ctx, e *event) {
 	<span class={ "avatar " + e.Actor.Color }>{ e.Actor.Initials }</span>
 	<p><b>{ e.Actor.Name }</b> { e.Verb } <a href={ "/dashboard?issue=" + e.Target }>{ e.Target }</a></p>
 	<time>{ e.Ago }</time>

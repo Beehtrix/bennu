@@ -19,7 +19,7 @@ func TestEveryGoroutineStartsThroughSafe(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	for _, pkg := range pkgs {
-		if pkg.PkgPath == "github.com/bilus/live-templ/internal/safe" {
+		if pkg.PkgPath == "github.com/bilus/bennu/internal/safe" {
 			continue
 		}
 		for _, name := range pkg.GoFiles {

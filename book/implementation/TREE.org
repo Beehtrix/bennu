@@ -46,7 +46,7 @@ outside the package through =Statics=, =Dyns= and =Root=. The =Dyns= iterator yi
 and value in order without exposing the slots for assignment.
 
 #+name: tree-imports
-#+caption: tree/tree.go
+#+caption: internal/tree/tree.go
 #+begin_src go :tangle no :exports none
 // Package tree contains the types and functions for manipulating the result of
 // rendering a template to a tree.
@@ -61,7 +61,7 @@ import (
 #+end_src
 
 #+name: tree-struct
-#+caption: tree/tree.go
+#+caption: internal/tree/tree.go
 #+begin_src go :tangle no
 // Tree holds the results of rendering a template: the statics and the dynamic
 // values in the slots between them.
@@ -205,7 +205,7 @@ package tree
 #+end_src
 
 #+name: tree-marshalhtml
-#+caption: tree/html.go
+#+caption: internal/tree/html.go
 #+begin_src go :tangle no
 // MarshalHTML builds the tree's markup in one allocation sized to its
 // exact byte length.
@@ -274,12 +274,12 @@ package tree_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: TestIfIsTheStringOrNothing
-#+caption: tree/tree_test.go
+#+caption: internal/tree/tree_test.go
 #+begin_src go :tangle no
 // TestIfIsTheStringOrNothing checks =If= renders its string when the condition
 // holds and nothing when it does not.
@@ -312,7 +312,7 @@ a nil check. A nil slot value would make a visitor call a method on nil
 and panic.
 
 #+name: TestSetStoresEmptyMarkupForNil
-#+caption: tree/tree_test.go
+#+caption: internal/tree/tree_test.go
 #+begin_src go :tangle no
 // TestSetStoresEmptyMarkupForNil checks that all three nil cases render <p></p>.
 func TestSetStoresEmptyMarkupForNil(t *testing.T) {
@@ -352,7 +352,7 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
@@ -368,7 +368,7 @@ func sameAsTempl[T ~string | ~int | ~bool](t *testing.T, v T) {
 #+end_src
 
 #+name: TestTextMatchesTemplEscaping
-#+caption: tree/text_test.go
+#+caption: internal/tree/text_test.go
 #+begin_src go :tangle no
 // TestTextMatchesTemplEscaping checks a slot's value comes out of Text exactly
 // as templ's own escaping writes it.
@@ -415,7 +415,7 @@ of its own and keeps its DOM node when the row moves, see
 [[file:implementation/WIRE.org::#wire-rows][Rows on the wire]].
 
 #+name: tree-list
-#+caption: tree/list.go
+#+caption: internal/tree/list.go
 #+begin_src go :tangle no
 // List is a loop's slot value: keyed rows over one set of statics.
 type List struct {
@@ -528,7 +528,7 @@ package tree_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // items returns a list of li rows, one per item, keyed by the item.
@@ -547,7 +547,7 @@ func items(t *testing.T, items ...string) *tree.List {
 #+end_src
 
 #+name: TestListStitchesRows
-#+caption: tree/list_test.go
+#+caption: internal/tree/list_test.go
 #+begin_src go :tangle no
 // TestListStitchesRows checks a list renders as its rows, and an empty one as nothing.
 func TestListStitchesRows(t *testing.T) {
@@ -564,7 +564,7 @@ func TestListStitchesRows(t *testing.T) {
 #+end_src
 
 #+name: TestAddRejectsASecondAdd
-#+caption: tree/list_test.go
+#+caption: internal/tree/list_test.go
 #+begin_src go :tangle no
 // TestAddRejectsASecondAdd adds one row twice and wants an error.
 func TestAddRejectsASecondAdd(t *testing.T) {
@@ -583,7 +583,7 @@ func TestAddRejectsASecondAdd(t *testing.T) {
 #+end_src
 
 #+name: TestAddRejectsADuplicateKey
-#+caption: tree/list_test.go
+#+caption: internal/tree/list_test.go
 #+begin_src go :tangle no
 // TestAddRejectsADuplicateKey adds a second row under the key a and wants an error.
 func TestAddRejectsADuplicateKey(t *testing.T) {
@@ -633,7 +633,7 @@ and reports whether anything changed at all. The distinction between a full repl
 result. The encoder can preserve that distinction without repeating the comparison.
 
 #+name: tree-compare
-#+caption: tree/diff.go
+#+caption: internal/tree/diff.go
 #+begin_src go :tangle no
 // Diff holds the dynamic slots that changed between two renders of one
 // page, by slot index.
@@ -733,7 +733,7 @@ travels whole. The count goes out with every list diff, since the client
 drops the rows past it and keeps it for the next render.
 
 #+name: tree-list-diff
-#+caption: tree/list.go
+#+caption: internal/tree/list.go
 #+begin_src go :tangle no
 func (l *List) AcceptChange(v changeVisitor) { v.VisitValue(l) }
 
@@ -808,7 +808,7 @@ every row whole with the operations, and a stream with nothing pending is no
 change at all.
 
 #+name: tree-stream
-#+caption: tree/stream.go
+#+caption: internal/tree/stream.go
 #+begin_src go :tangle no
 // StreamOps holds a streamed list's operations for the client.
 type StreamOps struct {
@@ -867,7 +867,7 @@ package tree_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // streamed returns a page with a streamed list, one raw row per id.
@@ -942,12 +942,12 @@ package tree_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: TestCompareResendsATreeWithChangedStatics
-#+caption: tree/diff_test.go
+#+caption: internal/tree/diff_test.go
 #+begin_src go :tangle no
 // TestCompareResendsATreeWithChangedStatics checks a render with other statics
 // is the change itself, so the client replaces what it cached.
@@ -965,7 +965,7 @@ func TestCompareResendsATreeWithChangedStatics(t *testing.T) {
 #+end_src
 
 #+name: TestCompareResendsAListOverOtherStatics
-#+caption: tree/list_test.go
+#+caption: internal/tree/list_test.go
 #+begin_src go :tangle no
 // TestCompareResendsAListOverOtherStatics checks such a list travels whole under its slot.
 func TestCompareResendsAListOverOtherStatics(t *testing.T) {
@@ -984,7 +984,7 @@ func TestCompareResendsAListOverOtherStatics(t *testing.T) {
 #+end_src
 
 #+name: TestCompareResendsANestedTreeWithChangedStatics
-#+caption: tree/diff_test.go
+#+caption: internal/tree/diff_test.go
 #+begin_src go :tangle no
 // TestCompareResendsANestedTreeWithChangedStatics checks a branch that flipped
 // inside a slot travels whole, under that slot's index.

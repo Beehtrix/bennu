@@ -1,10 +1,10 @@
-// Sketch of the target syntax. livegen does not support it yet.
+// Sketch of the target syntax. The bennu CLI does not support it yet.
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ signupPage(lv live.Ctx, s *signup) {
+templ signupPage(lv bennu.Ctx, s *signup) {
 	<form id="signup" for={ s.Profile } phx-change={ s.Profile.Changed(lv) } phx-submit={ s.Save(lv) }>
 		<label>Name <input name="name" value={ s.Profile.Name }/></label>
 		<span class="error" data-for="name">{ s.Profile.Error("name") }</span>

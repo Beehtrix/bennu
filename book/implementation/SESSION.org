@@ -39,13 +39,13 @@ _, _ = rand.Read(secret)
 The session token's =View= field holds the view's name, beside the URL from
 the dead render mount and the session. The static token's =View= field holds
 the same name, so the server can check that both tokens name the same view.
-Both types, =sessionToken= and =staticToken=, belong to =engine/token.go=.
+Both types, =sessionToken= and =staticToken=, belong to =internal/engine/token.go=.
 The engine's =SignView(name, url, session)= signs these payloads and returns
 both tokens for the dead render.
 
 #+name: source-live-session-go-1
 #+begin_src go :tangle no :exports none
-package live
+package bennu
 
 import "time"
 #+end_src
@@ -56,7 +56,7 @@ package engine
 #+end_src
 
 #+name: engine-tokens
-#+caption: engine/token.go
+#+caption: internal/engine/token.go
 #+begin_src go :tangle no
 // sessionToken holds the claims signed into data-phx-session and returned
 // by the client on join. It does not contain the view's state.
@@ -87,11 +87,11 @@ func (e *Engine) SignView(name, url string, session map[string]string) (sessionT
 }
 #+end_src
 
-=sessionMaxAge= stays in =live/session.go=. =NewApp= passes this lifetime to
+=sessionMaxAge= stays in =session.go=. =NewApp= passes this lifetime to
 =engine.New=, which gives it to the signer.
 
 #+name: session-token
-#+caption: live/session.go
+#+caption: session.go
 #+begin_src go :tangle no
 // sessionMaxAge is how long a signed token stays valid: two weeks.
 const sessionMaxAge = 14 * 24 * time.Hour
@@ -105,9 +105,9 @@ const sessionMaxAge = 14 * 24 * time.Hour
 that option, =readSession= returns an empty map.
 
 #+name: live-options
-#+caption: live/option.go
+#+caption: option.go
 #+begin_src go :tangle no
-package live
+package bennu
 
 import "net/http"
 
@@ -125,7 +125,7 @@ func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 #+end_src
 
 #+name: live-page-read-session
-#+caption: live/page.go
+#+caption: page.go
 #+begin_src go :tangle no
 // readSession calls the configured session reader for the HTTP request.
 // It returns an empty map when the view has no reader.

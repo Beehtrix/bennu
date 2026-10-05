@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/stream"
 )
 
 // names returns a stream of names, each its own key, all inserted.

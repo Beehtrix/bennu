@@ -19,7 +19,7 @@
 #+end_export
 
 #+begin_src gomod :tangle go.mod :exports none
-module github.com/bilus/live-templ
+module github.com/bilus/bennu
 
 go 1.27
 #+end_src

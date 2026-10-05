@@ -2,14 +2,14 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ cellPanel(lv live.Ctx, c *cell) {
+templ cellPanel(lv bennu.Ctx, c *cell) {
 	<span class="count">{ c.Count }</span>
-	<button phx-click={ live.On(lv, c.Inc) }>+</button>
+	<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
 }
 
-templ boardPage(lv live.Ctx, b *board) {
+templ boardPage(lv bennu.Ctx, b *board) {
 	<div id="board">
 		<div id="left">
 			@cellPanel(lv, &b.Left)

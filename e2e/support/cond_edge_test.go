@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 // TestCondEdgeRenderMatchesTempl compares templ's HTML with the tree's across the page's states.

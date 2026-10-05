@@ -1,0 +1,665 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a plain templ call
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@badge(3)</div> }
+  events: |-
+
+  routes: |-
+
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    lv written
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div> }
+  events: |-
+    Left/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an id written by hand
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("L"), &b.Left)</div> }
+  events: |-
+    #L/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    callee in another file
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Far)</div> }
+  events: |-
+    Far/O:Inc
+  routes: |-
+    Far
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    callee in another package
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@ui.Counter(lv, &b.UI)</div> }
+  events: |-
+    UI/Tally:Inc
+  routes: |-
+    UI
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    call with children
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left) { <i>x</i> }</div> }
+  events: |-
+    Left/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    nested field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div> }
+  events: |-
+    LP.Inner/C:Inc
+  routes: |-
+    LP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    pointer field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Ptr)</div> }
+  events: |-
+    Ptr/C:Inc
+  routes: |-
+    Ptr
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    promoted field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div> }
+  events: |-
+    Inner/C:Inc
+  routes: |-
+    Base.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    promoted field by its full path
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Base.Inner)</div> }
+  events: |-
+    Base.Inner/C:Inc
+  routes: |-
+    Base.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    field named like its type
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div> }
+  events: |-
+    C/C:Inc
+  routes: |-
+    C
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    method call
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div> }
+  events: |-
+    Cell()/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    slice element
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Items[0])</div> }
+  events: |-
+    Items[0]/C:Inc
+  routes: |-
+    Items.0
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    field in parentheses
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &(b.Left))</div> }
+  events: |-
+    Left/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    map element
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.M["k"])</div> }
+  events: |-
+    M["k"]/C:Inc
+  routes: |-
+    M.k
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    the page's own state
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <main phx-click={ b.Save }><div>@summary(lv, b)</div></main> }
+  events: |-
+    B:Save, @summary/B:Save
+  routes: |-
+    b, b
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a handler promoted from an embedded type
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <button phx-click={ b.Clear }>clear</button> }
+  events: |-
+    Base:Clear
+  routes: |-
+    Base
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an empty id
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(""), &b.Left)</div> }
+  events: |-
+
+  routes: |-
+
+  rejects: |-
+    empty
+  skip: |-
+
+- name: |-
+    an id with a slash
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a/b"), &b.Left)</div> }
+  events: |-
+
+  routes: |-
+
+  rejects: |-
+    slash
+  skip: |-
+
+- name: |-
+    an id with a colon
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a:b"), &b.Left)</div> }
+  events: |-
+
+  routes: |-
+
+  rejects: |-
+    colon
+  skip: |-
+
+- name: |-
+    an id from an expression
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID(b.Key), &b.Left)</div> }
+  events: |-
+    #k/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two ids chained
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("a").WithID("b"), &b.Left)</div> }
+  events: |-
+
+  routes: |-
+
+  rejects: |-
+    WithID
+  skip: |-
+
+- name: |-
+    two fields
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Right)</div> }
+  events: |-
+    Left/C:Inc, Right/C:Inc
+  routes: |-
+    Left, Right
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two fields with the same last name
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.LP.Inner)</div><div>@cell(lv, &b.RP.Inner)</div> }
+  events: |-
+    LP.Inner/C:Inc, RP.Inner/C:Inc
+  routes: |-
+    LP.Inner, RP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    one field, promoted and by its full path
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Inner)</div><div>@cell(lv, &b.Base.Inner)</div> }
+  events: |-
+    Inner/C:Inc, Base.Inner/C:Inc
+  routes: |-
+    Base.Inner, Base.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    one field, two callees
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Left)</div> }
+  events: |-
+    Left/C:Inc, Left~2/C:Inc
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two callees on one state type
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@view(lv, &b.Right)</div> }
+  events: |-
+    Left/C:Inc, Right/C:Inc
+  routes: |-
+    Left, Right
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    one call twice
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, &b.Left)</div> }
+  events: |-
+    Left/C:Inc, Left~2/C:Inc
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an id written by hand equal to a field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("Left"), &b.Right)</div><div>@cell(lv, &b.Left)</div> }
+  events: |-
+    #Left/C:Inc, Left/C:Inc
+  routes: |-
+    Right, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an id written by hand equal to a field path
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv.WithID("LP.Inner"), &b.Right)</div><div>@cell(lv, &b.LP.Inner)</div> }
+  events: |-
+    #LP.Inner/C:Inc, LP.Inner/C:Inc
+  routes: |-
+    Right, LP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    one state by field and by method
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.Left)</div><div>@cell(lv, b.Cell())</div> }
+  events: |-
+    Left/C:Inc, Cell()/C:Inc
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two by method, one type
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@cell(lv, b.Other())</div> }
+  events: |-
+    Cell()/C:Inc, Other()/C:Inc
+  routes: |-
+    Left, Right
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two by method, two types
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, b.Cell())</div><div>@dee(lv, b.Dee())</div> }
+  events: |-
+    Cell()/C:Inc, Dee()/D:Dec
+  routes: |-
+    Left, Down
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a field named like a sibling's type
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@cell(lv, &b.C)</div><div>@cell(lv, b.Cell())</div> }
+  events: |-
+    C/C:Inc, Cell()/C:Inc
+  routes: |-
+    C, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    two parents, one child field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@mid(lv, &b.RP)</div> }
+  events: |-
+    LP/Inner/C:Inc, RP/Inner/C:Inc
+  routes: |-
+    LP.Inner, RP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a parent and a direct path to its child
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, &b.LP)</div><div>@cell(lv, &b.LP.Inner)</div> }
+  events: |-
+    LP/Inner/C:Inc, LP.Inner/C:Inc
+  routes: |-
+    LP.Inner, LP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    parent by method, sibling with the child's id
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@mid(lv, b.Pairs())</div><div>@cell(lv, &b.Inner)</div> }
+  events: |-
+    Pairs()/Inner/C:Inc, Inner/C:Inc
+  routes: |-
+    LP.Inner, Base.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    parent and child by method
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div> }
+  events: |-
+    Pairs()/InnerPtr()/C:Inc
+  routes: |-
+    LP.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    parent and child by method, sibling by method
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, b.Pairs())</div><div>@cell(lv, b.Cell())</div> }
+  events: |-
+    Pairs()/InnerPtr()/C:Inc, Cell()/C:Inc
+  routes: |-
+    LP.Inner, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    parent by field, child and sibling by method
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@midT(lv, &b.LP)</div><div>@cell(lv, b.Cell())</div> }
+  events: |-
+    LP/InnerPtr()/C:Inc, Cell()/C:Inc
+  routes: |-
+    LP.Inner, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    inside a component from another package
+  template: |-
+    templ page(lv bennu.Ctx, b *B) { <div>@ui.Pair(lv, &b.Duo)</div> }
+  events: |-
+    Duo/Inner/Tally:Inc
+  routes: |-
+    Duo.Inner
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an if around a call
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	if b.On {
+    		<div>@cell(lv, &b.Left)</div>
+    	}
+    }
+  events: |-
+    Left/C:Inc
+  routes: |-
+    Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    an if and an else on one field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	if b.On {
+    		<div>@cell(lv, &b.Left)</div>
+    	} else {
+    		<div>@view(lv, &b.Left)</div>
+    	}
+    }
+  events: |-
+
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a switch on one field
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	switch b.On {
+    		case true:
+    			<div>@cell(lv, &b.Left)</div>
+    		default:
+    			<div>@view(lv, &b.Left)</div>
+    	}
+    }
+  events: |-
+
+  routes: |-
+    Left, Left
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a for over a slice
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i := range b.Items {
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a for inside a for
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i := range b.Grid {
+    		<div key={ i }>
+    			for j := range b.Grid[i] {
+    				<b key={ j }>@cell(lv, &b.Grid[i][j])</b>
+    			}
+    		</div>
+    	}
+    }
+  events: |-
+    Grid[0][0]/C:Inc, Grid[0][1]/C:Inc, Grid[1][0]/C:Inc, Grid[1][1]/C:Inc
+  routes: |-
+    Grid.0.0, Grid.0.1, Grid.1.0, Grid.1.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a guard before the row
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i := range b.Items {
+    		{{ if i == 0 { continue } }}
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[1]/C:Inc
+  routes: |-
+    Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a stale row
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i := range b.Items {
+    		<div key={ i }>@cell(lv, &b.Items[i])</div>
+    	}
+    	<button phx-click="Items[9]/C:Inc">stale</button>
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc, Items[9]/C:Inc
+  routes: |-
+    Items.0, Items.1, none
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a loop variable read only by the markup
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i, it := range b.Items {
+    		<div key={ i }>{ it.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a loop variable named keys
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i, keys := range b.Items {
+    		<div key={ i }>{ keys.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+
+- name: |-
+    a loop variable named component
+  template: |-
+    templ page(lv bennu.Ctx, b *B) {
+    	for i, component := range b.Items {
+    		<div key={ i }>{ component.N }@cell(lv, &b.Items[i])</div>
+    	}
+    }
+  events: |-
+    Items[0]/C:Inc, Items[1]/C:Inc
+  routes: |-
+    Items.0, Items.1
+  rejects: |-
+
+  skip: |-
+

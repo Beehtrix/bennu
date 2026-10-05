@@ -4,7 +4,7 @@
 :END:
 
 The client uses the initial document to open a connection and identify a
-view. The handler in =live= upgrades the connection, and the engine's
+view. The handler in =bennu= upgrades the connection, and the engine's
 =Serve= runs the socket loop: it decodes frames, verifies signed data, starts
 view processes, delivers messages and encodes the resulting effects.
 
@@ -24,7 +24,7 @@ constructs =Join= and =Event= messages; on output it turns effects into
 replies or error frames. Package =wire= defines the frame format and its JSON
 encoding. The interpreter needs neither package to manage view state.
 
-The translation lives in =engine/translate.go=: =messageOf= and =valueText=
+The translation lives in =internal/engine/translate.go=: =messageOf= and =valueText=
 decode events, while =framesOf= and the =translator= encode replies beside
 the =liveviewVersion= constant.
 
@@ -56,9 +56,9 @@ the =Event=, whether the client sent it in =meta= or in the query string
 (see [[file:implementation/FORMS.org::#forms][Forms]]).
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix decodes a form event's query string into params
+*Phoenix vs Bennu:* Phoenix decodes a form event's query string into params
 and merges =meta= into them with =Map.merge=, so when both have the same key, the
-handler gets the value from =meta=. livetempl merges in the same order.
+handler gets the value from =meta=. Bennu merges in the same order.
 #+end_aside
 
 #+name: engine-translate-imports
@@ -71,17 +71,17 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/target"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 #+end_src
 
 #+name: engine-message-of
-#+caption: engine/translate.go
+#+caption: internal/engine/translate.go
 #+begin_src go :tangle no
 // messageOf reads an event frame into the message its topic's process gets.
 func messageOf(f wire.Frame) (message.Message, error) {
@@ -143,7 +143,7 @@ The engine decodes form input at the protocol boundary. Phoenix 1.2.8
 handles this in its channel: =decode_event_type("form", ...)= calls
 =Plug.Conn.Query.decode= before merging =meta=, so its form code never sees
 the query string. Here, the unexported =formValues= lives beside =messageOf=
-in =engine/translate.go= and decodes the string with =url.ParseQuery=.
+in =internal/engine/translate.go= and decodes the string with =url.ParseQuery=.
 
 For a repeated key, =formValues= keeps the last value, following Plug's
 rule. Thus =agree=false&agree=true= gives =agree=true=: a checked checkbox
@@ -159,12 +159,12 @@ which crashes the view.
 selects.)}}}
 
 #+begin_aside
-*Phoenix vs livetempl:* Plug keeps the last value of a repeated key.
-livetempl uses the same rule for a form event's values.
+*Phoenix vs Bennu:* Plug keeps the last value of a repeated key.
+Bennu uses the same rule for a form event's values.
 #+end_aside
 
 #+name: engine-form-values
-#+caption: engine/translate.go
+#+caption: internal/engine/translate.go
 #+begin_src go :tangle no
 // formValues reads a form event's query string into its keys' last values.
 func formValues(encoded string) (map[string]string, error) {
@@ -214,7 +214,7 @@ client rejoins devtools, which mounts it again.
 The version constant is declared here, next to the reply format that uses it.
 
 #+name: engine-frames-of
-#+caption: engine/translate.go
+#+caption: internal/engine/translate.go
 #+begin_src go :tangle no :noweb yes
 // liveviewVersion is the client version the join reply names.
 const liveviewVersion = "1.2.8"
@@ -292,7 +292,7 @@ func (t *translator) VisitCrash(c effect.Crash) {
 #+end_src
 
 Only =Serve= calls the translation, through its frame handler and reply
-pump. The socket tests in =live= cover both directions through a WebSocket:
+pump. The socket tests in =bennu= cover both directions through a WebSocket:
 a join's reply contains the rendered tree and version, an event's reply
 contains the diff, and a crash becomes =phx_error=.
 =TestAJSONNumberReachesTheHandlerAsText= checks that a hook's JSON number
@@ -303,7 +303,7 @@ reaches the handler as text.
 
 The client sends both tokens back in the join payload. =joinClaims= verifies
 the session token using the engine's signer, supplied by =Serve=. The
-function lives in =engine/serve.go=. If the payload includes a static token, it
+function lives in =internal/engine/serve.go=. If the payload includes a static token, it
 verifies its signature and checks that both =View= fields name the same
 view. It does not inspect the topic. Afterward, =spawnJoin= checks that a
 view's topic is =lv:= followed by =ViewID= of the token's view name.
@@ -311,16 +311,16 @@ view's topic is =lv:= followed by =ViewID= of the token's view name.
 join message.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix's join verifies the session token, requires the
+*Phoenix vs Bennu:* Phoenix's join verifies the session token, requires the
 topic to be =lv:= followed by that token's id, and requires the static token's
 id to match it. Its static token contains the =assign_new= keys and the flash
-for the first connected mount. livetempl checks the session token and topic
+for the first connected mount. Bennu checks the session token and topic
 against the view's name. It also verifies a static token when the join includes
 that token; the token contains only the view's name.
 #+end_aside
 
 #+name: join-claims
-#+caption: engine/serve.go
+#+caption: internal/engine/serve.go
 #+begin_src go :tangle no
 // joinClaims verifies the session and optional static tokens in a join.
 // It returns their claims and the client's still-unverified URL.
@@ -364,7 +364,7 @@ the interpreter through =BootView=, and passes it to =Spawn= with
 the token's view name in =Join.View=, its URL and session and the client's URL.
 
 #+name: spawn-join
-#+caption: engine/serve.go
+#+caption: internal/engine/serve.go
 #+begin_src go :tangle no
 // spawnJoin validates the topic against ViewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
@@ -401,7 +401,7 @@ several view topics; the server addresses each view process by its topic.
 
 #+name: socket-imports
 #+begin_src go :tangle no :exports none
-package live
+package bennu
 
 import (
 	"errors"
@@ -413,9 +413,9 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
@@ -427,7 +427,7 @@ an error, the handler logs it with the prefix =socket:= unless =closed(err)=
 identifies a closed WebSocket connection.
 
 #+name: socket-method
-#+caption: live/socket.go
+#+caption: socket.go
 #+begin_src go :tangle no
 // upgrader turns a request into a WebSocket connection.
 var upgrader websocket.Upgrader
@@ -551,18 +551,18 @@ import (
 	"io"
 	"log"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/internal/safe"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/native"
-	"github.com/bilus/live-templ/token"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/native"
+	"github.com/bilus/bennu/internal/safe"
+	"github.com/bilus/bennu/internal/token"
+	"github.com/bilus/bennu/internal/wire"
 )
 #+end_src
 
 #+name: engine-serve
-#+caption: engine/serve.go
+#+caption: internal/engine/serve.go
 #+begin_src go :tangle no
 // socket reads messages through the same method as gorilla's connection.
 // A *websocket.Conn satisfies this interface.
@@ -708,7 +708,7 @@ Gorilla allows one concurrent reader and one concurrent writer per
 connection. =readAll= is the only reader. The reply pump and =Serve='s loop
 both write to =out=, so that writer must be safe for concurrent use. The
 engine takes no lock. =writeFrame(out, f)= encodes a frame and writes it to
-=out= in one =Write= call; =live='s =wsWriter= locks around each text message.
+=out= in one =Write= call; =bennu='s =wsWriter= locks around each text message.
 
 =encodeReply(r)= runs in the reply's view worker so that a malformed tree
 fails under the same recovery as the view's code. It
@@ -743,7 +743,7 @@ development mode. Any other frame gets =phx_error=. This direct crash
 reaches no monitor, since no process holds it.
 
 #+name: frame-writer
-#+caption: engine/serve.go
+#+caption: internal/engine/serve.go
 #+begin_src go :tangle no
 // writeFrame encodes f, then calls out.Write once without taking a lock.
 func writeFrame(out io.Writer, f wire.Frame) error {
@@ -787,7 +787,7 @@ func writeReplies(out io.Writer, replies <-chan [][]byte) error {
 }
 #+end_src
 
-In =live=, =wsWriter= holds a mutex beside the gorilla connection.
+In =bennu=, =wsWriter= holds a mutex beside the gorilla connection.
 Its =Write(p)= takes the lock around sending =p= as one text message,
 satisfying gorilla's limit of one concurrent writer per connection.
 =newWSWriter= returns a pointer, and =Write= has a pointer receiver.
@@ -797,7 +797,7 @@ satisfying gorilla's limit of one concurrent writer per connection.
 for a dropped connection.
 
 #+name: ws-writer
-#+caption: live/socket.go
+#+caption: socket.go
 #+begin_src go :tangle no
 // wsWriter holds a gorilla connection and a mutex for concurrent writes.
 // Its Write method locks around each text message to satisfy gorilla's
@@ -826,7 +826,7 @@ func closed(err error) bool {
 }
 #+end_src
 
-=engine/serve_test.go= exercises =Serve= with a fake socket and a sink.
+=internal/engine/serve_test.go= exercises =Serve= with a fake socket and a sink.
 The socket returns each message sent on its channel, then =io.EOF= after
 the test closes the channel. The sink decodes each =Write= into a frame.
 
@@ -852,16 +852,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/engine"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/engine"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 #+end_src
 
 #+name: engine-serve-test-helpers
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // hello supplies the fixed paragraph for the join test.
 type hello struct{}
@@ -933,7 +933,7 @@ func (s frameSink) next(t *testing.T) wire.Frame {
 #+end_src
 
 #+name: TestServeRepliesToAJoin
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 func TestServeRepliesToAJoin(t *testing.T) {
 	e := newEngine()
@@ -970,7 +970,7 @@ and includes an unused marker and another key. The handler must receive
 the repeated key's last value, the marker and the other key.
 
 #+name: TestServeKeepsTheLastValueOfAFormKey
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // recorder hands each client event to its channel.
 type recorder struct {
@@ -1023,7 +1023,7 @@ func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
 #+end_src
 
 #+name: TestServeReturnsWhenCtxEnds
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 func TestServeReturnsWhenCtxEnds(t *testing.T) {
 	sock := newFakeSocket()
@@ -1050,7 +1050,7 @@ to a second heartbeat, and =io.EOF= when the socket closes. The second
 reply proves that frame recovery leaves the connection able to serve.
 
 #+name: TestServeEndsOnAPanicWhileReading
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // panicSocket makes every ReadMessage call panic.
 type panicSocket struct{}
@@ -1078,7 +1078,7 @@ func wantInternalError(t *testing.T, served <-chan error) {
 #+end_src
 
 #+name: TestServeEndsOnAPanicInItsLoop
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // panicWriter makes every Write call panic.
 type panicWriter struct{}
@@ -1096,7 +1096,7 @@ func TestServeEndsOnAPanicInItsLoop(t *testing.T) {
 #+end_src
 
 #+name: TestServeRecoversAPanicWhileHandlingAFrame
-#+caption: engine/serve_test.go
+#+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // panicOnce fails the first Write with a panic, then writes to sink.
 type panicOnce struct {
@@ -1138,7 +1138,7 @@ func TestServeRecoversAPanicWhileHandlingAFrame(t *testing.T) {
 
 #+name: join-test-imports
 #+begin_src go :tangle no :exports none
-package live_test
+package bennu_test
 
 import (
 	"encoding/json"
@@ -1154,27 +1154,27 @@ import (
 	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/live/internal/fixtures"
-	"github.com/bilus/live-templ/livegen"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/fixtures"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/livegen"
 )
 
 type greeting struct{}
 
-func greetingPage(live.Ctx, *greeting) (*tree.Tree, error) {
+func greetingPage(bennu.Ctx, *greeting) (*tree.Tree, error) {
 	return tree.New([]string{"<h1>Hello, world!</h1>"}), nil
 }
 
-func mountGreeting(live.Ctx) (*greeting, error) { return &greeting{}, nil }
+func mountGreeting(bennu.Ctx) (*greeting, error) { return &greeting{}, nil }
 #+end_src
 
 #+name: TestJoinRepliesWithStatics
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestJoinRepliesWithStatics checks the join sends the dead render's statics.
 func TestJoinRepliesWithStatics(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
@@ -1234,7 +1234,7 @@ container id becomes the topic, and the session token goes back in the join
 payload.
 
 #+name: source-live-join-test-go-21
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // deadRender fetches a page and extracts its main container's ID and
 // session token for a subsequent join.
@@ -1273,15 +1273,15 @@ false on the dead render, true on the join. That flag is the caller's only
 way to keep side effects off the dead render.
 
 #+name: TestMountConnectedOnJoin
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestMountConnectedOnJoin checks Connected is false for the dead render's
 // mount and true for the join's.
 func TestMountConnectedOnJoin(t *testing.T) {
 	saw := make(chan bool, 2)
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv bennu.Ctx) (*greeting, error) {
 		saw <- lv.Connected()
 		return &greeting{}, nil
 	}))
@@ -1318,15 +1318,15 @@ The same closure reads the value twice: =NewCtx= fills it on both runs, from the
 mux's request URL and from the token's, and the reads must agree.
 
 #+name: TestMountPathValuesOnJoin
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestMountPathValuesOnJoin checks the mount reads the same path value on the
 // dead render and on the join.
 func TestMountPathValuesOnJoin(t *testing.T) {
 	saw := make(chan string, 2)
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(lv live.Ctx) (*greeting, error) {
+	mux.Handle(app.Handler("/houses/{house}/thermostat", greetingPage, func(lv bennu.Ctx) (*greeting, error) {
 		saw <- lv.PathValue("house")
 		return &greeting{}, nil
 	}))
@@ -1364,18 +1364,18 @@ func TestMountPathValuesOnJoin(t *testing.T) {
 ** Tests
 
 #+name: TestSessionReachesTheJoin
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestSessionReachesTheJoin checks that the session from the dead render reaches
 // the mount on the join.
 func TestSessionReachesTheJoin(t *testing.T) {
 	saw := make(chan string, 2)
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/hello", greetingPage, func(lv live.Ctx) (*greeting, error) {
+	mux.Handle(app.Handler("/hello", greetingPage, func(lv bennu.Ctx) (*greeting, error) {
 		saw <- lv.Session("user")
 		return &greeting{}, nil
-	}, live.WithSession(func(*http.Request) (map[string]string, error) {
+	}, bennu.WithSession(func(*http.Request) (map[string]string, error) {
 		return map[string]string{"user": "101"}, nil
 	})))
 	mux.Handle(app.Socket())
@@ -1437,19 +1437,19 @@ causes the view process to crash. =TestJoinURLMismatchCrashes= expects the
 "join crashed" reply.
 
 #+name: TestForgedTokenJoinRepliesStale
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestForgedTokenJoinRepliesStale requires the stale reply, with no error
 // details, for a join with a token signed by another server.
 func TestForgedTokenJoinRepliesStale(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	forger := live.NewApp()
+	forger := bennu.NewApp()
 	fmux := http.NewServeMux()
 	fmux.Handle(forger.Handler("/hello", greetingPage, mountGreeting))
 	fsrv := httptest.NewServer(fmux)
@@ -1494,13 +1494,13 @@ func TestForgedTokenJoinRepliesStale(t *testing.T) {
 #+end_src
 
 #+name: TestJoinOnAnotherTopicGetsAStaleReply
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestJoinOnAnotherTopicGetsAStaleReply requires the stale reply when a
 // valid token is used to join another topic: the topic must match the
 // token's page.
 func TestJoinOnAnotherTopicGetsAStaleReply(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
@@ -1542,12 +1542,12 @@ func TestJoinOnAnotherTopicGetsAStaleReply(t *testing.T) {
 #+end_src
 
 #+name: TestForgedStaticTokenGetsAStaleReply
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestForgedStaticTokenGetsAStaleReply requires the stale reply for a forged
 // static token even with a valid session token. Both tokens need verification.
 func TestForgedStaticTokenGetsAStaleReply(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
@@ -1589,13 +1589,13 @@ func TestForgedStaticTokenGetsAStaleReply(t *testing.T) {
 #+end_src
 
 #+name: TestStaticTokenOfAnotherPageIsRejected
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestStaticTokenOfAnotherPageIsRejected requires the stale reply when a
 // valid static token belongs to another page: the static and session
 // tokens must belong to the same page.
 func TestStaticTokenOfAnotherPageIsRejected(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Handler("/other", greetingPage, mountGreeting))
@@ -1658,13 +1658,13 @@ func staticOf(t *testing.T, url string) string {
 #+end_src
 
 #+name: TestJoinURLMismatchCrashes
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestJoinURLMismatchCrashes checks that a URL mismatch rejects the join
 // with a "join crashed" reply. A view cannot mount at a client URL that
 // differs from the URL in its signed token.
 func TestJoinURLMismatchCrashes(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
@@ -1702,15 +1702,15 @@ The thermostat's user routes in the welcome chapter are the worked example:
 their mounts reject an empty session.
 
 #+name: TestMetaOverridesTheQueryString
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestMetaOverridesTheQueryString checks that =meta='s value replaces the query
 // string's value for a shared key.
 func TestMetaOverridesTheQueryString(t *testing.T) {
 	set := make(chan int, 1)
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(live.Ctx) (*fixtures.Setter, error) {
+	mux.Handle(app.Handler("/set", fixtures.SetterPage, func(bennu.Ctx) (*fixtures.Setter, error) {
 		return fixtures.NewSetter(set), nil
 	}))
 	mux.Handle(app.Socket())
@@ -1741,15 +1741,15 @@ test asserts the send arrived before the reply. The clicker's template shows
 the count after the event name, so a click changes the second slot.
 
 #+name: clicker-fixture
-#+caption: live/internal/fixtures/fixtures.templ
+#+caption: internal/fixtures/fixtures.templ
 #+begin_src go :tangle no
-templ clickerPage(lv live.Ctx, c *Clicker) {
-	<button phx-click={ live.On(lv, c.Ping) }>{ c.Pings }</button>
+templ clickerPage(lv bennu.Ctx, c *Clicker) {
+	<button phx-click={ bennu.On(lv, c.Ping) }>{ c.Pings }</button>
 }
 #+end_src
 
 #+name: source-live-internal-fixtures-fixtures-go-35
-#+caption: live/internal/fixtures/fixtures.go
+#+caption: internal/fixtures/fixtures.go
 #+begin_src go :tangle no
 // Clicker is a page state that counts its handler's runs.
 type Clicker struct {
@@ -1760,25 +1760,25 @@ type Clicker struct {
 func NewClicker(clicked chan string) *Clicker { return &Clicker{clicked: clicked} }
 
 // Ping counts the click and sends on the channel.
-func (c *Clicker) Ping(lv live.Ctx) {
+func (c *Clicker) Ping(lv bennu.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }
 
 // ClickerPage exports the Clicker page's tree function for the tests.
-func ClickerPage(lv live.Ctx, c *Clicker) (*tree.Tree, error) { return clickerPageTree(lv, c) }
+func ClickerPage(lv bennu.Ctx, c *Clicker) (*tree.Tree, error) { return clickerPageTree(lv, c) }
 #+end_src
 
 #+name: TestEventRunsTheHandler
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestEventRunsTheHandler checks a click frame runs the named handler and gets
 // the diff produced by that change.
 func TestEventRunsTheHandler(t *testing.T) {
 	clicked := make(chan string, 1)
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/click", fixtures.ClickerPage, func(live.Ctx) (*fixtures.Clicker, error) {
+	mux.Handle(app.Handler("/click", fixtures.ClickerPage, func(bennu.Ctx) (*fixtures.Clicker, error) {
 		return fixtures.NewClicker(clicked), nil
 	}))
 	mux.Handle(app.Socket())
@@ -1837,12 +1837,12 @@ crashes the view, the process here goes dead the same way, and the client's
 rejoin recovers a clean state.
 
 #+name: TestUnknownEventCrashesTheProcess
-#+caption: live/join_test.go
+#+caption: join_test.go
 #+begin_src go :tangle no
 // TestUnknownEventCrashesTheProcess checks an event with no handler pushes
 // phx_error, so the client rejoins.
 func TestUnknownEventCrashesTheProcess(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", greetingPage, mountGreeting))
 	mux.Handle(app.Socket())
@@ -1897,8 +1897,8 @@ look the same as a click that arrived late.
 #+name: event-click-spec
 #+caption: e2e/tests/events.spec.js
 #+begin_src js :tangle no
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // syncLV after the click waits for the ack, and the observer catches
 // the phx-error class a crash recovery would set in between.

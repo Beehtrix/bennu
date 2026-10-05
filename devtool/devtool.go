@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/stream"
 )
 
 // Enable adds the devtools view to each page.
-func Enable() live.AppOption { return live.WithDevTools(devtoolsPageTree, mount) }
+func Enable() bennu.AppOption { return bennu.WithDevTools(devtoolsPageTree, mount) }
 
 // devtools holds the warnings and crash report displayed for a page.
 // Open controls the warnings panel; URL supplies the destination for
@@ -28,30 +28,30 @@ type devtools struct {
 	Seen     int
 	Open     bool
 	// Crash holds the latest report, or nil.
-	Crash *live.CrashReport
+	Crash *bennu.CrashReport
 	URL   string
 }
 
 // warningLimit caps the panel's row count.
 const warningLimit = 100
 
-// warning pairs an live.Warning with its number among all warnings received.
+// warning pairs an bennu.Warning with its number among all warnings received.
 type warning struct {
 	n int
-	live.Warning
+	bennu.Warning
 }
 
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
 // newDevtools creates the state for url and a crash report, which may be nil.
-func newDevtools(url string, crash *live.CrashReport) *devtools {
+func newDevtools(url string, crash *bennu.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
 // report, if present, through newDevtools.
-func mount(lv live.Ctx) (*devtools, error) {
+func mount(lv bennu.Ctx) (*devtools, error) {
 	crash, ok, err := lv.LookupCrash()
 	if err != nil {
 		return nil, err
@@ -64,14 +64,14 @@ func mount(lv live.Ctx) (*devtools, error) {
 
 // HandleServerEvent counts and streams warnings from a view, or replaces
 // the crash report when a Down payload includes one.
-func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
+func (d *devtools) HandleServerEvent(lv bennu.Ctx, e bennu.ServerEvent) {
 	switch p := e.Payload.(type) {
-	case live.Warnings:
+	case bennu.Warnings:
 		for _, w := range p.List {
 			d.Seen++
 			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
 		}
-	case live.Down:
+	case bennu.Down:
 		if p.Crash != nil {
 			d.Crash = p.Crash
 		}
@@ -79,7 +79,7 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 }
 
 // Toggle switches the warnings panel between open and closed.
-func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
+func (d *devtools) Toggle(lv bennu.Ctx) { d.Open = !d.Open }
 
 // count formats Seen for the badge, including warnings beyond the panel's limit.
 // It returns an empty string before the first warning.
@@ -110,14 +110,14 @@ func valuesText(values map[string]string) string {
 }
 
 // appFrames selects the application frames from a crash report.
-func appFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, false) }
+func appFrames(r bennu.CrashReport) []bennu.StackFrame { return framesWhere(r, false) }
 
 // libraryFrames selects the library frames from a crash report.
-func libraryFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, true) }
+func libraryFrames(r bennu.CrashReport) []bennu.StackFrame { return framesWhere(r, true) }
 
 // framesWhere selects frames whose Library field equals library.
-func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
-	var frames []live.StackFrame
+func framesWhere(r bennu.CrashReport, library bool) []bennu.StackFrame {
+	var frames []bennu.StackFrame
 	for _, f := range r.Frames {
 		if f.Library == library {
 			frames = append(frames, f)
@@ -127,6 +127,6 @@ func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
 }
 
 // frameText formats a stack frame as function file:line.
-func frameText(f live.StackFrame) string {
+func frameText(f bennu.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
 }

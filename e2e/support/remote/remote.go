@@ -3,11 +3,11 @@
 // Package remote holds the walk test's component, recorded by its own generated file.
 package remote
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
 // Hand records the number of Inc calls in Count.
 type Hand struct {
 	Count int
 }
 
-func (h *Hand) Inc(lv live.Ctx) { h.Count++ }
+func (h *Hand) Inc(lv bennu.Ctx) { h.Count++ }

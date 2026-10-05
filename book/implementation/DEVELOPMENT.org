@@ -3,7 +3,7 @@
 :CUSTOM_ID: development-mode
 :END:
 
-Development mode is off by default; =live.NewApp(devtool.Enable())=
+Development mode is off by default; =bennu.NewApp(devtool.Enable())=
 switches it on. Devtools is a view of its own, in package =devtool=.
 The dead render puts it in a second live container before the page's
 container. The stock client joins every live container in document order,
@@ -27,12 +27,12 @@ Without development mode, the dead render puts no devtools container on
 the page, and the pages and their frames stay as they are.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix shows no LiveView crash on the page. The
+*Phoenix vs Bennu:* Phoenix shows no LiveView crash on the page. The
 stock client marks the page with error classes and rejoins with a fresh
 mount. For development, =phoenix_live_reload= opens its own socket in a
 hidden iframe and streams server log lines to the browser's console.
 =Plug.Debugger= shows an exception of the dead render as a page with the
-stack. livetempl shows warnings and crash reports on the page
+stack. Bennu shows warnings and crash reports on the page
 itself, in a view of its own beside the page.
 #+end_aside
 
@@ -45,11 +45,11 @@ the registry and its tokens; devtools has no route. =NewApp= keeps the view
 in the =App= and registers it in the engine, so a join boots it like any view.
 
 =devtool.Enable= returns =WithDevTools= with devtools' view and mount.
-Package =devtool= imports =live=, so =live= cannot import it. The option
-keeps =live= free of devtools' code.
+Package =devtool= imports =bennu=, so =bennu= cannot import it. The option
+keeps =bennu= free of devtools' code.
 
 #+name: app-options
-#+caption: live/app.go
+#+caption: app.go
 #+begin_src go :tangle no
 // appOptions collects settings before NewApp constructs the application.
 type appOptions struct{ devtools *view }
@@ -101,7 +101,7 @@ without monitors loses no warnings from the log: =Ctx.Warn= has already
 logged each one. =Warn= and =Warnings= are separate types for the effect
 and the event payload, just as =Crash= and =Down= are for a crash.
 
-#+begin_src go :tangle interpreter/warning.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/warning.go :noweb yes :exports none
 package interpreter
 
 import (
@@ -111,14 +111,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/bennu/internal/effect"
 )
 
 <<interp-warning>>
 #+end_src
 
 #+name: interp-warning
-#+caption: interpreter/warning.go
+#+caption: internal/interpreter/warning.go
 #+begin_src go :tangle no
 // warnings collects a process's warnings between resets.
 type warnings struct {
@@ -176,6 +176,9 @@ func (c Ctx) resetWarnings() []effect.Warning {
 	return list
 }
 
+// ResetWarnings drops lv's collected warnings, as the end of each message does.
+func ResetWarnings(lv Ctx) { lv.resetWarnings() }
+
 // withWarnings appends the message's warnings as one Warn effect after its others.
 func (s *Interpreter) withWarnings(effects []effect.Effect) []effect.Effect {
 	list := s.lv.resetWarnings()
@@ -231,10 +234,10 @@ A =StackFrame= holds the function, file and line, and a flag marking a
 library frame. A function outside the main module named by
 =debug.ReadBuildInfo= belongs to a library frame; package =main= always
 belongs to the app. In a test binary, the main module is the tested module.
-Live-templ's own tests therefore see live-templ's frames, fixtures included,
+Bennu's own tests therefore see bennu's frames, fixtures included,
 as app frames.
 
-#+begin_src go :tangle interpreter/report.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/report.go :noweb yes :exports none
 package interpreter
 
 import (
@@ -242,8 +245,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/message"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/message"
 )
 
 <<interp-report>>
@@ -251,7 +254,7 @@ import (
 <<interp-crash-session>>
 #+end_src
 
-#+begin_src go :tangle effect/report.go :noweb yes :exports none
+#+begin_src go :tangle internal/effect/report.go :noweb yes :exports none
 package effect
 
 import (
@@ -261,14 +264,14 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/bilus/live-templ/internal/safe"
+	"github.com/bilus/bennu/internal/safe"
 )
 
 <<effect-report>>
 #+end_src
 
 #+name: effect-report
-#+caption: effect/report.go
+#+caption: internal/effect/report.go
 #+begin_src go :tangle no
 // CrashReport records a process failure for display in devtools.
 type CrashReport struct {
@@ -379,7 +382,7 @@ func isLibrary(function string) bool {
 #+end_src
 
 #+name: interp-report
-#+caption: interpreter/report.go
+#+caption: internal/interpreter/report.go
 #+begin_src go :tangle no
 // stateLimit caps the formatted state in bytes.
 const stateLimit = 8 << 10
@@ -422,7 +425,7 @@ warning with =stream.Limit(-warningLimit)=, where =warningLimit= is 100.
 =Toggle= opens or closes the panel. =Enable= switches devtools on by
 returning the app option with this view and mount.
 
-The state's =Crash= field is a =*live.CrashReport= holding the latest
+The state's =Crash= field is a =*bennu.CrashReport= holding the latest
 report, or =nil=. The template renders the crash panel under
 ~if c := d.Crash; c != nil~. =mount=
 reads the page's URL from =lv= and keeps it in the state. =HandleServerEvent=
@@ -430,8 +433,8 @@ keeps the report from a =Down= payload that holds one. A =Down= without a
 crash report changes nothing.
 
 =devtoolsPageTree= wraps the templ markup: a div with the id
-=live-templ-devtools= holds the badge, a button with the id
-=live-templ-devtools-badge=. The badge shows =Seen=, the count of every
+=bennu-devtools= holds the badge, a button with the id
+=bennu-devtools-badge=. The badge shows =Seen=, the count of every
 warning received, even after older rows leave the panel. Before the first
 warning it is empty and grey. Once =Seen= is above zero, it turns yellow.
 
@@ -453,24 +456,24 @@ it are the phase, the event's name and values, the app frames, the library
 frames folded in a =<details>= element, and the state. A Refresh link to
 the page's URL loads the page again.
 
-Devtools monitors the other views of a connection through the =live=
-package. It receives =live.Down= when a monitored view ends and
-=live.Warnings= for its warnings. A =live.Down= may contain a
-=live.CrashReport= with =live.StackFrame= entries, and each warning in
-=live.Warnings= is a =live.Warning=. These five types are aliases of the
-=message= and =effect= types, just as =live.Ctx= and =livegen.Event= are
+Devtools monitors the other views of a connection through the =bennu=
+package. It receives =bennu.Down= when a monitored view ends and
+=bennu.Warnings= for its warnings. A =bennu.Down= may contain a
+=bennu.CrashReport= with =bennu.StackFrame= entries, and each warning in
+=bennu.Warnings= is a =bennu.Warning=. These five types are aliases of the
+=message= and =effect= types, just as =bennu.Ctx= and =livegen.Event= are
 aliases. For a failed dead render, =lv.LookupCrash()= reads the crash
-report from the session. Devtools can therefore use the same =live= API
-as an application view, without importing packages beneath =live=.
+report from the session. Devtools can therefore use the same =bennu= API
+as an application view, without importing packages beneath =bennu=.
 
 #+name: live-monitor
-#+caption: live/monitor.go
-#+begin_src go :tangle live/monitor.go
-package live
+#+caption: monitor.go
+#+begin_src go :tangle monitor.go
+package bennu
 
 import (
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/message"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/message"
 )
 
 // Down is the payload a monitor receives when a process it watches ends.
@@ -501,8 +504,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/stream"
 )
 
 <<devtool-page>>
@@ -512,7 +515,7 @@ import (
 #+caption: devtool/devtool.go
 #+begin_src go :tangle no
 // Enable adds the devtools view to each page.
-func Enable() live.AppOption { return live.WithDevTools(devtoolsPageTree, mount) }
+func Enable() bennu.AppOption { return bennu.WithDevTools(devtoolsPageTree, mount) }
 
 // devtools holds the warnings and crash report displayed for a page.
 // Open controls the warnings panel; URL supplies the destination for
@@ -524,30 +527,30 @@ type devtools struct {
 	Seen     int
 	Open     bool
 	// Crash holds the latest report, or nil.
-	Crash *live.CrashReport
+	Crash *bennu.CrashReport
 	URL   string
 }
 
 // warningLimit caps the panel's row count.
 const warningLimit = 100
 
-// warning pairs an live.Warning with its number among all warnings received.
+// warning pairs an bennu.Warning with its number among all warnings received.
 type warning struct {
 	n int
-	live.Warning
+	bennu.Warning
 }
 
 // warningKey returns the warning's number as its stream key.
 func warningKey(w warning) any { return w.n }
 
 // newDevtools creates the state for url and a crash report, which may be nil.
-func newDevtools(url string, crash *live.CrashReport) *devtools {
+func newDevtools(url string, crash *bennu.CrashReport) *devtools {
 	return &devtools{Warnings: stream.New("warnings", warningKey), URL: url, Crash: crash}
 }
 
 // mount initializes devtools from the request URL and the session's crash
 // report, if present, through newDevtools.
-func mount(lv live.Ctx) (*devtools, error) {
+func mount(lv bennu.Ctx) (*devtools, error) {
 	crash, ok, err := lv.LookupCrash()
 	if err != nil {
 		return nil, err
@@ -560,14 +563,14 @@ func mount(lv live.Ctx) (*devtools, error) {
 
 // HandleServerEvent counts and streams warnings from a view, or replaces
 // the crash report when a Down payload includes one.
-func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
+func (d *devtools) HandleServerEvent(lv bennu.Ctx, e bennu.ServerEvent) {
 	switch p := e.Payload.(type) {
-	case live.Warnings:
+	case bennu.Warnings:
 		for _, w := range p.List {
 			d.Seen++
 			d.Warnings.Insert(warning{n: d.Seen, Warning: w}, stream.Limit(-warningLimit))
 		}
-	case live.Down:
+	case bennu.Down:
 		if p.Crash != nil {
 			d.Crash = p.Crash
 		}
@@ -575,7 +578,7 @@ func (d *devtools) HandleServerEvent(lv live.Ctx, e live.ServerEvent) {
 }
 
 // Toggle switches the warnings panel between open and closed.
-func (d *devtools) Toggle(lv live.Ctx) { d.Open = !d.Open }
+func (d *devtools) Toggle(lv bennu.Ctx) { d.Open = !d.Open }
 
 // count formats Seen for the badge, including warnings beyond the panel's limit.
 // It returns an empty string before the first warning.
@@ -606,14 +609,14 @@ func valuesText(values map[string]string) string {
 }
 
 // appFrames selects the application frames from a crash report.
-func appFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, false) }
+func appFrames(r bennu.CrashReport) []bennu.StackFrame { return framesWhere(r, false) }
 
 // libraryFrames selects the library frames from a crash report.
-func libraryFrames(r live.CrashReport) []live.StackFrame { return framesWhere(r, true) }
+func libraryFrames(r bennu.CrashReport) []bennu.StackFrame { return framesWhere(r, true) }
 
 // framesWhere selects frames whose Library field equals library.
-func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
-	var frames []live.StackFrame
+func framesWhere(r bennu.CrashReport, library bool) []bennu.StackFrame {
+	var frames []bennu.StackFrame
 	for _, f := range r.Frames {
 		if f.Library == library {
 			frames = append(frames, f)
@@ -623,7 +626,7 @@ func framesWhere(r live.CrashReport, library bool) []live.StackFrame {
 }
 
 // frameText formats a stack frame as function file:line.
-func frameText(f live.StackFrame) string {
+func frameText(f bennu.StackFrame) string {
 	return fmt.Sprintf("%s %s:%d", f.Function, f.File, f.Line)
 }
 #+end_src
@@ -633,30 +636,30 @@ func frameText(f live.StackFrame) string {
 #+begin_src go :tangle devtool/devtool.templ
 package devtool
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ devtoolsPage(lv live.Ctx, d *devtools) {
-	<div id="live-templ-devtools">
+templ devtoolsPage(lv bennu.Ctx, d *devtools) {
+	<div id="bennu-devtools">
 		<style>
-			#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
-			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
-			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
-			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
-			#live-templ-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
-			#live-templ-devtools-crash .live-templ-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
-			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
-			#live-templ-devtools-crash pre { white-space: pre-wrap; }
+			#bennu-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
+			#bennu-devtools-badge.bennu-devtools-warned { background: #facc15; }
+			#bennu-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#bennu-devtools-warnings.bennu-devtools-open { display: block; }
+			#bennu-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#bennu-devtools-crash .bennu-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
+			#bennu-devtools-crash .bennu-devtools-crash-body { padding: 8px; }
+			#bennu-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", d.Seen > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
-		<div id="live-templ-devtools-warnings" phx-update="stream" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ bennu.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="bennu-devtools-warnings" phx-update="stream" class={ templ.KV("bennu-devtools-open", d.Open) }>
 			for id, w := range d.Warnings.Items() {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
 		if c := d.Crash; c != nil {
-			<div id="live-templ-devtools-crash">
-				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
-				<div class="live-templ-devtools-crash-body">
+			<div id="bennu-devtools-crash">
+				<div class="bennu-devtools-crash-header">{ c.Message }</div>
+				<div class="bennu-devtools-crash-body">
 					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
 					for j, f := range appFrames(*c) {
 						<div key={ j }>{ frameText(f) }</div>
@@ -697,7 +700,7 @@ returns =lv:= followed by =ViewID= of devtools' name. It returns false when
 no devtools is registered or when =name= is devtools' own name.
 
 #+name: engine-devtools
-#+caption: engine/engine.go
+#+caption: internal/engine/engine.go
 #+begin_src go :tangle no
 // RegisterDevTools registers v and records name as the devtools view.
 // A later call replaces the recorded name; RegisterView still requires
@@ -755,7 +758,7 @@ container has no =data-phx-main=, which belongs only to the page's
 container, and its attributes fix it in the bottom right corner. The
 request's URL must be in the token because the client joins every
 container with the page's URL, and the join checks it against the token's
-URL. =renderDevtools= and =devtoolsName= live in =engine/deadrender.go=.
+URL. =renderDevtools= and =devtoolsName= live in =internal/engine/deadrender.go=.
 =devtoolsName= returns the registered devtools view name, or an empty
 string outside development mode.
 
@@ -771,7 +774,7 @@ HTML response. The cost is a larger devtools token: up to 8 KiB of state
 plus the frames, only in development mode.
 
 #+name: app-development
-#+caption: engine/deadrender.go
+#+caption: internal/engine/deadrender.go
 #+begin_src go :tangle no
 // renderDevtools returns an empty string outside development mode.
 // Otherwise it renders a disconnected view at pageURL, putting any page
@@ -814,7 +817,7 @@ encoding have one owner. Marshalling a =CrashReport=
 cannot fail: its fields contain only strings, ints, bools and string maps.
 
 #+name: interp-crash-session
-#+caption: interpreter/report.go
+#+caption: internal/interpreter/report.go
 #+begin_src go :tangle no
 // crashKey names the session's crash report entry.
 const crashKey = "crash"
@@ -845,10 +848,10 @@ func (c Ctx) LookupCrash() (effect.CrashReport, bool, error) {
 A =Cast= adds no frame, and neither does a =Warn= effect. The native
 engine takes both out of a message's effects before the reply, so neither
 reaches the translation. =VisitCast= and =VisitWarn= belong to the
-translator in =engine/translate.go=.
+translator in =internal/engine/translate.go=.
 
 #+name: engine-frames-of-development
-#+caption: engine/translate.go
+#+caption: internal/engine/translate.go
 #+begin_src go :tangle no
 // VisitCast leaves frame delivery to the native engine's process routing.
 func (t *translator) VisitCast(effect.Cast) {}
@@ -864,9 +867,9 @@ handler warns "low stock" with the items left; its =Boom= handler panics.
 
 #+name: dev-probe-fixture
 #+begin_src go :tangle no
-templ devProbePage(lv live.Ctx, p *DevProbe) {
-	<button phx-click={ live.On(lv, p.Warn) }>warn</button>
-	<button phx-click={ live.On(lv, p.Boom) }>boom</button>
+templ devProbePage(lv bennu.Ctx, p *DevProbe) {
+	<button phx-click={ bennu.On(lv, p.Warn) }>warn</button>
+	<button phx-click={ bennu.On(lv, p.Boom) }>boom</button>
 }
 #+end_src
 
@@ -879,13 +882,13 @@ type DevProbe struct{ Left int }
 func NewDevProbe() *DevProbe { return &DevProbe{Left: 2} }
 
 // Warn records a low-stock warning with the remaining item count.
-func (p *DevProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
+func (p *DevProbe) Warn(lv bennu.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
 // Boom panics with the test value "boom".
-func (p *DevProbe) Boom(lv live.Ctx) { panic("boom") }
+func (p *DevProbe) Boom(lv bennu.Ctx) { panic("boom") }
 
 // DevProbePage exports the DevProbe page's tree function for the tests.
-func DevProbePage(lv live.Ctx, p *DevProbe) (*tree.Tree, error) { return devProbePageTree(lv, p) }
+func DevProbePage(lv bennu.Ctx, p *DevProbe) (*tree.Tree, error) { return devProbePageTree(lv, p) }
 #+end_src
 
 The socket-level tests use =devServer= and =fetch= to obtain a GET's
@@ -927,8 +930,8 @@ as a view crash, with the error available beyond the server log.
 mount fails when connected, and checks that devtools' join still gets the
 "join crashed" reply.
 
-#+begin_src go :tangle live/development_test.go
-package live_test
+#+begin_src go :tangle development_test.go
+package bennu_test
 
 import (
 	"encoding/json"
@@ -943,18 +946,18 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/bilus/live-templ/devtool"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/live/internal/fixtures"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/devtool"
+	"github.com/bilus/bennu/internal/fixtures"
+	"github.com/bilus/bennu/internal/wire"
 )
 
 // devServer serves /probe with optional mount warnings and application options.
-func devServer(t *testing.T, warn bool, opts ...live.AppOption) *httptest.Server {
+func devServer(t *testing.T, warn bool, opts ...bennu.AppOption) *httptest.Server {
 	t.Helper()
-	app := live.NewApp(opts...)
+	app := bennu.NewApp(opts...)
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv bennu.Ctx) (*fixtures.DevProbe, error) {
 		if warn {
 			lv.Warn("mounted")
 		}
@@ -1055,14 +1058,14 @@ func joinDevtools(t *testing.T, srv *httptest.Server, conn *websocket.Conn, body
 func TestDevelopmentModeSmoke(t *testing.T) {
 	srv := devServer(t, true, devtool.Enable())
 	body := fetch(t, srv.URL+"/probe")
-	devtools, main := strings.Index(body, `id="live-templ-devtools"`), strings.Index(body, "data-phx-main")
+	devtools, main := strings.Index(body, `id="bennu-devtools"`), strings.Index(body, "data-phx-main")
 	if devtools < 0 || main < devtools || strings.Count(body, "data-phx-main") != 1 {
 		t.Fatalf("the dead render has no devtools before the page: %s", body)
 	}
 	conn := dial(t, srv)
 	devTopic := joinDevtools(t, srv, conn, body)
 	if f := next(t, conn, devTopic); f.Event != "phx_reply" || !strings.Contains(string(f.Payload), `"status":"ok"`) ||
-		!strings.Contains(string(f.Payload), "live-templ-devtools") {
+		!strings.Contains(string(f.Payload), "bennu-devtools") {
 		t.Fatalf("the devtools join answered %s %s", f.Event, f.Payload)
 	}
 	topic := joinProbe(t, srv, conn)
@@ -1078,7 +1081,7 @@ func TestDevelopmentModeSmoke(t *testing.T) {
 // renders a single page container without devtools.
 func TestNoDevtoolsWithoutDevelopmentMode(t *testing.T) {
 	srv := devServer(t, true)
-	if body := fetch(t, srv.URL+"/probe"); strings.Contains(body, "live-templ-devtools") || strings.Count(body, "data-phx-session") != 1 {
+	if body := fetch(t, srv.URL+"/probe"); strings.Contains(body, "bennu-devtools") || strings.Count(body, "data-phx-session") != 1 {
 		t.Fatalf("a page without development mode rendered devtools: %s", body)
 	}
 }
@@ -1117,9 +1120,9 @@ func TestDevtoolsJoinKeepsADeadRenderCrash(t *testing.T) {
 
 // TestJoinCrashRepliesJoinCrashed checks the error reply for a failed connected mount.
 func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv bennu.Ctx) (*fixtures.DevProbe, error) {
 		if lv.Connected() {
 			return nil, errors.New("no database")
 		}
@@ -1139,9 +1142,9 @@ func TestJoinCrashRepliesJoinCrashed(t *testing.T) {
 // TestDevtoolsShowsAJoinCrash checks that in development mode a page's
 // failed join gets an empty page and devtools gets the crash.
 func TestDevtoolsShowsAJoinCrash(t *testing.T) {
-	app := live.NewApp(devtool.Enable())
+	app := bennu.NewApp(devtool.Enable())
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(lv bennu.Ctx) (*fixtures.DevProbe, error) {
 		if lv.Connected() {
 			return nil, errors.New("no database")
 		}
@@ -1185,14 +1188,14 @@ func TestDevtoolsShowsAnInvalidEvent(t *testing.T) {
 // TestDevtoolsJoinCrashStaysAnError checks that devtools' own failed join
 // still gets the error reply, so the client rejoins it.
 func TestDevtoolsJoinCrashStaysAnError(t *testing.T) {
-	app := live.NewApp(live.WithDevTools(fixtures.DevProbePage, func(lv live.Ctx) (*fixtures.DevProbe, error) {
+	app := bennu.NewApp(bennu.WithDevTools(fixtures.DevProbePage, func(lv bennu.Ctx) (*fixtures.DevProbe, error) {
 		if lv.Connected() {
 			return nil, errors.New("devtools down")
 		}
 		return fixtures.NewDevProbe(), nil
 	}))
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(live.Ctx) (*fixtures.DevProbe, error) {
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(bennu.Ctx) (*fixtures.DevProbe, error) {
 		return fixtures.NewDevProbe(), nil
 	}))
 	mux.Handle(app.Socket())
@@ -1213,17 +1216,17 @@ test. The test runs without a skip. A join with a destination returns the
 render and then a =Cast= to that destination. Its =Warnings= payload holds
 the mount's warning with its attributes as text and its source.
 
-#+begin_src go :tangle interpreter/warning_test.go
+#+begin_src go :tangle internal/interpreter/warning_test.go
 package interpreter_test
 
 import (
 	"reflect"
 	"testing"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // warningPage records a warning during mount.
@@ -1286,7 +1289,7 @@ for the report and preventing further message handling.
 so a missing or a repeated warning fails it. The test runs without a skip.
 Consuming a stream warns once per insert at a position below =-1=.
 
-#+begin_src go :tangle interpreter/report_test.go
+#+begin_src go :tangle internal/interpreter/report_test.go
 package interpreter_test
 
 import (
@@ -1295,12 +1298,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/internal/safe"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/target"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/safe"
+	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // panicPage supplies a client event handler that panics for the test.
@@ -1454,7 +1457,7 @@ It uses a page whose =Render= panics and requires no HTML and a crash
 report containing the phase "dead render", the panic's text, the mounted
 state and stack frames.
 
-#+begin_src go :tangle interpreter/report_test.go
+#+begin_src go :tangle internal/interpreter/report_test.go
 // renderPanicPage mounts successfully and panics during Render.
 type renderPanicPage struct{ Left int }
 
@@ -1508,11 +1511,11 @@ succeeds and its join crashes.
 #+begin_src go :tangle e2e/support/devprobe.templ
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ devProbePage(lv live.Ctx, p *devProbe) {
-	<button id="probe-warn" phx-click={ live.On(lv, p.Warn) }>warn</button>
-	<button id="probe-boom" phx-click={ live.On(lv, p.Boom) }>boom</button>
+templ devProbePage(lv bennu.Ctx, p *devProbe) {
+	<button id="probe-warn" phx-click={ bennu.On(lv, p.Warn) }>warn</button>
+	<button id="probe-boom" phx-click={ bennu.On(lv, p.Boom) }>boom</button>
 }
 #+end_src
 
@@ -1520,31 +1523,31 @@ templ devProbePage(lv live.Ctx, p *devProbe) {
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // devProbe provides warning and panic handlers for the test page.
 type devProbe struct{ Left int }
 
 // Warn records a low-stock warning with the remaining item count.
-func (p *devProbe) Warn(lv live.Ctx) { lv.Warn("low stock", "left", p.Left) }
+func (p *devProbe) Warn(lv bennu.Ctx) { lv.Warn("low stock", "left", p.Left) }
 
 // Boom panics with the test value "boom".
-func (p *devProbe) Boom(lv live.Ctx) { panic("boom") }
+func (p *devProbe) Boom(lv bennu.Ctx) { panic("boom") }
 
 
 // mountDevProbe records a mount warning and creates a probe with two items.
-func mountDevProbe(lv live.Ctx) (*devProbe, error) {
+func mountDevProbe(lv bennu.Ctx) (*devProbe, error) {
 	lv.Warn("mounted")
 	return &devProbe{Left: 2}, nil
 }
 
 // mountDevCrash crashes the page's dead render with a "mount boom" panic.
-func mountDevCrash(lv live.Ctx) (*devProbe, error) { panic("mount boom") }
+func mountDevCrash(lv bennu.Ctx) (*devProbe, error) { panic("mount boom") }
 
 // mountDevJoinCrash panics with "connected mount boom" once connected, so
 // only the page's join crashes.
-func mountDevJoinCrash(lv live.Ctx) (*devProbe, error) {
+func mountDevJoinCrash(lv bennu.Ctx) (*devProbe, error) {
 	if lv.Connected() {
 		panic("connected mount boom")
 	}
@@ -1579,8 +1582,8 @@ the crash panel with "panic: connected mount boom", the phase "join" and a
 frame in =devprobe.go=, and the main container with =phx-connected=.
 
 #+begin_src js :tangle e2e/tests/devtools.spec.js
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // The fixture server on port 4005 runs in development mode, and the one on
 // port 4004 without it.
@@ -1589,23 +1592,23 @@ test.use({ baseURL: 'http://127.0.0.1:4005' });
 test('devtools: the devtools container joins beside the page', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
-  await expect(page.locator('#live-templ-devtools')).toHaveCount(1);
+  await expect(page.locator('#bennu-devtools')).toHaveCount(1);
   await expect(page.locator('[data-phx-session].phx-connected')).toHaveCount(2);
 });
 
 test("devtools: a mount's warning shows the badge with its count", async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
-  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
+  await expect(page.locator('#bennu-devtools-badge')).toHaveText('1');
 });
 
 test('devtools: a click on the badge lists the warnings', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-warn');
-  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('2');
-  await page.click('#live-templ-devtools-badge');
-  const warnings = page.locator('#live-templ-devtools-warnings');
+  await expect(page.locator('#bennu-devtools-badge')).toHaveText('2');
+  await page.click('#bennu-devtools-badge');
+  const warnings = page.locator('#bennu-devtools-warnings');
   await expect(warnings).toContainText('mounted');
   await expect(warnings).toContainText('low stock');
   await expect(warnings).toContainText('left=2');
@@ -1617,9 +1620,9 @@ test('devtools: an event for a missing component lists a warning', async ({ page
   await syncLV(page);
   await page.click('#stale');
   await syncLV(page);
-  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('1');
-  await page.click('#live-templ-devtools-badge');
-  const warnings = page.locator('#live-templ-devtools-warnings');
+  await expect(page.locator('#bennu-devtools-badge')).toHaveText('1');
+  await page.click('#bennu-devtools-badge');
+  const warnings = page.locator('#bennu-devtools-warnings');
   await expect(warnings).toContainText('did not include');
   await expect(warnings).toContainText('event=Items[999]/counter:Inc');
 });
@@ -1630,8 +1633,8 @@ test('devtools: the warnings panel keeps the last 100 warnings', async ({ page }
   for (let i = 0; i < 100; i++) {
     await page.click('#probe-warn');
   }
-  await expect(page.locator('#live-templ-devtools-badge')).toHaveText('101');
-  const rows = page.locator('#live-templ-devtools-warnings > div');
+  await expect(page.locator('#bennu-devtools-badge')).toHaveText('101');
+  const rows = page.locator('#bennu-devtools-warnings > div');
   await expect(rows).toHaveCount(100);
   await expect(rows.first()).toContainText('low stock');
 });
@@ -1640,7 +1643,7 @@ test('devtools: a panic opens the crash panel', async ({ page }) => {
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');
-  const crash = page.locator('#live-templ-devtools-crash');
+  const crash = page.locator('#bennu-devtools-crash');
   await expect(crash).toContainText('boom');
   await expect(crash).toContainText('devProbe:Boom');
   await expect(crash).toContainText('devprobe.go');
@@ -1650,7 +1653,7 @@ test('devtools: Refresh reloads the page and clears the crash panel', async ({ p
   await page.goto('/dev/probe');
   await syncLV(page);
   await page.click('#probe-boom');
-  const crash = page.locator('#live-templ-devtools-crash');
+  const crash = page.locator('#bennu-devtools-crash');
   await expect(crash).toBeVisible();
   await Promise.all([page.waitForEvent('load'), crash.locator('a', { hasText: 'Refresh' }).click()]);
   await syncLV(page);
@@ -1661,7 +1664,7 @@ test('devtools: a crashed dead render keeps its crash panel after the join', asy
   const response = await page.goto('/dev/crash');
   expect(response.status()).toBe(500);
   await syncLV(page);
-  const crash = page.locator('#live-templ-devtools-crash');
+  const crash = page.locator('#bennu-devtools-crash');
   await expect(crash).toContainText('panic: mount boom');
   await expect(crash).toContainText('dead render');
   await expect(crash).toContainText('devprobe.go');
@@ -1671,9 +1674,9 @@ test('devtools: a crashed dead render keeps its crash panel after the join', asy
 test('devtools: a crashed join shows its crash and keeps the page connected', async ({ page }) => {
   await page.goto('/dev/join-crash');
   await syncLV(page);
-  const crash = page.locator('#live-templ-devtools-crash');
+  const crash = page.locator('#bennu-devtools-crash');
   await expect(crash).toContainText('panic: connected mount boom');
-  await expect(crash.locator('.live-templ-devtools-crash-body > div').first()).toContainText('join');
+  await expect(crash.locator('.bennu-devtools-crash-body > div').first()).toContainText('join');
   await expect(crash).toContainText('devprobe.go');
   await expect(page.locator('[data-phx-main]')).toHaveClass(/phx-connected/);
 });
@@ -1681,6 +1684,6 @@ test('devtools: a crashed join shows its crash and keeps the page connected', as
 test('devtools: without development mode the page has no devtools', async ({ page }) => {
   await page.goto('http://127.0.0.1:4004/dev/probe');
   await syncLV(page);
-  await expect(page.locator('#live-templ-devtools')).toHaveCount(0);
+  await expect(page.locator('#bennu-devtools')).toHaveCount(0);
 });
 #+end_src

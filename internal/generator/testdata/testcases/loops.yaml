@@ -1,0 +1,274 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a row per element
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li key={ s }>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    row_qd2 := livegen.NewRow(rows_qd3)
+    		_key6_6 := s
+    		root_qd4 := livegen.NewRoot(pTreeStatics[2])
+    		root_qd4.Set(0, livegen.Text(s))
+    		row_qd2.Set(0, root_qd4)
+- name: |-
+    the loop's slot holds the list
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li key={ s }>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    t_qd1.Set(0, rows_qd3)
+- name: |-
+    a row is added under its key
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<ul>
+    		for _, s := range b.Items {
+    			<li key={ s }>{ s }</li>
+    		}
+    	</ul>
+    }
+  want: |-
+    if err_qd5 := row_qd2.Add(_key6_6); err_qd5 != nil {
+    			return nil, err_qd5
+    		}
+- name: |-
+    a code block runs once per row
+  state: |-
+    type B struct{ Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		{{ n := len(s) }}
+    		<b key={ s }>{ strconv.Itoa(n) }</b>
+    	}
+    }
+  want: |-
+    n := len(s)
+    		_key5_5 := s
+    		root_qd4 := livegen.NewRoot(pTreeStatics[2])
+    		root_qd4.Set(0, livegen.Text(strconv.Itoa(n)))
+- name: |-
+    a nested loop fills a row's slot
+  state: |-
+    type B struct{ Grid [][]string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for i, r := range b.Grid {
+    		<tr key={ i }>
+    			for _, c := range r {
+    				<td key={ c }>{ c }</td>
+    			}
+    		</tr>
+    	}
+    }
+  want: |-
+    root_qd4.Set(0, rows_qd6)
+- name: |-
+    a break before the row's markup
+  state: |-
+    type B struct{ Items []string; N int }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for i, s := range b.Items {
+    		{{ if i >= b.N { break } }}
+    		<b key={ s }>{ s }</b>
+    	}
+    }
+  want: |-
+    if i >= b.N {
+    			break
+    		}
+    		_key5_5 := s
+    		root_qd4 := livegen.NewRoot(
+- name: |-
+    a component in a row
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    child_qd5, err_qd6 := childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
+- name: |-
+    a stream loop consumes the batch
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }><td>{ u.Name }</td></tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    batch_qd4 := t.Users.Consume(lv)
+- name: |-
+    a plain call in a stream row
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ badge(name string) { <b>{ name }</b> }
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>@badge(u.Name)</tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    livegen.Markup(lv, badge(u.Name))
+- name: |-
+    a stream's list carries the batch's operations
+  state: |-
+    type T struct{ Users *stream.Stream[User] }; type User struct{ Name string }
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }><td>{ u.Name }</td></tr>
+    		}
+    	</tbody>
+    }
+  want: |-
+    rows_qd3 := livegen.NewStreamList(pTreeStatics[1], batch_qd4.Ops())
+- name: |-
+    a handler takes a loop variable's value
+  state: |-
+    type B struct{ Items []string }; func (b *B) Pick(lv bennu.Ctx, i int) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for i := range b.Items {
+    		<button key={ i } phx-click={ b.Pick(lv, i) }>x</button>
+    	}
+    }
+  want: |-
+    root_qd4.Set(1, livegen.Text(livegen.Arg[int](i)))
+- name: |-
+    a key from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ k := it.ID }}
+    		<div key={ k }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), it)
+- name: |-
+    a loop over another parameter
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B, xs []*C) {
+    	for _, it := range xs {
+    		<div key={ it.ID }>@child(lv, it)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(livegen.RowID("xs", _key6_5)), it)
+- name: |-
+    a state argument from a code block
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> }
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		{{ c := it }}
+    		<div key={ it.ID }>@child(lv, c)</div>
+    	}
+    }
+  want: |-
+    childTree(lv.WithID(livegen.RowID("Items", _key6_5)), c)
+- name: |-
+    a handler on the element gets its type's table
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    func (c *C) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {
+    			c.Bump(lv)
+    			return nil
+    		},
+    	}
+    }
+- name: |-
+    a handler on a field of the state gets its type's table
+  state: |-
+    type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }
+  want: |-
+    func (s *S) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"S:Hit": func(lv bennu.Ctx, _ livegen.Event) error {
+    			s.Hit(lv)
+    			return nil
+    		},
+    	}
+    }
+- name: |-
+    a recorded receiver's handler joins its template's table
+  state: |-
+    type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}; func (c *C) Dec(lv bennu.Ctx) {}
+  template: |-
+    templ cell(lv bennu.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }
+    templ p(lv bennu.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }
+  want: |-
+    "C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
+    			c.Dec(lv)
+    			return nil
+    		},
+- name: |-
+    the page's table keeps the page's own handlers
+  state: |-
+    type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; func (b *B) Clear(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<button phx-click={ b.Clear }>c</button>
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    func (b *B) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"B:Clear": func(lv bennu.Ctx, _ livegen.Event) error {
+    			b.Clear(lv)
+    			return nil
+    		},
+    	}
+    }

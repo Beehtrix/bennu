@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // todo is an item of the list page: an id and a title.
@@ -43,70 +43,70 @@ func (l *list) add(title string) *todo {
 // next returns the letter after the last one added.
 func (l *list) next() string { return string(rune('a' + l.Added)) }
 
-func mountList(live.Ctx) (*list, error)      { return newList("a", "b", "c"), nil }
-func mountEmptyList(live.Ctx) (*list, error) { return newList(), nil }
+func mountList(bennu.Ctx) (*list, error)      { return newList("a", "b", "c"), nil }
+func mountEmptyList(bennu.Ctx) (*list, error) { return newList(), nil }
 
 // mountDupList gives two items one id, a duplicate key.
-func mountDupList(live.Ctx) (*list, error) {
+func mountDupList(bennu.Ctx) (*list, error) {
 	l := newList("a", "b")
 	l.Items[1].ID = l.Items[0].ID
 	return l, nil
 }
 
 // Add appends the next letter.
-func (l *list) Add(lv live.Ctx) { l.add(l.next()) }
+func (l *list) Add(lv bennu.Ctx) { l.add(l.next()) }
 
 // AddFirst inserts the next letter at the front.
-func (l *list) AddFirst(lv live.Ctx) {
+func (l *list) AddFirst(lv bennu.Ctx) {
 	it := l.add(l.next())
 	l.Items = append([]*todo{it}, l.Items[:len(l.Items)-1]...)
 }
 
 // RemoveLast drops the last item.
-func (l *list) RemoveLast(lv live.Ctx) {
+func (l *list) RemoveLast(lv bennu.Ctx) {
 	if len(l.Items) > 0 {
 		l.Items = l.Items[:len(l.Items)-1]
 	}
 }
 
 // Clear drops every item.
-func (l *list) Clear(lv live.Ctx) { l.Items = nil }
+func (l *list) Clear(lv bennu.Ctx) { l.Items = nil }
 
 // Reverse reverses the items and the tags.
-func (l *list) Reverse(lv live.Ctx) {
+func (l *list) Reverse(lv bennu.Ctx) {
 	slices.Reverse(l.Items)
 	slices.Reverse(l.Tags)
 }
 
 // Rotate moves the first item to the end.
-func (l *list) Rotate(lv live.Ctx) {
+func (l *list) Rotate(lv bennu.Ctx) {
 	if len(l.Items) > 1 {
 		l.Items = append(l.Items[1:], l.Items[0])
 	}
 }
 
 // Rename appends an exclamation mark to every title.
-func (l *list) Rename(lv live.Ctx) {
+func (l *list) Rename(lv bennu.Ctx) {
 	for _, it := range l.Items {
 		it.Title += "!"
 	}
 }
 
 // RotateRename rotates and renames at once.
-func (l *list) RotateRename(lv live.Ctx) {
+func (l *list) RotateRename(lv bennu.Ctx) {
 	l.Rotate(lv)
 	l.Rename(lv)
 }
 
 // Churn reverses the items, inserts the next letter at the front and renames every item.
-func (l *list) Churn(lv live.Ctx) {
+func (l *list) Churn(lv bennu.Ctx) {
 	l.Reverse(lv)
 	l.AddFirst(lv)
 	l.Rename(lv)
 }
 
 // Shout uppercases the item's title.
-func (l *list) Shout(lv live.Ctx, id int) {
+func (l *list) Shout(lv bennu.Ctx, id int) {
 	for _, it := range l.Items {
 		if it.ID == id {
 			it.Title = strings.ToUpper(it.Title)
@@ -115,9 +115,9 @@ func (l *list) Shout(lv live.Ctx, id int) {
 }
 
 // Remove drops the item.
-func (l *list) Remove(lv live.Ctx, id int) {
+func (l *list) Remove(lv bennu.Ctx, id int) {
 	l.Items = slices.DeleteFunc(l.Items, func(it *todo) bool { return it.ID == id })
 }
 
 // Tag records the value a row sent.
-func (l *list) Tag(lv live.Ctx, n int) { l.Tagged = n }
+func (l *list) Tag(lv bennu.Ctx, n int) { l.Tagged = n }

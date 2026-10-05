@@ -1,0 +1,22 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixtures
+
+import "github.com/bilus/bennu"
+
+templ probePage(lv bennu.Ctx, p *CtxProbe) {
+	<button phx-click={ bennu.On(lv, p.Right) }>probe</button>
+}
+
+templ setterPage(lv bennu.Ctx, s *Setter) {
+	<button phx-click={ bennu.On(lv, s.Set) } phx-value-n={ s.N }>set</button>
+}
+
+templ clickerPage(lv bennu.Ctx, c *Clicker) {
+	<button phx-click={ bennu.On(lv, c.Ping) }>{ c.Pings }</button>
+}
+
+templ devProbePage(lv bennu.Ctx, p *DevProbe) {
+	<button phx-click={ bennu.On(lv, p.Warn) }>warn</button>
+	<button phx-click={ bennu.On(lv, p.Boom) }>boom</button>
+}

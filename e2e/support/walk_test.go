@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/e2e/support/remote"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu/e2e/support/remote"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/livegen"
 )
 
 // TestWalkPageHasNoTable checks that the generated page state has no dispatch

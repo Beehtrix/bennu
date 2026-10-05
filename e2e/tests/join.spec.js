@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // The observer is planted from outside the page. It attaches on
 // DOMContentLoaded, after the boot script runs and at least one round

@@ -5,7 +5,7 @@ package main
 import (
 	"slices"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // item is an item of the rows page, with a counter of its own.
@@ -19,10 +19,10 @@ type item struct {
 }
 
 // Bump increments the item's count.
-func (it *item) Bump(lv live.Ctx) { it.N++ }
+func (it *item) Bump(lv bennu.Ctx) { it.N++ }
 
 // Add increases the item's count by n.
-func (it *item) Add(lv live.Ctx, n int) { it.N += n }
+func (it *item) Add(lv bennu.Ctx, n int) { it.N += n }
 
 // owner names who owns an item.
 type owner struct {
@@ -31,7 +31,7 @@ type owner struct {
 }
 
 // Promote increments the owner's rank.
-func (o *owner) Promote(lv live.Ctx) { o.Rank++ }
+func (o *owner) Promote(lv bennu.Ctx) { o.Rank++ }
 
 // panel is the state of the nested component #panel, with items of its own.
 type panel struct{ Items []*item }
@@ -49,9 +49,9 @@ type rows struct {
 type stats struct{ Hits int }
 
 // Hit increments the field's hit count.
-func (s *stats) Hit(lv live.Ctx) { s.Hits++ }
+func (s *stats) Hit(lv bennu.Ctx) { s.Hits++ }
 
-func mountRows(live.Ctx) (*rows, error) {
+func mountRows(bennu.Ctx) (*rows, error) {
 	return &rows{
 		Items: []*item{
 			{ID: 1, Title: "a", Owner: &owner{Name: "ann"}},
@@ -75,17 +75,17 @@ func (r *rows) Visible() []*item {
 }
 
 // MoreLimit shows one more row in #first-n.
-func (r *rows) MoreLimit(lv live.Ctx) { r.Limit++ }
+func (r *rows) MoreLimit(lv bennu.Ctx) { r.Limit++ }
 
 // Reverse reverses the items.
-func (r *rows) Reverse(lv live.Ctx) { slices.Reverse(r.Items) }
+func (r *rows) Reverse(lv bennu.Ctx) { slices.Reverse(r.Items) }
 
 // RemoveLast drops the last item.
-func (r *rows) RemoveLast(lv live.Ctx) {
+func (r *rows) RemoveLast(lv bennu.Ctx) {
 	if len(r.Items) > 0 {
 		r.Items = r.Items[:len(r.Items)-1]
 	}
 }
 
 // ToggleFilter hides or shows the hidden items in #first.
-func (r *rows) ToggleFilter(lv live.Ctx) { r.Filter = !r.Filter }
+func (r *rows) ToggleFilter(lv bennu.Ctx) { r.Filter = !r.Filter }

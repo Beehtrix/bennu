@@ -3,8 +3,8 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/e2e/support/remote"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/e2e/support/remote"
 )
 
 // walk is the page state: the hand under the id Hand.
@@ -12,6 +12,6 @@ type walk struct {
 	Hand remote.Hand
 }
 
-func mountWalk(live.Ctx) (*walk, error) {
+func mountWalk(bennu.Ctx) (*walk, error) {
 	return &walk{}, nil
 }

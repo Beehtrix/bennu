@@ -8,10 +8,10 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/bilus/live-templ/internal/read"
-	"github.com/bilus/live-templ/livegen"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/read"
+	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/livegen"
 )
 
 // TestURLWritesWhatTemplWrites checks =URL= sanitizes a string the way templ

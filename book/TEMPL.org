@@ -3,15 +3,15 @@
 :CUSTOM_ID: templ-differences
 :END:
 
-livetempl reads templ files, but it will never support a few of templ's
+Bennu reads templ files, but it will never support a few of templ's
 features. This chapter lists them, each with a replacement.
 
 ** The implicit =ctx= variable
 
 templ components can read the implicit =ctx= variable, often for a value that
-HTTP middleware put into the request's context. livetempl does not support it,
+HTTP middleware put into the request's context. Bennu does not support it,
 because the request's context exists only during the dead render, not in the
-websocket connection. Use =live.WithSession= to pass per-request values, and
+websocket connection. Use =bennu.WithSession= to pass per-request values, and
 read them with =lv.Session(key)=, as in [[#session-values][Reading session values]].
 
 ** Scripts in patches
@@ -23,13 +23,13 @@ A =<script>= in a live page runs once, at the page load, as in templ. The
 browser runs no script from a later patch, whether the patch adds the script
 or changes its text. LiveView builds each patch from HTML text, and the
 browser runs no script parsed that way. Phoenix LiveView runs such code from
-a JavaScript hook, and livetempl doesn't support hooks yet.
+a JavaScript hook, and Bennu doesn't support hooks yet.
 
 ** Script templates
 
 templ's guide calls script templates, =script greet(name string) { ... }=,
 "a legacy feature", and points new code to =templ.JSFuncCall= and standalone
-JavaScript files. livetempl supports script templates in two places:
+JavaScript files. Bennu supports script templates in two places:
 
 - A call in a script attribute, =onclick={ greet(name) }= or =hx-on:*=,
   renders the same bytes as templ: the function in a script element in front
@@ -40,7 +40,7 @@ JavaScript files. livetempl supports script templates in two places:
 
 A function reaches the browser only through the dead render. So a script
 template whose first use arrives in a patch stays undefined, and its handler
-fails, see [[#scripts-in-patches][Scripts in patches]]. livetempl will not
+fails, see [[#scripts-in-patches][Scripts in patches]]. Bennu will not
 extend this support. For a handler in markup from a patch, use
 =templ.JSFuncCall= with a function from a standalone file. It carries no
 definition, so it works in any patch.
@@ -56,23 +56,23 @@ A handler can be a method of the template's state,
 field, =it.Owner.Promote=. The render records the receiver under an id
 such as =Stats=, =Items[3]= or =Items[3]/Owner=. The event includes that
 id, so dispatch finds the receiver without evaluating the expression
-again. The receiver's type must belong to the package so livegen can
+again. The receiver's type must belong to the package so the bennu CLI can
 write its dispatch table. A loop with a handler on its element must
 range over pointers, such as =[]*Item=, because a value element is a
 copy. Its collection must be a field rather than a method's result so
 the sugar can determine the element's type. A stream row cannot have a
 handler on its element because the server keeps no state for the row.
 Form fields keep their entries in the page's table. Write the method
-without =live.On= so the sugar can record the receiver, since a hand-written
-=live.On(lv, r.Stats.Hit)= is rejected.
+without =bennu.On= so the sugar can record the receiver, since a hand-written
+=bennu.On(lv, r.Stats.Hit)= is rejected.
 
 ** Every loop gives its rows a key
 
-templ repeats a =for= body as it is. livetempl needs to know which row is
+templ repeats a =for= body as it is. Bennu needs to know which row is
 which between two renders, so every loop gives its rows a key: a =key={ expr }=
 attribute on one of the body's top-level elements. Its value, such as the
 item's id, must be unique among the rendered rows. A row skipped with
-=continue= needs no key of its own. livetempl reads the key and removes the
+=continue= needs no key of its own. Bennu reads the key and removes the
 attribute before it reaches the page, and rejects a loop without a key.
 Two rendered rows with the same key fail the render. A row that moves costs
 only its old position on the wire.
@@ -86,7 +86,7 @@ client matches such nodes by their DOM ids.
 ** A component in a row gets its id from the key
 
 templ calls a component in a =for= body like any other component.
-livetempl gives it an id from the loop's collection and the row's key,
+Bennu gives it an id from the loop's collection and the row's key,
 =Items[3]=, followed by any field path after the element. For
 =@counter(lv, &it.Counter)=, the id is =Items[3]/Counter=. The render
 records the component under this id so an event can find its state.
@@ -103,7 +103,7 @@ again to dispatch an event.
 
 ** A stream's rows carry ids
 
-A templ =for= over a stream's =Items()= is a plain loop to templ. livetempl
+A templ =for= over a stream's =Items()= is a plain loop to templ. Bennu
 reads it as a stream's loop when it is the one child of an element marked
 =phx-update="stream"=, and then asks for what the client needs to place the
 rows: an =id= on that element, the DOM id as the loop's first variable,
@@ -120,7 +120,7 @@ renders every pending insert, so a =break= or =continue= in it is rejected.
 A row of a keyed loop may call a live component, =@counter(lv, &it.Counter)=,
 since the component's state is part of the element, and the element stays in
 the state. The server keeps no row of a stream, so a component in a stream
-row would have no state at the time of its event. livetempl rejects such a
+row would have no state at the time of its event. Bennu rejects such a
 call, also inside a keyed loop of the row.
 
 Bind the row's events to a handler of the template's state and pass the
@@ -131,8 +131,8 @@ it like any other input. A plain templ component, =@badge(user.Name)=, has no
 state, so a stream row may call it.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix takes a LiveComponent as a stream's row, and
-its tests cover a reset of such a stream. livetempl keeps a component's
+*Phoenix vs Bennu:* Phoenix takes a LiveComponent as a stream's row, and
+its tests cover a reset of such a stream. Bennu keeps a component's
 state inside the state of its caller, so it rejects a live component in a
 stream row. The handler recommended here follows the examples of Phoenix's
 stream documentation, which load the record again by its id,
@@ -143,7 +143,7 @@ stream documentation, which load the record again by its id,
 
 Since Go 1.22 each iteration of a =for= has a variable of its own, so for a
 slice of values =&it= is the address of a copy, and a handler of the
-component would change the copy. livetempl rejects =&it= where it can see
+component would change the copy. Bennu rejects =&it= where it can see
 that the elements are not pointers. Range over pointers, =[]*Item=, or pass
 the element by index, =&b.Items[i]=.
 
@@ -151,12 +151,12 @@ the element by index, =&b.Items[i]=.
 
 templ accepts any Go name in a =for= header, in the init statement of an
 =if= or =else if=, and in a =switch= header, including the names of the
-template's parameters. livetempl rejects a loop variable, a name declared
+template's parameters. Bennu rejects a loop variable, a name declared
 by an =if= or =switch= init statement, or a type switch guard's name
 (=v= in ~switch v := x.(type)~) when it equals the state parameter or =lv=.
 The error says that the name shadows the template's parameter.
 
-livetempl's analysis reads every use of those two names as the template's
+Bennu's analysis reads every use of those two names as the template's
 parameters. Handler sugar such as ~phx-click={ s.Inc }~ and a component's
 state argument start at the state parameter, and =lv= is the view's context.
 A shadowing name would make the analysis bind the wrong value. Give the
@@ -167,30 +167,30 @@ variable another name.
 templ writes a row of a =for= as it goes, so a =continue= after part of the
 row's markup leaves that part on the page, and a =break= leaves an unclosed
 row. The tree adds a row whole, so it would drop the row instead, and the two
-renders would disagree. livetempl allows =break= and =continue= only before
+renders would disagree. Bennu allows =break= and =continue= only before
 the row's first markup, where both renders skip the row alike, and rejects
 them after it.
 
 ** break and continue inside a branch
 
-livetempl rejects =break= and =continue= in a code block inside a branch of
+Bennu rejects =break= and =continue= in a code block inside a branch of
 an =if= or a case of a =switch=, whether inside a loop's row or outside one.
 Inside a row, the branch cannot see whether the row wrote markup before the
 =if= or =switch=. templ would have written that markup by then, so the two
 renders could disagree as in the section before. Write the guard as a code
 block before the row's markup, such as ={{ if !it.Visible { continue } }}=
-at the top of the row's body, where livetempl allows it.
+at the top of the row's body, where Bennu allows it.
 
 Outside a row, a =break= inside a case leaves the =switch=, as Go's =break=
 does. templ writes the case's markup up to the =break= and no further.
-livetempl builds a branch with all its markup and puts it on the page after
+Bennu builds a branch with all its markup and puts it on the page after
 the branch's last code block. A =break= would skip that step, so the two
 renders would disagree. Put the markup after the statement in an =if=.
 
 ** fallthrough
 
 templ accepts =fallthrough= as the last line of a case: the next case's
-markup renders after the case's own. livetempl does not support it yet and
+markup renders after the case's own. Bennu does not support it yet and
 rejects it with the error =*parser.Fallthrough is not supported yet=.
 For a case that holds nothing but the =fallthrough=, list its values in the
 next case, =case "a", "b":=. Otherwise write the next case's markup in the
@@ -202,8 +202,8 @@ templ accepts a =return= in a Go code block. Its render function stops at
 that statement, leaving the markup before it on the page and writing none
 after it. The returned value becomes the error of =Render=.
 
-livetempl rejects a =return= in a code block at the top level, in a loop's
-row, or in a branch of an =if= or a =switch=. livegen copies code blocks
+Bennu rejects a =return= in a code block at the top level, in a loop's
+row, or in a branch of an =if= or a =switch=. The bennu CLI copies code blocks
 into a function that returns a tree and an error, so a copied =return nil=
 fails to compile with "not enough return values". Even a translated return
 would disagree with templ: the tree's statics hold all of the template's
@@ -219,13 +219,13 @@ belongs in =mount=, which returns its error.
 ** The old call syntax
 
 templ still parses its old call syntax, ={! badge() }=, but has deprecated it
-in favor of =@badge()=, and =templ fmt= rewrites every such call. livetempl
+in favor of =@badge()=, and =templ fmt= rewrites every such call. Bennu
 rejects the deprecated syntax.
 
 ** Go expressions in scripts
 
 templ fills ={{ expr }}= inside a =<script>= with the value, as JSON, at each
-render. livetempl rejects it. A script runs once, at the page load, so a later
+render. Bennu rejects it. A script runs once, at the page load, so a later
 value would change only the script's text. Pass the value in a data
 attribute, =data-count={ n }=, instead. A script reads it at the page load,
 and a hook reads each later value.

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // Markup renders a plain templ component as the markup of a tree's slot.

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
 // decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.

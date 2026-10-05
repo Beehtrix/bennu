@@ -5,12 +5,12 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/bilus/live-templ/devtool"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/devtool"
 )
 
 func main() {
-	app := live.NewApp(devtool.Enable())
+	app := bennu.NewApp(devtool.Enable())
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/shop", shopPageTree, mountShop))
 	mux.Handle(app.Assets())

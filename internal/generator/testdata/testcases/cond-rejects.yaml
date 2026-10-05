@@ -1,0 +1,217 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    an init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	if b := 1; b > 0 {
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a break inside an if in a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		if b.On {
+    			{{ continue }}
+    		}
+    		<li key={ s }>{ s }</li>
+    	}
+    }
+  rejects: |-
+    a break or continue inside an if or a switch in a row
+- name: |-
+    a switch init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	switch b := 1; b {
+    	case 1:
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a type switch name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	switch b := any(b).(type) {
+    	case *B:
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a break inside a switch case
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	switch b.On {
+    	case true:
+    		{{ break }}
+    		<b>x</b>
+    	}
+    }
+  rejects: |-
+    ends its branch early
+- name: |-
+    a value in a conditional attribute for a handler outside it
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv bennu.Ctx, item string) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<button phx-click={ b.Pick } if b.On { phx-value-item="x" }>x</button>
+    }
+  rejects: |-
+    Pick wants phx-value-item
+- name: |-
+    a value inside a conditional attribute and outside it
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv bennu.Ctx, item string) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<button phx-click={ b.Pick } phx-value-item="x" if b.On { phx-value-item="y" }>x</button>
+    }
+  rejects: |-
+    phx-value-item may render twice
+- name: |-
+    one value in two conditional attributes
+  state: |-
+    type B struct{ On, Big bool }; func (b *B) Pick(lv bennu.Ctx, item string) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<button if b.On { phx-click={ b.Pick(lv, "x") } } if b.Big { phx-dblclick={ b.Pick(lv, "y") } }>x</button>
+    }
+  rejects: |-
+    phx-value-item may render twice
+- name: |-
+    a value no handler in its branch takes
+  state: |-
+    type B struct{ On bool }; func (b *B) Pick(lv bennu.Ctx, item string) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<button if b.On { phx-value-item="x" } else { phx-click={ b.Pick(lv, "y") } }>x</button>
+    }
+  rejects: |-
+    no handler takes phx-value-item
+- name: |-
+    a key in a conditional attribute
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<b if b.On { key="x" }>x</b>
+    }
+  rejects: |-
+    key inside a conditional attribute
+- name: |-
+    phx-update in a conditional attribute
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<ul id="u" if b.On { phx-update="stream" }></ul>
+    }
+  rejects: |-
+    phx-update inside a conditional attribute
+- name: |-
+    a class expression in a conditional attribute
+  state: |-
+    type B struct{ On bool; Name string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<b if b.On { class={ b.Name } }>x</b>
+    }
+  rejects: |-
+    write class={ templ.KV(...) } on the element
+- name: |-
+    a script attribute in a conditional attribute
+  state: |-
+    type B struct{ On bool; Click string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<b if b.On { onclick={ b.Click } }>x</b>
+    }
+  rejects: |-
+    onclick inside a conditional attribute
+- name: |-
+    an attribute init name like the state parameter
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	<b if b := 1; b > 0 { class="x" }>x</b>
+    }
+  rejects: |-
+    shadows the template's parameter
+- name: |-
+    a return inside an if
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	if b.On {
+    		{{ return nil }}
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside a switch
+  state: |-
+    type B struct{ On bool }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	switch b.On {
+    	case true:
+    		{{ return nil }}
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside an if in a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>
+    			if b.On {
+    				{{ return nil }}
+    			}
+    		</li>
+    	}
+    }
+  rejects: |-
+    return
+- name: |-
+    a return inside a switch in a row
+  state: |-
+    type B struct{ On bool; Items []string }
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<li key={ s }>
+    			switch b.On {
+    			case true:
+    				{{ return nil }}
+    			}
+    		</li>
+    	}
+    }
+  rejects: |-
+    return

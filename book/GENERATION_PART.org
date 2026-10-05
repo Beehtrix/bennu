@@ -1,7 +1,7 @@
 * Generating the page code
 
 The runtime needs an HTML renderer, a tree renderer and event dispatch.
-The caller writes a template and Go methods; =livegen= supplies the repeated
+The caller writes a template and Go methods; the bennu CLI supplies the repeated
 code connecting those inputs to the runtime contracts.
 
 The first chapter follows the generated outputs back to their construction.

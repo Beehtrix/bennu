@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/safe"
+	"github.com/bilus/bennu/internal/safe"
 )
 
 // TestRunReturnsTheError checks that Run preserves the function's error.

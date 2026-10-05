@@ -4,49 +4,49 @@
 #
 # The bottom layer is what codegen and the runtime share. target is an event's
 # address: livegen builds the dispatch tables' keys and the component ids with
-# it for the generator, live writes event names with it at render time, and
+# it for the generator, bennu writes event names with it at render time, and
 # engine parses them back. tree is the type the generated code builds and the
-# runtime encodes. The generator imports live and livegen alone of the runtime.
+# runtime encodes. The generator imports bennu and livegen alone of the runtime.
 # The ignore below hides an import that fetches a name alone.
 #
 # effect is what a process produces, message what it consumes, and a connection
 # speaks both: they are the contract a second process backend would meet.
 # interpreter owns the dispatch and the target table, so routing an event never
-# leaves the Node Engine layer. live above it is the public face: what a person
+# leaves the Node Engine layer. bennu above it is the public face: what a person
 # writes in a template, a handler or main. livegen beside it is what the generated
-# code writes, and nothing a person types: a template file imports live alone.
+# code writes, and nothing a person types: a template file imports bennu alone.
 #
 # generator sits beside transform, and gosrc beside templsrc, by request. Each of
 # those pairs is an import within a layer, which is why peers are allowed.
 
-title = "live-templ packages"
+title = "bennu packages"
 allow_peer_imports = true
 hide_same_row = true
 
 [[layer]]
 name = "Shared Primitives"
-packages = ["wire", "token", "message", "tree"]
+packages = ["internal/wire", "internal/token", "internal/message", "internal/tree"]
 
 [[layer]]
 name = "Node Engine"
-packages = ["native", "engine", "interpreter", "target", "effect"]
+packages = ["internal/native", "internal/engine", "internal/interpreter", "internal/target", "internal/effect"]
 rows = 1
 
 [[layer]]
 name = "Public API"
-packages = ["live", "livegen", "stream", "form", "devtool"]
+packages = ["bennu", "livegen", "stream", "form", "devtool"]
 rows = 1
 
 [[layer]]
 name = "Codegen"
-packages = ["generator", "transform", "gosrc", "templsrc"]
+packages = ["internal/generator", "internal/transform", "internal/gosrc", "internal/templsrc"]
 
 [[layer]]
 name = "CLI Entrypoint"
-packages = ["cmd/livegen"]
+packages = ["cmd/bennu"]
 
 # [[import]]
-# from = "templsrc"
-# to = "live"
+# from = "internal/templsrc"
+# to = "bennu"
 # style = "hidden"
 # reason = "imports only to get the import path"

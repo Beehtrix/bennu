@@ -18,15 +18,15 @@
 <<counter-join-spec>>
 #+end_src
 
-#+begin_src go :tangle live/app.go :noweb yes :exports none
+#+begin_src go :tangle app.go :noweb yes :exports none
 <<app-file>>
 #+end_src
 
-#+begin_src go :tangle live/ctx.go :noweb yes :exports none
+#+begin_src go :tangle ctx.go :noweb yes :exports none
 <<live-ctx>>
 #+end_src
 
-#+begin_src go :tangle interpreter/ctx.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/ctx.go :noweb yes :exports none
 <<source-interpreter-ctx-go-12>>
 
 <<interp-ctx>>
@@ -36,13 +36,13 @@
 <<ctx-with-id>>
 #+end_src
 
-#+begin_src go :tangle target/id.go :noweb yes :exports none
+#+begin_src go :tangle internal/target/id.go :noweb yes :exports none
 <<component-id-imports>>
 
 <<component-id>>
 #+end_src
 
-#+begin_src go :tangle target/method.go :noweb yes :exports none
+#+begin_src go :tangle internal/target/method.go :noweb yes :exports none
 <<component-method-imports>>
 
 <<component-method>>
@@ -50,7 +50,7 @@
 <<component-method-from-func>>
 #+end_src
 
-#+begin_src go :tangle target/method_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/target/method_test.go :noweb yes :exports none
 <<component-method-test-imports>>
 
 <<TestParseMethodReadsTheParts>>
@@ -62,7 +62,7 @@
 <<TestNewMethodFromFuncRejects>>
 #+end_src
 
-#+begin_src go :tangle target/id_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/target/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 
 <<TestPlusNestsTheRightID>>
@@ -92,7 +92,7 @@
 <<hello-fixture>>
 #+end_src
 
-#+begin_src go :tangle live/layout.go :noweb yes :exports none
+#+begin_src go :tangle layout.go :noweb yes :exports none
 <<source-live-layout-go-3>>
 
 <<live-layout>>
@@ -102,7 +102,7 @@
 <<dead-render-spec>>
 #+end_src
 
-#+begin_src go :tangle live/handler.go :noweb yes :exports none
+#+begin_src go :tangle handler.go :noweb yes :exports none
 <<source-live-handler-go-6>>
 
 <<new-page-handler>>
@@ -110,13 +110,13 @@
 <<internal-error>>
 #+end_src
 
-#+begin_src go :tangle interpreter/deadrender.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/deadrender.go :noweb yes :exports none
 <<interp-dead-render-imports>>
 
 <<render-helper>>
 #+end_src
 
-#+begin_src go :tangle engine/deadrender.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/deadrender.go :noweb yes :exports none
 <<engine-dead-render-imports>>
 
 <<engine-dead-render>>
@@ -128,7 +128,7 @@
 <<app-development>>
 #+end_src
 
-#+begin_src go :tangle live/page.go :noweb yes :exports none
+#+begin_src go :tangle page.go :noweb yes :exports none
 <<page-imports>>
 
 <<live-page>>
@@ -136,35 +136,35 @@
 <<source-live-page-go-24>>
 #+end_src
 
-#+begin_src go :tangle live/handler_go127.go :noweb yes :exports none
+#+begin_src go :tangle handler_go127.go :noweb yes :exports none
 <<source-live-handler-go127-go-15>>
 
 <<handler-go127>>
 #+end_src
 
-#+begin_src go :tangle live/handler_pre127.go :noweb yes :exports none
+#+begin_src go :tangle handler_pre127.go :noweb yes :exports none
 <<source-live-handler-pre127-go-17>>
 
 <<handler-pre127>>
 #+end_src
 
-#+begin_src go :tangle live/handler_pre127_test.go :noweb yes :exports none
+#+begin_src go :tangle handler_pre127_test.go :noweb yes :exports none
 <<handler-shapes-test>>
 #+end_src
 
-#+begin_src go :tangle tree/tree.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/tree.go :noweb yes :exports none
 <<tree-imports>>
 
 <<tree-struct>>
 #+end_src
 
-#+begin_src go :tangle tree/html.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/html.go :noweb yes :exports none
 <<source-tree-html-go-3>>
 
 <<tree-marshalhtml>>
 #+end_src
 
-#+begin_src go :tangle tree/list.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/list.go :noweb yes :exports none
 package tree
 
 import (
@@ -180,13 +180,13 @@ import (
 <<tree-list-diff>>
 #+end_src
 
-#+begin_src go :tangle tree/stream.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/stream.go :noweb yes :exports none
 package tree
 
 <<tree-stream>>
 #+end_src
 
-#+begin_src go :tangle tree/stream_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/stream_test.go :noweb yes :exports none
 <<source-tree-stream-test-go>>
 
 <<TestCompareSendsAStreamsRowsWhole>>
@@ -240,7 +240,7 @@ package tree
 <<TestConsumeWarnsBelowMinusOne>>
 #+end_src
 
-#+begin_src go :tangle tree/list_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/list_test.go :noweb yes :exports none
 <<source-tree-list-test-go>>
 
 <<TestListStitchesRows>>
@@ -252,7 +252,7 @@ package tree
 <<TestCompareResendsAListOverOtherStatics>>
 #+end_src
 
-#+begin_src go :tangle tree/tree_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/tree_test.go :noweb yes :exports none
 <<source-tree-tree-test-go-5>>
 
 <<TestIfIsTheStringOrNothing>>
@@ -260,13 +260,13 @@ package tree
 <<TestSetStoresEmptyMarkupForNil>>
 #+end_src
 
-#+begin_src go :tangle tree/text_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/text_test.go :noweb yes :exports none
 <<source-tree-text-test-go-8>>
 
 <<TestTextMatchesTemplEscaping>>
 #+end_src
 
-#+begin_src go :tangle wire/wire.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/wire.go :noweb yes :exports none
 <<source-wire-wire-go-10>>
 
 <<wire-rendered>>
@@ -276,25 +276,25 @@ package tree
 <<wire-diff>>
 #+end_src
 
-#+begin_src go :tangle wire/json_go127.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/json_go127.go :noweb yes :exports none
 <<wire-json-go127-imports>>
 
 <<wire-json-go127>>
 #+end_src
 
-#+begin_src go :tangle wire/json_pre127.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/json_pre127.go :noweb yes :exports none
 <<wire-json-pre127-imports>>
 
 <<wire-json-pre127>>
 #+end_src
 
-#+begin_src go :tangle wire/stream.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/stream.go :noweb yes :exports none
 <<source-wire-stream-go>>
 
 <<wire-stream>>
 #+end_src
 
-#+begin_src go :tangle wire/stream_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/stream_test.go :noweb yes :exports none
 <<source-wire-stream-test-go>>
 
 <<TestRenderedStreamListsTheInserts>>
@@ -306,13 +306,13 @@ package tree
 <<TestStreamInserts>>
 #+end_src
 
-#+begin_src go :tangle wire/row_templates.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/row_templates.go :noweb yes :exports none
 <<source-wire-row-templates-go>>
 
 <<wire-row-templates-code>>
 #+end_src
 
-#+begin_src go :tangle wire/row_templates_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/row_templates_test.go :noweb yes :exports none
 <<source-wire-row-templates-test-go>>
 
 <<TestRenderedRowTemplates>>
@@ -320,7 +320,7 @@ package tree
 <<TestDiffCarriesANewRowsTemplate>>
 #+end_src
 
-#+begin_src go :tangle wire/list_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/list_test.go :noweb yes :exports none
 <<source-wire-list-test-go>>
 
 <<TestRenderedList>>
@@ -334,7 +334,7 @@ package tree
 <<TestListDiffNests>>
 #+end_src
 
-#+begin_src go :tangle wire/wire_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/wire_test.go :noweb yes :exports none
 <<source-wire-wire-test-go-12>>
 
 <<TestRenderedKeepsMarkupRaw>>
@@ -346,19 +346,19 @@ package tree
 <<TestRenderedAgreesWithHTML>>
 #+end_src
 
-#+begin_src go :tangle live/session.go :noweb yes :exports none
+#+begin_src go :tangle session.go :noweb yes :exports none
 <<source-live-session-go-1>>
 
 <<session-token>>
 #+end_src
 
-#+begin_src go :tangle engine/token.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/token.go :noweb yes :exports none
 <<engine-token-imports>>
 
 <<engine-tokens>>
 #+end_src
 
-#+begin_src go :tangle token/token.go :noweb yes :exports none
+#+begin_src go :tangle internal/token/token.go :noweb yes :exports none
 <<source-token-token-go-3>>
 
 <<token-signer>>
@@ -368,7 +368,7 @@ package tree
 <<token-verify>>
 #+end_src
 
-#+begin_src go :tangle token/token_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/token/token_test.go :noweb yes :exports none
 <<source-token-token-test-go-7>>
 
 <<TestTokenRoundTrip>>
@@ -376,7 +376,7 @@ package tree
 <<TestTokenRejections>>
 #+end_src
 
-#+begin_src go :tangle live/option.go :noweb yes :exports none
+#+begin_src go :tangle option.go :noweb yes :exports none
 <<live-options>>
 #+end_src
 
@@ -386,7 +386,7 @@ package tree
 <<join-restart-spec>>
 #+end_src
 
-#+begin_src go :tangle wire/frame.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/frame.go :noweb yes :exports none
 <<source-wire-frame-go-2>>
 
 <<source-wire-frame-go-3>>
@@ -404,7 +404,7 @@ package tree
 <<wire-error-reply>>
 #+end_src
 
-#+begin_src go :tangle wire/frame_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/frame_test.go :noweb yes :exports none
 <<source-wire-frame-test-go-6>>
 
 <<TestFrameRoundTrip>>
@@ -414,7 +414,7 @@ package tree
 <<TestServerPushHasNullRef>>
 #+end_src
 
-#+begin_src go :tangle live/socket.go :noweb yes :exports none
+#+begin_src go :tangle socket.go :noweb yes :exports none
 <<socket-imports>>
 
 <<socket-method>>
@@ -430,7 +430,7 @@ package tree
 <<live-view-handle-info>>
 #+end_src
 
-#+begin_src go :tangle interpreter/ctx_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/ctx_test.go :noweb yes :exports none
 <<source-interpreter-ctx-test-go-16>>
 
 <<TestPathValue>>
@@ -446,7 +446,7 @@ package tree
 <<TestNextStreamRefCountsPerPage>>
 #+end_src
 
-#+begin_src go :tangle live/join_test.go :noweb yes :exports none
+#+begin_src go :tangle join_test.go :noweb yes :exports none
 <<join-test-imports>>
 
 <<TestJoinRepliesWithStatics>>
@@ -496,7 +496,7 @@ package tree
 <<TestMetaOverridesTheQueryString>>
 #+end_src
 
-#+begin_src go :tangle live/event.go :noweb yes :exports none
+#+begin_src go :tangle event.go :noweb yes :exports none
 <<source-live-event-go-1>>
 
 <<live-on>>
@@ -510,7 +510,7 @@ package tree
 <<live-dispatch>>
 #+end_src
 
-#+begin_src go :tangle interpreter/dispatch.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/dispatch.go :noweb yes :exports none
 <<interp-dispatch-imports>>
 
 <<interp-dispatch>>
@@ -518,7 +518,7 @@ package tree
 <<dispatch-lookup>>
 #+end_src
 
-#+begin_src go :tangle live/name_test.go :noweb yes :exports none
+#+begin_src go :tangle name_test.go :noweb yes :exports none
 <<source-live-name-test-go-3>>
 
 <<TestOnNamesTheReceiverType>>
@@ -528,7 +528,7 @@ package tree
 <<TestForNamesTheFieldType>>
 #+end_src
 
-#+begin_src go :tangle interpreter/interpreter.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/interpreter.go :noweb yes :exports none
 <<interp-page>>
 
 <<interp-type>>
@@ -546,7 +546,7 @@ package tree
 <<interp-render>>
 #+end_src
 
-#+begin_src go :tangle interpreter/join_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/join_test.go :noweb yes :exports none
 <<source-interpreter-join-test-go-5>>
 
 <<TestJoinAcceptsTheClientURL>>
@@ -554,7 +554,7 @@ package tree
 <<TestJoinRejectsTheClientURL>>
 #+end_src
 
-#+begin_src go :tangle interpreter/lifetime_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/lifetime_test.go :noweb yes :exports none
 <<source-interpreter-lifetime-test-go-10>>
 
 <<TestCloseCancelsTheCtx>>
@@ -562,7 +562,7 @@ package tree
 <<TestCrashCancelsTheCtx>>
 #+end_src
 
-#+begin_src go :tangle engine/engine.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/engine.go :noweb yes :exports none
 <<engine-registry>>
 
 <<engine-boot>>
@@ -572,7 +572,7 @@ package tree
 <<engine-devtools>>
 #+end_src
 
-#+begin_src go :tangle engine/serve.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/serve.go :noweb yes :exports none
 <<engine-serve-imports>>
 
 <<engine-serve>>
@@ -584,7 +584,7 @@ package tree
 <<spawn-join>>
 #+end_src
 
-#+begin_src go :tangle engine/serve_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/serve_test.go :noweb yes :exports none
 <<engine-serve-test-imports>>
 
 <<engine-serve-test-helpers>>
@@ -602,7 +602,7 @@ package tree
 <<TestServeRecoversAPanicWhileHandlingAFrame>>
 #+end_src
 
-#+begin_src go :tangle native/native.go :noweb yes :exports none
+#+begin_src go :tangle internal/native/native.go :noweb yes :exports none
 <<native-package>>
 
 <<native-types>>
@@ -614,19 +614,19 @@ package tree
 <<native-close>>
 #+end_src
 
-#+begin_src go :tangle message/msg.go :noweb yes :exports none
+#+begin_src go :tangle internal/message/msg.go :noweb yes :exports none
 <<interp-msg>>
 #+end_src
 
-#+begin_src go :tangle message/message.go :noweb yes :exports none
+#+begin_src go :tangle internal/message/message.go :noweb yes :exports none
 <<message-vocabulary>>
 #+end_src
 
-#+begin_src go :tangle effect/effect.go :noweb yes :exports none
+#+begin_src go :tangle internal/effect/effect.go :noweb yes :exports none
 <<interp-effect>>
 #+end_src
 
-#+begin_src go :tangle engine/translate.go :noweb yes :exports none
+#+begin_src go :tangle internal/engine/translate.go :noweb yes :exports none
 <<engine-translate-imports>>
 
 <<engine-message-of>>
@@ -636,7 +636,7 @@ package tree
 <<engine-frames-of>>
 #+end_src
 
-#+begin_src go :tangle native/native_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/native/native_test.go :noweb yes :exports none
 <<source-native-native-test-go-27>>
 
 <<native-test-page>>
@@ -674,13 +674,13 @@ package tree
 <<TestFullMailboxDropsRatherThanBlocks>>
 #+end_src
 
-#+begin_src go :tangle tree/diff.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/diff.go :noweb yes :exports none
 <<source-tree-diff-go-2>>
 
 <<tree-compare>>
 #+end_src
 
-#+begin_src go :tangle tree/diff_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/tree/diff_test.go :noweb yes :exports none
 <<source-tree-diff-test-go-5>>
 
 <<TestCompareResendsATreeWithChangedStatics>>
@@ -688,7 +688,7 @@ package tree
 <<TestCompareResendsANestedTreeWithChangedStatics>>
 #+end_src
 
-#+begin_src go :tangle wire/diff_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/wire/diff_test.go :noweb yes :exports none
 <<source-wire-diff-test-go-8>>
 
 <<TestCompareEncodesOnlyChangedSlots>>
@@ -698,7 +698,7 @@ package tree
 <<TestCompareNestsATreesDiff>>
 #+end_src
 
-#+begin_src go :tangle live/internal/fixtures/fixtures.go :noweb yes :exports none
+#+begin_src go :tangle internal/fixtures/fixtures.go :noweb yes :exports none
 <<source-live-internal-fixtures-fixtures-go-14>>
 
 <<source-live-internal-fixtures-fixtures-go-17>>
@@ -710,7 +710,7 @@ package tree
 <<dev-probe-fixture-go>>
 #+end_src
 
-#+begin_src go :tangle live/internal/fixtures/fixtures.templ :noweb yes :exports none
+#+begin_src go :tangle internal/fixtures/fixtures.templ :noweb yes :exports none
 <<source-live-internal-fixtures-fixtures-templ-15>>
 
 <<probe-fixture>>
@@ -730,7 +730,7 @@ package tree
 <<TestParamReadsWhatTheTreeRenders>>
 #+end_src
 
-#+begin_src go :tangle interpreter/interpreter_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/interpreter/interpreter_test.go :noweb yes :exports none
 <<source-interpreter-interpreter-test-go-29>>
 #+end_src
 

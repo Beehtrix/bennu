@@ -11,7 +11,7 @@ Phoenix's Playwright suite is in the ~e2e/~ directory:
 e2e/
   package.json          pinned node.js packages
   playwright.config.js  Playwright configuration
-  jsconfig.json         maps the name livetempl-e2e to helpers/
+  jsconfig.json         maps the name Bennu-e2e to helpers/
   helpers/              test-fixtures.js and utils.js, shared with the examples
   tests/                specs
   support/              Go fixture server and restartable.sh, which
@@ -98,10 +98,10 @@ module.exports = defineConfig({
 });
 #+end_src
 
-Specs use the name =livetempl-e2e= to require the helpers, regardless of their
-location: =require('livetempl-e2e/utils')=. Node resolves such names through a
+Specs use the name =Bennu-e2e= to require the helpers, regardless of their
+location: =require('Bennu-e2e/utils')=. Node resolves such names through a
 =node_modules= directory, but an example's directory has none. The
-=jsconfig.json= file maps =livetempl-e2e= to the =helpers= directory, and the
+=jsconfig.json= file maps =Bennu-e2e= to the =helpers= directory, and the
 config's =tsconfig= option tells Playwright to use that file for every spec,
 including those in the examples. Playwright resolves the mapped name before
 Node sees it.
@@ -110,7 +110,7 @@ Node sees it.
 {
   "compilerOptions": {
     "paths": {
-      "livetempl-e2e/*": ["helpers/*"]
+      "Bennu-e2e/*": ["helpers/*"]
     }
   }
 }
@@ -131,14 +131,14 @@ Current versions of the JS packages:
 
 The thermostat spec is the smoke test for the welcome guide's example. It
 loads a page over one route, clicks the button the template wires with
-=live.On=, and reads the temperature back. The spec lives in the example's
+=bennu.On=, and reads the temperature back. The spec lives in the example's
 =tests= directory and runs in the thermostat project. That project's =baseURL=
 points to the example's server, so the spec uses paths relative to that address.
 
 #+name: thermostat-spec
 #+begin_src js :tangle examples/thermostat/tests/thermostat.spec.js
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 test('thermostat: the welcome example goes live and counts up', async ({ page }) => {
   const resp = await page.goto('/thermostat');
@@ -193,8 +193,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bilus/live-templ/devtool"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/devtool"
 )
 
 func main() {
@@ -202,14 +202,14 @@ func main() {
 	development := flag.Bool("development", false, "serve in development mode")
 	restartable := flag.Bool("restartable", false, "exit on POST /restart, for restartable.sh")
 	flag.Parse()
-	var opts []live.AppOption
+	var opts []bennu.AppOption
 	if *development {
 		opts = append(opts, devtool.Enable())
 	}
-	app := live.NewApp(opts...)
+	app := bennu.NewApp(opts...)
 	mux := http.NewServeMux()
 	<<conformance-test-routes>>
-	<<live-templ-routes>>
+	<<bennu-routes>>
 	if *restartable {
 		mux.HandleFunc("POST /restart", restart)
 	}
@@ -267,11 +267,11 @@ mux.Handle(app.Handler("/dev/crash", devProbePageTree, mountDevCrash))
 mux.Handle(app.Handler("/dev/join-crash", devProbePageTree, mountDevJoinCrash))
 #+end_src
 
-Additionally, every livetempl server needs these routes. The first one
+Additionally, every Bennu server needs these routes. The first one
 serves the client the browser boots from; the socket endpoint joins it
 once there is a protocol to speak.
 
-#+name: live-templ-routes
+#+name: bennu-routes
 #+begin_src go
 mux.Handle(app.Assets())
 mux.Handle(app.Socket())
@@ -280,7 +280,7 @@ mux.Handle(app.Socket())
 The two helpers are adapted from the Phoenix suite. They ensure tests fail if
 there are unhandled JS errors or if a data-phx-skip marker leaks into the final
 DOM. Both helpers live in =e2e/helpers= and are shared with the examples'
-specs through the config's mapping of =livetempl-e2e= to that directory.
+specs through the config's mapping of =Bennu-e2e= to that directory.
 
 #+begin_quote
 Note: Upstream writes ESM. These files use CommonJS until the harness migrates

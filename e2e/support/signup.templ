@@ -2,10 +2,10 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ signupPage(lv live.Ctx, s *signup) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
+templ signupPage(lv bennu.Ctx, s *signup) {
+	<form id="signup" for={ bennu.For(lv, s.Profile) } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -17,8 +17,8 @@ templ signupPage(lv live.Ctx, s *signup) {
 	<p id="saved">{ s.Saved }</p>
 }
 
-templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-submit={ live.On(lv, s.Save) }>
+templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
+	<form id="signup" for={ bennu.For(lv, s.Profile) } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>

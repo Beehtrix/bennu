@@ -1,0 +1,131 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a loop without a key
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<b>{ s }</b>
+    	}
+    }
+  expectedError: |-
+    needs key={ expr }
+- name: |-
+    a loop with two keys
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<b key={ s }>{ s }</b>
+    		<i key={ s }>{ s }</i>
+    	}
+    }
+  expectedError: |-
+    two elements have a key
+- name: |-
+    a constant key
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, s := range b.Items {
+    		<b key="x">{ s }</b>
+    	}
+    }
+  expectedError: |-
+    the same for every row
+- name: |-
+    a stream row with a key
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr key={ id } id={ id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    keyed by its id
+- name: |-
+    a stream row without an id
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    id is the loop's variable
+- name: |-
+    a stream row's id from another expression
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ "row-" + id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    id is the loop's variable
+- name: |-
+    a stream loop without the id variable
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for _, u := range t.Users.Items() {
+    			<tr id={ u.Name }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    names the row's id first
+- name: |-
+    a stream row of two elements
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>{ u.Name }</tr>
+    			<tr>x</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    one element
+- name: |-
+    a second node in a stream container
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		<tr>x</tr>
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    one loop over a stream and nothing else
+- name: |-
+    a plain loop in a stream container
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody id="users" phx-update="stream">
+    		for _, u := range t.Users {
+    			<tr id={ u.Name }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    ranges over a stream's Items()
+- name: |-
+    a stream container without an id
+  template: |-
+    templ p(lv bennu.Ctx, t *T) {
+    	<tbody phx-update="stream">
+    		for id, u := range t.Users.Items() {
+    			<tr id={ id }>{ u.Name }</tr>
+    		}
+    	</tbody>
+    }
+  expectedError: |-
+    needs an id

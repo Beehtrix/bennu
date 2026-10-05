@@ -10,9 +10,9 @@ client's DOM has the only copy of the rows. A page state holds such a
 collection in a field of the type =stream.Stream=.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix keeps a stream's items in the socket until
+*Phoenix vs Bennu:* Phoenix keeps a stream's items in the socket until
 the render and frees them right after it, so the client has the only copy of
-the rows. livetempl's stream does the same with its pending operations.
+the rows. Bennu's stream does the same with its pending operations.
 #+end_aside
 
 =New= takes the stream's name and a function returning an item's key. The
@@ -23,9 +23,9 @@ stream writes the key with =fmt.Sprint= and changes nothing in it, so every
 key gives an id, the empty key included: =users-=.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix builds a row's DOM id from the stream's name
+*Phoenix vs Bennu:* Phoenix builds a row's DOM id from the stream's name
 and the item's =id= by default, =songs-1=, and =stream_configure= replaces
-the default with a function returning the whole DOM id. livetempl always
+the default with a function returning the whole DOM id. Bennu always
 builds the id from the name and the key.
 #+end_aside
 
@@ -62,10 +62,10 @@ the operations, to the list. The dead render consumes nothing, so a test
 comparing both renders of one state runs the dead render first.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix attaches an =after_render= hook to the
-socket, and the hook prunes the stream after each render. livetempl has no
+*Phoenix vs Bennu:* Phoenix attaches an =after_render= hook to the
+socket, and the hook prunes the stream after each render. Bennu has no
 hook: the tree render consumes the stream while reading it. Phoenix numbers
-a stream's ref at its definition, from a counter of the socket. livetempl
+a stream's ref at its definition, from a counter of the socket. Bennu
 numbers it at the first consume, from a counter of the page.
 #+end_aside
 
@@ -82,9 +82,9 @@ The oracle of [[file:MODEL.org::#model-tests][Model-based tests]] has the
 same rules.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix keeps a render's inserts and deletes in two
+*Phoenix vs Bennu:* Phoenix keeps a render's inserts and deletes in two
 lists, the latest first, writes both lists whole, and renders an id once,
-from its latest insert. livetempl writes the same lists and the same rows,
+from its latest insert. Bennu writes the same lists and the same rows,
 so the client ends in the same state after the same calls.
 #+end_aside
 
@@ -301,8 +301,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/stream"
 )
 
 // names returns a stream of names, each its own key, all inserted.

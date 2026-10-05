@@ -3,7 +3,7 @@
 [1. Mount the page state on join
 (live.(*view).Mount)]
 > page state
-# type: page state = any, the state type livegen read
+# type: page state = any, the state type the bennu CLI read
 [R := 2. Clear the targets and build the tree;
 each tree function records its state
 under its Ctx's id
@@ -36,7 +36,7 @@ interpreter.Ctx.TargetOf)]
 # type: handler = func(lv Ctx, e Event) error, the DispatchTable entry
 # type: component lv = interpreter.Ctx with the component's id
 [6. Run the handler on the component's state
-(live.DispatchTable entry, the app's method)]
+(livegen.DispatchTable entry, the app's method)]
 > page state
 |Page state|
 > page state

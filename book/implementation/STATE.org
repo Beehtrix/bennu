@@ -40,12 +40,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/bennu/internal/target"
 )
 #+end_src
 
 #+name: interp-ctx
-#+caption: interpreter/ctx.go
+#+caption: internal/interpreter/ctx.go
 #+begin_src go :tangle no
 // Ctx supplies callbacks with the process context and page information
 // alongside their state.
@@ -98,19 +98,42 @@ func NewCtx(
 	session map[string]string,
 	connected bool,
 ) Ctx {
+	return newCtx(ctx, u, matchPath(pattern, u.Path), session, target.View(), connected)
+}
+
+// Connect returns a connected context for lv's request, with tables of its own.
+func Connect(lv Ctx) Ctx {
+	return newCtx(lv.Context, lv.URL, lv.pathValues, lv.session, lv.id, true)
+}
+
+// newCtx creates a context with fresh stream refs, warnings and targets.
+func newCtx(
+	ctx context.Context,
+	u *url.URL,
+	pathValues, session map[string]string,
+	id target.ID,
+	connected bool,
+) Ctx {
 	return Ctx{
 		Context:    ctx,
 		URL:        u,
-		pathValues: matchPath(pattern, u.Path),
+		pathValues: pathValues,
 		session:    session,
 		connected:  connected,
-		id:         target.View(),
+		id:         id,
 		refs:       new(int),
 		warnings:   newWarnings(connected),
 		targets:    newTargets(connected),
 	}
 }
 #+end_src
+
+=NewCtx= and =Connect= both call =newCtx=, the only place that constructs a
+=Ctx= literal. =Connect= gives the =test= package's view the context of a
+join for =lv='s request. It retains =lv='s URL, path values, session and
+component id, with its own stream refs, warnings and recorded components.
+A process instead gets its connected context from the join message through
+=NewCtx=.
 
 
 
@@ -121,7 +144,7 @@ the =Ctx=, and the dead render calls the same constructor, so both runs derive
 the values one way. Nothing else calls it, so it stays unexported.
 
 #+name: path-values
-#+caption: interpreter/ctx.go
+#+caption: internal/interpreter/ctx.go
 #+begin_src go :tangle no
 // matchPath matches path against a route pattern: names come from the
 // pattern's wildcards, values from the path. A {name...} tail takes the
@@ -157,8 +180,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
 // pathCase is a test case of TestPathValue.
@@ -173,7 +196,7 @@ has no test case: through the accessor, a =$= key with an empty value and no
 key read the same.
 
 #+name: path-value-cases
-#+header: :tangle interpreter/testdata/testcases/path-values.yaml
+#+header: :tangle internal/interpreter/testdata/testcases/path-values.yaml
 #+caption: =TestPathValue=
 | pattern                      | path                      | name  | want |
 |------------------------------+---------------------------+-------+------|
@@ -212,7 +235,7 @@ the component, =BaseType= names the receiver's base type, =Receiver= combines
 the two, and =Method= adds a method name. Its =String= is the event name,
 such as =Left/Counter:Inc=. The package is named after the dispatch target,
 the state named by a component id. Three packages need these address types:
-the interpreter for =Ctx=, =live= for event names during rendering, and
+the interpreter for =Ctx=, =bennu= for event names during rendering, and
 livegen for the keys of its generated dispatch tables. Keeping the types in
 their own package lets all three use them. =target= imports none of those
 packages and contains only the parts of the address.
@@ -253,7 +276,7 @@ import (
 #+end_src
 
 #+name: component-id
-#+caption: target/id.go
+#+caption: internal/target/id.go
 #+begin_src go :tangle no
 // ID is a component id, innermost segment first. The zero ID is empty.
 type ID struct {
@@ -350,8 +373,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/target"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
 
@@ -362,7 +385,7 @@ last two test cases, =Plus= could drop all but the last segment of its right
 side.
 
 #+name: component-id-plus-cases
-#+header: :tangle target/testdata/testcases/id-plus.yaml
+#+header: :tangle internal/target/testdata/testcases/id-plus.yaml
 #+caption: =TestPlusNestsTheRightID=
 | description                        | left       | right        | expectedText      |
 |------------------------------------+------------+--------------+-------------------|
@@ -406,7 +429,7 @@ func TestPlusNestsTheRightID(t *testing.T) {
 empty segment would make an id that reads as the page's.
 
 #+name: component-id-rejects
-#+header: :tangle target/testdata/testcases/id-rejects.yaml
+#+header: :tangle internal/target/testdata/testcases/id-rejects.yaml
 #+caption: =TestNewIDRejects=
 | description        | segment | expectedError   |
 |--------------------+---------+-----------------|
@@ -439,7 +462,7 @@ counter. A =Ctx= built without =NewCtx= has no counter and returns an empty
 ref.
 
 #+name: ctx-with-id
-#+caption: interpreter/ctx.go
+#+caption: internal/interpreter/ctx.go
 #+begin_src go :tangle no
 // WithID returns the Ctx of the nested component with the id.
 func (c Ctx) WithID(id string) Ctx {
@@ -467,7 +490,7 @@ func (c Ctx) NextStreamRef() string {
 #+end_src
 
 #+name: TestNextStreamRefCountsPerPage
-#+caption: interpreter/ctx_test.go
+#+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
 // TestNextStreamRefCountsPerPage counts a page's refs across its nested components.
 func TestNextStreamRefCountsPerPage(t *testing.T) {
@@ -484,7 +507,7 @@ func TestNextStreamRefCountsPerPage(t *testing.T) {
 #+end_src
 
 #+name: TestWithIDJoinsTheIDs
-#+caption: interpreter/ctx_test.go
+#+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
 // TestWithIDJoinsTheIDs checks a nested component's id is the ids joined by slashes,
 // the page's is empty, and =WithID= leaves its receiver as it was.
@@ -501,7 +524,7 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 #+end_src
 
 #+name: TestWithIDKeepsSiblingsApart
-#+caption: interpreter/ctx_test.go
+#+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
 // TestWithIDKeepsSiblingsApart checks two components nested in one Ctx keep
 // their own ids.
@@ -516,7 +539,7 @@ func TestWithIDKeepsSiblingsApart(t *testing.T) {
 #+end_src
 
 #+name: TestWithIDRejectsAnEmptyID
-#+caption: interpreter/ctx_test.go
+#+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
 // TestWithIDRejectsAnEmptyID checks an empty id panics, since the zero id is
 // the page's.
@@ -531,7 +554,7 @@ func TestWithIDRejectsAnEmptyID(t *testing.T) {
 #+end_src
 
 #+name: TestWithIDRejectsASeparator
-#+caption: interpreter/ctx_test.go
+#+caption: internal/interpreter/ctx_test.go
 #+begin_src go :tangle no
 // TestWithIDRejectsASeparator checks an id with a slash panics, since the event
 // name could not be split back.
@@ -577,7 +600,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
@@ -628,8 +651,8 @@ package livegen_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
@@ -689,15 +712,15 @@ call. =ClientURL= remains untrusted; the interpreter compares it with =URL=.
 The socket chapter will establish those authenticated values from tokens.
 
 #+name: interp-msg
-#+caption: message/msg.go
+#+caption: internal/message/msg.go
 #+begin_src go :tangle no
 package message
 
 import (
 	"maps"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/target"
 )
 
 // Msg is an interpreter input. Its implementations define the process
@@ -807,12 +830,12 @@ Together, these packages define the contract for another process backend,
 such as one built on Ergo.
 
 #+name: interp-effect
-#+caption: effect/effect.go
+#+caption: internal/effect/effect.go
 #+begin_src go :tangle no
 // Package effect defines what a process produces from a message.
 package effect
 
-import "github.com/bilus/live-templ/tree"
+import "github.com/bilus/bennu/internal/tree"
 
 // Effect is what a message produced in the process.
 type Effect interface {
@@ -912,7 +935,7 @@ The =View= value is a shared definition for a named view. The interpreter holds
 the state of each mounted instance separately.
 
 #+name: interp-page
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // Package interpreter encapsulates the generic behaviour of a processes behind
 // a live page connection.
@@ -924,9 +947,9 @@ import (
 	"log"
 	"net/url"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // View defines the callbacks shared by a view's processes.
@@ -956,7 +979,7 @@ The connection delivers the warnings to the process's monitors, so the
 interpreter stores no destination topic.
 
 #+name: interp-type
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // Interpreter handles messages for one live view process. Calls to Handle
 // must be serial; once the process ends, it ignores further messages.
@@ -1021,7 +1044,7 @@ after the join. The join's tree stays too: a diff starts from the
 client's last tree, and that tree lives here.
 
 #+name: interp-join
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
 // join mounts the connected view and returns its rendered tree.
 func (s *Interpreter) join(j message.Join) []effect.Effect {
@@ -1069,7 +1092,7 @@ holds the dead render's original request URI. The server compares them to
 prevent the client from forging the urls.
 
 #+name: interp-check-client-url
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // checkClientURL compares the URL the client joined with against the
 // token's. The token's is signed and the client's is not, so the two must
@@ -1093,9 +1116,9 @@ package interpreter_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
 // joinCase is a join test case: the token's URL and the client's.
@@ -1108,7 +1131,7 @@ that match their token's, and those of =TestJoinRejectsTheClientURL= list
 mismatches.
 
 #+name: join-cases
-#+header: :tangle interpreter/testdata/testcases/joins.yaml
+#+header: :tangle internal/interpreter/testdata/testcases/joins.yaml
 #+caption: =TestJoinAcceptsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
@@ -1130,7 +1153,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 #+end_src
 
 #+name: rejected-join-cases
-#+header: :tangle interpreter/testdata/testcases/rejected-joins.yaml
+#+header: :tangle internal/interpreter/testdata/testcases/rejected-joins.yaml
 #+caption: =TestJoinRejectsTheClientURL=
 | token        | client               |
 |--------------+----------------------|
@@ -1172,7 +1195,7 @@ none. The state is printed with =%+v= and cut at 8 KB on a valid UTF-8
 boundary.
 
 #+name: interp-crash
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // Crash phases identify the operation that failed.
 const (
@@ -1208,7 +1231,7 @@ any goroutine, which is the point: a handler blocked in I/O sees its context
 end. Dead is one signal, the cancelled context, whichever side pulled it.
 
 #+name: interp-close
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // Close ends the process from any goroutine: its context is cancelled, so
 // a running handler can stop its I/O, and every later message is ignored.
@@ -1227,10 +1250,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // lifetimePage records the Ctx its mount received, and its handler fails.
@@ -1264,7 +1287,7 @@ func crashed(effects []effect.Effect) bool {
 #+end_src
 
 #+name: TestCloseCancelsTheCtx
-#+caption: interpreter/lifetime_test.go
+#+caption: internal/interpreter/lifetime_test.go
 #+begin_src go :tangle no
 // TestCloseCancelsTheCtx checks Close ends the Ctx the mount received, and
 // that the interpreter ignores what comes after.
@@ -1288,7 +1311,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 #+end_src
 
 #+name: TestCrashCancelsTheCtx
-#+caption: interpreter/lifetime_test.go
+#+caption: internal/interpreter/lifetime_test.go
 #+begin_src go :tangle no
 // TestCrashCancelsTheCtx checks a crash ends the Ctx too.
 func TestCrashCancelsTheCtx(t *testing.T) {
@@ -1318,12 +1341,12 @@ If the statics change, the server sends the whole affected tree, and the
 client replaces its cached version.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix crashes the LiveView process when an event
-reaches no handler, and the client rejoins. livetempl does the same.
+*Phoenix vs Bennu:* Phoenix crashes the LiveView process when an event
+reaches no handler, and the client rejoins. Bennu does the same.
 #+end_aside
 
 #+name: interp-handle
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
 // handle runs an event handler and renders its returned state.
 // It compares the new tree with the previous tree and returns a Morph
@@ -1378,7 +1401,7 @@ prefixes an error with =render:= and rejects a nil tree with the error
 error crashes the view under the phase of the
 render: "join", "client event", "server event" or "dead render".
 
-livegen's code never returns a nil tree. A tree function written by hand
+The bennu CLI's code never returns a nil tree. A tree function written by hand
 can return a nil tree with no error, and so can a view that implements
 =interpreter.View= directly.
 
@@ -1388,7 +1411,7 @@ crash reports a nil pointer. In a join, the encoder's panic becomes an
 internal crash, with the whole stack in devtools' header.
 
 #+name: interp-render
-#+caption: interpreter/interpreter.go
+#+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no
 // render clears targets, calls v.Render and prefixes its errors with "render:".
 // It rejects a nil tree with an error naming the state's type before any tree visitor dereferences it.
@@ -1426,10 +1449,10 @@ package interpreter_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // brokenPage renders one set of statics for the join and another after.

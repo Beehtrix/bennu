@@ -3,11 +3,11 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/e2e/support/remote"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/e2e/support/remote"
 )
 
-templ walkPage(lv live.Ctx, w *walk) {
+templ walkPage(lv bennu.Ctx, w *walk) {
 	<div id="walk">
 		@remote.Panel(lv, &w.Hand)
 	</div>

@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // Each pair of the three modes, with and without items, shows its branches.
 test('cond edge: all branch transitions with empty and populated loops', async ({ page }) => {

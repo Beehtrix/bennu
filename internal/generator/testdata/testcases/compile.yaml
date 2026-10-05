@@ -1,0 +1,22 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- fixture: |-
+    missing
+  want: |-
+    t.Missing undefined
+- fixture: |-
+    mismatch
+  want: |-
+    p.templ:8:59: cannot use t.Name (variable of type string) as int value in argument to livegen.Arg[int]
+- fixture: |-
+    mismatch
+  want: |-
+    p.templ:9:37: t.Missing undefined
+- fixture: |-
+    mismatch
+  want: |-
+    p_live.go:34:6: t.Missing undefined
+- fixture: |-
+    cases
+  want: |-
+    p.templ:11:10: t.Missing undefined

@@ -47,7 +47,7 @@
 - *Decided to use the path as the page key.*
   - Order-based ids shifted when routes moved, and an explicit id is a worse API.
   - The session token now names the path, and the join looks the page up by it.
-  - Decided to hash the path into the container id: stable across builds. Phoenix keys per-render state by a random container id. livetempl keeps no such state, so the id needs no randomness.
+  - Decided to hash the path into the container id: stable across builds. Phoenix keys per-render state by a random container id. Bennu keeps no such state, so the id needs no randomness.
   - Important: One page cannot appear twice in a document, since the server routes a join by the token's path.
   - I rejected wrapping the handler in =http.StripPrefix=: the token would record the stripped path while the address bar shows the prefix.
   - I also rejected the App as one =http.Handler= mounted at the root, since a caller's GET root route would take every page GET.

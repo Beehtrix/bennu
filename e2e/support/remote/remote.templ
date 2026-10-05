@@ -2,8 +2,8 @@
 
 package remote
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ Panel(lv live.Ctx, h *Hand) {
+templ Panel(lv bennu.Ctx, h *Hand) {
 	<span class="count">{ h.Count }</span> <button phx-click={ h.Inc }>+</button>
 }

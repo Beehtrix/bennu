@@ -1,0 +1,223 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package generator
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/transform"
+)
+
+// sourceElement is an element with bennu.On calls, or a conditional attribute's branch.
+type sourceElement struct {
+	name   string
+	values map[string]phxValue
+	refs   []handlerRef
+	conds  [][2]sourceElement // the then and else branches of each conditional attribute
+}
+
+// newSourceElement rejects a phx-value key in two lists that may render together.
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement) (sourceElement, error) {
+	at := sourceElement{name: name, values: values, refs: refs, conds: conds}
+	if _, err := at.valueKeys(); err != nil {
+		return sourceElement{}, err
+	}
+	return at, nil
+}
+
+// handlers returns the handlers of the element and of its branches.
+func (at sourceElement) handlers() []handlerRef {
+	refs := slices.Clone(at.refs)
+	for _, c := range at.conds {
+		for _, branch := range c {
+			refs = append(refs, branch.handlers()...)
+		}
+	}
+	return refs
+}
+
+// phxValue is a phx-value attribute's value, a literal or an expression.
+type phxValue struct {
+	literal string
+	expr    excerpt
+	dynamic bool
+}
+
+// phxLiteral is a value written as text.
+func phxLiteral(text string) phxValue { return phxValue{literal: text} }
+
+// phxExpression is a value written as an expression, which fills a slot.
+func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true} }
+
+// handlerRef is a bennu.On call's method, with the path to its receiver.
+type handlerRef struct {
+	event, receiver, field, method string
+	target                         *decodeTarget
+	recorded                       bool     // receiver recorded by the sugar under its id
+	typePath                       []string // fields from the state, with [] for element steps
+}
+
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
+}
+
+// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path.
+func newRecordedHandlerRef(event, receiver, path, method string) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, recorded: true}
+}
+
+// typed returns a handler reference with its receiver's type path from the state.
+func (r handlerRef) typed(typePath []string) handlerRef {
+	r.typePath = typePath
+	return r
+}
+
+// String is the method expression from the bennu.On call.
+//
+//	s.Profile.Changed    receiver, field and method, with dots between
+//	^ ^^^^^^^ ^^^^^^^
+//	s.Save               the same without a field
+//	^ ^^^^
+func (r handlerRef) String() string {
+	if r.field == "" {
+		return r.receiver + "." + r.method
+	}
+	return r.receiver + "." + r.field + "." + r.method
+}
+
+// parseHandlerCallArgs splits a bennu.On call's arguments: lv and
+// the method, false otherwise.
+//
+//	bennu.On(lv, c.Inc)
+//	        ^^  ^^^^^
+//	        lv  method
+func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
+	if len(call.Args) != 2 {
+		return "", "", false
+	}
+	return call.Args[0], call.Args[1], true
+}
+
+// handlerRefOf reads a bennu.On call's handler with its decode target.
+//
+//	bennu.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
+//	        ^^  ^ ^^^^^^^ ^^^^^^^
+//	bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
+//	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
+	call, err := gosrc.ParseCall(expr)
+	first, method, ok := parseHandlerCallArgs(call)
+	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
+		return handlerRef{}, fmt.Errorf("%s: want a bennu.On(%s, method) call", expr, lv)
+	}
+	if first != lv && !transform.IsReceiverVar(first) {
+		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
+	}
+	sel, err := gosrc.ParseSelector(method)
+	if first != lv {
+		if err != nil || sel.Ptr {
+			return handlerRef{}, fmt.Errorf("%s: want a method of a field of the template's state, or of a loop's element", expr)
+		}
+		return newRecordedHandlerRef(event, sel.Path[0], strings.Join(sel.Path[1:], "."), sel.Sel), nil
+	}
+	if err != nil || sel.Ptr || len(sel.Path) > 2 {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
+	}
+	field := ""
+	if len(sel.Path) == 2 {
+		field = sel.Path[1]
+	}
+	decodeInto, err := decodeTargetFor(element, event, newDecodeTarget(sel.Path[0], field), target)
+	if err != nil {
+		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
+	}
+	return newHandlerRef(event, sel.Path[0], field, sel.Sel, decodeInto), nil
+}
+
+// decodeTarget is the state field for a form event's decoded inputs.
+type decodeTarget struct{ receiver, field string }
+
+func newDecodeTarget(receiver, field string) decodeTarget {
+	return decodeTarget{receiver: receiver, field: field}
+}
+
+// decodeTargetOf reads the form field out of a bennu.For call with the template's lv.
+//
+//	bennu.For(lv, s.Profile)    receiver s, field Profile
+//	         ^^  ^ ^^^^^^^
+func decodeTargetOf(expr, lv string) (decodeTarget, error) {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
+		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, field) call", expr, lv)
+	}
+	if call.Args[0] != lv {
+		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
+	}
+	sel, err := gosrc.ParseSelector(call.Args[1])
+	if err != nil || len(sel.Path) != 1 {
+		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state", expr)
+	}
+	return newDecodeTarget(sel.Path[0], sel.Sel), nil
+}
+
+// isFormCall reports whether the expression is a bennu.For call.
+//
+//	<form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>    a bennu.For call
+//	            ^^^^^^^^^^^^^^^^^^^^^^
+//	<label for={ id }>x</label>                                                not one: a plain for attribute, a text slot
+func isFormCall(expr string) bool {
+	call, err := gosrc.ParseCall(expr)
+	return err == nil && strings.HasSuffix(call.Fun, ".For")
+}
+
+// valueKeys returns the element's phx-value keys. Only then and else may share one.
+func (at sourceElement) valueKeys() (map[string]bool, error) {
+	keys := map[string]bool{}
+	for k := range at.values {
+		keys[k] = true
+	}
+	for _, c := range at.conds {
+		inCond := map[string]bool{}
+		for _, branch := range c {
+			branchKeys, err := branch.valueKeys()
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(inCond, branchKeys)
+		}
+		for _, k := range slices.Sorted(maps.Keys(inCond)) {
+			if keys[k] {
+				return nil, fmt.Errorf("<%s>: phx-value-%s may render twice, and the browser keeps only the first", at.name, k)
+			}
+			keys[k] = true
+		}
+	}
+	return keys, nil
+}
+
+// decodeTargetFor is the field for a form event's inputs, nil for other events.
+//
+//	<form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>    target, from for: s.MyForm
+//	 ^^^^                                    ^^^^^^
+//	<form phx-change={ bennu.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
+//	 ^^^^     ^^^^^^               ^^^^^^^^
+//	<button phx-click={ bennu.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
+func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
+	if element != "form" || (event != "change" && event != "submit") {
+		return nil, nil
+	}
+	if target != nil && own.field != "" && own.field != target.field {
+		return nil, fmt.Errorf("for names %s, but the handler is a method of %s", target.field, own.field)
+	}
+	if target != nil {
+		return target, nil
+	}
+	if own.field == "" {
+		return nil, nil
+	}
+	return &own, nil
+}

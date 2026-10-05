@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 
 // person supplies a name and avatar initials.
@@ -78,10 +78,10 @@ func newIssue(id int, title, status string, priority int, assignee person, label
 }
 
 // Select toggles the selected state of this row.
-func (it *issue) Select(lv live.Ctx) { it.Selected = !it.Selected }
+func (it *issue) Select(lv bennu.Ctx) { it.Selected = !it.Selected }
 
 // Archive excludes this issue from the table and tab counts.
-func (it *issue) Archive(lv live.Ctx) { it.Archived = true }
+func (it *issue) Archive(lv bennu.Ctx) { it.Archived = true }
 
 // event holds the state of an activity entry.
 type event struct {
@@ -96,7 +96,7 @@ func newEvent(id int, actor person, verb, target, ago string) *event {
 }
 
 // React adds one to this entry's reaction count.
-func (e *event) React(lv live.Ctx) { e.Reactions++ }
+func (e *event) React(lv bennu.Ctx) { e.Reactions++ }
 
 // member describes a person in the team panel.
 type member struct {
@@ -208,14 +208,14 @@ func newDashboard(issues int) *Dashboard {
 	return d
 }
 
-func mountDashboard(live.Ctx) (*Dashboard, error) { return newDashboard(60), nil }
+func mountDashboard(bennu.Ctx) (*Dashboard, error) { return newDashboard(60), nil }
 
 // Search does nothing; form binding has already updated Filter.
-func (d *Dashboard) Search(lv live.Ctx) {}
+func (d *Dashboard) Search(lv bennu.Ctx) {}
 
 // ToggleInbox toggles the notification list and marks every notification
 // read when opening it.
-func (d *Dashboard) ToggleInbox(lv live.Ctx) {
+func (d *Dashboard) ToggleInbox(lv bennu.Ctx) {
 	d.InboxOpen = !d.InboxOpen
 	if d.InboxOpen {
 		for _, n := range d.Notifications {
@@ -225,7 +225,7 @@ func (d *Dashboard) ToggleInbox(lv live.Ctx) {
 }
 
 // ShowStatus selects a status tab, with "all" covering every status.
-func (d *Dashboard) ShowStatus(lv live.Ctx, status string) { d.Status = status }
+func (d *Dashboard) ShowStatus(lv bennu.Ctx, status string) { d.Status = status }
 
 // Unread returns the number of unread notifications.
 func (d *Dashboard) Unread() int {

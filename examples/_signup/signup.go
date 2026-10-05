@@ -1,12 +1,12 @@
-// Sketch of the target syntax. livegen does not support it yet.
+// Sketch of the target syntax. The bennu CLI does not support it yet.
 
 package main
 
 import (
 	"strings"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 
 // signup is the page state: the signup form and the last saved email.
@@ -60,10 +60,10 @@ func (p *profile) Validate() {
 }
 
 // Changed runs on every change event, after the decode and the rules.
-func (p *profile) Changed(lv live.Ctx) {}
+func (p *profile) Changed(lv bennu.Ctx) {}
 
 // Save trims the name, then stores a valid signup.
-func (s *signup) Save(lv live.Ctx) {
+func (s *signup) Save(lv bennu.Ctx) {
 	s.Profile.Name = strings.TrimSpace(s.Profile.Name)
 	form.Validate(&s.Profile)
 	if s.Profile.HasErrors() {
@@ -74,10 +74,10 @@ func (s *signup) Save(lv live.Ctx) {
 }
 
 // mountSignup starts with an empty form.
-func mountSignup(lv live.Ctx) (*signup, error) { return &signup{}, nil }
+func mountSignup(lv bennu.Ctx) (*signup, error) { return &signup{}, nil }
 
 // mountEdit starts with a stored profile in the form.
-func mountEdit(lv live.Ctx) (*signup, error) {
+func mountEdit(lv bennu.Ctx) (*signup, error) {
 	u, err := findUser(lv, lv.PathValue("id"))
 	if err != nil {
 		return nil, err
@@ -86,4 +86,4 @@ func mountEdit(lv live.Ctx) (*signup, error) {
 }
 
 // findUser stands for the application's store.
-func findUser(lv live.Ctx, id string) (user, error) { return user{}, nil }
+func findUser(lv bennu.Ctx, id string) (user, error) { return user{}, nil }

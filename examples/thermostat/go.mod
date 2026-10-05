@@ -4,11 +4,11 @@ module thermostat
 
 go 1.27
 
-replace github.com/bilus/live-templ => ../..
+replace github.com/bilus/bennu => ../..
 
 require (
 	github.com/a-h/templ v0.3.1070
-	github.com/bilus/live-templ v0.0.0-00010101000000-000000000000
+	github.com/bilus/bennu v0.0.0-00010101000000-000000000000
 )
 
 require github.com/gorilla/websocket v1.5.3 // indirect

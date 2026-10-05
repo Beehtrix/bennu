@@ -158,7 +158,7 @@ package form_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/bennu/form"
 )
 #+end_src
 
@@ -492,8 +492,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
 // decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.
@@ -837,7 +837,7 @@ package form_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/bennu/form"
 )
 
 // rules is a form that records a call of its own rules.

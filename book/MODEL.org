@@ -33,15 +33,15 @@ any list of them, and its reset may have a limit. A reconnect shows the director
 specification of streams in a few lines, written before the code.
 
 #+begin_aside
-*Phoenix vs livetempl:* These are the rules of Phoenix's client, read from
-its source. For the same calls livetempl's payload lists the same operations
+*Phoenix vs Bennu:* These are the rules of Phoenix's client, read from
+its source. For the same calls Bennu's payload lists the same operations
 as a Phoenix server's payload, so the page ends in the same state.
 #+end_aside
 
 ** The socket as the boundary
 
 The test talks to the server over the socket, like the join tests of the
-live package: it reads the dead render, joins, sends each action as the
+bennu package: it reads the dead render, joins, sends each action as the
 client's frame, and reads the reply. A Go client model applies the payload's
 stream operations to an ordered list of rows by the client's rules, taken
 from phoenix_live_view 1.2.8. They are the oracle's rules, read off the
@@ -119,7 +119,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 	"github.com/gorilla/websocket"
 	"pgregory.net/rapid"
 )
@@ -493,7 +493,7 @@ over in-memory connections, the listener =pipes=. A failing property makes
 thousands of runs in the search for a shorter sequence, and with a TCP
 connection per run the machine has no free port after a few seconds. The
 driver reads the dead render's ids, joins over the socket like the join
-tests of the live package, and sends each action as the client's frame: a
+tests of the bennu package, and sends each action as the client's frame: a
 click with its values, or a form submit with the inputs as a query string.
 It returns the reply's payload. A reconnect closes the socket, dials again
 and joins with the same session, like the client after a lost connection,
@@ -575,7 +575,7 @@ var runs int
 // newDriver serves a fresh users page, joins it, and returns the join's rendered.
 func newDriver(t *testing.T) (*driver, []byte) {
 	t.Helper()
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/users/{dir}", usersPageTree, mountUsers))
 	mux.Handle(app.Socket())

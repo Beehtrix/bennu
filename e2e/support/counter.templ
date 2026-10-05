@@ -3,13 +3,13 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ counterPage(lv live.Ctx, c *counter) {
+templ counterPage(lv bennu.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ live.On(lv, c.Dec) }>-</button>
-		<button phx-click={ live.On(lv, c.Inc) }>+</button>
+		<button phx-click={ bennu.On(lv, c.Dec) }>-</button>
+		<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
 	</div>
 }

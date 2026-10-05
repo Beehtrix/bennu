@@ -4,7 +4,7 @@
 :END:
 
 The engine renders a registered page into the body of the first HTTP
-response. The handler in =live= reads the session from the request through
+response. The handler in =bennu= reads the session from the request through
 the session adapter, passes it to =Engine.DeadRender=, and wraps the returned
 body in the layout to make a complete document.
 
@@ -25,7 +25,7 @@ and session values.
 The container's separate =id= attribute gives the client its topic name.
 
 #+name: live-container
-#+caption: engine/deadrender.go
+#+caption: internal/engine/deadrender.go
 #+begin_src go :tangle no :noweb yes
 // container encloses a view's markup in a div with its ID and tokens.
 // It inserts attrs immediately after the ID attribute, allowing callers
@@ -41,12 +41,12 @@ The engine's =containerOf= method supplies =container= with an =id= from
 =ViewID=, which hashes the view's name. The client finds the container,
 takes its DOM id and opens its channel on the topic =lv:= plus that id.
 Every frame for the view carries that topic from then on: the join, the
-events, the leave. =ViewID= lives in =engine/engine.go=; =containerOf=,
+events, the leave. =ViewID= lives in =internal/engine/engine.go=; =containerOf=,
 =spawnJoin= and =devtoolsTopic= use the same function. Both =container=
-and =containerOf= live in =engine/deadrender.go=.
+and =containerOf= live in =internal/engine/deadrender.go=.
 
 #+name: page-id
-#+caption: engine/engine.go
+#+caption: internal/engine/engine.go
 #+begin_src go :tangle no
 // ViewID derives a stable DOM ID from name. The container and the
 // engine use the same ID for the client's channel topic.
@@ -57,9 +57,9 @@ func ViewID(name string) string {
 #+end_src
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix's static token carries what the static render
+*Phoenix vs Bennu:* Phoenix's static token carries what the static render
 computed, the =assign_new= keys and the flash, for the first connected mount.
-livetempl's carries the view's name and nothing else yet; the join verifies it and binds it to the session token.
+Bennu's carries the view's name and nothing else yet; the join verifies it and binds it to the session token.
 #+end_aside
 
 
@@ -73,13 +73,13 @@ For example\, you can dynamically change the page title.)}}}
 
 #+name: source-live-layout-go-3
 #+begin_src go :tangle no :exports none
-package live
+package bennu
 
 import "fmt"
 #+end_src
 
 #+name: live-layout
-#+caption: live/layout.go
+#+caption: layout.go
 #+begin_src go :tangle no :noweb yes
 // layout is the document the client boots from.
 func layout(container string) string {
@@ -149,7 +149,7 @@ Phoenix LiveView. =App.Assets= serves both libraries from the executable, so
 the caller does not need a separate asset server.
 
 #+name: app-assets
-#+caption: live/app.go: Serving the client libraries.
+#+caption: app.go: Serving the client libraries.
 #+begin_src go
 // Assets serves the embedded client bundles and the pattern to mount
 // them under: mux.Handle(app.Assets()). A request for
@@ -163,7 +163,7 @@ func (App) Assets() (string, http.Handler) {
 	return "GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(sub)))
 }
 
-// assets holds the two client bundles, compiled in from live/assets.
+// assets holds the two client bundles, compiled in from assets.
 //go:embed assets
 var assets embed.FS
 #+end_src
@@ -218,19 +218,19 @@ mount. They share the same HTTP implementation.
 
 #+name: source-live-handler-go-6
 #+begin_src go :tangle no :exports none
-package live
+package bennu
 
 import (
 	"io"
 	"log"
 	"net/http"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: new-page-handler
-#+caption: live/handler.go
+#+caption: handler.go
 #+begin_src go :tangle no :noweb yes
 // newPageHandler implements both forms of App.Handler: the generic method
 // on Go 1.27 and the reflective method on earlier versions. It registers
@@ -325,9 +325,9 @@ failures: an unknown view, signing, or devtools' own dead render failing.
 Each of these failures returns an error without a body.
 
 The engine imports no =net/http=: it takes the request's context, URL and
-session, while =live= keeps the HTTP side. =DeadRender= and its helpers
-=view=, =failed= and =renderDevtools= live in =engine/deadrender.go=.
-=interpreter.DeadRender= lives in =interpreter/deadrender.go=.
+session, while =bennu= keeps the HTTP side. =DeadRender= and its helpers
+=view=, =failed= and =renderDevtools= live in =internal/engine/deadrender.go=.
+=interpreter.DeadRender= lives in =internal/interpreter/deadrender.go=.
 
 #+name: engine-dead-render-imports
 #+begin_src go :tangle no :exports none
@@ -339,13 +339,13 @@ import (
 	"log"
 	"net/url"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 #+end_src
 
 #+name: engine-dead-render
-#+caption: engine/deadrender.go
+#+caption: internal/engine/deadrender.go
 #+begin_src go :tangle no
 // DeadRender returns the initial body for the registered view name.
 // On success, it signs the main container and prepends devtools in development mode.
@@ -393,12 +393,12 @@ package interpreter
 import (
 	"log"
 
-	"github.com/bilus/live-templ/effect"
+	"github.com/bilus/bennu/internal/effect"
 )
 #+end_src
 
 #+name: render-helper
-#+caption: interpreter/deadrender.go
+#+caption: internal/interpreter/deadrender.go
 #+begin_src go :tangle no :noweb yes
 // DeadRender mounts v with disconnected lv and renders HTML.
 // The handlers' panic recovery guards both steps. Any failure is logged.
@@ -479,17 +479,17 @@ _, _ = io.WriteString(w, layout(body))
 own text goes to the log, never to this response.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix 1.8.9 uses =Phoenix.Endpoint.RenderErrors=
+*Phoenix vs Bennu:* Phoenix 1.8.9 uses =Phoenix.Endpoint.RenderErrors=
 to render the error view with the exception's status, 500 for this kind of
 error. A new Phoenix application's error view renders the status's reason
 phrase, "Internal Server Error". Phoenix then raises the exception again,
-and the server logs it. Outside development mode, livetempl answers the
+and the server logs it. Outside development mode, Bennu answers the
 same way. Development mode differs: Phoenix shows a debug page, while
-livetempl shows the crash in devtools.
+Bennu shows the crash in devtools.
 #+end_aside
 
 #+name: internal-error
-#+caption: live/handler.go
+#+caption: handler.go
 #+begin_src go :tangle no
 // internalError serves the status 500 reason phrase as HTML, hiding the error text.
 func internalError(w http.ResponseWriter) {
@@ -513,7 +513,7 @@ server recover the view's name, mount URL and session without keeping a
 record of the render.
 
 #+name: container-of
-#+caption: engine/deadrender.go
+#+caption: internal/engine/deadrender.go
 #+begin_src go :tangle no
 // containerOf wraps inner with the view's ID, attrs and signed tokens.
 // SignView supplies both tokens for the client to return on join.
@@ -528,14 +528,14 @@ func (e *Engine) containerOf(name, attrs, url string, session map[string]string,
 }
 #+end_src
 
-*Phoenix vs livetempl:* Phoenix's =live_render= takes a =:container= option
-with the tag and attributes of a LiveView's container. livetempl passes the
+*Phoenix vs Bennu:* Phoenix's =live_render= takes a =:container= option
+with the tag and attributes of a LiveView's container. Bennu passes the
 attributes to =containerOf=.
 
 The engine tests check a registered view's body, rejection of an
 unregistered name, and the response to a crash with and without devtools.
 
-#+begin_src go :tangle engine/deadrender_test.go :exports none
+#+begin_src go :tangle internal/engine/deadrender_test.go :exports none
 package engine_test
 
 import (
@@ -544,9 +544,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/engine"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/engine"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
@@ -554,7 +554,7 @@ TestDeadRenderReturnsTheMainContainer checks that the engine dead-renders
 the hello view inside a container marked data-phx-main with the view's ID.
 
 #+name: TestDeadRenderReturnsTheMainContainer
-#+begin_src go :tangle engine/deadrender_test.go :comments org
+#+begin_src go :tangle internal/engine/deadrender_test.go :comments org
 func TestDeadRenderReturnsTheMainContainer(t *testing.T) {
 	body, err := newEngine().DeadRender(t.Context(), "/hello", &url.URL{Path: "/hello"}, nil)
 	if err != nil {
@@ -571,7 +571,7 @@ TestDeadRenderRejectsAnUnknownView checks that an unregistered view name
 produces an error.
 
 #+name: TestDeadRenderRejectsAnUnknownView
-#+begin_src go :tangle engine/deadrender_test.go :comments org
+#+begin_src go :tangle internal/engine/deadrender_test.go :comments org
 func TestDeadRenderRejectsAnUnknownView(t *testing.T) {
 	if _, err := newEngine().DeadRender(t.Context(), "/nowhere", &url.URL{Path: "/nowhere"}, nil); err == nil {
 		t.Fatal("DeadRender rendered a view that nobody registered")
@@ -589,7 +589,7 @@ mount fails without devtools.
 crasher supplies a view whose Mount panics.
 
 #+name: TestDeadRenderShowsACrashInDevtools
-#+begin_src go :tangle engine/deadrender_test.go :comments org
+#+begin_src go :tangle internal/engine/deadrender_test.go :comments org
 type crasher struct{ hello }
 
 func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
@@ -622,7 +622,7 @@ func TestDeadRenderShowsACrashInDevtools(t *testing.T) {
 failing supplies a view whose Mount returns an error.
 
 #+name: TestDeadRenderFailsWithoutDevtools
-#+begin_src go :tangle engine/deadrender_test.go :comments org
+#+begin_src go :tangle internal/engine/deadrender_test.go :comments org
 type failing struct{ hello }
 
 func (failing) Mount(interpreter.Ctx) (any, error) { return nil, errors.New("db down") }
@@ -641,8 +641,8 @@ mode. Without devtools, the response is "Internal Server Error" and hides
 the failed mount's text. In development mode, the handler serves the body
 from =DeadRender=: devtools' crash panel without a main container.
 
-#+begin_src go :tangle live/handler_test.go :exports none
-package live_test
+#+begin_src go :tangle handler_test.go :exports none
+package bennu_test
 
 import (
 	"errors"
@@ -652,18 +652,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/devtool"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/live/internal/fixtures"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/devtool"
+	"github.com/bilus/bennu/internal/fixtures"
 )
 
 // failingServer serves the socket and /probe with a failing mount.
 // The mount panics when panics is true. Otherwise it returns an error.
-func failingServer(t *testing.T, panics bool, opts ...live.AppOption) *httptest.Server {
+func failingServer(t *testing.T, panics bool, opts ...bennu.AppOption) *httptest.Server {
 	t.Helper()
-	app := live.NewApp(opts...)
+	app := bennu.NewApp(opts...)
 	mux := http.NewServeMux()
-	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(live.Ctx) (*fixtures.DevProbe, error) {
+	mux.Handle(app.Handler("/probe", fixtures.DevProbePage, func(bennu.Ctx) (*fixtures.DevProbe, error) {
 		if panics {
 			panic("boom")
 		}
@@ -695,7 +695,7 @@ TestAFailedDeadRenderHidesTheError checks that HTTP returns status 500 and
 the reason phrase without the failed mount's text.
 
 #+name: TestAFailedDeadRenderHidesTheError
-#+begin_src go :tangle live/handler_test.go :comments org
+#+begin_src go :tangle handler_test.go :comments org
 func TestAFailedDeadRenderHidesTheError(t *testing.T) {
 	status, body := get(t, failingServer(t, false).URL+"/probe")
 	if status != http.StatusInternalServerError || body != "Internal Server Error" {
@@ -708,10 +708,10 @@ TestAFailedDeadRenderShowsDevtools requires a development response with
 status 500 and devtools' crash panel, and rejects a main container.
 
 #+name: TestAFailedDeadRenderShowsDevtools
-#+begin_src go :tangle live/handler_test.go :comments org
+#+begin_src go :tangle handler_test.go :comments org
 func TestAFailedDeadRenderShowsDevtools(t *testing.T) {
 	status, body := get(t, failingServer(t, true, devtool.Enable()).URL+"/probe")
-	if status != http.StatusInternalServerError || !strings.Contains(body, "live-templ-devtools-crash") ||
+	if status != http.StatusInternalServerError || !strings.Contains(body, "bennu-devtools-crash") ||
 		!strings.Contains(body, "panic: boom") || strings.Contains(body, "data-phx-main") {
 		t.Fatalf("GET answered %d %s, want 500 with devtools' crash panel and no main container", status, body)
 	}
@@ -735,21 +735,21 @@ later, and the other works for older Go versions.
 #+begin_src go :tangle no :exports none
 //go:build go1.27
 
-package live
+package bennu
 
 import (
 	"net/http"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: handler-go127
-#+caption: live/handler_go127.go
+#+caption: handler_go127.go
 #+begin_src go :tangle no :noweb yes inline
 // Handler serves a stateful live page at path, and returns the mux
 // pattern to register it under along with the handler itself:
-// mux.Handle(app.Handler(...)). page is the tree function livegen writes
+// mux.Handle(app.Handler(...)). page is the tree function the bennu CLI writes
 // for the page's template. The path identifies the page in its
 // session tokens, so two pages cannot share one. Mount runs on the GET,
 // on the join, and on every reconnect, so it must be safe to repeat.
@@ -778,22 +778,22 @@ calls =page= and =mount= through reflection, so it's slightly slower.
 #+begin_src go :tangle no :exports none
 //go:build !go1.27
 
-package live
+package bennu
 
 import (
 	"fmt"
 	"net/http"
 	"reflect"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: handler-pre127
-#+caption: live/handler_pre127.go
+#+caption: handler_pre127.go
 #+begin_src go :tangle no :noweb yes
 // Handler serves a stateful live page at path: page is the tree function
-// livegen writes for the page's template, mount builds the state. The path
+// the bennu CLI writes for the page's template, mount builds the state. The path
 // identifies the page in its session tokens, and its hash is the id of
 // the container the page renders into, so two pages cannot share one.
 // Mount runs on the HTTP GET, again on the WebSocket join, and again on
@@ -801,7 +801,7 @@ import (
 // the pre-go1.27 form: Go methods could not have type parameters before
 // 1.27, so page and mount are typed `any` here and validated by
 // reflection when the route is registered (a mispaired call panics at
-// startup). page must be a func(live.Ctx, *T) (*tree.Tree, error) and
+// startup). page must be a func(bennu.Ctx, *T) (*tree.Tree, error) and
 // mount a func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
 // generic and the same call sites are checked by the compiler instead.
 func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
@@ -837,7 +837,7 @@ pv := reflect.ValueOf(page)
 pt := pv.Type()
 if pt.Kind() != reflect.Func || pt.NumIn() != 2 || pt.In(0) != reflect.TypeFor[Ctx]() || pt.NumOut() != 2 ||
     pt.Out(0) != reflect.TypeFor[*tree.Tree]() || pt.Out(1) != reflect.TypeFor[error]() || pt.In(1).Kind() != reflect.Pointer {
-    panic(fmt.Sprintf("live: Handler: page must be func(live.Ctx, *T) (*tree.Tree, error), got %T", page))
+    panic(fmt.Sprintf("live: Handler: page must be func(bennu.Ctx, *T) (*tree.Tree, error), got %T", page))
 }
 stateType := pt.In(1) // *T
 
@@ -845,7 +845,7 @@ mv := reflect.ValueOf(mount)
 mt := mv.Type()
 if mt.Kind() != reflect.Func || mt.NumIn() != 1 || mt.In(0) != reflect.TypeFor[Ctx]() ||
     mt.NumOut() != 2 || mt.Out(0) != stateType || mt.Out(1) != reflect.TypeFor[error]() {
-    panic(fmt.Sprintf("live: Handler: mount must be func(live.Ctx) (%s, error) to pair with page, got %T",
+    panic(fmt.Sprintf("live: Handler: mount must be func(bennu.Ctx) (%s, error) to pair with page, got %T",
         stateType, mount))
 }
 #+end_src
@@ -856,7 +856,7 @@ the argument before =must be= in the panic's message, and an empty =blames=
 marks the accepted pair.
 
 #+name: handler-shapes-cases
-#+header: :tangle live/testdata/testcases/handler-shapes.yaml
+#+header: :tangle testdata/testcases/handler-shapes.yaml
 #+caption: =TestHandlerArgumentShapes=
 | name                       | blames |
 |----------------------------+--------|
@@ -875,23 +875,23 @@ marks the accepted pair.
 #+begin_src go :tangle no :exports none
 //go:build !go1.27
 
-package live_test
+package bennu_test
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 type state struct{}
 type other struct{}
 
-func page(live.Ctx, *state) (*tree.Tree, error) { return tree.New([]string{""}), nil }
-func mount(live.Ctx) (*state, error)            { return &state{}, nil }
+func page(bennu.Ctx, *state) (*tree.Tree, error) { return tree.New([]string{""}), nil }
+func mount(bennu.Ctx) (*state, error)            { return &state{}, nil }
 
 // TestHandlerArgumentShapes pins the contract of Handler: the accepted and the
 // rejected argument shapes.
@@ -901,14 +901,14 @@ func TestHandlerArgumentShapes(t *testing.T) {
 	pairs := map[string]pair{
 		"matching pair":              {page, mount},
 		"page is not a func":         {"nope", mount},
-		"page takes a value":         {func(live.Ctx, state) (*tree.Tree, error) { return nil, nil }, mount},
+		"page takes a value":         {func(bennu.Ctx, state) (*tree.Tree, error) { return nil, nil }, mount},
 		"page takes no Ctx":          {func(*state) (*tree.Tree, error) { return nil, nil }, mount},
-		"page returns nothing":       {func(live.Ctx, *state) {}, mount},
-		"page omits the error":       {func(live.Ctx, *state) *tree.Tree { return nil }, mount},
+		"page returns nothing":       {func(bennu.Ctx, *state) {}, mount},
+		"page omits the error":       {func(bennu.Ctx, *state) *tree.Tree { return nil }, mount},
 		"mount is not a func":        {page, 42},
 		"mount takes no Ctx":         {page, func() (*state, error) { return nil, nil }},
-		"mount returns another type": {page, func(live.Ctx) (*other, error) { return nil, nil }},
-		"mount omits the error":      {page, func(live.Ctx) *state { return nil }},
+		"mount returns another type": {page, func(bennu.Ctx) (*other, error) { return nil, nil }},
+		"mount omits the error":      {page, func(bennu.Ctx) *state { return nil }},
 	}
 	type testCase struct{ Name, Blames string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/handler-shapes.yaml") {
@@ -926,7 +926,7 @@ func TestHandlerArgumentShapes(t *testing.T) {
 					t.Fatalf("panic %v, want it to blame %s", r, c.Blames)
 				}
 			}()
-			live.NewApp().Handler("/probe", p.page, p.mount)
+			bennu.NewApp().Handler("/probe", p.page, p.mount)
 		})
 	}
 }

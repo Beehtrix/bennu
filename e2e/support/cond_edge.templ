@@ -4,10 +4,10 @@ package main
 
 import (
 	"strconv"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ condEdgePage(lv live.Ctx, c *condEdge) {
+templ condEdgePage(lv bennu.Ctx, c *condEdge) {
 	<main id="edge">
 		<h1>Conditional edge cases</h1>
 		<button id="zero" phx-click={ c.ModeTo(lv, 0) }>zero</button>

@@ -5,14 +5,14 @@ package main
 import (
 	"fmt"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 css barWidth(px int) {
 	width: { fmt.Sprintf("%dpx", px) };
 }
 
-templ barPage(lv live.Ctx, b *bar) {
+templ barPage(lv bennu.Ctx, b *bar) {
 	<div id="bar">
 		<div class={ "fill", barWidth(b.Width) }>{ b.Width }</div>
 		<span class="label" style={ templ.KV("font-weight: bold", b.Width > 100) }>wide</span>

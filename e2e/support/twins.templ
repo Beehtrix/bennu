@@ -2,9 +2,9 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ twinsPage(lv live.Ctx, t *twins) {
+templ twinsPage(lv bennu.Ctx, t *twins) {
 	<main id="twins-page">
 		<ul id="first" phx-update="stream">
 			for id, l := range t.First.Items() {

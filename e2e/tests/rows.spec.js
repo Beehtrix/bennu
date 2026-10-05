@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('Bennu-e2e/utils');
 
 // watchErrors records in window.__phxError whether the client ever showed phx-error after a crash.
 const watchErrors = (page) => page.addInitScript(() => {

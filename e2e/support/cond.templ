@@ -5,10 +5,10 @@ package main
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ condPage(lv live.Ctx, c *cond) {
+templ condPage(lv bennu.Ctx, c *cond) {
 	<div id="cond">
 		<button id="mode-a" phx-click={ c.ModeA }>a</button>
 		<button id="mode-b" phx-click={ c.ModeB }>b</button>

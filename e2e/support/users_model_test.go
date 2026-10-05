@@ -18,7 +18,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 	"github.com/gorilla/websocket"
 	"pgregory.net/rapid"
 )
@@ -452,7 +452,7 @@ var runs int
 // newDriver serves a fresh users page, joins it, and returns the join's rendered.
 func newDriver(t *testing.T) (*driver, []byte) {
 	t.Helper()
-	app := live.NewApp()
+	app := bennu.NewApp()
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/users/{dir}", usersPageTree, mountUsers))
 	mux.Handle(app.Socket())

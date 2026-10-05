@@ -1,7 +1,7 @@
 """Draws receivers.svg: how the sugar transform records a handler's receiver.
 
 Run: python3 book/diagrams/receivers.py > book/diagrams/receivers.svg
-The style follows livegen.svg: three panels of monospace code, underlined
+The style follows bennu-cli.svg: three panels of monospace code, underlined
 spans with small labels, and translucent connectors between related spans.
 """
 import html
@@ -66,7 +66,7 @@ def note(x, y, text, anchor="end"):
 
 # Panel 1: the template as written.
 written = [
-    "templ rowsPage(lv live.Ctx, r *rows) {",
+    "templ rowsPage(lv bennu.Ctx, r *rows) {",
     "  <button phx-click={ r.Stats.Hit }>hit</button>",
     "  <ul>",
     "    for _, it := range r.Items {",
@@ -90,18 +90,18 @@ bracket(32, 20 + 57 - 12, 20 + 57 + LH * (len(written) - 1) + 4, "the handlers a
 # Panel 2: after the sugar and keys transforms.
 P2 = 20 + 26 + 24 + LH * len(written) + 32 + 40
 sugared = [
-    "templ rowsPage(lv live.Ctx, r *rows) {",
+    "templ rowsPage(lv bennu.Ctx, r *rows) {",
     '  {{ _lv_Stats := lv.WithID("Stats") }}',
-    "  <button phx-click={ live.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit) }>hit</button>",
+    "  <button phx-click={ bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit) }>hit</button>",
     "  <ul>",
     "    for _, it := range r.Items {",
     "      {{ _key5_6 := it.ID }}",
-    '      {{ /* row lv */ _lv_Items := lv.WithID(live.RowID("Items", _key5_6)) }}',
+    '      {{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key5_6)) }}',
     '      {{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}',
     "      <li>",
-    '        @rowCounter(lv.WithID(live.RowID("Items", _key5_6)).WithID("Counter"), &it.Counter)',
-    "        <button phx-click={ live.On(_lv_Items.Target(it), it.Bump) }>+1</button>",
-    "        <button phx-click={ live.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>promote</button>",
+    '        @rowCounter(lv.WithID(livegen.RowID("Items", _key5_6)).WithID("Counter"), &it.Counter)',
+    "        <button phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>+1</button>",
+    "        <button phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>promote</button>",
     "      </li>",
     "    }",
     "  </ul>",
@@ -112,28 +112,28 @@ s = code(44, P2 + 57, sugared)
 s("t-stats-decl", 1, '_lv_Stats := lv.WithID("Stats")', BLUE, "the receiver's lv, declared once")
 s("t-stats-site", 2, "_lv_Stats.Target(&r.Stats)", BLUE, "Target at the first site on the path")
 s("t-key", 5, "_key5_6 := it.ID", GRAY and ("#64748B", "#475569"), "the row's key, which the keys transform puts first")
-s("t-items-decl", 6, '_lv_Items := lv.WithID(live.RowID("Items", _key5_6))', PURPLE, "the row's lv, after the key")
+s("t-items-decl", 6, '_lv_Items := lv.WithID(livegen.RowID("Items", _key5_6))', PURPLE, "the row's lv, after the key")
 s("t-owner-decl", 7, '_lv_Items_Owner := _lv_Items.WithID("Owner")', AMBER, "the field's lv, after the row's")
 s("t-counter", 9, '.WithID("Counter")', GREEN, "the field's id after the row id, shared with a handler on it.Counter")
 s("t-it-site", 10, "_lv_Items.Target(it)", PURPLE, "")
 s("t-owner-site", 11, "_lv_Items_Owner.Target(it.Owner)", AMBER, "")
 bracket(32, P2 + 57 - 12, P2 + 57 + LH * (len(sugared) - 1) + 4, "every receiver named and recorded, the later sites bare", PURPLE)
 
-# Panel 3: what livegen writes for the receivers' types.
+# Panel 3: what the bennu CLI writes for the receivers' types.
 P3 = P2 + 26 + 24 + LH * len(sugared) + 32 + 40
 tables_left = [
-    "func (s *stats) DispatchTable() live.DispatchTable {",
-    "  return live.DispatchTable{",
-    '    "stats:Hit": func(lv live.Ctx, _ live.Event) error {',
+    "func (s *stats) DispatchTable() livegen.DispatchTable {",
+    "  return livegen.DispatchTable{",
+    '    "stats:Hit": func(lv bennu.Ctx, _ livegen.Event) error {',
     "      s.Hit(lv)",
     "      return nil",
     "    },",
     "  }",
     "}",
     "",
-    "func (o *owner) DispatchTable() live.DispatchTable {",
-    "  return live.DispatchTable{",
-    '    "owner:Promote": func(lv live.Ctx, _ live.Event) error {',
+    "func (o *owner) DispatchTable() livegen.DispatchTable {",
+    "  return livegen.DispatchTable{",
+    '    "owner:Promote": func(lv bennu.Ctx, _ livegen.Event) error {',
     "      o.Promote(lv)",
     "      return nil",
     "    },",
@@ -141,9 +141,9 @@ tables_left = [
     "}",
 ]
 tables_right = [
-    "func (i *item) DispatchTable() live.DispatchTable {",
-    "  return live.DispatchTable{",
-    '    "item:Bump": func(lv live.Ctx, _ live.Event) error {',
+    "func (i *item) DispatchTable() livegen.DispatchTable {",
+    "  return livegen.DispatchTable{",
+    '    "item:Bump": func(lv bennu.Ctx, _ livegen.Event) error {',
     "      i.Bump(lv)",
     "      return nil",
     "    },",
@@ -157,11 +157,11 @@ tables_right = [
     "Items[3]/Owner/owner:Promote    Items[3]/Owner",
     "Items[3]/Counter/counter:Inc    Items[3]/Counter",
 ]
-panel(20, P3, 1020, 26 + 24 + LH * len(tables_left) + 32, "rows_live.go, written by livegen")
+panel(20, P3, 1020, 26 + 24 + LH * len(tables_left) + 32, "rows_live.go, written by the bennu CLI")
 s = code(44, P3 + 57, tables_left)
 s("g-stats", 0, "func (s *stats) DispatchTable()", BLUE, "a dispatch table per receiver type")
 s("g-owner", 9, "func (o *owner) DispatchTable()", AMBER, "")
-bracket(32, P3 + 57 - 12, P3 + 57 + LH * (len(tables_left) - 1) + 4, "the tables livegen writes for the receivers' types", PURPLE)
+bracket(32, P3 + 57 - 12, P3 + 57 + LH * (len(tables_left) - 1) + 4, "the tables the bennu CLI writes for the receivers' types", PURPLE)
 s2 = code(560, P3 + 57, tables_right)
 s2("g-item", 0, "func (i *item) DispatchTable()", PURPLE, "")
 s2("g-name-stats", 11, "Stats/stats:Hit", BLUE, "")
@@ -180,7 +180,7 @@ connect("t-owner-site", "g-owner", AMBER)
 
 H = P3 + 26 + 24 + LH * len(tables_left) + 32 + 20
 print(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 {H}" font-family="Helvetica, Arial, sans-serif">')
-# the panels first, the connectors over them, the text on top, as in livegen.svg
+# the panels first, the connectors over them, the text on top, as in bennu-cli.svg
 panels = [o for o in out if o.startswith("<rect")]
 paths = [o for o in out if o.startswith("<path d=") and "stroke-opacity" in o]
 rest = [o for o in out if o not in panels and o not in paths]

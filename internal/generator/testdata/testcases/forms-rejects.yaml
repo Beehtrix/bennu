@@ -1,0 +1,68 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a field whose type does not embed form.Form
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Notes.Add) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    a field missing from the state
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    a method past a form field
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }
+  rejects: |-
+    or of a form field
+- name: |-
+    two form fields of one type
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }
+  rejects: |-
+    two form fields of type Profile
+- name: |-
+    a form field bennu cannot fill
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }
+  rejects: |-
+    cannot fill
+- name: |-
+    for naming a field that is not a form
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  rejects: |-
+    embeds form.Form
+- name: |-
+    for naming another form than the handler's
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+  rejects: |-
+    for names Other
+- name: |-
+    for on another receiver
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  rejects: |-
+    want a field of s
+- name: |-
+    for without lv
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  rejects: |-
+    want a bennu.For(lv, field) call
+- name: |-
+    one method bound on two forms
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  rejects: |-
+    bound on two forms
+- name: |-
+    one method bound on a form and on a button
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }
+  rejects: |-
+    bound on a form and on another element

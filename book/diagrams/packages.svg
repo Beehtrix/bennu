@@ -1,188 +1,212 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1570.0 1191.5" width="1570.0" height="1191.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Package dependency layers of github.com/bilus/live-templ: 19 packages in 5 layers, every package drawn above everything it imports.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1645.0 1191.5" width="1645.0" height="1191.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Package dependency layers of github.com/bilus/bennu: 20 packages in 5 layers, every package drawn above everything it imports.">
 <defs>
 <marker id="aAdj" viewBox="0 0 10 10" refX="9.2" refY="5" markerWidth="6.6" markerHeight="6.6" orient="auto"><path d="M0.6,1.3 L9.4,5 L0.6,8.7 z" fill="#3C6390"/></marker>
 <marker id="aSkip" viewBox="0 0 10 10" refX="9.2" refY="5" markerWidth="6.6" markerHeight="6.6" orient="auto"><path d="M0.6,1.3 L9.4,5 L0.6,8.7 z" fill="#BE6828"/></marker>
 <marker id="aUp" viewBox="0 0 10 10" refX="9.2" refY="5" markerWidth="6.6" markerHeight="6.6" orient="auto"><path d="M0.6,1.3 L9.4,5 L0.6,8.7 z" fill="#8E2F8E"/></marker>
 </defs>
-<rect width="1570.0" height="1191.5" fill="#FCFBF9"/>
-<text x="144.0" y="50" font-size="25" font-weight="700" fill="#1B1A17">live-templ packages</text>
-<text x="144.0" y="77.0" font-size="13.2" fill="#6A665E">19 packages, 45 internal imports, no cycles. The layers are the best assignment found into the declared number of layers: every package sits strictly above</text>
-<text x="144.0" y="96.0" font-size="13.2" fill="#6A665E">everything it imports, or beside it, which 20 do (total span 29; 19 of 45 arrows reach exactly one layer down).</text>
-<rect x="270.0" y="790.0" width="1254.0" height="168.0" fill="#F1EFEA" rx="7"/>
-<line x1="270.0" y1="790.0" x2="1524.0" y2="790.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
+<rect width="1645.0" height="1191.5" fill="#FCFBF9"/>
+<text x="144.0" y="50" font-size="25" font-weight="700" fill="#1B1A17">bennu packages</text>
+<text x="144.0" y="77.0" font-size="13.2" fill="#6A665E">20 packages, 50 internal imports, no cycles. The layers are the best assignment found into the declared number of layers: every package sits strictly above</text>
+<text x="144.0" y="96.0" font-size="13.2" fill="#6A665E">everything it imports, or beside it, which 20 do (total span 39; 21 of 50 arrows reach exactly one layer down).</text>
+<rect x="270.0" y="790.0" width="1329.0" height="168.0" fill="#F1EFEA" rx="7"/>
+<line x1="270.0" y1="790.0" x2="1599.0" y2="790.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
 <circle cx="44" cy="860.0" r="14" fill="none" stroke="#B4AEA3" stroke-width="1.3"/>
 <text x="44" y="865.0" font-size="13" font-weight="700" fill="#6A665E" text-anchor="middle">0</text>
 <text x="70" y="857.0" font-size="15.5" font-weight="650" fill="#1B1A17">Shared Primitives</text>
-<text x="70" y="883.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">message · token · tree · wire</text>
-<line x1="270.0" y1="622.0" x2="1524.0" y2="622.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
+<text x="70" y="883.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/message ·</text>
+<text x="70" y="897.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/token ·</text>
+<text x="70" y="911.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/tree · internal/wire</text>
+<line x1="270.0" y1="622.0" x2="1599.0" y2="622.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
 <circle cx="44" cy="692.0" r="14" fill="none" stroke="#B4AEA3" stroke-width="1.3"/>
 <text x="44" y="697.0" font-size="13" font-weight="700" fill="#6A665E" text-anchor="middle">1</text>
 <text x="70" y="689.0" font-size="15.5" font-weight="650" fill="#1B1A17">Node Engine</text>
-<text x="70" y="715.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">effect · engine · interpreter</text>
-<text x="70" y="729.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">· native · target</text>
-<rect x="270.0" y="454.0" width="1254.0" height="168.0" fill="#F1EFEA" rx="7"/>
-<line x1="270.0" y1="454.0" x2="1524.0" y2="454.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
+<text x="70" y="715.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/effect ·</text>
+<text x="70" y="729.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/engine ·</text>
+<text x="70" y="743.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/interpreter ·…</text>
+<rect x="270.0" y="454.0" width="1329.0" height="168.0" fill="#F1EFEA" rx="7"/>
+<line x1="270.0" y1="454.0" x2="1599.0" y2="454.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
 <circle cx="44" cy="524.0" r="14" fill="none" stroke="#B4AEA3" stroke-width="1.3"/>
 <text x="44" y="529.0" font-size="13" font-weight="700" fill="#6A665E" text-anchor="middle">2</text>
 <text x="70" y="521.0" font-size="15.5" font-weight="650" fill="#1B1A17">Public API</text>
-<text x="70" y="547.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">devtool · form · live ·</text>
+<text x="70" y="547.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">bennu · devtool · form ·</text>
 <text x="70" y="561.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">livegen · stream</text>
-<line x1="270.0" y1="286.0" x2="1524.0" y2="286.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
+<line x1="270.0" y1="286.0" x2="1599.0" y2="286.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
 <circle cx="44" cy="356.0" r="14" fill="none" stroke="#B4AEA3" stroke-width="1.3"/>
 <text x="44" y="361.0" font-size="13" font-weight="700" fill="#6A665E" text-anchor="middle">3</text>
 <text x="70" y="353.0" font-size="15.5" font-weight="650" fill="#1B1A17">Codegen</text>
-<text x="70" y="379.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">generator · gosrc · templsrc</text>
-<text x="70" y="393.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">· transform</text>
-<rect x="270.0" y="118.0" width="1254.0" height="168.0" fill="#F1EFEA" rx="7"/>
-<line x1="270.0" y1="118.0" x2="1524.0" y2="118.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
+<text x="70" y="379.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/generator ·</text>
+<text x="70" y="393.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/gosrc ·</text>
+<text x="70" y="407.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/templsrc ·…</text>
+<rect x="270.0" y="118.0" width="1329.0" height="168.0" fill="#F1EFEA" rx="7"/>
+<line x1="270.0" y1="118.0" x2="1599.0" y2="118.0" stroke="#B4AEA3" stroke-width="0.7" stroke-dasharray="2 5"/>
 <circle cx="44" cy="188.0" r="14" fill="none" stroke="#B4AEA3" stroke-width="1.3"/>
 <text x="44" y="193.0" font-size="13" font-weight="700" fill="#6A665E" text-anchor="middle">4</text>
 <text x="70" y="185.0" font-size="15.5" font-weight="650" fill="#1B1A17">CLI Entrypoint</text>
 <text x="70" y="211.0" font-size="11.4" fill="#6A665E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cmd/livegen</text>
 <text x="24" y="106.0" font-size="10.5" font-weight="700" fill="#B4AEA3" letter-spacing="1.2">IMPORTERS</text>
 <text x="24" y="979.0" font-size="10.5" font-weight="700" fill="#B4AEA3" letter-spacing="1.2">DEPENDENCIES</text>
-<path d="M 885.0 237.5 L 885.0 333.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 639.0 741.5 C 639.0 786.2 858.0 786.2 858.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 474.0 748.0 C 474.0 789.5 1050.0 789.5 1050.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 312.0 748.0 C 312.0 789.5 393.0 789.5 393.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 420.0 748.0 C 420.0 789.5 804.0 789.5 804.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 366.0 748.0 C 366.0 789.5 639.0 789.5 639.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 804.0 405.4 L 804.0 508.1" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 966.0 405.4 C 966.0 450.2 1050.0 450.2 1050.0 494.9" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 986.0 748.0 C 986.0 789.5 1104.0 789.5 1104.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 824.0 748.0 C 824.0 789.5 966.0 789.5 966.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 836.4 566.9 C 836.4 618.2 558.0 618.2 558.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 804.0 566.9 C 804.0 614.9 393.0 614.9 393.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 901.2 566.9 C 901.2 614.9 824.0 614.9 824.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 966.0 566.9 C 966.0 618.2 1090.0 618.2 1090.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1104.0 580.0 C 1104.0 621.5 986.0 621.5 986.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1212.0 580.0 C 1212.0 624.8 1171.0 624.8 1171.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1417.0 748.0 C 1417.0 789.5 1212.0 789.5 1212.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1050.0 412.1 C 1050.0 460.1 966.0 460.1 966.0 508.1" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1212.0 412.1 L 1212.0 494.9" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
-<path d="M 1131.0 832.0 C 1131.0 787.2 639.0 787.2 639.0 742.5" fill="none" stroke="#8E2F8E" stroke-width="1.8" marker-end="url(#aUp)"/>
-<path d="M 1131.0 832.0 C 1131.0 787.2 1171.0 787.2 1171.0 742.5" fill="none" stroke="#8E2F8E" stroke-width="1.8" marker-end="url(#aUp)"/>
-<path d="M 1038.0 609.0 L 1038.0 766.0 Q 1038.0 777.0 1049.0 777.0 L 1147.0 777.0 Q 1158.0 777.0 1158.0 788.0 L 1158.0 831.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
-<circle cx="1038.0" cy="609.0" r="3.2" fill="#BE6828"/>
-<circle cx="1038.0" cy="609.0" r="3.2" fill="#BE6828"/>
-<path d="M 933.6 566.9 L 933.6 598.0 Q 933.6 609.0 944.6 609.0 L 1038.0 609.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
-<path d="M 1158.0 580.0 L 1158.0 598.0 Q 1158.0 609.0 1147.0 609.0 L 1038.0 609.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
-<path d="M 772.0 615.5 L 772.0 772.5 Q 772.0 783.5 783.0 783.5 L 901.0 783.5 Q 912.0 783.5 912.0 794.5 L 912.0 831.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
+<path d="M 933.6 566.9 C 933.6 618.2 1252.0 618.2 1252.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 966.0 566.9 C 966.0 614.9 1417.0 614.9 1417.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 868.8 566.9 C 868.8 614.9 905.0 614.9 905.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 804.0 566.9 C 804.0 618.2 720.0 618.2 720.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 639.0 237.5 L 639.0 333.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1171.0 741.5 C 1171.0 786.2 1027.0 786.2 1027.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1336.0 748.0 C 1336.0 789.5 835.0 789.5 835.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1444.0 748.0 C 1444.0 789.5 1246.0 789.5 1246.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1390.0 748.0 C 1390.0 789.5 1081.0 789.5 1081.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1498.0 748.0 C 1498.0 789.5 1411.0 789.5 1411.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 720.0 405.4 C 720.0 456.8 804.0 456.8 804.0 508.1" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 558.0 405.4 L 558.0 494.9" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 824.0 748.0 C 824.0 789.5 781.0 789.5 781.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 986.0 748.0 C 986.0 789.5 919.0 789.5 919.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 393.0 748.0 C 393.0 789.5 673.0 789.5 673.0 831.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 966.0 412.1 C 966.0 460.1 885.0 460.1 885.0 508.1" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 804.0 412.1 C 804.0 453.5 639.0 453.5 639.0 494.9" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 666.0 580.0 C 666.0 621.5 824.0 621.5 824.0 663.0" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 558.0 580.0 L 558.0 669.6" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1090.5 412.1 C 1090.5 460.1 966.0 460.1 966.0 508.1" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 1050.0 412.1 C 1050.0 453.5 720.0 453.5 720.0 494.9" fill="none" stroke="#3C6390" stroke-width="1.8" marker-end="url(#aAdj)"/>
+<path d="M 754.0 832.0 C 754.0 787.2 1171.0 787.2 1171.0 742.5" fill="none" stroke="#8E2F8E" stroke-width="1.8" marker-end="url(#aUp)"/>
+<path d="M 754.0 832.0 C 754.0 787.2 639.0 787.2 639.0 742.5" fill="none" stroke="#8E2F8E" stroke-width="1.8" marker-end="url(#aUp)"/>
+<path d="M 1018.0 441.0 L 1018.0 598.0 Q 1018.0 609.0 1007.0 609.0 L 997.0 609.0 Q 986.0 609.0 986.0 620.0 L 986.0 663.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
+<circle cx="1018.0" cy="441.0" r="3.2" fill="#BE6828"/>
+<path d="M 1131.0 412.1 L 1131.0 430.0 Q 1131.0 441.0 1120.0 441.0 L 1018.0 441.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 772.0 615.5 L 772.0 772.5 Q 772.0 783.5 761.0 783.5 L 738.0 783.5 Q 727.0 783.5 727.0 794.5 L 727.0 831.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
 <circle cx="772.0" cy="615.5" r="3.2" fill="#BE6828"/>
 <circle cx="772.0" cy="615.5" r="3.2" fill="#BE6828"/>
-<path d="M 868.8 566.9 L 868.8 604.5 Q 868.8 615.5 857.8 615.5 L 772.0 615.5" fill="none" stroke="#BE6828" stroke-width="1.8"/>
-<path d="M 1050.0 580.0 L 1050.0 604.5 Q 1050.0 615.5 1039.0 615.5 L 772.0 615.5" fill="none" stroke="#BE6828" stroke-width="1.8"/>
-<rect x="1030.5" y="666.1" width="15" height="53.8" fill="#FCFBF9" rx="3"/>
-<text x="1038.0" y="693.0" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 1038.0 693.0)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">message</text>
-<rect x="764.5" y="681.8" width="15" height="35.5" fill="#FCFBF9" rx="3"/>
-<text x="772.0" y="699.5" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 772.0 699.5)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tree</text>
-<rect x="778.0" y="166.6" width="214.0" height="70.9" rx="9" fill="#F1EAF7" stroke="#A288BE" stroke-width="1.5"/>
-<text x="791.0" y="189.6" font-size="14.5" font-weight="700" fill="#4B3268" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cmd/livegen</text>
-<text x="981.0" y="188.6" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">24 loc</text>
-<text x="791.0" y="205.6" font-size="10.8" fill="#6A665E">Command livegen writes the Go files</text>
-<text x="791.0" y="218.8" font-size="10.8" fill="#6A665E">for the templates under its paths.</text>
+<path d="M 836.4 566.9 L 836.4 604.5 Q 836.4 615.5 825.4 615.5 L 772.0 615.5" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 612.0 580.0 L 612.0 604.5 Q 612.0 615.5 623.0 615.5 L 772.0 615.5" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 1055.0 454.0 L 1055.0 613.5 Q 1055.0 622.0 1046.5 622.0 L 1046.5 622.0 Q 1038.0 622.0 1038.0 630.5 L 1038.0 779.0 Q 1038.0 790.0 1027.0 790.0 L 984.0 790.0 Q 973.0 790.0 973.0 801.0 L 973.0 831.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
+<circle cx="1038.0" cy="622.0" r="3.2" fill="#BE6828"/>
+<circle cx="1038.0" cy="622.0" r="3.2" fill="#BE6828"/>
+<circle cx="1055.0" cy="454.0" r="3.2" fill="#BE6828"/>
+<path d="M 901.2 566.9 L 901.2 611.0 Q 901.2 622.0 912.2 622.0 L 1038.0 622.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 720.0 580.0 L 720.0 611.0 Q 720.0 622.0 731.0 622.0 L 1038.0 622.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 1171.5 412.1 L 1171.5 443.0 Q 1171.5 454.0 1160.5 454.0 L 1055.0 454.0" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<path d="M 1567.0 460.5 L 1567.0 620.0 Q 1567.0 628.5 1558.5 628.5 L 1558.5 628.5 Q 1550.0 628.5 1550.0 637.0 L 1550.0 785.5 Q 1550.0 796.5 1561.0 796.5 L 1562.0 796.5 Q 1573.0 796.5 1573.0 807.5 L 1573.0 831.0" fill="none" stroke="#BE6828" stroke-width="1.8" marker-end="url(#aSkip)"/>
+<circle cx="1567.0" cy="460.5" r="3.2" fill="#BE6828"/>
+<path d="M 1212.0 412.1 L 1212.0 449.5 Q 1212.0 460.5 1223.0 460.5 L 1567.0 460.5" fill="none" stroke="#BE6828" stroke-width="1.8"/>
+<rect x="1010.5" y="458.3" width="15" height="133.4" fill="#FCFBF9" rx="3"/>
+<text x="1018.0" y="525.0" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 1018.0 525.0)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/interpreter</text>
+<rect x="764.5" y="645.0" width="15" height="108.9" fill="#FCFBF9" rx="3"/>
+<text x="772.0" y="699.5" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 772.0 699.5)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/message</text>
+<rect x="1047.5" y="492.7" width="15" height="90.6" fill="#FCFBF9" rx="3"/>
+<text x="1055.0" y="538.0" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 1055.0 538.0)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/tree</text>
+<rect x="1559.5" y="499.2" width="15" height="90.6" fill="#FCFBF9" rx="3"/>
+<text x="1567.0" y="544.5" font-size="10.2" font-weight="650" fill="#BE6828" dy="0.36em" text-anchor="middle" transform="rotate(-90 1567.0 544.5)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/wire</text>
+<rect x="778.0" y="509.1" width="214.0" height="57.7" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
+<text x="791.0" y="532.1" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">bennu</text>
+<text x="981.0" y="531.1" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">441 loc</text>
+<text x="791.0" y="548.1" font-size="10.8" fill="#6A665E">Package bennu serves live pages.</text>
+<rect x="532.0" y="166.6" width="214.0" height="70.9" rx="9" fill="#F1EAF7" stroke="#A288BE" stroke-width="1.5"/>
+<text x="545.0" y="189.6" font-size="14.5" font-weight="700" fill="#4B3268" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cmd/livegen</text>
+<text x="735.0" y="188.6" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">24 loc</text>
+<text x="545.0" y="205.6" font-size="10.8" fill="#6A665E">Command livegen writes the Go files</text>
+<text x="545.0" y="218.8" font-size="10.8" fill="#6A665E">for the templates under its paths.</text>
 <rect x="286.0" y="495.9" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
 <text x="299.0" y="519.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">devtool</text>
 <text x="489.0" y="518.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">563 loc</text>
 <text x="299.0" y="535.0" font-size="10.8" fill="#6A665E">Package devtool provides a</text>
 <text x="299.0" y="548.2" font-size="10.8" fill="#6A665E">development view alongside each</text>
 <text x="299.0" y="561.4" font-size="10.8" fill="#6A665E">page.</text>
-<rect x="532.0" y="670.5" width="214.0" height="70.9" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="545.0" y="693.5" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">effect</text>
-<text x="735.0" y="692.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">206 loc</text>
-<text x="545.0" y="709.5" font-size="10.8" fill="#6A665E">Package effect defines what a process</text>
-<text x="545.0" y="722.8" font-size="10.8" fill="#6A665E">produces from a message.</text>
-<rect x="286.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="299.0" y="687.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">engine</text>
-<text x="489.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">660 loc</text>
-<text x="299.0" y="703.0" font-size="10.8" fill="#6A665E">Package engine runs registered views</text>
-<text x="299.0" y="716.2" font-size="10.8" fill="#6A665E">over client connections and signs and</text>
-<text x="299.0" y="729.4" font-size="10.8" fill="#6A665E">verifies their tokens.</text>
-<rect x="532.0" y="502.6" width="214.0" height="70.9" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="545.0" y="525.5" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">form</text>
-<text x="735.0" y="524.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">376 loc</text>
-<text x="545.0" y="541.5" font-size="10.8" fill="#6A665E">Package form contains types and</text>
-<text x="545.0" y="554.8" font-size="10.8" fill="#6A665E">helpers for handling web forms.</text>
-<rect x="778.0" y="334.6" width="214.0" height="70.9" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="791.0" y="357.6" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">generator</text>
-<text x="981.0" y="356.6" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">3436 loc</text>
-<text x="791.0" y="373.6" font-size="10.8" fill="#6A665E">Package generator writes the Go files</text>
-<text x="791.0" y="386.8" font-size="10.8" fill="#6A665E">behind a .templ file.</text>
-<rect x="286.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="299.0" y="350.9" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">gosrc</text>
+<rect x="1081.0" y="502.6" width="214.0" height="70.9" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
+<text x="1094.0" y="525.5" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">form</text>
+<text x="1284.0" y="524.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">376 loc</text>
+<text x="1094.0" y="541.5" font-size="10.8" fill="#6A665E">Package form contains types and</text>
+<text x="1094.0" y="554.8" font-size="10.8" fill="#6A665E">helpers for handling web forms.</text>
+<rect x="1064.0" y="670.5" width="214.0" height="70.9" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1077.0" y="693.5" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/effect</text>
+<text x="1267.0" y="692.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">206 loc</text>
+<text x="1077.0" y="709.5" font-size="10.8" fill="#6A665E">Package effect defines what a process</text>
+<text x="1077.0" y="722.8" font-size="10.8" fill="#6A665E">produces from a message.</text>
+<rect x="1310.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1323.0" y="687.0" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/engine</text>
+<text x="1513.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">660 loc</text>
+<text x="1323.0" y="703.0" font-size="10.8" fill="#6A665E">Package engine runs registered views</text>
+<text x="1323.0" y="716.2" font-size="10.8" fill="#6A665E">over client connections and signs and</text>
+<text x="1323.0" y="729.4" font-size="10.8" fill="#6A665E">verifies their tokens.</text>
+<rect x="532.0" y="334.6" width="214.0" height="70.9" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="545.0" y="357.6" font-size="12.0" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/generator</text>
+<text x="735.0" y="356.6" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">3436 loc</text>
+<text x="545.0" y="373.6" font-size="10.8" fill="#6A665E">Package generator writes the Go files</text>
+<text x="545.0" y="386.8" font-size="10.8" fill="#6A665E">behind a .templ file.</text>
+<rect x="286.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="299.0" y="350.9" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/gosrc</text>
 <text x="489.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">1005 loc</text>
 <text x="299.0" y="366.9" font-size="10.8" fill="#6A665E">Package gosrc parses Go source files</text>
 <text x="299.0" y="380.1" font-size="10.8" fill="#6A665E">to extract information about the types</text>
 <text x="299.0" y="393.3" font-size="10.8" fill="#6A665E">and methods.</text>
-<rect x="798.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="811.0" y="687.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">interpreter</text>
-<text x="1001.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">618 loc</text>
+<rect x="798.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="811.0" y="687.0" font-size="11.0" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/interpreter</text>
+<text x="1001.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">640 loc</text>
 <text x="811.0" y="703.0" font-size="10.8" fill="#6A665E">Package interpreter encapsulates the</text>
 <text x="811.0" y="716.2" font-size="10.8" fill="#6A665E">generic behaviour of a processes</text>
 <text x="811.0" y="729.4" font-size="10.8" fill="#6A665E">behind a live page connection.</text>
-<rect x="778.0" y="509.1" width="214.0" height="57.7" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="791.0" y="532.1" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">live</text>
-<text x="981.0" y="531.1" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">433 loc</text>
-<text x="791.0" y="548.1" font-size="10.8" fill="#6A665E">Package live serves live pages.</text>
-<rect x="1024.0" y="495.9" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="1037.0" y="519.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">livegen</text>
-<text x="1227.0" y="518.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">250 loc</text>
-<text x="1037.0" y="535.0" font-size="10.8" fill="#6A665E">Package livegen holds what livegen's</text>
-<text x="1037.0" y="548.2" font-size="10.8" fill="#6A665E">generated code calls and names,</text>
-<text x="1037.0" y="561.4" font-size="10.8" fill="#6A665E">behind one import the generated files…</text>
-<rect x="1024.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="1037.0" y="855.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">message</text>
-<text x="1227.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">127 loc</text>
-<text x="1037.0" y="871.0" font-size="10.8" fill="#6A665E">Package message defines the</text>
-<text x="1037.0" y="884.2" font-size="10.8" fill="#6A665E">messages exchanged between a</text>
-<text x="1037.0" y="897.4" font-size="10.8" fill="#6A665E">connection and its processes.</text>
-<rect x="1310.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="1323.0" y="687.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">native</text>
-<text x="1513.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">297 loc</text>
-<text x="1323.0" y="703.0" font-size="10.8" fill="#6A665E">Package native runs an interpreter</text>
-<text x="1323.0" y="716.2" font-size="10.8" fill="#6A665E">goroutine for each process and collects</text>
-<text x="1323.0" y="729.4" font-size="10.8" fill="#6A665E">their replies in a shared outbox.</text>
-<rect x="1270.0" y="502.6" width="214.0" height="70.9" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="1283.0" y="525.5" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">stream</text>
-<text x="1473.0" y="524.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">174 loc</text>
-<text x="1283.0" y="541.5" font-size="10.8" fill="#6A665E">Package stream holds collections the</text>
-<text x="1283.0" y="554.8" font-size="10.8" fill="#6A665E">server does not keep between renders.</text>
-<rect x="1064.0" y="670.5" width="214.0" height="70.9" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="1077.0" y="693.5" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">target</text>
-<text x="1267.0" y="692.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">212 loc</text>
-<text x="1077.0" y="709.5" font-size="10.8" fill="#6A665E">Package component identifies the</text>
-<text x="1077.0" y="722.8" font-size="10.8" fill="#6A665E">components nested in a live page.</text>
+<rect x="647.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="660.0" y="855.0" font-size="14.0" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/message</text>
+<text x="850.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">127 loc</text>
+<text x="660.0" y="871.0" font-size="10.8" fill="#6A665E">Package message defines the</text>
+<text x="660.0" y="884.2" font-size="10.8" fill="#6A665E">messages exchanged between a</text>
+<text x="660.0" y="897.4" font-size="10.8" fill="#6A665E">connection and its processes.</text>
+<rect x="286.0" y="664.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="299.0" y="687.0" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/native</text>
+<text x="489.0" y="686.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">297 loc</text>
+<text x="299.0" y="703.0" font-size="10.8" fill="#6A665E">Package native runs an interpreter</text>
+<text x="299.0" y="716.2" font-size="10.8" fill="#6A665E">goroutine for each process and collects</text>
+<text x="299.0" y="729.4" font-size="10.8" fill="#6A665E">their replies in a shared outbox.</text>
+<rect x="532.0" y="670.5" width="214.0" height="70.9" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="545.0" y="693.5" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/target</text>
+<text x="735.0" y="692.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">212 loc</text>
+<text x="545.0" y="709.5" font-size="10.8" fill="#6A665E">Package component identifies the</text>
+<text x="545.0" y="722.8" font-size="10.8" fill="#6A665E">components nested in a live page.</text>
+<rect x="778.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="791.0" y="350.9" font-size="13.0" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/templsrc</text>
+<text x="981.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">192 loc</text>
+<text x="791.0" y="366.9" font-size="10.8" fill="#6A665E">Package templsrc reads the templates</text>
+<text x="791.0" y="380.1" font-size="10.8" fill="#6A665E">of templ files, their signatures and their</text>
+<text x="791.0" y="393.3" font-size="10.8" fill="#6A665E">positions.</text>
+<rect x="1139.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1152.0" y="855.0" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/token</text>
+<text x="1342.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">117 loc</text>
+<text x="1152.0" y="871.0" font-size="10.8" fill="#6A665E">Package token signs JSON payloads:</text>
+<text x="1152.0" y="884.2" font-size="10.8" fill="#6A665E">three base64url parts joined by dots, a</text>
+<text x="1152.0" y="897.4" font-size="10.8" fill="#6A665E">protected header, the payload, and…</text>
+<rect x="1270.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1283.0" y="350.9" font-size="12.0" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/transform</text>
+<text x="1473.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">1299 loc</text>
+<text x="1283.0" y="366.9" font-size="10.8" fill="#6A665E">Package transform rewrites parsed</text>
+<text x="1283.0" y="380.1" font-size="10.8" fill="#6A665E">templates before livegen generates</text>
+<text x="1283.0" y="393.3" font-size="10.8" fill="#6A665E">code.</text>
+<rect x="893.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="906.0" y="855.0" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/tree</text>
+<text x="1096.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">481 loc</text>
+<text x="906.0" y="871.0" font-size="10.8" fill="#6A665E">Package tree contains the types and</text>
+<text x="906.0" y="884.2" font-size="10.8" fill="#6A665E">functions for manipulating the result of</text>
+<text x="906.0" y="897.4" font-size="10.8" fill="#6A665E">rendering a template to a tree.</text>
+<rect x="1385.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#EFEEEB" stroke="#A8A399" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1398.0" y="855.0" font-size="14.5" font-weight="700" fill="#5B574F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">internal/wire</text>
+<text x="1588.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">453 loc</text>
+<text x="1398.0" y="871.0" font-size="10.8" fill="#6A665E">Package wire is what Phoenix's client</text>
+<text x="1398.0" y="884.2" font-size="10.8" fill="#6A665E">reads and writes: frames, and the</text>
+<text x="1398.0" y="897.4" font-size="10.8" fill="#6A665E">rendered tree and diff inside them.</text>
+<rect x="532.0" y="495.9" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
+<text x="545.0" y="519.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">livegen</text>
+<text x="735.0" y="518.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">253 loc</text>
+<text x="545.0" y="535.0" font-size="10.8" fill="#6A665E">Package livegen holds what livegen's</text>
+<text x="545.0" y="548.2" font-size="10.8" fill="#6A665E">generated code calls and names,</text>
+<text x="545.0" y="561.4" font-size="10.8" fill="#6A665E">behind one import the generated files…</text>
+<rect x="1327.0" y="502.6" width="214.0" height="70.9" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
+<text x="1340.0" y="525.5" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">stream</text>
+<text x="1530.0" y="524.5" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">174 loc</text>
+<text x="1340.0" y="541.5" font-size="10.8" fill="#6A665E">Package stream holds collections the</text>
+<text x="1340.0" y="554.8" font-size="10.8" fill="#6A665E">server does not keep between renders.</text>
 <rect x="1024.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="1037.0" y="350.9" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">templsrc</text>
-<text x="1227.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">192 loc</text>
-<text x="1037.0" y="366.9" font-size="10.8" fill="#6A665E">Package templsrc reads the templates</text>
-<text x="1037.0" y="380.1" font-size="10.8" fill="#6A665E">of templ files, their signatures and their</text>
-<text x="1037.0" y="393.3" font-size="10.8" fill="#6A665E">positions.</text>
-<rect x="286.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="299.0" y="855.0" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">token</text>
-<text x="489.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">117 loc</text>
-<text x="299.0" y="871.0" font-size="10.8" fill="#6A665E">Package token signs JSON payloads:</text>
-<text x="299.0" y="884.2" font-size="10.8" fill="#6A665E">three base64url parts joined by dots, a</text>
-<text x="299.0" y="897.4" font-size="10.8" fill="#6A665E">protected header, the payload, and…</text>
-<rect x="532.0" y="327.9" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="545.0" y="350.9" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">transform</text>
-<text x="735.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">1300 loc</text>
-<text x="545.0" y="366.9" font-size="10.8" fill="#6A665E">Package transform rewrites parsed</text>
-<text x="545.0" y="380.1" font-size="10.8" fill="#6A665E">templates before livegen generates</text>
-<text x="545.0" y="393.3" font-size="10.8" fill="#6A665E">code.</text>
-<rect x="778.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#D6E5F5" stroke="#42719F" stroke-width="1.5"/>
-<text x="791.0" y="855.0" font-size="14.5" font-weight="700" fill="#173352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tree</text>
-<text x="981.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">481 loc</text>
-<text x="791.0" y="871.0" font-size="10.8" fill="#6A665E">Package tree contains the types and</text>
-<text x="791.0" y="884.2" font-size="10.8" fill="#6A665E">functions for manipulating the result of</text>
-<text x="791.0" y="897.4" font-size="10.8" fill="#6A665E">rendering a template to a tree.</text>
-<rect x="532.0" y="832.0" width="214.0" height="84.1" rx="9" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.5"/>
-<text x="545.0" y="855.0" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">wire</text>
-<text x="735.0" y="854.0" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">453 loc</text>
-<text x="545.0" y="871.0" font-size="10.8" fill="#6A665E">Package wire is what Phoenix's client</text>
-<text x="545.0" y="884.2" font-size="10.8" fill="#6A665E">reads and writes: frames, and the</text>
-<text x="545.0" y="897.4" font-size="10.8" fill="#6A665E">rendered tree and diff inside them.</text>
-<line x1="144.0" y1="948.0" x2="1524.0" y2="948.0" stroke="#B4AEA3" stroke-width="1"/>
+<text x="1037.0" y="350.9" font-size="14.5" font-weight="700" fill="#22405F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">test</text>
+<text x="1227.0" y="349.9" font-size="10.0" fill="#6A665E" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">148 loc</text>
+<text x="1037.0" y="366.9" font-size="10.8" fill="#6A665E">Package test drives a page in Go tests</text>
+<text x="1037.0" y="380.1" font-size="10.8" fill="#6A665E">and benchmarks, without a server or a</text>
+<text x="1037.0" y="393.3" font-size="10.8" fill="#6A665E">socket.</text>
+<line x1="144.0" y1="948.0" x2="1599.0" y2="948.0" stroke="#B4AEA3" stroke-width="1"/>
 <rect x="144.0" y="971.0" width="26" height="15" rx="4" fill="#E9F0F8" stroke="#7C9CBF" stroke-width="1.4"/>
 <text x="177.0" y="983.0" font-size="12.2" fill="#1B1A17">library</text>
 <rect x="294.0" y="971.0" width="26" height="15" rx="4" fill="#F1EAF7" stroke="#A288BE" stroke-width="1.4"/>
@@ -195,9 +219,9 @@
 <text x="648.0" y="1008.0" font-size="12.2" fill="#1B1A17">imports past a layer, merged into one trunk per target</text>
 <path d="M 600.0 1029.0 L 638.0 1029.0" stroke="#8E2F8E" stroke-width="1.8" marker-end="url(#aUp)"/>
 <text x="648.0" y="1033.0" font-size="12.2" fill="#1B1A17">imports pointing up a layer, which a pin has forced</text>
-<text x="144.0" y="1078.0" font-size="11.7" fill="#6A665E">4 of the 45 imports reach past a layer. They share 2 trunks, landing on message, tree.</text>
-<text x="144.0" y="1095.5" font-size="11.7" fill="#6A665E">6 packages import nothing else in the module, so they hold no rank of their own and float up under their consumers: form, gosrc, stream, target, token, tree.</text>
-<text x="144.0" y="1113.0" font-size="11.7" fill="#6A665E">2 imports point up a layer, which the declared layering cannot absorb: message to effect, message to target. Only a pin can put a package below something it imports.</text>
+<text x="144.0" y="1078.0" font-size="11.7" fill="#6A665E">7 of the 50 imports reach past a layer. They share 4 trunks, landing on internal/interpreter, internal/message, internal/tree, internal/wire.</text>
+<text x="144.0" y="1095.5" font-size="11.7" fill="#6A665E">6 packages import nothing else in the module, so they hold no rank of their own and float up under their consumers: form, internal/gosrc, internal/target, internal/token, internal/tree, stream.</text>
+<text x="144.0" y="1113.0" font-size="11.7" fill="#6A665E">2 imports point up a layer, which the declared layering cannot absorb: internal/message to internal/effect, internal/message to internal/target. Only a pin can put a package below something it imports.</text>
 <text x="144.0" y="1130.5" font-size="11.7" fill="#6A665E">20 imports connect two packages in the same layer. The layering allows that, so they are not violations; the layers are still packed as tightly as they can be, which is why there are no more.</text>
 <text x="144.0" y="1148.0" font-size="11.7" fill="#6A665E">Imports between two packages sharing a row are not drawn (20 of them). The layering could not order those two, so the arrow said only that they are peers, which the row says already; they rank and count as before.</text>
 </svg>

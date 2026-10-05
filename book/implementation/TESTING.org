@@ -1,0 +1,280 @@
+* Testing pages
+:PROPERTIES:
+:CUSTOM_ID: testing-pages
+:END:
+
+The =test= package drives a bennu page in Go tests and benchmarks without
+a server or a socket. It follows =Phoenix.LiveViewTest= in treating the
+disconnected and connected mounts separately. =DeadRender= returns the
+HTML of a dead render for a state. A =View= represents the connected page:
+=NewView= joins it, =Join= renders it in full again, and =Event= runs a
+handler and renders the change.
+
+The package lives outside =internal/= so application tests and the
+examples' tests can import it. It can import the tree, wire encoders and
+interpreter, which those tests cannot import directly.
+
+The package omits several parts of =Phoenix.LiveViewTest=: dispatching
+events by name, as =render_click= does, returning HTML after an event, as
+=render= does, and support for the mount, forms, server events and
+assertions. =Event= takes a Go function rather than an event name, so it
+does not check the event names in the template.
+
+#+begin_src go :tangle test/deadrender.go :exports none
+// Package test drives a page in Go tests and benchmarks, without a server or a socket.
+package test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/a-h/templ"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/livegen"
+)
+#+end_src
+
+=DeadRender= renders the page with a fresh templ context, just as the
+handler's dead render does, then stitches the tree into HTML with
+=MarshalHTML=. It takes the dead render's =lv=, created by =bennu.NewCtx=
+with =connected= set to =false=. A connected =lv=, an =lv= without a
+context, a page error or a nil tree fails the test. The call goes directly
+to the page, so a benchmark measures only rendering and stitching.
+
+#+name: test-dead-render
+#+caption: test/deadrender.go
+#+begin_src go :tangle test/deadrender.go
+// DeadRender returns the HTML of page's tree for state, as a dead render writes it.
+func DeadRender[T any](tb testing.TB, lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.Tree, error), state *T) []byte {
+	html, err := deadRender(lv, page, state)
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	return html
+}
+
+// deadRender returns the page's HTML, or why it has none.
+func deadRender[T any](lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.Tree, error), state *T) ([]byte, error) {
+	if err := checkLv(lv); err != nil {
+		return nil, err
+	}
+	if page == nil {
+		return nil, errors.New("test: DeadRender has no page")
+	}
+	t, err := page(lv.WithContext(templ.InitializeContext(lv)), state)
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+	if t == nil {
+		return nil, errors.New("render: the page returned no tree")
+	}
+	return t.MarshalHTML(), nil
+}
+
+// checkLv returns why lv cannot start a page here, or nil.
+func checkLv(lv bennu.Ctx) error {
+	switch {
+	case lv.Context == nil:
+		return errors.New("test: lv has no context; build it with bennu.NewCtx")
+	case lv.Connected():
+		return errors.New("test: lv is connected; pass the dead render's lv")
+	}
+	return nil
+}
+#+end_src
+
+#+begin_src go :tangle test/view.go :exports none
+package test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/a-h/templ"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
+	"github.com/bilus/bennu/livegen"
+)
+#+end_src
+
+A =View= holds the page over its state, a connected =lv= from
+=interpreter.Connect=, and the last render's tree. That tree is the base
+for the next diff, just as it is in a page process. =NewView= joins at
+once so every view has a base. =Join= renders the state in full and
+encodes it with =wire.Rendered=, the encoder for a join reply. =Event=
+calls the handler with the view's =lv=, renders the page, compares the new
+tree with the last one through =tree.Compare=, and encodes the change
+with =wire.Diff=, the encoder for an event reply. It reports whether the
+render changed. Before each render, =interpreter.ResetTargets= clears the
+components recorded by the previous render, as the interpreter's render
+does. Each call also drops collected warnings through
+=interpreter.ResetWarnings= so a long benchmark keeps a fixed heap,
+while =slog= still logs every warning. The handler runs under the page's
+=lv=. For a nested component's handler, use =lv.WithID= with the
+component's id.
+
+#+name: test-view
+#+caption: test/view.go
+#+begin_src go :tangle test/view.go
+// View is a joined page: its state, a connected lv and the last render.
+type View struct {
+	lv   bennu.Ctx
+	page func(lv bennu.Ctx) (*livegen.Tree, error)
+	last *livegen.Tree
+}
+
+// NewView joins page for state, encoding a full render as a join's reply.
+func NewView[T any](tb testing.TB, lv bennu.Ctx, page func(lv bennu.Ctx, state *T) (*livegen.Tree, error), state *T) *View {
+	if err := checkLv(lv); err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	if page == nil {
+		tb.Helper()
+		tb.Fatal("test: NewView has no page")
+	}
+	v := newView(interpreter.Connect(lv), func(lv bennu.Ctx) (*livegen.Tree, error) { return page(lv, state) })
+	v.Join(tb)
+	return v
+}
+
+// newView creates a view over a connected lv, before its first join.
+func newView(lv bennu.Ctx, page func(lv bennu.Ctx) (*livegen.Tree, error)) *View {
+	return &View{lv: lv, page: page}
+}
+
+// Join renders the state in full, encodes it as a join's reply, and keeps the tree.
+func (v *View) Join(tb testing.TB) {
+	t, err := v.render()
+	if err == nil {
+		_, err = wire.Rendered(t)
+	}
+	interpreter.ResetWarnings(v.lv)
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	v.last = t
+}
+
+// Event runs handler, renders, encodes the change, and reports whether the tree differs from the last.
+func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
+	if handler == nil {
+		tb.Helper()
+		tb.Fatal("test: Event has no handler")
+	}
+	handler(v.lv)
+	t, err := v.render()
+	changed := false
+	if err == nil {
+		var c tree.Change
+		c, changed = tree.Compare(v.last, t)
+		_, err = wire.Diff(c)
+	}
+	interpreter.ResetWarnings(v.lv)
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	v.last = t
+	return changed
+}
+
+// render renders the page over a fresh templ context, after clearing recorded components.
+func (v *View) render() (*livegen.Tree, error) {
+	interpreter.ResetTargets(v.lv)
+	t, err := v.page(v.lv.WithContext(templ.InitializeContext(v.lv)))
+	if err != nil {
+		return nil, fmt.Errorf("render: %w", err)
+	}
+	if t == nil {
+		return nil, errors.New("render: the page returned no tree")
+	}
+	return t, nil
+}
+#+end_src
+
+The package's tests use the fixtures' =Clicker= page, whose button shows
+how many times its =Ping= handler ran. =TestDeadRenderWritesTheHTML=
+checks that the dead render's HTML ends with the button showing a count
+of 0. =TestEventReportsAChange= checks that a ping changes the render and
+a handler that changes nothing leaves the render unchanged.
+=TestJoinIsTheBaseOfTheNextEvent= changes the state outside a handler,
+joins again, and checks that an event that changes nothing reports no
+change. This checks that the next event uses the join's tree as its base.
+
+#+begin_src go :tangle test/deadrender_test.go :exports none
+package test_test
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/fixtures"
+	"github.com/bilus/bennu/test"
+)
+#+end_src
+
+#+name: test-dead-render-test
+#+caption: test/deadrender_test.go
+#+begin_src go :tangle test/deadrender_test.go
+// TestDeadRenderWritesTheHTML checks the dead render's HTML shows the count.
+func TestDeadRenderWritesTheHTML(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/clicker", &url.URL{Path: "/clicker"}, nil, false)
+	c := fixtures.NewClicker(make(chan string, 1))
+	if got := string(test.DeadRender(t, lv, fixtures.ClickerPage, c)); !strings.HasSuffix(got, ">0</button>") {
+		t.Fatalf("DeadRender = %q, want the button with the count 0", got)
+	}
+}
+#+end_src
+
+#+begin_src go :tangle test/view_test.go :exports none
+package test_test
+
+import (
+	"net/url"
+	"testing"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/fixtures"
+	"github.com/bilus/bennu/test"
+)
+#+end_src
+
+#+name: test-view-test
+#+caption: test/view_test.go
+#+begin_src go :tangle test/view_test.go
+// TestEventReportsAChange checks a ping changes the render and a no-op leaves it.
+func TestEventReportsAChange(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/clicker", &url.URL{Path: "/clicker"}, nil, false)
+	c := fixtures.NewClicker(make(chan string, 1))
+	v := test.NewView(t, lv, fixtures.ClickerPage, c)
+	if !v.Event(t, c.Ping) {
+		t.Fatal("a ping left the render as it was")
+	}
+	if v.Event(t, func(bennu.Ctx) {}) {
+		t.Fatal("a handler that changes nothing changed the render")
+	}
+}
+
+// TestJoinIsTheBaseOfTheNextEvent checks an event diffs against the latest join.
+func TestJoinIsTheBaseOfTheNextEvent(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/clicker", &url.URL{Path: "/clicker"}, nil, false)
+	c := fixtures.NewClicker(make(chan string, 1))
+	v := test.NewView(t, lv, fixtures.ClickerPage, c)
+	c.Pings = 5
+	v.Join(t)
+	if v.Event(t, func(bennu.Ctx) {}) {
+		t.Fatal("the event compared the render with the tree before the join")
+	}
+}
+#+end_src

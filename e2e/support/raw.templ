@@ -5,10 +5,10 @@ package main
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ rawPage(lv live.Ctx, r *raw) {
+templ rawPage(lv bennu.Ctx, r *raw) {
 	<div id="raw">
 		// The style follows r.Media.
 		<style media={ r.Media }>#raw .styled { color: rgb(255, 0, 0); }</style>
@@ -21,7 +21,7 @@ templ rawPage(lv live.Ctx, r *raw) {
 	</div>
 }
 
-templ doctypePage(lv live.Ctx) {
+templ doctypePage(lv bennu.Ctx) {
 	<!DOCTYPE html>
 	<p>after</p>
 }

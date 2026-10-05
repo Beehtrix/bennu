@@ -2,18 +2,18 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
 // counter is the page state: one count, and nothing else.
 type counter struct {
 	Count int
 }
 
-func mountCounter(live.Ctx) (*counter, error) {
+func mountCounter(bennu.Ctx) (*counter, error) {
 	return &counter{}, nil
 }
 
 // The buttons name these two handlers.
-func (c *counter) Inc(lv live.Ctx) { c.Count++ }
+func (c *counter) Inc(lv bennu.Ctx) { c.Count++ }
 
-func (c *counter) Dec(lv live.Ctx) { c.Count-- }
+func (c *counter) Dec(lv bennu.Ctx) { c.Count-- }

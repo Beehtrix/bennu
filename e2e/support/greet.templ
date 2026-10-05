@@ -2,13 +2,13 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
 script greet(name string) {
 	document.getElementById("out").textContent = "hi " + name;
 }
 
-templ greetPage(lv live.Ctx, g *greeter) {
+templ greetPage(lv bennu.Ctx, g *greeter) {
 	<div id="greet">
 		<button id="hello" onclick={ greet(g.Name) }>hello</button>
 		<button id="other" onclick={ greet("other") } onmouseover={ templ.JSFuncCall("console.log", "over") }>other</button>

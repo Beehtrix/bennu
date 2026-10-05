@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // NewKeys creates the set of keys a dead render checks a loop against.

@@ -2,7 +2,7 @@
 
 The packages in this chapter support the generator and the transforms.
 =gosrc= could be extracted into a separate library. =templsrc= knows
-=live.Ctx=, and stays here.
+=bennu.Ctx=, and stays here.
 
 ** gosrc: Go declarations as text
 :PROPERTIES:
@@ -14,7 +14,7 @@ methods it declares, with which parameters, and so on. alone. It parses with
 =go/parser=, so it needs no build and no dependencies, and it works on packages
 that do not compile yet.
 
-#+begin_src go :tangle gosrc/gosrc.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc.go :exports none
 // Package gosrc parses Go source files to extract information about the types
 // and methods.
 package gosrc
@@ -41,7 +41,7 @@ import (
 )
 #+end_src
 
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 package gosrc_test
 
 import (
@@ -52,15 +52,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
 
 TypeRef is a type expression.
 
 #+name: gosrc-type-ref
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type TypeRef struct {
 	Text    string
 	Pointer bool
@@ -72,7 +72,7 @@ type TypeRef struct {
 ParseType parses a type expression, "*pkg.T".
 
 #+name: gosrc-parse-type
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseType(text string) (TypeRef, error) {
 	parsed, err := goparser.ParseExpr(text)
 	if err != nil {
@@ -83,7 +83,7 @@ func ParseType(text string) (TypeRef, error) {
 #+end_src
 
 #+name: gosrc-type-ref-of
-#+begin_src go :tangle gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/gosrc.go
 func typeRefOf(expr goast.Expr) TypeRef {
 	ref := TypeRef{Text: types.ExprString(expr)}
 	if star, ok := expr.(*goast.StarExpr); ok {
@@ -106,18 +106,18 @@ Each test case of =TestParseType= takes a spelling apart: a pointer, a
 qualified name, a predeclared name, a slice and a generic instantiation.
 
 #+name: gosrc-parse-type-cases
-#+header: :tangle gosrc/testdata/testcases/parse-type.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-type.yaml
 #+caption: =TestParseType=
 | description             | text       | pointer | pkg  | name    |
 |-------------------------+------------+---------+------+---------|
 | a pointer               | ~*counter~ | true    |      | counter |
-| a qualified name        | ~live.Ctx~ | false   | live | Ctx     |
+| a qualified name        | ~bennu.Ctx~ | false   | bennu | Ctx     |
 | a predeclared name      | ~int~      | false   |      | int     |
 | a slice                 | ~[]int~    | false   |      |         |
 | a generic instantiation | ~List[T]~  | false   |      |         |
 
 #+name: TestParseType
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 // TestParseType checks the parts of each spelling of a type.
 func TestParseType(t *testing.T) {
 	type testCase struct{ Description, Text, Pointer, Pkg, Name string }
@@ -138,7 +138,7 @@ func TestParseType(t *testing.T) {
 Param is a function/method parameter.
 
 #+name: gosrc-param
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Param struct {
 	Name string
 	Type TypeRef
@@ -150,14 +150,14 @@ func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: t
 String is the parameter as a signature writes it: the name, a space and the type.
 
 #+name: gosrc-param-string
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
 #+end_src
 
 TestParamString parses a parameter and writes it back.
 
 #+name: TestParamString
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParamString(t *testing.T) {
 	params, err := gosrc.ParseParams("lv Ctx, c *counter")
 	if err != nil {
@@ -172,7 +172,7 @@ func TestParamString(t *testing.T) {
 Signature contains information about a function's signature.
 
 #+name: gosrc-signature
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Signature struct {
 	name   string
 	Params []Param
@@ -187,7 +187,7 @@ Package contains information about a Go package, and the directory it was
 parsed from, so a reader of the package's other files needs no second path.
 
 #+name: gosrc-package
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Package struct {
 	// Path is the directory the package was parsed from.
 	Path  string
@@ -201,7 +201,7 @@ Type looks up the referenced type. A reference into another package finds
 nothing.
 
 #+name: gosrc-package-type
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (p Package) Type(ref TypeRef) (Type, bool) {
 	if ref.Pkg != "" || ref.Name == "" {
 		return Type{}, false
@@ -214,7 +214,7 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 Type is a named type with its methods and, for a struct, its fields.
 
 #+name: gosrc-type
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Type struct {
 	name    string
 	methods map[string]Signature
@@ -228,7 +228,7 @@ Method reports a method's signature, and whether the type declares the
 method.
 
 #+name: gosrc-method
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (t Type) Method(name string) (Signature, bool) {
 	sig, ok := t.methods[name]
 	return sig, ok
@@ -246,7 +246,7 @@ from another type named =Form=.
 Field is a struct field. An embedded field has its type's name.
 
 #+name: gosrc-field
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Field struct {
 	Name     string
 	Type     TypeRef
@@ -263,14 +263,14 @@ func newField(name string, typ TypeRef, embedded bool, path, tag string) Field {
 Tag is the field's tag value for the key, as reflect reads it.
 
 #+name: gosrc-field-tag
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
 #+end_src
 
 Field reports a field's declaration, and whether the struct declares the field.
 
 #+name: gosrc-type-field
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (t Type) Field(name string) (Field, bool) {
 	for _, f := range t.fields {
 		if f.Name == name {
@@ -286,14 +286,14 @@ func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
 Fields is the struct's fields in declaration order.
 
 #+name: gosrc-type-fields
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (t Type) Fields() []Field { return slices.Clone(t.fields) }
 #+end_src
 
 Embeds reports whether the struct embeds name, from the package at path, by value.
 
 #+name: gosrc-type-embeds
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (t Type) Embeds(path, name string) bool {
 	for _, f := range t.fields {
 		if f.embedded && !f.Type.Pointer && f.path == path && f.Type.Name == name {
@@ -315,7 +315,7 @@ itself.
 FieldType returns the type at the end of a path of fields from root.
 
 #+name: gosrc-field-type
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
 	ref := root
 	for _, name := range path {
@@ -337,7 +337,7 @@ Each test case of =TestFieldType= resolves a path from a type of the fixture
 package below, or fails to.
 
 #+name: gosrc-field-type-cases
-#+header: :tangle gosrc/testdata/testcases/field-type.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/field-type.yaml
 #+caption: =TestFieldType=
 | description                          | root          | path          | expected      |
 |--------------------------------------+---------------+---------------+---------------|
@@ -350,7 +350,7 @@ package below, or fails to.
 | a type outside the scan              | ~f.Form~      | ~Kind~        |               |
 
 #+name: TestFieldType
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 // TestFieldType resolves each path of fields through the scan of the fixture package.
 func TestFieldType(t *testing.T) {
 	type testCase struct{ Description, Root, Path, Expected string }
@@ -378,7 +378,7 @@ func TestFieldType(t *testing.T) {
 #+end_src
 
 A handler's event name carries the type that declares the method, since
-=live.On= reads it from the method value, and a promoted method's value runs
+=bennu.On= reads it from the method value, and a promoted method's value runs
 the declaring type's method. =DeclaringType= finds that type in the scan, as
 Go's selector rules do. It looks at one depth at a time: the type's own
 methods and fields, then those of its embedded fields, then theirs. The first
@@ -390,7 +390,7 @@ stays unknown.
 DeclaringType returns the type that declares a method of t, through embedded fields.
 
 #+name: gosrc-declaring-type
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
 	seen := map[string]bool{}
 	level := []TypeRef{t}
@@ -434,12 +434,12 @@ The comparison reads one fixture package twice: compiled, for the runtime's
 names, and scanned, for =DeclaringType=. Its types cover each way a method
 reaches a type.
 
-#+caption: gosrc/internal/methodcases/methodcases.go
-#+begin_src go :tangle gosrc/internal/methodcases/methodcases.go
+#+caption: internal/gosrc/internal/methodcases/methodcases.go
+#+begin_src go :tangle internal/gosrc/internal/methodcases/methodcases.go
 // Package methodcases holds method declarations for the comparison of DeclaringType with the runtime.
 package methodcases
 
-import "github.com/bilus/live-templ/gosrc/internal/methodcases/other"
+import "github.com/bilus/bennu/internal/gosrc/internal/methodcases/other"
 
 // Plain declares Inc itself.
 type Plain struct{ N int }
@@ -520,8 +520,8 @@ type Named struct {
 }
 #+end_src
 
-#+caption: gosrc/internal/methodcases/other/other.go
-#+begin_src go :tangle gosrc/internal/methodcases/other/other.go
+#+caption: internal/gosrc/internal/methodcases/other/other.go
+#+begin_src go :tangle internal/gosrc/internal/methodcases/other/other.go
 // Package other declares a type that methodcases embeds from outside.
 package other
 
@@ -532,7 +532,7 @@ type Base struct{ N int }
 func (b *Base) Clear() { b.N = 0 }
 #+end_src
 
-#+begin_src go :tangle gosrc/declaring_test.go :exports none
+#+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
 package gosrc_test
 
 import (
@@ -540,21 +540,21 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/bilus/live-templ/target"
-	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/gosrc/internal/methodcases"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/gosrc/internal/methodcases"
+	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
 
 Each test case of =TestDeclaringTypeMatchesTheRuntime= names the receiver of a
 method value twice: =runtime= through =target.NewMethodFromFunc=, and
 =static= through =DeclaringType=. =selected= is the state's type, as a template
-writes it. An empty =static= marks a test case beyond the scan, where livegen
+writes it. An empty =static= marks a test case beyond the scan, where the bennu CLI
 keeps the selected type.
 
 #+name: gosrc-declaring-type-cases
-#+header: :tangle gosrc/testdata/testcases/declaring-type.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/declaring-type.yaml
 #+caption: =TestDeclaringTypeMatchesTheRuntime=
 | description                          | selected    | method | runtime | static |
 |--------------------------------------+-------------+--------+---------+--------|
@@ -570,7 +570,7 @@ keeps the selected type.
 | a type embedded from another package | ~*Wrapped~  | Clear  | Base    |        |
 
 #+name: TestDeclaringTypeMatchesTheRuntime
-#+begin_src go :tangle gosrc/declaring_test.go :exports none
+#+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
@@ -625,7 +625,7 @@ Go's selector rules: two methods at one depth, a field that hides a promoted
 method, and a method without a declaration.
 
 #+name: gosrc-declaring-type-rejects
-#+header: :tangle gosrc/testdata/testcases/declaring-type-rejects.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/declaring-type-rejects.yaml
 #+caption: =TestDeclaringTypeRejects=
 | description              | selected | method  |
 |--------------------------+----------+---------|
@@ -634,7 +634,7 @@ method, and a method without a declaration.
 | no such method           | ~*Plain~ | Missing |
 
 #+name: TestDeclaringTypeRejects
-#+begin_src go :tangle gosrc/declaring_test.go :exports none
+#+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
 // TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
@@ -670,7 +670,7 @@ It loads their import names into names before recording declarations.
 It skips generic types and their methods, but does not apply build constraints.
 
 #+name: gosrc-parse
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func Parse(dir string, names *Names) (Package, error) {
 	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
@@ -729,7 +729,7 @@ file's imports, by the import name before the dot, such as =f= in =f.Form=.
 addTypes records the declaration's types, with a struct's fields and an interface's methods.
 
 #+name: gosrc-add-types
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
@@ -773,7 +773,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 importPath returns the path of the import whose name matches name in dir.
 
 #+name: gosrc-import-path
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func importPath(name string, imports []Import, names *Names, dir string) string {
 	if name == "" {
 		return ""
@@ -791,7 +791,7 @@ The fixture directory the parse test reads: a type with a method on the pointer
 and one on the value, a method in a test file, a generic receiver and a plain
 function.
 
-#+begin_src go :tangle gosrc/testdata/pkg/state.go
+#+begin_src go :tangle internal/gosrc/testdata/pkg/state.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 package pkg
@@ -811,7 +811,7 @@ func (l *List[T]) Add(v T) {}
 func helper(a, b int) {}
 #+end_src
 
-#+begin_src go :tangle gosrc/testdata/pkg/state_test.go
+#+begin_src go :tangle internal/gosrc/testdata/pkg/state_test.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 package pkg
@@ -825,7 +825,7 @@ test file, the generic receiver, the plain function and a reference into
 another package find nothing.
 
 #+name: TestParseRecordsMethodsByReceiverType
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
@@ -869,12 +869,12 @@ A second fixture file declares types without methods. =Profile= embeds
 =Draft= embeds a local type named =Form=. =Account= holds a =Profile= in a
 field. =ID= is a named string.
 
-#+begin_src go :tangle gosrc/testdata/pkg/form.go
+#+begin_src go :tangle internal/gosrc/testdata/pkg/form.go
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
 package pkg
 
-import f "github.com/bilus/live-templ/form"
+import f "github.com/bilus/bennu/form"
 
 type Profile struct {
 	f.Form
@@ -894,7 +894,7 @@ type ID string
 TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 
 #+name: TestParseRecordsStructFields
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsStructFields(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
@@ -921,7 +921,7 @@ func TestParseRecordsStructFields(t *testing.T) {
 	if _, ok := types["Thermostat"].Field("Missing"); ok {
 		t.Fatal("Field found Missing on Thermostat")
 	}
-	const formPath = "github.com/bilus/live-templ/form"
+	const formPath = "github.com/bilus/bennu/form"
 	if !types["Profile"].Embeds(formPath, "Form") {
 		t.Fatal("Embeds missed form.Form under the import name f")
 	}
@@ -934,7 +934,7 @@ func TestParseRecordsStructFields(t *testing.T) {
 TestParseRecordsATypeWithoutMethods finds a type declared without methods or fields.
 
 #+name: TestParseRecordsATypeWithoutMethods
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsATypeWithoutMethods(t *testing.T) {
 	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
 	if err != nil {
@@ -961,7 +961,7 @@ ParseParams reads a parameter list written as text, "a int, b string",
 the form a signature takes outside a Go file.
 
 #+name: gosrc-parse-params
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseParams(list string) ([]Param, error) {
 	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
 	if err != nil {
@@ -975,7 +975,7 @@ Each test case of =TestParseParams= reads a list and compares each parameter's
 name and type, joined by a semicolon. A parameter without a type fails.
 
 #+name: gosrc-parse-params-cases
-#+header: :tangle gosrc/testdata/testcases/parse-params.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-params.yaml
 #+caption: =TestParseParams=
 | description             | list                 | expectedParams       |
 |-------------------------+----------------------+----------------------|
@@ -984,7 +984,7 @@ name and type, joined by a semicolon. A parameter without a type fails.
 | an empty list           |                      |                      |
 
 #+name: TestParseParams
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 // TestParseParams checks the parameters of each list, and a parameter without a type.
 func TestParseParams(t *testing.T) {
 	type testCase struct{ Description, List, ExpectedParams string }
@@ -1013,7 +1013,7 @@ paramsOf lists a function type's parameters, one entry per name, with
 the type printed the way the source writes it.
 
 #+name: gosrc-params-of
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func paramsOf(fn *goast.FuncType) []Param {
 	var params []Param
 	for _, field := range fn.Params.List {
@@ -1030,7 +1030,7 @@ Call is a call expression taken apart: the callee and the arguments,
 each as the source writes it.
 
 #+name: gosrc-call
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Call struct {
 	Fun  string
 	Args []string
@@ -1039,7 +1039,7 @@ type Call struct {
 func newCall(fun string, args []string) Call { return Call{Fun: fun, Args: args} }
 #+end_src
 
-A call expression arrives as text, "pkg.F(a, b)", and livegen copies its
+A call expression arrives as text, "pkg.F(a, b)", and the bennu CLI copies its
 arguments into the generated file. So =ParseCall= takes the callee and each
 argument out of the text by the positions of their nodes, and a node leaves
 out the space around it. An argument keeps its inner spacing and its
@@ -1049,7 +1049,7 @@ to "(func() T literal)".
 ParseCall reads a call written as text, and copies its parts without surrounding space.
 
 #+name: gosrc-parse-call
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseCall(expr string) (Call, error) {
 	call, fset, err := parseCallExpr(expr)
 	if err != nil {
@@ -1064,7 +1064,7 @@ functions below, and =callOf= copies the parts out of the text by their
 positions.
 
 #+name: gosrc-parse-call-expr
-#+begin_src go :tangle gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/gosrc.go
 // parseCallExpr parses a call written as text, with the file set of its positions.
 func parseCallExpr(expr string) (*goast.CallExpr, *token.FileSet, error) {
 	fset := token.NewFileSet()
@@ -1099,18 +1099,18 @@ and the arguments, joined by a semicolon. Without the last two test cases, a
 printer for the syntax tree could replace the source text of a literal.
 
 #+name: gosrc-parse-call-cases
-#+header: :tangle gosrc/testdata/testcases/parse-call.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-call.yaml
 #+caption: =TestParseCall=
 | description                       | expr                                      | expectedFun | expectedArgs                            |
 |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
-| a method value                    | ~live.On(c.Inc)~                          | ~live.On~   | ~c.Inc~                                 |
+| a method value                    | ~bennu.On(c.Inc)~                          | ~bennu.On~   | ~c.Inc~                                 |
 | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
 | arguments without their spaces    | ~f( a ,  b+1 )~                           | ~f~         | ~a; b+1~                                |
 | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |
 | a composite literal as written    | ~f(T{c: 1}, x)~                           | ~f~         | ~T{c: 1}; x~                            |
 
 #+name: TestParseCall
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseCall(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedFun, ExpectedArgs string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-call.yaml") {
@@ -1138,9 +1138,9 @@ func TestParseCall(t *testing.T) {
 An editing function returns a Go expression written as text with one part
 replaced, and the rest of the text as written. Text without that part comes
 back unchanged, so a caller needs no check first. The editing functions live
-in =gosrc/editing.go=.
+in =internal/gosrc/editing.go=.
 
-#+begin_src go :tangle gosrc/editing.go :exports none
+#+begin_src go :tangle internal/gosrc/editing.go :exports none
 package gosrc
 #+end_src
 
@@ -1152,7 +1152,7 @@ argument's text, and returns the new text.
 EditCallArg puts edit's text in place of argument i of the call in expr.
 
 #+name: gosrc-edit-call-arg
-#+begin_src go :tangle gosrc/editing.go :comments org
+#+begin_src go :tangle internal/gosrc/editing.go :comments org
 func EditCallArg(expr string, i int, edit func(Call, string) string) string {
 	call, fset, err := parseCallExpr(expr)
 	if err != nil || i < 0 || i >= len(call.Args) {
@@ -1170,7 +1170,7 @@ the callee and the argument's text between angle brackets, so a test case
 shows both inputs.
 
 #+name: gosrc-edit-call-arg-cases
-#+header: :tangle gosrc/testdata/testcases/edit-call-arg.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/edit-call-arg.yaml
 #+caption: =TestEditCallArg=
 | description                     | expr             | arg  | expected               |
 |---------------------------------+------------------+------+------------------------|
@@ -1185,20 +1185,20 @@ shows both inputs.
 | not a call                      | ~f.a~            | ~0~  | ~f.a~                  |
 | not an expression               | ~f(~             | ~0~  | ~f(~                   |
 
-#+begin_src go :tangle gosrc/editing_test.go :exports none
+#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
 package gosrc_test
 
 import (
 	"strconv"
 	"testing"
 
-	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
 
 #+name: TestEditCallArg
-#+begin_src go :tangle gosrc/editing_test.go :exports none
+#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
 func TestEditCallArg(t *testing.T) {
 	type testCase struct{ Description, Expr, Arg, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/edit-call-arg.yaml") {
@@ -1225,7 +1225,7 @@ can reject one: Go takes no address of a method value.
 Selector holds the parts of a selector expression, and any & before it.
 
 #+name: gosrc-selector
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Selector struct {
 	Path []string // the names before the last dot, like c.Sub
 	Sel  string   // the name after the last dot, like Inc
@@ -1245,7 +1245,7 @@ operand that is not a chain of names, such as a call or an index, is rejected.
 ParseSelector parses a selector expression written as text, with an optional & and parentheses.
 
 #+name: gosrc-parse-selector
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseSelector(expr string) (Selector, error) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
@@ -1258,7 +1258,7 @@ func ParseSelector(expr string) (Selector, error) {
 =selectorOf= does the reading. It drops the parentheses, takes one =&= into
 =Ptr=, and walks the chain of names down to the first one.
 
-#+begin_src go :tangle gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/gosrc.go
 // selectorOf reads a parsed expression as a Selector, through parentheses and one &.
 func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
 	x, ptr := goast.Unparen(parsed), false
@@ -1289,7 +1289,7 @@ Each test case of =TestParseSelector= reads a selector, or rejects an
 expression that is not one.
 
 #+name: gosrc-parse-selector-cases
-#+header: :tangle gosrc/testdata/testcases/parse-selector.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-selector.yaml
 #+caption: =TestParseSelector=
 | description                      | expr          | expected     | ptr     | expectedError        |
 |----------------------------------+---------------+--------------+---------+----------------------|
@@ -1306,7 +1306,7 @@ expression that is not one.
 | an element of a slice            | ~&b.Items[0]~ |              |         | not a selector       |
 
 #+name: TestParseSelector
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseSelector(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected, Ptr, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-selector.yaml") {
@@ -1332,7 +1332,7 @@ func TestParseSelector(t *testing.T) {
 }
 #+end_src
 
-An expression copied from a template names the template's parameters. livegen
+An expression copied from a template names the template's parameters. The bennu CLI
 moves such an expression into a function that declares none of them, so it
 first puts another expression in the place of a parameter's name. A function
 literal, a composite literal or a type literal may give the same name another
@@ -1341,7 +1341,7 @@ meaning, so =ReplaceIdent= rejects an expression with one of them.
 ReplaceIdent replaces each use of an identifier in a Go expression written as text.
 
 #+name: gosrc-replace-ident
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ReplaceIdent(expr, name, with string) (string, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
@@ -1385,7 +1385,7 @@ test case fails for a replacement in the text alone, which would change the
 field named =c= too.
 
 #+name: gosrc-replace-ident-cases
-#+header: :tangle gosrc/testdata/testcases/replace-ident.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/replace-ident.yaml
 #+caption: =TestReplaceIdent=
 | description                  | expr          | expectedText                  |
 |------------------------------+---------------+-------------------------------|
@@ -1395,7 +1395,7 @@ field named =c= too.
 | a longer identifier stays    | ~&cc.Inner~     | ~&cc.Inner~                     |
 
 #+name: TestReplaceIdent
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestReplaceIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedText string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident.yaml") {
@@ -1416,7 +1416,7 @@ Each test case of =TestReplaceIdentRejects= is a rejection: an expression where
 =c= may have another meaning, or text that is not an expression.
 
 #+name: gosrc-replace-ident-rejects
-#+header: :tangle gosrc/testdata/testcases/replace-ident-rejects.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/replace-ident-rejects.yaml
 #+caption: =TestReplaceIdentRejects=
 | description                     | expr                            | expectedError     |
 |---------------------------------+---------------------------------+-------------------|
@@ -1425,7 +1425,7 @@ Each test case of =TestReplaceIdentRejects= is a rejection: an expression where
 | text that is not an expression  | ~&c.~                             | expected selector |
 
 #+name: TestReplaceIdentRejects
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestReplaceIdentRejects(t *testing.T) {
 	type testCase struct{ Description, Expr, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/replace-ident-rejects.yaml") {
@@ -1448,7 +1448,7 @@ and the =&= of an address, and records the =&= in =Ptr=.
 Primary holds a primary expression's leading name, the text after it, and any &.
 
 #+name: gosrc-primary
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Primary struct {
 	Name string // the leading operand's name, empty for another operand
 	Rest string // the formatted text after the name, like .Cell()
@@ -1463,7 +1463,7 @@ func newPrimary(name, rest string, ptr bool) Primary {
 ParsePrimary parses a primary expression written as text, with an optional & and parentheses.
 
 #+name: gosrc-parse-primary
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParsePrimary(expr string) (Primary, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
@@ -1488,7 +1488,7 @@ function, and from an index, a slice or a type assertion to its operand,
 until it reaches a name. Any other operand, such as a parenthesized one, has
 no name.
 
-#+begin_src go :tangle gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/gosrc.go
 // leadingName returns the name of a primary expression's leading operand, or nothing.
 func leadingName(x goast.Expr) string {
 	for {
@@ -1517,7 +1517,7 @@ func leadingName(x goast.Expr) string {
 Each test case of =TestParsePrimary= parses a primary expression.
 
 #+name: gosrc-parse-primary-cases
-#+header: :tangle gosrc/testdata/testcases/parse-primary.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-primary.yaml
 #+caption: =TestParsePrimary=
 | description                     | expr          | name   | rest        | ptr     |
 |---------------------------------+---------------+--------+-------------+---------|
@@ -1532,7 +1532,7 @@ Each test case of =TestParsePrimary= parses a primary expression.
 | parentheses in the chain        | ~(b).Left~    |        | ~(b).Left~  | ~false~ |
 
 #+name: TestParsePrimary
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParsePrimary(t *testing.T) {
 	type testCase struct{ Description, Expr, Name, Rest, Ptr string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-primary.yaml") {
@@ -1560,7 +1560,7 @@ skips a field name, after a dot or before a colon in a composite literal, so
 UsesIdent reports whether a Go expression written as text uses an identifier.
 
 #+name: gosrc-uses-ident
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func UsesIdent(expr, name string) (bool, error) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
@@ -1588,7 +1588,7 @@ func UsesIdent(expr, name string) (bool, error) {
 Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
 
 #+name: gosrc-uses-ident-cases
-#+header: :tangle gosrc/testdata/testcases/uses-ident.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/uses-ident.yaml
 #+caption: =TestUsesIdent=
 | description                   | expr            | expected |
 |-------------------------------+-----------------+----------|
@@ -1599,7 +1599,7 @@ Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
 | a key of a composite literal  | ~&T{extra: 1}~  | ~false~  |
 
 #+name: TestUsesIdent
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestUsesIdent(t *testing.T) {
 	type testCase struct{ Description, Expr, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/uses-ident.yaml") {
@@ -1627,7 +1627,7 @@ that block and is missing from the list, and so is the blank name.
 DeclaredNames lists the top-level names the statements declare with :=, var or const.
 
 #+name: gosrc-declared-names
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func DeclaredNames(stmts string) ([]string, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -1673,7 +1673,7 @@ names they declare, joined by a comma. Text that is not a list of statements
 fails.
 
 #+name: gosrc-declared-names-cases
-#+header: :tangle gosrc/testdata/testcases/declared-names.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/declared-names.yaml
 #+caption: =TestDeclaredNames=
 | description         | stmts                           | expectedNames |
 |---------------------+---------------------------------+---------------|
@@ -1688,7 +1688,7 @@ fails.
 | a nested block      | ~if ok { x := 1; _ = x }~       |               |
 
 #+name: TestDeclaredNames
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestDeclaredNames(t *testing.T) {
 	type testCase struct{ Description, Stmts, ExpectedNames string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declared-names.yaml") {
@@ -1710,15 +1710,15 @@ func TestDeclaredNames(t *testing.T) {
 
 A loop in a template starts with the header of a =for= statement, as Go writes
 it. =ParseFor= reads the loop's variables and the ranged expression from that
-header, so livegen can check the variables and find the collection. A
+header, so the bennu CLI can check the variables and find the collection. A
 three-clause loop has no ranged expression. =For.Index= names the index or key variable. =ElemType= returns the
-element type of a slice or array, allowing the sugar and livegen to
+element type of a slice or array, allowing the sugar and the bennu CLI to
 determine a loop element's type from its collection.
 
 ParseFor reads the header of a for statement written as text.
 
 #+name: gosrc-parse-for
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseFor(header string) (For, error) {
 	src := "func() {\nfor " + header + " {\n}\n}"
 	fset := token.NewFileSet()
@@ -1782,13 +1782,13 @@ func ElemType(ref TypeRef) (TypeRef, bool) {
 
 An =if= in a template has a Go header, and each =else if= has its own.
 =ParseIf= extracts the names declared by a header's init statement.
-livegen needs those names both to check for shadowing of its parameters
+The bennu CLI needs those names both to check for shadowing of its parameters
 and to make them visible in that branch and the branches that follow.
 
 ParseIf parses an if header and returns the names declared by its init statement.
 
 #+name: gosrc-parse-if
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseIf(header string) (If, error) {
 	parsed, err := goparser.ParseExpr("func() {\nif " + header + " {\n}\n}")
 	if err != nil {
@@ -1827,7 +1827,7 @@ comma-separated list. It also checks that =ParseIf= rejects text that
 is not an =if= header.
 
 #+name: gosrc-parse-if-cases
-#+header: :tangle gosrc/testdata/testcases/parse-if.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-if.yaml
 #+caption: =TestParseIf=
 | description                       | header                        | expectedVars |
 |-----------------------------------+-------------------------------+--------------|
@@ -1838,7 +1838,7 @@ is not an =if= header.
 | an assignment, not a declaration  | ~b.N = 1; b.N > 0~            |              |
 
 #+name: TestParseIf
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseIf(t *testing.T) {
 	type testCase struct{ Description, Header, ExpectedVars string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-if.yaml") {
@@ -1861,7 +1861,7 @@ func TestParseIf(t *testing.T) {
 =ParseSwitch= parses the Go header after =switch=: a tag, an init
 statement followed by a tag, or a type switch guard such as
 ~v := x.(type)~. The tag may also be absent. It returns the names
-declared by the init statement and the guard. livegen needs these for
+declared by the init statement and the guard. The bennu CLI needs these for
 the same reasons as the names from =ParseIf=: to reject declarations
 that shadow its parameters and to record the names in scope in every
 case. Both parsers use =definedNames= to extract declarations made with
@@ -1870,7 +1870,7 @@ case. Both parsers use =definedNames= to extract declarations made with
 ParseSwitch parses a switch header and returns its declared names.
 
 #+name: gosrc-parse-switch
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseSwitch(header string) (Switch, error) {
 	parsed, err := goparser.ParseExpr("func() {\nswitch " + header + " {\n}\n}")
 	if err != nil {
@@ -1900,7 +1900,7 @@ guard or both. The test also checks that =ParseSwitch= rejects text that
 is not a switch header.
 
 #+name: gosrc-parse-switch-cases
-#+header: :tangle gosrc/testdata/testcases/parse-switch.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-switch.yaml
 #+caption: =TestParseSwitch=
 | description                         | header                       | expectedVars |
 |-------------------------------------+------------------------------+--------------|
@@ -1912,7 +1912,7 @@ is not a switch header.
 | an init statement and a type switch | ~x := b.Any; v := x.(type)~  | x, v         |
 
 #+name: TestParseSwitch
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseSwitch(t *testing.T) {
 	type testCase struct{ Description, Header, ExpectedVars string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-switch.yaml") {
@@ -1937,7 +1937,7 @@ comma, the variable holding the element, and the ranged expression. Text that
 is not a loop fails.
 
 #+name: gosrc-parse-for-cases
-#+header: :tangle gosrc/testdata/testcases/parse-for.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-for.yaml
 #+caption: =TestParseFor=
 | description         | header                   | expectedVars | expectedValue | expectedRange |
 |---------------------+--------------------------+--------------+---------------+---------------|
@@ -1949,7 +1949,7 @@ is not a loop fails.
 | a three-clause loop | ~i := 0; i < 3; i++~     | i            |               |               |
 
 #+name: TestParseFor
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseFor(t *testing.T) {
 	type testCase struct{ Description, Header, ExpectedVars, ExpectedValue, ExpectedRange string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-for.yaml") {
@@ -1976,7 +1976,7 @@ inside a nested loop, switch or select, since that one stays inside.
 HasBranch reports whether the statements leave or continue the loop around them.
 
 #+name: gosrc-has-branch
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func HasBranch(stmts string) (bool, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -2000,7 +2000,7 @@ Each test case of =TestHasBranch= gives the statements of a block and whether
 they branch out of the loop around the block.
 
 #+name: gosrc-has-branch-cases
-#+header: :tangle gosrc/testdata/testcases/has-branch.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/has-branch.yaml
 #+caption: =TestHasBranch=
 | description                  | stmts                       | expected |
 |------------------------------+-----------------------------+----------|
@@ -2011,7 +2011,7 @@ they branch out of the loop around the block.
 | a break inside a switch      | ~switch { default: break }~ | ~false~  |
 
 #+name: TestHasBranch
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestHasBranch(t *testing.T) {
 	type testCase struct{ Description, Stmts, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-branch.yaml") {
@@ -2029,7 +2029,7 @@ func TestHasBranch(t *testing.T) {
 #+end_src
 
 A =return= in a code block can end the whole render, even when nested in an
-=if= or a loop. =HasReturn= reports such a statement so that livegen can
+=if= or a loop. =HasReturn= reports such a statement so that the bennu CLI can
 reject the block before copying it into the tree function. It ignores a
 =return= inside a function literal, since that statement returns from the
 literal rather than the render.
@@ -2037,7 +2037,7 @@ literal rather than the render.
 HasReturn reports a return among the statements, excluding function literals.
 
 #+name: gosrc-has-return
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func HasReturn(stmts string) (bool, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -2061,10 +2061,10 @@ Each case of =TestHasReturn= gives a block's statements and whether they
 contain a return from the surrounding function. The five cases check a
 return on its own, in an =if= and inside a loop, an assignment without a
 return, and a return inside a function literal. The last case checks that
-returning from a literal does not cause livegen to reject the block.
+returning from a literal does not cause the bennu CLI to reject the block.
 
 #+name: gosrc-has-return-cases
-#+header: :tangle gosrc/testdata/testcases/has-return.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/has-return.yaml
 #+caption: =TestHasReturn=
 | description                         | stmts                                | expected |
 |-------------------------------------+--------------------------------------+----------|
@@ -2075,7 +2075,7 @@ returning from a literal does not cause livegen to reject the block.
 | a return inside a function literal  | ~f := func() int { return 1 }~       | ~false~  |
 
 #+name: TestHasReturn
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestHasReturn(t *testing.T) {
 	type testCase struct{ Description, Stmts, Expected string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/has-return.yaml") {
@@ -2093,7 +2093,7 @@ func TestHasReturn(t *testing.T) {
 #+end_src
 
 A written component id is a string literal or an expression, and both
-livegen and the sugar rewrite tell them apart with =ParseStringLiteral=. It
+the bennu CLI and the sugar rewrite tell them apart with =ParseStringLiteral=. It
 returns the literal's value, and an error for any other text. It calls
 =strconv.Unquote= and checks the first character, since =Unquote= also
 accepts a rune literal like ='L'=.
@@ -2101,7 +2101,7 @@ accepts a rune literal like ='L'=.
 ParseStringLiteral returns the value of a Go string literal written as text.
 
 #+name: gosrc-parse-string-literal
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseStringLiteral(expr string) (string, error) {
 	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")
 	value, err := strconv.Unquote(expr)
@@ -2116,7 +2116,7 @@ Each test case of =TestParseStringLiteral= gives an expression, its value,
 and whether it is a string literal.
 
 #+name: gosrc-parse-string-literal-cases
-#+header: :tangle gosrc/testdata/testcases/parse-string-literal.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/parse-string-literal.yaml
 #+caption: =TestParseStringLiteral=
 | description             | expr           | value  | literal |
 |-------------------------+----------------+--------+---------|
@@ -2130,7 +2130,7 @@ and whether it is a string literal.
 | an unclosed string      | ~"Left~        |        | ~false~ |
 
 #+name: TestParseStringLiteral
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 func TestParseStringLiteral(t *testing.T) {
 	type testCase struct{ Description, Expr, Value, Literal string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-string-literal.yaml") {
@@ -2153,7 +2153,7 @@ the template's expressions name, so the import block is read as well.
 Import is an import declaration.
 
 #+name: gosrc-import
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Import struct {
 	Path  string
 	Alias string
@@ -2179,7 +2179,7 @@ Names, and the zero value is also ready to use. A mutex protects concurrent
 access.
 
 #+name: gosrc-names
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Names struct {
 	mu       sync.Mutex
 	declared map[string]map[string]string // directory, then import path; empty means no loaded name
@@ -2196,7 +2196,7 @@ contains go.mod, Load skips go list: only standard packages could load
 there, and their names follow their paths.
 
 #+name: gosrc-load-names
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (n *Names) Load(dir string, imports []Import) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -2240,7 +2240,7 @@ absolute path. If that path cannot be resolved, it returns true so go list
 can report the problem.
 
 #+name: gosrc-in-module
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func inModule(dir string) bool {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -2263,7 +2263,7 @@ Name returns imp's alias if present, then its loaded package name for dir.
 If neither is available, it returns assumedName for the import path.
 
 #+name: gosrc-import-name
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (n *Names) Name(dir string, imp Import) string {
 	if imp.Alias != "" {
 		return imp.Alias
@@ -2286,7 +2286,7 @@ github.com/a-h/templ/parser/v2 gives parser, github.com/dustin/go-humanize
 gives humanize, and gopkg.in/yaml.v3 gives yaml.
 
 #+name: gosrc-assumed-name
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func assumedName(importPath string) string {
 	name := path.Base(importPath)
 	if v, ok := strings.CutPrefix(name, "v"); ok {
@@ -2308,7 +2308,7 @@ func assumedName(importPath string) string {
 supplies the name directly. Otherwise, =Names= derives it from the path.
 
 #+name: gosrc-assumed-name-cases
-#+header: :tangle gosrc/testdata/testcases/assumed-name.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/assumed-name.yaml
 #+caption: =TestAssumedName=
 | description        | import                              | name     |
 |--------------------+-------------------------------------+----------|
@@ -2320,7 +2320,7 @@ supplies the name directly. Otherwise, =Names= derives it from the path.
 | a go- prefix       | ~"github.com/dustin/go-humanize"~   | humanize |
 
 #+name: TestAssumedName
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 // TestAssumedName checks aliases and names inferred from unloaded import paths.
 func TestAssumedName(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
@@ -2345,7 +2345,7 @@ takes precedence. The other test cases check =rand= for =math/rand/v2= and the
 assumed name for a path whose module is missing.
 
 #+name: gosrc-load-names-cases
-#+header: :tangle gosrc/testdata/testcases/load-names.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/load-names.yaml
 #+caption: =TestLoadNames=
 | description                  | import                     | name    |
 |------------------------------+----------------------------+---------|
@@ -2355,7 +2355,7 @@ assumed name for a path whose module is missing.
 | a package that fails to load | ~"example.com/missing/v2"~ | missing |
 
 #+name: TestLoadNames
-#+begin_src go :tangle gosrc/gosrc_test.go :exports none
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
 // TestLoadNames checks declared names, aliases and fallback names after loading.
 func TestLoadNames(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
@@ -2404,7 +2404,7 @@ name for fixture/lib in the same directory. It empties PATH before that
 call, so go list cannot run, and checks that the name remains helpers.
 
 #+name: TestNamesLoadEachPathOnce
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestNamesLoadEachPathOnce(t *testing.T) {
 	dir := libModule(t)
 	imports, err := gosrc.ParseImports("package p\n\nimport \"fixture/lib\"\n")
@@ -2430,7 +2430,7 @@ module. With PATH empty, it loads imports for a standard package and a
 missing package, then checks their assumed names.
 
 #+name: TestNamesLoadOutsideAModule
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestNamesLoadOutsideAModule(t *testing.T) {
 	dir := t.TempDir()
 	imports, err := gosrc.ParseImports("package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n")
@@ -2452,7 +2452,7 @@ ParseImports parses the import declarations of a Go source, which needs
 its package clause and nothing past the imports.
 
 #+name: gosrc-parse-imports
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func ParseImports(src string) ([]Import, error) {
 	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
 	if err != nil {
@@ -2467,7 +2467,7 @@ func ParseImports(src string) ([]Import, error) {
 importsOf lists a parsed file's import declarations.
 
 #+name: gosrc-imports-of
-#+begin_src go :tangle gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func importsOf(f *goast.File) ([]Import, error) {
 	var imports []Import
 	for _, spec := range f.Imports {
@@ -2490,7 +2490,7 @@ one plain import and two aliased imports. It also checks that a missing
 package clause causes an error.
 
 #+name: TestParseImports
-#+begin_src go :tangle gosrc/gosrc_test.go :comments org
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseImports(t *testing.T) {
 	src := "package p\n\nimport (\n\t\"fmt\"\n\ttemplgen \"github.com/a-h/templ/generator\"\n\tparser \"github.com/a-h/templ/parser/v2\"\n)\n"
 	imports, err := gosrc.ParseImports(src)
@@ -2517,7 +2517,7 @@ func TestParseImports(t *testing.T) {
 :CUSTOM_ID: gosrc-directives
 :END:
 
-livegen copies excerpts of a template into the Go it writes, and the
+The bennu CLI copies excerpts of a template into the Go it writes, and the
 compiler reports an error in an excerpt at its place in the generated file.
 That is not where the developer wrote it, so the generated code carries line
 directives: one in front of the excerpt, pointing at its position in the
@@ -2536,7 +2536,7 @@ its neighbours in some positions, and =PlaceDirectives= removes one space on
 each side of a marker, so the directive stays glued to the excerpt.
 
 The directives use base names because Go 1.27 resolves a relative file name
-against the directory of the file containing the directive. livegen runs
+against the directory of the file containing the directive. The bennu CLI runs
 from the repository root and receives paths such as
 =e2e/support/users.templ=. Using that path in a directive in
 =e2e/support/users_live.go= would make the compiler report
@@ -2558,7 +2558,7 @@ counted from one. It returns an error for a text with a marker comment
 inside, since =PlaceDirectives= would read that marker as one of its own.
 Both find the markers through =markers=, so they agree on every text.
 
-#+begin_src go :tangle gosrc/directive.go :exports none
+#+begin_src go :tangle internal/gosrc/directive.go :exports none
 package gosrc
 
 import (
@@ -2573,7 +2573,7 @@ import (
 #+end_src
 
 #+name: gosrc-marked
-#+begin_src go :tangle gosrc/directive.go
+#+begin_src go :tangle internal/gosrc/directive.go
 // Marked returns the text between a marker to path:line:col and one back.
 // The marker names the file by the base name of path.
 func Marked(text, path string, line, col int) (string, error) {
@@ -2664,7 +2664,7 @@ and =sub/p_live.go= to =PlaceDirectives=, and expects =p.templ= and
 =p_live.go= in the directives.
 
 #+name: gosrc-place-directives-cases
-#+header: :tangle gosrc/testdata/testcases/place-directives.yaml
+#+header: :tangle internal/gosrc/testdata/testcases/place-directives.yaml
 #+caption: =TestPlaceDirectives=
 | description                          | source                       | at     | expected                                                          |
 |--------------------------------------+------------------------------+--------+-------------------------------------------------------------------|
@@ -2673,7 +2673,7 @@ and =sub/p_live.go= to =PlaceDirectives=, and expects =p.templ= and
 | gofmt's spaces around the markers go | ~for {{_, s := range xs}} {~ | ~4:5~  | ~for/*line p.templ:4:5*/_, s := range xs/*line p_live.go:1:63*/{~ |
 | a marker's text in a string literal  | ~s := "/*@back@*/" + {{x}}~  | ~2:3~  | ~s := "/*@back@*/" +/*line p.templ:2:3*/x/*line p_live.go:1:64*/~ |
 
-#+begin_src go :tangle gosrc/directive_test.go :exports none
+#+begin_src go :tangle internal/gosrc/directive_test.go :exports none
 package gosrc_test
 
 import (
@@ -2681,8 +2681,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/internal/testcases"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
 // lineCol reads a position written as line:col.
@@ -2779,14 +2779,14 @@ about templ source, and neither should decide alone: which templates a
 package declares and which of them are live, and what a live template's =lv=
 and state parameters are. Both packages import it, so a template the
 transforms rewrite is a template the generator treats as live, by one rule.
-The transforms also insert calls to =live= and =livegen=, using
-=templsrc.LivePkgName= and =templsrc.LivegenPkgName= for the package names.
+The transforms also insert calls to =bennu= and =livegen=, using
+=templsrc.BennuPkgName= and =templsrc.LivegenPkgName= for the package names.
 =templsrc.LivegenPkgName= comes from =templsrc.LivegenPkgPath=, which reads
 the package path from the runtime name of a function in =livegen=. The
 package's types are aliases, so reflecting on a type would identify the
 package behind the alias.
 
-#+begin_src go :tangle templsrc/templsrc.go :exports none
+#+begin_src go :tangle internal/templsrc/templsrc.go :exports none
 // Package templsrc reads the templates of templ files, their signatures and their positions.
 package templsrc
 
@@ -2799,13 +2799,13 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/gosrc"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
-#+begin_src go :tangle templsrc/templsrc_test.go :exports none
+#+begin_src go :tangle internal/templsrc/templsrc_test.go :exports none
 package templsrc_test
 
 import (
@@ -2813,14 +2813,14 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/templsrc"
+	"github.com/bilus/bennu/internal/templsrc"
+	"github.com/bilus/bennu/internal/testcases"
 )
 
-// parseFile parses templates as a templ file of package p, with live imported.
+// parseFile parses templates as a templ file of package p, with bennu imported.
 func parseFile(t *testing.T, templates string) *parser.TemplateFile {
 	t.Helper()
-	tf, err := parser.ParseString("package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + templates)
+	tf, err := parser.ParseString("package p\n\nimport \"github.com/bilus/bennu\"\n\n" + templates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2845,18 +2845,18 @@ func templateNode(t *testing.T, signature string) *parser.HTMLTemplate {
 :CUSTOM_ID: templsrc-signature
 :END:
 
-templ's parser keeps a template's signature as text, =page(lv live.Ctx, b
+templ's parser keeps a template's signature as text, =page(lv bennu.Ctx, b
 *B)=. =ParseTemplate= splits the name from the parameter list, and =gosrc=
 parses the list once, so the generator, the transforms and the checks all
 read the same =Param= values. A live template is a template whose first
-parameter is =live.Ctx=, by value. =IsCtx= is the one place that says so,
+parameter is =bennu.Ctx=, by value. =IsCtx= is the one place that says so,
 and =Lv= returns that parameter's name. The parameter after =lv= is the
 state, a pointer to a type of this package, and =State= returns it or the
-reason there is none. The package and type names come from the =live=
+reason there is none. The package and type names come from the =bennu=
 package itself, so a rename there reaches this check.
 
 #+name: templsrc-template
-#+begin_src go :tangle templsrc/templsrc.go
+#+begin_src go :tangle internal/templsrc/templsrc.go
 // Template is a template of a file, with its signature read.
 type Template struct {
 	Name   string
@@ -2882,8 +2882,8 @@ func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
 	return newTemplate(name, params, n), nil
 }
 
-// LivePkgName is the live package's name, as a template without an alias writes it.
-var LivePkgName = path.Base(reflect.TypeOf(live.App{}).PkgPath())
+// BennuPkgName is the bennu package's name, as a template without an alias writes it.
+var BennuPkgName = path.Base(reflect.TypeOf(bennu.App{}).PkgPath())
 
 // LivegenPkgPath is the import path of the package the generated code calls.
 var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.Classes).Pointer()).Name())
@@ -2894,19 +2894,19 @@ func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(func
 // LivegenPkgName is that package's name, as the generated code writes it.
 var LivegenPkgName = path.Base(LivegenPkgPath)
 
-var ctxTypeName = reflect.TypeOf(live.Ctx{}).Name()
+var ctxTypeName = reflect.TypeOf(bennu.Ctx{}).Name()
 
-// IsCtx reports whether a parameter has the type live.Ctx, by value.
+// IsCtx reports whether a parameter has the type bennu.Ctx, by value.
 func IsCtx(p gosrc.Param) bool {
-	return p.Type.Pkg == LivePkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+	return p.Type.Pkg == BennuPkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
 }
 
-// LeadsWithCtx reports whether a parameter list starts with live.Ctx.
+// LeadsWithCtx reports whether a parameter list starts with bennu.Ctx.
 func LeadsWithCtx(params []gosrc.Param) bool {
 	return len(params) > 0 && IsCtx(params[0])
 }
 
-// Lv returns the lv parameter's name, when the template's first parameter is live.Ctx.
+// Lv returns the lv parameter's name, when the template's first parameter is bennu.Ctx.
 func (t Template) Lv() (string, bool) {
 	if !LeadsWithCtx(t.Params) {
 		return "", false
@@ -2934,22 +2934,22 @@ Each test case of =TestParseTemplate= reads a signature and checks the =lv=
 name and the state parameter, or the reason a call fails.
 
 #+name: templsrc-parse-template-cases
-#+header: :tangle templsrc/testdata/testcases/parse-template.yaml
+#+header: :tangle internal/templsrc/testdata/testcases/parse-template.yaml
 #+caption: =TestParseTemplate=
 | description                        | signature                        | lv    | state  | expectedError                               |
 |------------------------------------+----------------------------------+-------+--------+---------------------------------------------|
-| a live template with a state       | ~page(lv live.Ctx, b *B)~        | ~lv~  | ~b *B~ |                                             |
-| lv under another name              | ~page(ctx live.Ctx, s *S)~       | ~ctx~ | ~s *S~ |                                             |
-| parameters after the state         | ~page(lv live.Ctx, b *B, n int)~ | ~lv~  | ~b *B~ |                                             |
-| a live template without a state    | ~row(lv live.Ctx)~               | ~lv~  |        | need a state parameter after lv             |
-| a state by value                   | ~page(lv live.Ctx, b B)~         | ~lv~  |        | must be a pointer to a type of this package |
-| a state of another package         | ~page(lv live.Ctx, b *other.B)~  | ~lv~  |        | must be a pointer to a type of this package |
+| a live template with a state       | ~page(lv bennu.Ctx, b *B)~        | ~lv~  | ~b *B~ |                                             |
+| lv under another name              | ~page(ctx bennu.Ctx, s *S)~       | ~ctx~ | ~s *S~ |                                             |
+| parameters after the state         | ~page(lv bennu.Ctx, b *B, n int)~ | ~lv~  | ~b *B~ |                                             |
+| a live template without a state    | ~row(lv bennu.Ctx)~               | ~lv~  |        | need a state parameter after lv             |
+| a state by value                   | ~page(lv bennu.Ctx, b B)~         | ~lv~  |        | must be a pointer to a type of this package |
+| a state of another package         | ~page(lv bennu.Ctx, b *other.B)~  | ~lv~  |        | must be a pointer to a type of this package |
 | a plain template                   | ~card(x int)~                    |       |        | no state parameter                          |
-| live.Ctx behind a pointer is plain | ~page(lv *live.Ctx, b *B)~       |       |        | no state parameter                          |
-| a parameter without a type         | ~page(lv live.Ctx, b)~           |       |        | parameters:                                 |
+| bennu.Ctx behind a pointer is plain | ~page(lv *bennu.Ctx, b *B)~       |       |        | no state parameter                          |
+| a parameter without a type         | ~page(lv bennu.Ctx, b)~           |       |        | parameters:                                 |
 
 #+name: TestParseTemplate
-#+begin_src go :tangle templsrc/templsrc_test.go :exports none
+#+begin_src go :tangle internal/templsrc/templsrc_test.go :exports none
 // TestParseTemplate checks the lv and state of each signature, or the rejection.
 func TestParseTemplate(t *testing.T) {
 	type testCase struct{ Description, Signature, Lv, State, ExpectedError string }
@@ -3002,7 +3002,7 @@ belongs to another package, and finds nothing. =FindByStateParam= lists the
 templates whose state parameter has the type of the parameter given, in the
 package's order.
 
-#+begin_src go :tangle templsrc/package.go :exports none
+#+begin_src go :tangle internal/templsrc/package.go :exports none
 package templsrc
 
 import (
@@ -3013,12 +3013,12 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/gosrc"
+	"github.com/bilus/bennu/internal/gosrc"
 )
 #+end_src
 
 #+name: templsrc-package-type
-#+begin_src go :tangle templsrc/package.go
+#+begin_src go :tangle internal/templsrc/package.go
 // Package is the live templates of one directory's templ files.
 type Package struct {
 	// Path is the directory the package was loaded from.
@@ -3117,7 +3117,7 @@ an error naming the broken file.
 =TestFindByStateParamKeepsThePackageOrder= checks the group of a shared state
 type in the order of the files, and a state type with one template.
 
-#+begin_src go :tangle templsrc/package_test.go :exports none
+#+begin_src go :tangle internal/templsrc/package_test.go :exports none
 package templsrc_test
 
 import (
@@ -3128,7 +3128,7 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/live-templ/templsrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // writeFiles writes each file of the map into a fresh directory and returns it.
@@ -3136,7 +3136,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
-		src := "package p\n\nimport \"github.com/bilus/live-templ/live\"\n\n" + text
+		src := "package p\n\nimport \"github.com/bilus/bennu\"\n\n" + text
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -3148,8 +3148,8 @@ func writeFiles(t *testing.T, files map[string]string) string {
 func twoFiles(t *testing.T) templsrc.Package {
 	t.Helper()
 	dir := writeFiles(t, map[string]string{
-		"a.templ": "templ cell(lv live.Ctx, c *C) {\n}\n\ntempl card(x int) {\n}\n\ntempl panel(lv live.Ctx, b *B) {\n}\n",
-		"b.templ": "templ page(lv live.Ctx, b *B) {\n}\n",
+		"a.templ": "templ cell(lv bennu.Ctx, c *C) {\n}\n\ntempl card(x int) {\n}\n\ntempl panel(lv bennu.Ctx, b *B) {\n}\n",
+		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
 	pkg, err := templsrc.Load(dir, parser.Parse)
 	if err != nil {
@@ -3205,8 +3205,8 @@ func TestLoadReadsTheTemplFilesInNameOrder(t *testing.T) {
 // TestLoadRejectsABrokenFile loads a package with a file that does not parse.
 func TestLoadRejectsABrokenFile(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"a.templ": "templ broken(lv live.Ctx) {\n\t<div>\n}\n",
-		"b.templ": "templ page(lv live.Ctx, b *B) {\n}\n",
+		"a.templ": "templ broken(lv bennu.Ctx) {\n\t<div>\n}\n",
+		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
 	if _, err := templsrc.Load(dir, parser.Parse); err == nil || !strings.Contains(err.Error(), "a.templ") {
 		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)

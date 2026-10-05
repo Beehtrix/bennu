@@ -3,15 +3,15 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/livegen"
 )
 
 type hello struct{}
 
 // helloTree gives the stateless template the state parameter Handler wants.
-func helloTree(lv live.Ctx, _ *hello) (*livegen.Tree, error) { return helloPageTree(lv) }
+func helloTree(lv bennu.Ctx, _ *hello) (*livegen.Tree, error) { return helloPageTree(lv) }
 
-func mountHello(live.Ctx) (*hello, error) {
+func mountHello(bennu.Ctx) (*hello, error) {
 	return &hello{}, nil
 }

@@ -1,12 +1,12 @@
-// Sketch of the target syntax. livegen does not support it yet.
+// Sketch of the target syntax. The bennu CLI does not support it yet.
 
 package main
 
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 
 // tasks is the page state: the new task's form and the rows.
@@ -37,10 +37,10 @@ func newRow(id, title string, done bool) *row {
 }
 
 // Changed runs on every change event, after the decode and the rules.
-func (f *taskForm) Changed(lv live.Ctx) {}
+func (f *taskForm) Changed(lv bennu.Ctx) {}
 
 // Add appends a row for a valid new task and starts a new form.
-func (s *tasks) Add(lv live.Ctx) {
+func (s *tasks) Add(lv bennu.Ctx) {
 	if s.New.HasErrors() {
 		return
 	}
@@ -50,7 +50,7 @@ func (s *tasks) Add(lv live.Ctx) {
 }
 
 // Save stores a valid row and remembers its title.
-func (r *row) Save(lv live.Ctx) {
+func (r *row) Save(lv bennu.Ctx) {
 	if r.Form.HasErrors() {
 		return
 	}
@@ -58,12 +58,12 @@ func (r *row) Save(lv live.Ctx) {
 }
 
 // Reset puts the saved title back into the row's form.
-func (r *row) Reset(lv live.Ctx) {
+func (r *row) Reset(lv bennu.Ctx) {
 	r.Form = form.New(taskForm{Title: r.Saved, Done: r.Form.Done})
 }
 
 // mountTasks loads the stored tasks into their forms.
-func mountTasks(lv live.Ctx) (*tasks, error) {
+func mountTasks(lv bennu.Ctx) (*tasks, error) {
 	s := &tasks{}
 	for _, t := range storedTasks(lv) {
 		s.Items = append(s.Items, newRow(t.ID, t.Title, t.Done))
@@ -80,7 +80,7 @@ type storedTask struct {
 }
 
 // storedTasks stands for the application's store.
-func storedTasks(lv live.Ctx) []storedTask { return nil }
+func storedTasks(lv bennu.Ctx) []storedTask { return nil }
 
 // nextID stands for the application's id generator.
 func nextID() string { return "" }

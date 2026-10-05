@@ -3,7 +3,7 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // cell is a nested component's state: one count.
@@ -11,13 +11,13 @@ type cell struct {
 	Count int
 }
 
-func (c *cell) Inc(lv live.Ctx) { c.Count++ }
+func (c *cell) Inc(lv bennu.Ctx) { c.Count++ }
 
 // board is the page state: a cell on each side.
 type board struct {
 	Left, Right cell
 }
 
-func mountBoard(live.Ctx) (*board, error) {
+func mountBoard(bennu.Ctx) (*board, error) {
 	return &board{}, nil
 }

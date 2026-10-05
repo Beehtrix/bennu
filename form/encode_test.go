@@ -5,7 +5,7 @@ package form_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/bennu/form"
 )
 
 // rules is a form that records a call of its own rules.

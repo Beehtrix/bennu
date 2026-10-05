@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 // TestRawTreeMatchesRender compares both raw page states and the doctype page

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/livegen"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/livegen"
 )
 
 // TestMarkup checks that Markup returns a component's markup, or its error.

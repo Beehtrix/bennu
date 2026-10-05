@@ -2,30 +2,30 @@
 
 package devtool
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ devtoolsPage(lv live.Ctx, d *devtools) {
-	<div id="live-templ-devtools">
+templ devtoolsPage(lv bennu.Ctx, d *devtools) {
+	<div id="bennu-devtools">
 		<style>
-			#live-templ-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
-			#live-templ-devtools-badge.live-templ-devtools-warned { background: #facc15; }
-			#live-templ-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
-			#live-templ-devtools-warnings.live-templ-devtools-open { display: block; }
-			#live-templ-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
-			#live-templ-devtools-crash .live-templ-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
-			#live-templ-devtools-crash .live-templ-devtools-crash-body { padding: 8px; }
-			#live-templ-devtools-crash pre { white-space: pre-wrap; }
+			#bennu-devtools-badge { min-width: 24px; height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: #9ca3af; color: #422006; font: bold 12px/24px system-ui, sans-serif; cursor: pointer; }
+			#bennu-devtools-badge.bennu-devtools-warned { background: #facc15; }
+			#bennu-devtools-warnings { display: none; position: absolute; right: 0; bottom: 32px; width: 360px; max-height: 50vh; overflow: auto; padding: 8px; background: #fff; color: #111827; border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#bennu-devtools-warnings.bennu-devtools-open { display: block; }
+			#bennu-devtools-crash { position: absolute; right: 0; bottom: 32px; width: 520px; max-height: 70vh; overflow: auto; background: #fff; color: #111827; border: 1px solid #fca5a5; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); font: 12px/1.5 ui-monospace, monospace; }
+			#bennu-devtools-crash .bennu-devtools-crash-header { padding: 6px 8px; background: #dc2626; color: #fff; font-weight: bold; }
+			#bennu-devtools-crash .bennu-devtools-crash-body { padding: 8px; }
+			#bennu-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="live-templ-devtools-badge" type="button" class={ templ.KV("live-templ-devtools-warned", d.Seen > 0) } phx-click={ live.On(lv, d.Toggle) }>{ d.count() }</button>
-		<div id="live-templ-devtools-warnings" phx-update="stream" class={ templ.KV("live-templ-devtools-open", d.Open) }>
+		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ bennu.On(lv, d.Toggle) }>{ d.count() }</button>
+		<div id="bennu-devtools-warnings" phx-update="stream" class={ templ.KV("bennu-devtools-open", d.Open) }>
 			for id, w := range d.Warnings.Items() {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
 			}
 		</div>
 		if c := d.Crash; c != nil {
-			<div id="live-templ-devtools-crash">
-				<div class="live-templ-devtools-crash-header">{ c.Message }</div>
-				<div class="live-templ-devtools-crash-body">
+			<div id="bennu-devtools-crash">
+				<div class="bennu-devtools-crash-header">{ c.Message }</div>
+				<div class="bennu-devtools-crash-body">
 					<div>{ c.Phase } { c.Event } { valuesText(c.Values) }</div>
 					for j, f := range appFrames(*c) {
 						<div key={ j }>{ frameText(f) }</div>

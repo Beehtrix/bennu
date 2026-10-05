@@ -5,7 +5,7 @@ package form_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/form"
+	"github.com/bilus/bennu/form"
 )
 
 // TestAZeroFormRendersEmpty checks a zero form has no text, no error messages and

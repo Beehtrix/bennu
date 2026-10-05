@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/tree"
 )
 
 // Scripts renders the script elements of script components, through templ.

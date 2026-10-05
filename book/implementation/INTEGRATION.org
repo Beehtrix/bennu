@@ -16,3 +16,4 @@ use the engine, signer and frame encoders to serve a page.
 #+INCLUDE: "DEAD_RENDER.org"
 #+INCLUDE: "JOIN.org"
 #+INCLUDE: "DEVELOPMENT.org"
+#+INCLUDE: "TESTING.org"

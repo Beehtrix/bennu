@@ -1,0 +1,50 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    cell
+  file: |-
+    p.templ
+  template: |-
+    templ cell(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>c</b> }
+- name: |-
+    view
+  file: |-
+    p.templ
+  template: |-
+    templ view(lv bennu.Ctx, c *C) { <i phx-click={ c.Inc }>v</i> }
+- name: |-
+    dee
+  file: |-
+    p.templ
+  template: |-
+    templ dee(lv bennu.Ctx, d *D) { <u phx-click={ d.Dec }>d</u> }
+- name: |-
+    summary
+  file: |-
+    p.templ
+  template: |-
+    templ summary(lv bennu.Ctx, b *B) { <s phx-click={ b.Save }>s</s> }
+- name: |-
+    mid
+  file: |-
+    p.templ
+  template: |-
+    templ mid(lv bennu.Ctx, p *Pair) { <div>@cell(lv, &p.Inner)</div> }
+- name: |-
+    midT
+  file: |-
+    p.templ
+  template: |-
+    templ midT(lv bennu.Ctx, p *Pair) { <div>@cell(lv, p.InnerPtr())</div> }
+- name: |-
+    badge
+  file: |-
+    p.templ
+  template: |-
+    templ badge(n int) { <i>{ n }</i> }
+- name: |-
+    other
+  file: |-
+    other.templ
+  template: |-
+    templ other(lv bennu.Ctx, o *O) { <em phx-click={ o.Inc }>o</em> }

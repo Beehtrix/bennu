@@ -25,7 +25,7 @@ entry as its state. A button event goes to that row's component:
 ~issue.Select~ and ~issue.Archive~ handle issue buttons, while
 ~event.React~ handles activity reactions.
 
-The page binds its search form to ~Filter~ with ~live.For~. Both
+The page binds its search form to ~Filter~ with ~bennu.For~. Both
 ~phx-change~ and ~phx-submit~ call ~Search~. The inbox button calls
 ~ToggleInbox~, and each status tab calls ~ShowStatus~ with its status as
 an argument. The template also calls ~Unread~, ~Tabs~, and ~Visible~ to
@@ -46,17 +46,17 @@ package main
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
-templ dashboardPage(lv live.Ctx, d *Dashboard) {
+templ dashboardPage(lv bennu.Ctx, d *Dashboard) {
 	<style>
 		<<dashboard-css>>
 	</style>
 	<div id="app" class="app">
 		<header class="topbar">
 			<a class="brand" href="/dashboard">{ d.Org }</a>
-			<form id="search" for={ live.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+			<form id="search" for={ bennu.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
 				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
 			</form>
 			<div class="inbox">
@@ -124,7 +124,7 @@ templ dashboardPage(lv live.Ctx, d *Dashboard) {
 	</div>
 }
 
-templ issueRow(lv live.Ctx, it *issue) {
+templ issueRow(lv bennu.Ctx, it *issue) {
 	<td class="id">{ it.Key }</td>
 	<td class="title"><a href={ "/dashboard?issue=" + it.Key }>{ it.Title }</a></td>
 	<td><span class={ "status " + it.Status }>{ it.Status }</span></td>
@@ -142,7 +142,7 @@ templ issueRow(lv live.Ctx, it *issue) {
 	</td>
 }
 
-templ activityItem(lv live.Ctx, e *event) {
+templ activityItem(lv bennu.Ctx, e *event) {
 	<span class={ "avatar " + e.Actor.Color }>{ e.Actor.Initials }</span>
 	<p><b>{ e.Actor.Name }</b> { e.Verb } <a href={ "/dashboard?issue=" + e.Target }>{ e.Target }</a></p>
 	<time>{ e.Ago }</time>
@@ -233,8 +233,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 
 // person supplies a name and avatar initials.
@@ -304,10 +304,10 @@ func newIssue(id int, title, status string, priority int, assignee person, label
 }
 
 // Select toggles the selected state of this row.
-func (it *issue) Select(lv live.Ctx) { it.Selected = !it.Selected }
+func (it *issue) Select(lv bennu.Ctx) { it.Selected = !it.Selected }
 
 // Archive excludes this issue from the table and tab counts.
-func (it *issue) Archive(lv live.Ctx) { it.Archived = true }
+func (it *issue) Archive(lv bennu.Ctx) { it.Archived = true }
 
 // event holds the state of an activity entry.
 type event struct {
@@ -322,7 +322,7 @@ func newEvent(id int, actor person, verb, target, ago string) *event {
 }
 
 // React adds one to this entry's reaction count.
-func (e *event) React(lv live.Ctx) { e.Reactions++ }
+func (e *event) React(lv bennu.Ctx) { e.Reactions++ }
 
 // member describes a person in the team panel.
 type member struct {
@@ -434,14 +434,14 @@ func newDashboard(issues int) *Dashboard {
 	return d
 }
 
-func mountDashboard(live.Ctx) (*Dashboard, error) { return newDashboard(60), nil }
+func mountDashboard(bennu.Ctx) (*Dashboard, error) { return newDashboard(60), nil }
 
 // Search does nothing; form binding has already updated Filter.
-func (d *Dashboard) Search(lv live.Ctx) {}
+func (d *Dashboard) Search(lv bennu.Ctx) {}
 
 // ToggleInbox toggles the notification list and marks every notification
 // read when opening it.
-func (d *Dashboard) ToggleInbox(lv live.Ctx) {
+func (d *Dashboard) ToggleInbox(lv bennu.Ctx) {
 	d.InboxOpen = !d.InboxOpen
 	if d.InboxOpen {
 		for _, n := range d.Notifications {
@@ -451,7 +451,7 @@ func (d *Dashboard) ToggleInbox(lv live.Ctx) {
 }
 
 // ShowStatus selects a status tab, with "all" covering every status.
-func (d *Dashboard) ShowStatus(lv live.Ctx, status string) { d.Status = status }
+func (d *Dashboard) ShowStatus(lv bennu.Ctx, status string) { d.Status = status }
 
 // Unread returns the number of unread notifications.
 func (d *Dashboard) Unread() int {
@@ -511,11 +511,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 func main() {
-	app := live.NewApp()
+	app := bennu.NewApp()
 
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/dashboard", dashboardPageTree, mountDashboard))
@@ -534,16 +534,18 @@ output with the render tree stitched into HTML by ~MarshalHTML~.
 ~BenchmarkDeadRender~ compares those two ways of producing HTML at 25,
 100, and 400 issues. Run ~go test -bench DeadRender~ in
 ~examples/dashboard~ to run the benchmark. ~BenchmarkLiveRender~ measures
-the join and an event at the same issue counts. The join builds the tree
-and writes its JSON through ~wire.Rendered~. The event calls an issue's
-~Select~ handler, builds a new tree, compares it with the previous tree
-through ~tree.Compare~, and writes the diff's JSON through ~wire.Diff~.
+the join and an event at the same issue counts.
 
-Both benchmarks and the allocation tests share ~renderPath~, so their
-measurements cover the same work for each path. It returns a function
-that renders the dashboard once: ~tree~ stitches the tree into HTML with
-~MarshalHTML~, while ~join~ and ~event~ perform the work described above.
-Each render gets a fresh templ context, as a real render does.
+Both benchmarks and the allocation tests use ~renderPath~, so each path
+measures the same work. It drives the page through the ~test~ package
+(see [[#testing-pages][Testing pages]]). The tree path calls ~test.DeadRender~ to render a tree
+and stitch it into HTML. The join path calls a view's ~Join~ to render the
+full tree and write the join JSON. The event path calls the view's ~Event~
+with an issue's ~Select~ handler to render, compare with the last tree and
+write the diff JSON. Each render gets a fresh templ context, as a real
+render does. Like a page process, the view keeps the last tree. The join
+path therefore holds one more tree in memory than a join that drops it,
+taking about 10% more time at 400 issues.
 
 Run ~make bench~ to run both benchmarks ten times and compare the results
 with ~examples/dashboard/testdata/bench.txt~ through ~benchstat~.
@@ -563,27 +565,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-h/templ"
-
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/test"
 )
 
 // TestDashboardTreeMatchesRender compares HTML from both renderers
 // for a dashboard with 60 issues.
 func TestDashboardTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
+	lv := bennu.NewCtx(t.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
 	d := newDashboard(60)
 	var b strings.Builder
 	if err := dashboardPage(lv, d).Render(lv, &b); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := dashboardPageTree(lv, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(tr.MarshalHTML()); got != b.String() {
+	if got := string(test.DeadRender(t, lv, dashboardPageTree, d)); got != b.String() {
 		t.Fatalf("tree stitches to %q, templ renders %q", got, b.String())
 	}
 }
@@ -593,7 +588,7 @@ func TestDashboardTreeMatchesRender(t *testing.T) {
 func BenchmarkDeadRender(b *testing.B) {
 	for _, issues := range []int{25, 100, 400} {
 		d := newDashboard(issues)
-		lv := interpreter.NewCtx(b.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
+		lv := bennu.NewCtx(b.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
 		b.Run(fmt.Sprintf("issues=%d/html", issues), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -630,36 +625,20 @@ func BenchmarkLiveRender(b *testing.B) {
 
 // renderPath returns a function for one render along the tree, join or event path.
 func renderPath(tb testing.TB, path string, d *Dashboard) func() {
-	lv := interpreter.NewCtx(tb.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, path != "tree")
-	render := func() *tree.Tree {
-		t, err := dashboardPageTree(lv.WithContext(templ.InitializeContext(lv)), d)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		return t
-	}
+	lv := bennu.NewCtx(tb.Context(), "/dashboard", &url.URL{Path: "/dashboard"}, nil, false)
 	switch path {
 	case "tree":
-		return func() { _ = render().MarshalHTML() }
+		return func() { _ = test.DeadRender(tb, lv, dashboardPageTree, d) }
 	case "join":
-		return func() {
-			if _, err := wire.Rendered(render()); err != nil {
-				tb.Fatal(err)
-			}
-		}
+		v := test.NewView(tb, lv, dashboardPageTree, d)
+		return func() { v.Join(tb) }
 	case "event":
-		old := render()
+		v := test.NewView(tb, lv, dashboardPageTree, d)
+		selectSixth := d.Issues[5].Select
 		return func() {
-			d.Issues[5].Select(lv)
-			t := render()
-			c, changed := tree.Compare(old, t)
-			if !changed {
+			if !v.Event(tb, selectSixth) {
 				tb.Fatal("selecting an issue changed nothing")
 			}
-			if _, err := wire.Diff(c); err != nil {
-				tb.Fatal(err)
-			}
-			old = t
 		}
 	}
 	tb.Fatalf("no render path %q", path)
@@ -777,7 +756,7 @@ module dashboard
 
 go 1.27
 
-replace github.com/bilus/live-templ => ../..
+replace github.com/bilus/bennu => ../..
 #+end_src
 
 #+begin_src go :tangle examples/dashboard/dashboard.templ :noweb yes :exports none

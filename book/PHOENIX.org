@@ -1,9 +1,9 @@
-* Phoenix LiveView and livetempl
+* Phoenix LiveView and Bennu
 :PROPERTIES:
 :CUSTOM_ID: phoenix-comparison
 :END:
 
-livetempl uses the Phoenix LiveView JavaScript client with a Go server and
+Bennu uses the Phoenix LiveView JavaScript client with a Go server and
 templ templates. The page lifecycle is similar, but the application code and
 server runtime differ. This comparison describes the current implementation;
 using the same client does not imply support for every LiveView feature.
@@ -16,7 +16,7 @@ using the same client does not imply support for every LiveView feature.
   connection. The connected mount creates state for subsequent events.
 - *Incremental updates.* Both send render differences to the client, which
   updates the DOM.
-- *Client bindings.* livetempl uses the same JavaScript client and attributes
+- *Client bindings.* Bennu uses the same JavaScript client and attributes
   such as =phx-click=, =phx-change= and =phx-submit=. The Go generator and
   server determine which bindings and payloads the application can use.
 - *Mount-time context.* Both make URL information and session values available
@@ -27,26 +27,26 @@ The [[https://hexdocs.pm/phoenix_live_view/Phoenix.LiveView.html][Phoenix.LiveVi
 ** Differences
 
 - *State and callbacks.* LiveView stores state in socket assigns and uses
-  callbacks such as =mount/3=, =render/1= and =handle_event/3=. livetempl uses
+  callbacks such as =mount/3=, =render/1= and =handle_event/3=. Bennu uses
   a Go state type, a mount function, a templ template and methods on the state.
   Handlers can mutate that state through a pointer receiver.
 - *Event dispatch.* A LiveView event callback receives the event name and
-  parameters. In livetempl, =live.On= names a Go method. Generated dispatch
+  parameters. In Bennu, =bennu.On= names a Go method. Generated dispatch
   code converts event values to the method's parameter types before the call.
-- *Rendering.* LiveView templates use HEEx. livetempl uses templ and =livegen=
+- *Rendering.* LiveView templates use HEEx. Bennu uses templ and the bennu CLI
   to generate HTML rendering, tree rendering and dispatch code. The caller
   registers the generated tree function with its mount.
-- *Execution.* LiveView runs in BEAM processes. livetempl runs page evaluation
+- *Execution.* LiveView runs in BEAM processes. Bennu runs page evaluation
   in goroutines, with channels for incoming messages and outgoing results.
-- *HTTP integration.* livetempl registers handlers with Go's =http.ServeMux=.
+- *HTTP integration.* Bennu registers handlers with Go's =http.ServeMux=.
   =App.Handler= returns a route pattern and handler; =App.Assets= and
   =App.Socket= provide the client assets and connection endpoint.
 - *Session access.* LiveView supplies parameters and session data as separate
-  mount arguments. livetempl exposes URL, route and session values through
-  =live.Ctx=. A =WithSession= function extracts the application's session values
-  from the HTTP request; livetempl signs those values for the later join.
+  mount arguments. Bennu exposes URL, route and session values through
+  =bennu.Ctx=. A =WithSession= function extracts the application's session values
+  from the HTTP request; Bennu signs those values for the later join.
 - *Client startup.* A Phoenix application normally starts =LiveSocket= in its
-  JavaScript entry point. livetempl's default root layout loads the bundled
+  JavaScript entry point. Bennu's default root layout loads the bundled
   client scripts and starts the connection. The caller does not need to write
   a boot script for the thermostat example.
 

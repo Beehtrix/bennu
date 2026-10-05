@@ -64,7 +64,7 @@ type todoList struct {
 }
 
 // Toggle flips the todo with the id.
-func (l *todoList) Toggle(lv live.Ctx, id int) {
+func (l *todoList) Toggle(lv bennu.Ctx, id int) {
 	for i := range l.Items {
 		if l.Items[i].ID == id {
 			l.Items[i].Done = !l.Items[i].Done
@@ -73,7 +73,7 @@ func (l *todoList) Toggle(lv live.Ctx, id int) {
 }
 
 // Remove drops the todo with the id.
-func (l *todoList) Remove(lv live.Ctx, id int) {
+func (l *todoList) Remove(lv bennu.Ctx, id int) {
 	l.Items = slices.DeleteFunc(l.Items, func(t todo) bool { return t.ID == id })
 }
 #+end_src
@@ -83,7 +83,7 @@ count directly from the slice, since the page state holds every item.
 
 #+caption: The keyed todo list template
 #+begin_src go :tangle no
-templ todoListPage(lv live.Ctx, l *todoList) {
+templ todoListPage(lv bennu.Ctx, l *todoList) {
 	<ul id="todos">
 		for _, t := range l.Items {
 			<li key={ t.ID }>
@@ -98,10 +98,10 @@ templ todoListPage(lv live.Ctx, l *todoList) {
 #+end_src
 
 The binding =phx-click={ l.Toggle(t.ID) }= calls a handler of the template's
-state with the row's key. For todo 2, livegen writes =phx-value-id="2"= on
+state with the row's key. For todo 2, the bennu CLI writes =phx-value-id="2"= on
 the button, and the client sends the value back with the click. The
 [[#bindings][bindings]] chapter describes these handler bindings. The =key=
-attribute itself doesn't reach the HTML: livegen removes it.
+attribute itself doesn't reach the HTML: the bennu CLI removes it.
 
 The streamed page reaches its todos through a store. The store belongs to
 the application and stands in for a database. Its implementation is omitted
@@ -118,8 +118,8 @@ type todoFeed struct {
 }
 
 // mountTodoFeed returns the streamed page's mount function over a store.
-func mountTodoFeed(s *todoStore) func(live.Ctx) (*todoFeed, error) {
-	return func(lv live.Ctx) (*todoFeed, error) {
+func mountTodoFeed(s *todoStore) func(bennu.Ctx) (*todoFeed, error) {
+	return func(lv bennu.Ctx) (*todoFeed, error) {
 		return newTodoFeed(s), nil
 	}
 }
@@ -161,7 +161,7 @@ one requires a delete of its key.
 #+caption: The streamed page's handlers
 #+begin_src go :tangle no
 // Toggle flips the stored todo with the id and sends its row again.
-func (f *todoFeed) Toggle(lv live.Ctx, id int) {
+func (f *todoFeed) Toggle(lv bennu.Ctx, id int) {
 	t, ok := f.store.get(id)
 	if !ok {
 		return
@@ -172,7 +172,7 @@ func (f *todoFeed) Toggle(lv live.Ctx, id int) {
 }
 
 // Remove deletes the stored todo with the id and its row.
-func (f *todoFeed) Remove(lv live.Ctx, id int) {
+func (f *todoFeed) Remove(lv bennu.Ctx, id int) {
 	if !f.store.remove(id) {
 		return
 	}
@@ -181,7 +181,7 @@ func (f *todoFeed) Remove(lv live.Ctx, id int) {
 }
 
 // Add stores a todo and puts its row at the top, keeping the first 50 rows.
-func (f *todoFeed) Add(lv live.Ctx, title string) {
+func (f *todoFeed) Add(lv bennu.Ctx, title string) {
 	t := f.store.add(title)
 	f.Todos.Insert(t, stream.At(0), stream.Limit(50))
 	f.Count++
@@ -197,7 +197,7 @@ from the stream, so the first todo renders as =<li id="todos-1">=.
 
 #+caption: The streamed todo list template
 #+begin_src go :tangle no
-templ todoFeedPage(lv live.Ctx, f *todoFeed) {
+templ todoFeedPage(lv bennu.Ctx, f *todoFeed) {
 	<ul id="todos" phx-update="stream">
 		for id, t := range f.Todos.Items() {
 			<li id={ id }>
@@ -300,13 +300,13 @@ The client uses the ref to find the stream's rows for a reset. Two streams
 may share a name.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix builds a row's DOM id from the stream's
+*Phoenix vs Bennu:* Phoenix builds a row's DOM id from the stream's
 name and the item's =id= field by default, as in =songs-1=. Its
-=stream_configure= takes a function returning the whole DOM id. livetempl
+=stream_configure= takes a function returning the whole DOM id. Bennu
 always builds the DOM id from the name and the key. Phoenix's
 =stream_insert= takes =at=, =limit= and =update_only= options, while
-livetempl's =Insert= takes =At=, =Limit= and =UpdateOnly=. Phoenix numbers
-refs with a counter of the socket, and livetempl uses a counter of the page.
+Bennu's =Insert= takes =At=, =Limit= and =UpdateOnly=. Phoenix numbers
+refs with a counter of the socket, and Bennu uses a counter of the page.
 #+end_aside
 
 The [[#streams][streams section of the generation chapter]] describes the
@@ -327,7 +327,7 @@ track the number of visible rows.
 *** What a stream cannot do
 
 A stream row cannot hold a live component, since the server keeps no state
-for the row. livegen rejects the call with this error:
+for the row. The bennu CLI rejects the call with this error:
 
 #+begin_quote
 a stream row cannot hold a live component, since the server keeps no state for a row, so bind a handler of the template's state with the row's key
@@ -340,8 +340,8 @@ a stream row. [[#stream-row-component][Stream row components]] explains
 this restriction.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix takes a LiveComponent as a stream's row.
-livetempl keeps a component's state inside its caller's state, so it
+*Phoenix vs Bennu:* Phoenix takes a LiveComponent as a stream's row.
+Bennu keeps a component's state inside its caller's state, so it
 rejects a live component in a stream row.
 #+end_aside
 

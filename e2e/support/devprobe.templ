@@ -2,9 +2,9 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ devProbePage(lv live.Ctx, p *devProbe) {
-	<button id="probe-warn" phx-click={ live.On(lv, p.Warn) }>warn</button>
-	<button id="probe-boom" phx-click={ live.On(lv, p.Boom) }>boom</button>
+templ devProbePage(lv bennu.Ctx, p *devProbe) {
+	<button id="probe-warn" phx-click={ bennu.On(lv, p.Warn) }>warn</button>
+	<button id="probe-boom" phx-click={ bennu.On(lv, p.Boom) }>boom</button>
 }

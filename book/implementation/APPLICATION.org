@@ -2,29 +2,32 @@
 
 The interpreter requires a view that can mount state, render a tree and
 handle an event. The caller already has template rendering functions and
-methods on a Go type. The live package adapts those functions to the
+methods on a Go type. The bennu package adapts those functions to the
 interpreter's =View= interface.
 
 =App.Handler= takes a tree function and a mount function directly. For a
-page template with state, livegen generates the tree function with the
-signature =func(lv live.Ctx, state *T) (*tree.Tree, error)=. The application
+page template with state, the bennu CLI generates the tree function with the
+signature =func(lv bennu.Ctx, state *T) (*tree.Tree, error)=. The application
 needs no handwritten wrapper such as =counterComponent=, and the API has no
 =Component= struct or =RenderTree= method. The view adapter below stores
 the tree function and calls it for the dead render and every render on the
 live connection.
 
-The live package exposes the interpreter's context under the name =live.Ctx=.
+The bennu package exposes the interpreter's context under the name =bennu.Ctx=.
 This alias preserves the same URL, session, cancellation and component-id
 operations for caller code.
 
 #+name: live-ctx
-#+caption: live/ctx.go
+#+caption: ctx.go
 #+begin_src go :tangle no
-package live
+package bennu
 
 import (
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/target"
+	"context"
+	"net/url"
+
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/target"
 )
 
 // Ctx is the interpreter's context, containing additional information
@@ -33,11 +36,22 @@ type Ctx = interpreter.Ctx
 
 // ComponentID is a component's id, the path WithID builds and Ctx.ID returns.
 type ComponentID = target.ID
+
+// NewCtx creates a context for a dead render or a connected process.
+func NewCtx(ctx context.Context, pattern string, u *url.URL, session map[string]string, connected bool) Ctx {
+	return interpreter.NewCtx(ctx, pattern, u, session, connected)
+}
 #+end_src
 
-=live.ComponentID= names the type of a component's id, returned by =lv.ID()=
+=bennu.NewCtx= passes the context, route pattern, URL, session and connected
+flag to the interpreter's =NewCtx= and returns the resulting context. The
+interpreter lives under =internal/=, so code in another module cannot import
+it. An example's test or an application's test that calls its tree functions
+directly can build its =lv= with =bennu.NewCtx=.
+
+=bennu.ComponentID= names the type of a component's id, returned by =lv.ID()=
 and extended by =lv.WithID(...)=. The application can name this type without
 importing the runtime's internal =target= package. The =generator= package
-reads a template's component ids as =live.ComponentID= too, so the application
+reads a template's component ids as =bennu.ComponentID= too, so the application
 and the generator share one name for the type.
 

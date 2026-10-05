@@ -29,14 +29,14 @@ addressing is the connection's, so it lives in a package of its own, which
 the interpreter does not import.
 
 #+name: message-vocabulary
-#+caption: message/message.go
+#+caption: internal/message/message.go
 #+begin_src go :tangle no
 // Package message defines the messages exchanged between a connection
 // and its processes. These values contain data rather than closures or
 // interfaces to live types.
 package message
 
-import "github.com/bilus/live-templ/effect"
+import "github.com/bilus/bennu/internal/effect"
 
 // Message is a Msg with the ids of the frame that carried it.
 type Message struct {
@@ -166,7 +166,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/safe"
+	"github.com/bilus/bennu/internal/safe"
 )
 
 // TestRunReturnsTheError checks that Run preserves the function's error.
@@ -249,7 +249,7 @@ func TestEveryGoroutineStartsThroughSafe(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	for _, pkg := range pkgs {
-		if pkg.PkgPath == "github.com/bilus/live-templ/internal/safe" {
+		if pkg.PkgPath == "github.com/bilus/bennu/internal/safe" {
 			continue
 		}
 		for _, name := range pkg.GoFiles {
@@ -285,10 +285,10 @@ import (
 	"log"
 	"sync"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/internal/safe"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/safe"
 )
 #+end_src
 
@@ -315,7 +315,7 @@ done channel. Closing a topic can therefore end its evaluation without
 affecting the other topics.
 
 #+name: native-types
-#+caption: native/native.go
+#+caption: internal/native/native.go
 #+begin_src go :tangle no
 // mailboxSize bounds one process's buffered messages.
 const mailboxSize = 64
@@ -396,7 +396,7 @@ The view's mount, handlers and render already run in its worker under
 recovery. Encoding belongs there too: it uses the tree the view built. Slots
 change only through =Set=, which replaces nil and values of other
 packages' types with empty markup. The encoder can therefore write every
-slot value, and an encoding panic indicates a fault in livetempl's encoder.
+slot value, and an encoding panic indicates a fault in Bennu's encoder.
 The worker recovers from that panic, ending the view's process while the
 connection continues serving. A tree that contains itself is an exception:
 encoding follows the cycle until the stack overflows. Go cannot recover
@@ -418,7 +418,7 @@ crash and nil otherwise. Delivery waits for room in the monitor's mailbox,
 for the monitor's end, or for the connection's close.
 
 #+name: native-spawn
-#+caption: native/native.go
+#+caption: internal/native/native.go
 #+begin_src go :tangle no
 // startTopic starts the join's worker through safe.Go.
 func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
@@ -612,7 +612,7 @@ process can handle a failure message. If delivery fails, the engine must
 send the crash reply itself, since no process will handle that failure.
 
 #+name: native-deliver
-#+caption: native/native.go
+#+caption: internal/native/native.go
 #+begin_src go :tangle no
 // Deliver returns true when m enters its topic's mailbox without waiting.
 // It returns false and drops m when the topic is unknown or its mailbox
@@ -646,7 +646,7 @@ outbox, waits for the workers to stop, and closes the replies channel, so
 the socket's side reads a closed channel.
 
 #+name: native-close
-#+caption: native/native.go
+#+caption: internal/native/native.go
 #+begin_src go :tangle no
 // deleteTopic cancels the interpreter, signals its worker and removes it.
 // The caller must hold c.mu.
@@ -696,7 +696,7 @@ any node answer a join. =New(signer token.Signer)= creates an engine with no
 views. The engine uses that signer to sign and verify view tokens.
 
 #+name: engine-registry
-#+caption: engine/engine.go
+#+caption: internal/engine/engine.go
 #+begin_src go :tangle no
 // Package engine runs registered views over client connections and
 // signs and verifies their tokens.
@@ -709,8 +709,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/token"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/token"
 )
 
 // Engine holds this node's view registry and token signer, and serves
@@ -751,7 +751,7 @@ when it returns. For each join, =Serve= boots the view's interpreter through
 =BootView=, then passes it to =Spawn= with the view's monitors. The native connection therefore never holds the registry.
 
 #+name: engine-boot
-#+caption: engine/engine.go
+#+caption: internal/engine/engine.go
 #+begin_src go :tangle no
 // BootView creates an interpreter for a registered view.
 // It returns an error if name is absent from the registry.
@@ -780,16 +780,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/effect"
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/message"
-	"github.com/bilus/live-templ/native"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/native"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: native-test-page
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // page is a configurable test view that records mounts and their context.
 // It can block or fail a mount, return a supplied tree, or wait for
@@ -877,7 +877,7 @@ In the tests, =collect= replaces the socket's pump: it drains a connection's
 replies into an inbox, and the tests read the replies there.
 
 #+name: native-test-helpers
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // joinOf addresses a join the way the socket does.
 func joinOf(topic, joinRef, ref string, j message.Join) message.Message {
@@ -938,7 +938,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 #+end_src
 
 #+name: TestOneProcessRepliesInDeliveryOrder
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestOneProcessRepliesInDeliveryOrder checks ordered replies from one
 // process, with the join reply before every event reply.
@@ -966,7 +966,7 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 #+end_src
 
 #+name: TestDeliverDoesNotWaitForHandle
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestDeliverDoesNotWaitForHandle checks that message delivery returns
 // while the mount callback is blocked.
@@ -993,7 +993,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 #+end_src
 
 #+name: TestDeliverAfterCloseSessionDrops
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestDeliverAfterCloseSessionDrops checks that delivery after leave produces no reply.
 func TestDeliverAfterCloseSessionDrops(t *testing.T) {
@@ -1013,7 +1013,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 #+end_src
 
 #+name: TestCloseIsIdempotent
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestCloseIsIdempotent checks that repeated Close calls complete safely.
 func TestCloseIsIdempotent(t *testing.T) {
@@ -1025,7 +1025,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 #+end_src
 
 #+name: TestCloseEndsTheReplies
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestCloseEndsTheReplies checks that closing a connection eventually
 // closes the reply channel after its workers stop.
@@ -1049,7 +1049,7 @@ func TestCloseEndsTheReplies(t *testing.T) {
 #+end_src
 
 #+name: TestCrashedMountRepliesWithACrashAndGoesDead
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestCrashedMountRepliesWithACrashAndGoesDead checks that a mount panic
 // returns a Crash effect and prevents replies to later events.
@@ -1073,7 +1073,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 #+end_src
 
 #+name: TestAPanicInTheLoopCrashesTheProcess
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestAPanicInTheLoopCrashesTheProcess checks the topic and join ref of an
 // internal crash. A nil interpreter makes Handle panic outside its recover.
@@ -1092,7 +1092,7 @@ func TestAPanicInTheLoopCrashesTheProcess(t *testing.T) {
 #+end_src
 
 #+name: TestJoinRepliesWithTheRenderedTree
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestJoinRepliesWithTheRenderedTree checks the rendered tree and the
 // join's topic and reference values in the reply.
@@ -1118,7 +1118,7 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 #+end_src
 
 #+name: TestLeaveUnblocksAHandler
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestLeaveUnblocksAHandler checks that leave cancels the process context.
 // A handler waiting on that context then returns, allowing the worker
@@ -1141,7 +1141,7 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 #+end_src
 
 #+name: TestCloseUnblocksAHandler
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestCloseUnblocksAHandler checks that connection closure releases a waiting handler.
 func TestCloseUnblocksAHandler(t *testing.T) {
@@ -1158,7 +1158,7 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 #+end_src
 
 #+name: TestSpawnReplacesTheProcessOnRejoin
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestSpawnReplacesTheProcessOnRejoin checks that a rejoin mounts a fresh process.
 func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
@@ -1179,7 +1179,7 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 #+end_src
 
 #+name: TestDeliverToUnknownTopicDrops
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestDeliverToUnknownTopicDrops checks that an unregistered topic needs no receiver.
 func TestDeliverToUnknownTopicDrops(t *testing.T) {
@@ -1200,7 +1200,7 @@ monitor, and checks that the monitor gets the warning as a server event
 from the view's topic.
 
 #+name: TestMonitorGetsTheCrashReport
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestMonitorGetsTheCrashReport checks that a monitor receives a Down
 // payload containing the crashed process's report and source topic.
@@ -1251,7 +1251,7 @@ that recovery reports the failure to the process's observer as well as to
 the client, without depending on a particular wire encoder.
 
 #+name: TestAPanicWhileEncodingCrashesTheProcess
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestAPanicWhileEncodingCrashesTheProcess requires an encoder panic to
 // become the replying process's internal crash, replacing its reply in the
@@ -1291,7 +1291,7 @@ func TestAPanicWhileEncodingCrashesTheProcess(t *testing.T) {
 #+end_src
 
 #+name: TestFullMailboxDropsRatherThanBlocks
-#+caption: native/native_test.go
+#+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // TestFullMailboxDropsRatherThanBlocks checks that excess messages are
 // dropped without blocking delivery to a stalled process.

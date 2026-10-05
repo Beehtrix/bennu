@@ -4,11 +4,11 @@ module dashboard
 
 go 1.27
 
-replace github.com/bilus/live-templ => ../..
+replace github.com/bilus/bennu => ../..
 
 require (
 	github.com/a-h/templ v0.3.1070
-	github.com/bilus/live-templ v0.0.0-00010101000000-000000000000
+	github.com/bilus/bennu v0.0.0-00010101000000-000000000000
 	gopkg.in/yaml.v3 v3.0.1
 )
 

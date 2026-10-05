@@ -10,7 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 func TestAttrsTreeMatchesRender(t *testing.T) {

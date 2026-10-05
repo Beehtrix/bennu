@@ -5,7 +5,7 @@ package read_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/bennu/internal/read"
 )
 
 // TestFromString reads one value of each type, and rejects a word as an int.

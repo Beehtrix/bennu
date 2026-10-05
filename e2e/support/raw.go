@@ -3,7 +3,7 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // raw is a page state whose values reach a style and a script element.
@@ -13,7 +13,7 @@ type raw struct {
 }
 
 // Toggle switches the style between all media and none, and counts the switches.
-func (r *raw) Toggle(lv live.Ctx) {
+func (r *raw) Toggle(lv bennu.Ctx) {
 	if r.Media == "all" {
 		r.Media = "not all"
 	} else {
@@ -22,6 +22,6 @@ func (r *raw) Toggle(lv live.Ctx) {
 	r.Count++
 }
 
-func mountRaw(live.Ctx) (*raw, error) {
+func mountRaw(bennu.Ctx) (*raw, error) {
 	return &raw{Media: "all"}, nil
 }

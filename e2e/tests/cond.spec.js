@@ -1,7 +1,7 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV, markNode, isMarked } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV, markNode, isMarked } = require('Bennu-e2e/utils');
 
 // waits marks a spec as fixme until its conditionals stage is implemented.
 const waits = (stage) => test.fixme(true, `waits for stage ${stage}`);

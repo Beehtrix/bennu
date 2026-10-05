@@ -6,18 +6,18 @@ import (
     "log"
     "net/http"
 
-    "github.com/bilus/live-templ/live"
+    "github.com/bilus/bennu"
 )
 
 func main() {
-    app := live.NewApp()
+    app := bennu.NewApp()
 
     mux := http.NewServeMux()
     mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
 	mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageTree,
 		mountHouseThermostat))
 	mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
-		live.WithSession(func(req *http.Request) (map[string]string, error) {
+		bennu.WithSession(func(req *http.Request) (map[string]string, error) {
 			c, err := req.Cookie("user")
 			if err != nil {
 				return nil, nil // no cookie, no session: the mount rejects the page
@@ -25,7 +25,7 @@ func main() {
 			return map[string]string{"user": c.Value}, nil
 		})))
 	mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
-		mountUserHouseThermostat, live.WithSession(readSession)))
+		mountUserHouseThermostat, bennu.WithSession(readSession)))
     mux.Handle(app.Assets())
     mux.Handle(app.Socket())
 

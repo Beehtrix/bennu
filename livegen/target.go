@@ -3,13 +3,13 @@
 package livegen
 
 import (
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/target"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/internal/target"
 )
 
 // NewComponentID returns the id with the segments, or an error for an empty
 // segment or one holding a slash or a colon.
-func NewComponentID(segments ...string) (live.ComponentID, error) {
+func NewComponentID(segments ...string) (bennu.ComponentID, error) {
 	return target.NewID(segments...)
 }
 

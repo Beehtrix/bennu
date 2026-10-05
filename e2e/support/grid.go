@@ -5,14 +5,14 @@ package main
 import (
 	"slices"
 
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // gcell is a cell of the grid page: an id and a count.
 type gcell struct{ ID, N int }
 
 // Inc counts a click on the cell's own button.
-func (c *gcell) Inc(lv live.Ctx) { c.N++ }
+func (c *gcell) Inc(lv bennu.Ctx) { c.N++ }
 
 // grow is a row of the grid page: an id and its cells.
 type grow struct {
@@ -49,20 +49,20 @@ func (g *grid) addRow(cols int) {
 	g.Rows = append(g.Rows, row)
 }
 
-func mountGrid(live.Ctx) (*grid, error) { return newGrid(2, 2), nil }
+func mountGrid(bennu.Ctx) (*grid, error) { return newGrid(2, 2), nil }
 
 // AddRow appends a row as wide as the first.
-func (g *grid) AddRow(lv live.Ctx) { g.addRow(len(g.Rows[0].Cells)) }
+func (g *grid) AddRow(lv bennu.Ctx) { g.addRow(len(g.Rows[0].Cells)) }
 
 // AddCol appends a cell to every row.
-func (g *grid) AddCol(lv live.Ctx) {
+func (g *grid) AddCol(lv bennu.Ctx) {
 	for _, row := range g.Rows {
 		row.Cells = append(row.Cells, &gcell{ID: g.id()})
 	}
 }
 
 // Bump counts a click on the second cell of the first row.
-func (g *grid) Bump(lv live.Ctx) { g.Rows[0].Cells[1].N++ }
+func (g *grid) Bump(lv bennu.Ctx) { g.Rows[0].Cells[1].N++ }
 
 // ReverseRows reverses the rows.
-func (g *grid) ReverseRows(lv live.Ctx) { slices.Reverse(g.Rows) }
+func (g *grid) ReverseRows(lv bennu.Ctx) { slices.Reverse(g.Rows) }

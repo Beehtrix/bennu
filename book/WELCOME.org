@@ -3,7 +3,7 @@
 :CUSTOM_ID: welcome
 :END:
 
-livetempl lets you build interactive web pages with Go and templ. You keep
+Bennu lets you build interactive web pages with Go and templ. You keep
 the page's state in a Go struct and describe its appearance in a template.
 When someone clicks a button, the JavaScript client sends an event to the
 server. A Go method changes the state, and the server sends the resulting
@@ -11,7 +11,7 @@ changes back to the page.
 
 This chapter builds a thermostat with a temperature display and buttons to
 change it. You need Go and HTML knowledge; the examples introduce the
-livetempl-specific parts as they become necessary.
+Bennu-specific parts as they become necessary.
 
 ** What is a live page?
 :PROPERTIES:
@@ -58,7 +58,7 @@ Before adding buttons, the thermostat's template looks like this:
 
 #+caption: Displaying the state before adding buttons.
 #+begin_src go :tangle no
-templ thermostatPage(lv live.Ctx, t *Thermostat) {
+templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
 }
 #+end_src
@@ -79,22 +79,22 @@ field through a pointer receiver:
 #+caption: examples/thermostat/thermostat.go
 #+name: thermostat-inc-temperature
 #+begin_src go
-func (t *Thermostat) IncTemperature(lv live.Ctx) {
+func (t *Thermostat) IncTemperature(lv bennu.Ctx) {
     t.Temperature++
 }
 #+end_src
 
-The template connects a button to that method with =live.On=:
+The template connects a button to that method with =bennu.On=:
 
 #+caption: examples/thermostat/thermostat.templ
 #+name: thermostat-click
 #+begin_src templ
-<button phx-click={ live.On(lv, t.IncTemperature) }>+</button>
+<button phx-click={ bennu.On(lv, t.IncTemperature) }>+</button>
 #+end_src
 
-=live.On(lv, t.IncTemperature)= produces the event name for this method.
+=bennu.On(lv, t.IncTemperature)= produces the event name for this method.
 The =phx-click= attribute tells the client which event to send when someone
-clicks the button. livetempl's code generator, =livegen=, creates the code that routes that event
+clicks the button. Bennu's code generator, the bennu CLI, creates the code that routes that event
 back to =IncTemperature= on this page's state.
 
 The handler increments =Temperature=. The server then renders the new value,
@@ -109,7 +109,7 @@ after =lv= supplies the requested temperature:
 #+caption: examples/thermostat/thermostat.go
 #+name: thermostat-set-temperature
 #+begin_src go
-func (t *Thermostat) SetTemperature(lv live.Ctx, degrees int) {
+func (t *Thermostat) SetTemperature(lv bennu.Ctx, degrees int) {
     t.Temperature = degrees
 }
 #+end_src
@@ -120,8 +120,8 @@ For =degrees=, that attribute is =phx-value-degrees=:
 #+caption: examples/thermostat/thermostat.templ
 #+name: thermostat-preset
 #+begin_src templ
-<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
-<button phx-click={ live.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
+<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
 #+end_src
 
 Both buttons name =SetTemperature=. The client sends the attribute's text,
@@ -137,7 +137,7 @@ at 70 degrees and needs no external data:
 #+caption: examples/thermostat/thermostat.go
 #+name: thermostat-mount
 #+begin_src go :tangle no
-func mountThermostat(lv live.Ctx) (*Thermostat, error) {
+func mountThermostat(lv bennu.Ctx) (*Thermostat, error) {
     return &Thermostat{Temperature: 70}, nil
 }
 #+end_src
@@ -171,9 +171,9 @@ With the display and buttons together, the complete template is:
 #+begin_src go :tangle no :noweb yes inline
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ thermostatPage(lv live.Ctx, t *Thermostat) {
+templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
 	<<thermostat-click>>
 	<<thermostat-preset>>
@@ -182,18 +182,18 @@ templ thermostatPage(lv live.Ctx, t *Thermostat) {
 
 Put the state type, mount function and handler methods in =thermostat.go= in
 the same =main= package. Those definitions also import
-="github.com/bilus/live-templ/live"=.
+="github.com/bilus/bennu"=.
 
-=livegen= is livetempl's code generator. Run it after writing or changing the
+The bennu CLI is Bennu's code generator. Run it after writing or changing the
 template and its handlers:
 
 #+caption: Generating the thermostat.
 #+begin_src shell :tangle no
-livegen thermostat.templ
+bennu thermostat.templ
 #+end_src
 
 In a checkout of this repository, you can also run the generator from the
-repository root with =go run ./cmd/livegen examples/thermostat/thermostat.templ=.
+repository root with =go run ./cmd/bennu examples/thermostat/thermostat.templ=.
 
 It uses templ's generator to write the HTML renderer in =thermostat_templ.go=.
 It also writes =thermostat_live.go= with a tree renderer and event dispatch
@@ -207,7 +207,7 @@ the tree into HTML with =MarshalHTML=; the connected page uses trees to
 calculate differences.
 
 The tree renderer, =thermostatPageTree=, has the signature
-=func(lv live.Ctx, t *Thermostat) (*livegen.Tree, error)=. The application passes
+=func(lv bennu.Ctx, t *Thermostat) (*livegen.Tree, error)=. The application passes
 it directly to =App.Handler=, as shown below, without a handwritten wrapper.
 templ also generates an HTML =Render= function. Tests compare its output
 with the tree's stitched HTML, and the library does not call it. The methods on
@@ -221,7 +221,7 @@ A standard =http.ServeMux= can serve the thermostat:
 
 #+caption: Serving the thermostat with Go's HTTP server.
 #+begin_src go :tangle no
-app := live.NewApp()
+app := bennu.NewApp()
 mux := http.NewServeMux()
 mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
 mux.Handle(app.Assets())
@@ -263,7 +263,7 @@ function:
 #+caption: examples/thermostat/thermostat.go
 #+name: mount-house-thermostat
 #+begin_src go :tangle no
-func mountHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+func mountHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
     house := lv.PathValue("house")
     return &Thermostat{Temperature: getHouseReading(house)}, nil
 }
@@ -291,7 +291,7 @@ This example reads a cookie named =user=:
 #+name: user-thermostat-route
 #+begin_src go
 mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
-	live.WithSession(func(req *http.Request) (map[string]string, error) {
+	bennu.WithSession(func(req *http.Request) (map[string]string, error) {
 		c, err := req.Cookie("user")
 		if err != nil {
 			return nil, nil // no cookie, no session: the mount rejects the page
@@ -311,7 +311,7 @@ mount. Both mounts can read the value through =lv.Session=:
 #+caption: examples/thermostat/thermostat.go
 #+name: mount-user-thermostat
 #+begin_src go :tangle no
-func mountUserThermostat(lv live.Ctx) (*Thermostat, error) {
+func mountUserThermostat(lv bennu.Ctx) (*Thermostat, error) {
     userID := lv.Session("user")
     if userID == "" {
         return nil, errors.New("not signed in")
@@ -329,7 +329,7 @@ A mount can combine the session identity with a route value:
 #+caption: examples/thermostat/thermostat.go
 #+name: mount-user-house-thermostat
 #+begin_src go :tangle no
-func mountUserHouseThermostat(lv live.Ctx) (*Thermostat, error) {
+func mountUserHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
     userID := lv.Session("user")
     if userID == "" {
         return nil, errors.New("not signed in")
@@ -345,7 +345,7 @@ Register that mount with both a wildcard route and a session reader:
 #+name: user-house-thermostat-route
 #+begin_src go :lit-hide yes
 mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
-	mountUserHouseThermostat, live.WithSession(readSession)))
+	mountUserHouseThermostat, bennu.WithSession(readSession)))
 #+end_src
 
 The example's =readSession= returns a fixed identity for demonstration.

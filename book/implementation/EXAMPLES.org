@@ -32,16 +32,16 @@ unused state parameter required by =Handler= and calls =helloPageTree(lv)=.
 #+begin_src go :tangle no
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ helloPage(lv live.Ctx) {
+templ helloPage(lv bennu.Ctx) {
 	<h1>Hello, world!</h1>
 }
 #+end_src
 
 The caller supplies the generated tree renderer through a component.
 The mount returns an empty state because this page has no data of its own.
-[[#code-generation-part][Code generation]] explains how livegen writes both
+[[#code-generation-part][Code generation]] explains how the bennu CLI writes both
 rendering functions from the template.
 
 #+name: hello-fixture
@@ -50,16 +50,16 @@ rendering functions from the template.
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/livegen"
 )
 
 type hello struct{}
 
 // helloTree gives the stateless template the state parameter Handler wants.
-func helloTree(lv live.Ctx, _ *hello) (*livegen.Tree, error) { return helloPageTree(lv) }
+func helloTree(lv bennu.Ctx, _ *hello) (*livegen.Tree, error) { return helloPageTree(lv) }
 
-func mountHello(live.Ctx) (*hello, error) {
+func mountHello(bennu.Ctx) (*hello, error) {
 	return &hello{}, nil
 }
 #+end_src
@@ -199,8 +199,8 @@ during the initial request, so the observer records no mutation.
 #+name: join-spec
 #+caption: e2e/tests/join.spec.js
 #+begin_src js :tangle no
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // The observer is planted from outside the page. It attaches on
 // DOMContentLoaded, after the boot script runs and at least one round
@@ -243,9 +243,9 @@ logic.
 
 *** The template and its state
 
-The template displays =Count= between two buttons. Each =live.On= expression
+The template displays =Count= between two buttons. Each =bennu.On= expression
 names a method on the counter state; the resulting =phx-click= attribute tells
-the client which event to send. The =live.Ctx= argument describes the current
+the client which event to send. The =bennu.Ctx= argument describes the current
 page request or connection.
 
 #+name: counter-templ
@@ -254,7 +254,7 @@ page request or connection.
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 <<counter-template-body>>
@@ -263,11 +263,11 @@ import (
 #+name: counter-template-body
 #+caption: The counter template.
 #+begin_src go :tangle no
-templ counterPage(lv live.Ctx, c *counter) {
+templ counterPage(lv bennu.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ live.On(lv, c.Dec) }>-</button>
-		<button phx-click={ live.On(lv, c.Inc) }>+</button>
+		<button phx-click={ bennu.On(lv, c.Dec) }>-</button>
+		<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
 	</div>
 }
 #+end_src
@@ -276,7 +276,7 @@ The Go type supplies the state and the button handlers. =mountCounter= is the
 [[term-mount][mount function]]: the server calls it to create the initial state.
 =Inc= and =Dec= change the count without rendering HTML themselves.
 
-livegen generates =counterPageTree=, the tree renderer for this state, and
+The bennu CLI generates =counterPageTree=, the tree renderer for this state, and
 the event dispatch table from the template and Go methods. templ's
 =counterPage(lv, c).Render= supplies the HTML for the tree comparison test
 below.
@@ -286,7 +286,7 @@ below.
 #+begin_src go :tangle no :noweb yes :exports none
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
 <<counter-state-and-handlers>>
 #+end_src
@@ -299,17 +299,17 @@ type counter struct {
 	Count int
 }
 
-func mountCounter(live.Ctx) (*counter, error) {
+func mountCounter(bennu.Ctx) (*counter, error) {
 	return &counter{}, nil
 }
 
 // The buttons name these two handlers.
-func (c *counter) Inc(lv live.Ctx) { c.Count++ }
+func (c *counter) Inc(lv bennu.Ctx) { c.Count++ }
 
-func (c *counter) Dec(lv live.Ctx) { c.Count-- }
+func (c *counter) Dec(lv bennu.Ctx) { c.Count-- }
 #+end_src
 
-The state methods do not render a page. livegen generates
+The state methods do not render a page. The bennu CLI generates
 =counterPageTree= from the template to render the page for the current
 state.
 
@@ -322,7 +322,7 @@ The same mux serves the JavaScript assets and the WebSocket endpoint.
 #+name: counter-registration
 #+caption: Registering the counter and its client endpoints.
 #+begin_src go :tangle no
-app := live.NewApp()
+app := bennu.NewApp()
 mux := http.NewServeMux()
 mux.Handle(app.Handler("/counter", counterPageTree, mountCounter))
 mux.Handle(app.Assets())
@@ -359,8 +359,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/livegen"
 )
 #+end_src
 
@@ -510,8 +510,8 @@ the live container's connection attributes may change during this exchange.
 #+name: counter-join-spec
 #+caption: e2e/tests/counter.spec.js
 #+begin_src js :tangle no
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 // The same observer as the hello spec: it attaches on
 // DOMContentLoaded and records everything the join changes beyond
@@ -567,7 +567,7 @@ inside the affected cell's slot. The execution model needs no extra page
 process for either nested component.
 
 The dispatch chapter defines the lookup and nested walk. The separate
-generation part explains when livegen can put the complete event name
+generation part explains when the bennu CLI can put the complete event name
 directly in the page's table. Both paths end at the same cell method.
 
 ** Signup: text and typed state
@@ -591,8 +591,8 @@ package main
 import (
 	"strings"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 #+end_src
 
@@ -622,14 +622,14 @@ inputs and runs the form's validation before calling either handler.
 #+begin_src go :tangle no :exports none
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 #+end_src
 
 #+caption: A form and its two bindings.
 #+name: signup-templ
 #+begin_src go :tangle no
-templ signupPage(lv live.Ctx, s *signup) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-change={ live.On(lv, s.Profile.Changed) } phx-submit={ live.On(lv, s.Save) }>
+templ signupPage(lv bennu.Ctx, s *signup) {
+	<form id="signup" for={ bennu.For(lv, s.Profile) } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -645,7 +645,7 @@ templ signupPage(lv live.Ctx, s *signup) {
 =phx-change= names =Changed=, a method of the form struct. =phx-submit= names
 =Save=, a method of the page state, and =for= identifies the form to decode
 before =Save=. The template renders each input with its text from the form,
-and the input's message in the span beside it. livegen puts a hidden input
+and the input's message in the span beside it. The bennu CLI puts a hidden input
 before the checkbox (see [[#checkbox-hidden-input][A hidden input before each checkbox]]).
 
 =Malformed("age")= identifies a failed integer conversion. The decoder keeps
@@ -674,10 +674,10 @@ func (p *profile) Validate() {
 }
 
 // Changed runs on every change event, after the decode and the rules.
-func (p *profile) Changed(lv live.Ctx) {}
+func (p *profile) Changed(lv bennu.Ctx) {}
 
 // Save stores a valid signup's email and starts a new form.
-func (s *signup) Save(lv live.Ctx) {
+func (s *signup) Save(lv bennu.Ctx) {
 	if s.Profile.HasErrors() {
 		return
 	}
@@ -723,7 +723,7 @@ message red.
 
 #+name: source-e2e-support-signup-go-45
 #+begin_src go :tangle no :exports none
-func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
+func mountSignup(bennu.Ctx) (*signup, error) { return &signup{}, nil }
 #+end_src
 
 #+name: source-e2e-support-signup-test-go-46
@@ -735,8 +735,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/interpreter"
 )
 
 // signupEvent is a form event's values, for a decode.
@@ -788,8 +788,8 @@ client has applied the server's reply.
 
 #+name: source-e2e-tests-signup-spec-js-48
 #+begin_src js :tangle no :exports none
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 const input = (name) => `#signup input[name=${name}]`;
 const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;
@@ -960,15 +960,15 @@ type signupOnSubmit struct {
 }
 
 // Save runs the signup page's Save on the same fields.
-func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
+func (s *signupOnSubmit) Save(lv bennu.Ctx) { (*signup)(s).Save(lv) }
 
-func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
+func mountSignupOnSubmit(bennu.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
 #+end_src
 
 #+name: source-e2e-support-signup-templ-53
 #+begin_src go :tangle no :exports none
-templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ live.For(lv, s.Profile) } phx-submit={ live.On(lv, s.Save) }>
+templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
+	<form id="signup" for={ bennu.For(lv, s.Profile) } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -983,8 +983,8 @@ templ signupOnSubmitPage(lv live.Ctx, s *signupOnSubmit) {
 
 #+name: source-e2e-tests-signup-on-submit-spec-js-54
 #+begin_src js :tangle no :exports none
-const { test, expect } = require('livetempl-e2e/test-fixtures');
-const { syncLV } = require('livetempl-e2e/utils');
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
 
 const input = (name) => `#signup input[name=${name}]`;
 const checkbox = (name) => `#signup input[type=checkbox][name=${name}]`;

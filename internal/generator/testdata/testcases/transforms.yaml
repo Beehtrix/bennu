@@ -1,0 +1,8 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    the tree has the hidden input of a checkbox
+  template: |-
+    templ p(lv bennu.Ctx) { <input type="checkbox" name="agree"/> }
+  want: |-
+    "<input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\">"

@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bilus/live-templ/devtool"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/devtool"
 )
 
 func main() {
@@ -18,11 +18,11 @@ func main() {
 	development := flag.Bool("development", false, "serve in development mode")
 	restartable := flag.Bool("restartable", false, "exit on POST /restart, for restartable.sh")
 	flag.Parse()
-	var opts []live.AppOption
+	var opts []bennu.AppOption
 	if *development {
 		opts = append(opts, devtool.Enable())
 	}
-	app := live.NewApp(opts...)
+	app := bennu.NewApp(opts...)
 	mux := http.NewServeMux()
 	mux.Handle(app.Handler("/hello", helloTree, mountHello))
 	mux.Handle(app.Handler("/counter", counterPageTree, mountCounter))

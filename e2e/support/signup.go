@@ -5,8 +5,8 @@ package main
 import (
 	"strings"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
 )
 
 // signup is the page state, with the signup form and the last saved email.
@@ -37,10 +37,10 @@ func (p *profile) Validate() {
 }
 
 // Changed runs on every change event, after the decode and the rules.
-func (p *profile) Changed(lv live.Ctx) {}
+func (p *profile) Changed(lv bennu.Ctx) {}
 
 // Save stores a valid signup's email and starts a new form.
-func (s *signup) Save(lv live.Ctx) {
+func (s *signup) Save(lv bennu.Ctx) {
 	if s.Profile.HasErrors() {
 		return
 	}
@@ -48,7 +48,7 @@ func (s *signup) Save(lv live.Ctx) {
 	s.Profile = profile{}
 }
 
-func mountSignup(live.Ctx) (*signup, error) { return &signup{}, nil }
+func mountSignup(bennu.Ctx) (*signup, error) { return &signup{}, nil }
 
 // signupOnSubmit is the signup page state for a form without phx-change.
 type signupOnSubmit struct {
@@ -57,6 +57,6 @@ type signupOnSubmit struct {
 }
 
 // Save runs the signup page's Save on the same fields.
-func (s *signupOnSubmit) Save(lv live.Ctx) { (*signup)(s).Save(lv) }
+func (s *signupOnSubmit) Save(lv bennu.Ctx) { (*signup)(s).Save(lv) }
 
-func mountSignupOnSubmit(live.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
+func mountSignupOnSubmit(bennu.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }

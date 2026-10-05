@@ -1,10 +1,10 @@
-// Sketch of the target syntax. livegen does not support it yet.
+// Sketch of the target syntax. The bennu CLI does not support it yet.
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
-templ tasksPage(lv live.Ctx, s *tasks) {
+templ tasksPage(lv bennu.Ctx, s *tasks) {
 	<form id="new-task" for={ s.New } phx-change={ s.New.Changed(lv) } phx-submit={ s.Add(lv) }>
 		<input name="title" value={ s.New.Title } placeholder="New task"/>
 		<span class="error" data-for="title">{ s.New.Error("title") }</span>

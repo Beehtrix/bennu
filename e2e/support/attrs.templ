@@ -2,13 +2,13 @@
 
 package main
 
-import "github.com/bilus/live-templ/live"
+import "github.com/bilus/bennu"
 
 css card() {
 	border: 1px solid gray;
 }
 
-templ attrsPage(lv live.Ctx, class, href string, checked bool, next func() string, style func() (string, error)) {
+templ attrsPage(lv bennu.Ctx, class, href string, checked bool, next func() string, style func() (string, error)) {
 	<a class={ class } href={ href }>x</a>
 	<input checked?={ checked } disabled/>
 	<p class={ "cell", templ.KV("on", checked), card() }>y</p>

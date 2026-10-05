@@ -3,8 +3,8 @@
 package livegen
 
 import (
-	"github.com/bilus/live-templ/stream"
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/stream"
 )
 
 // Tree is the render tree a tree function returns.
@@ -27,6 +27,9 @@ func NewRoot(statics []string) *Tree { return tree.NewRoot(statics) }
 
 // NewList creates an empty list of rows over the statics.
 func NewList(statics []string) *tree.List { return tree.NewList(statics) }
+
+// NewRow creates a row over the list's statics, for the row's Add.
+func NewRow(l *tree.List) *tree.Row { return l.Row() }
 
 // NewStreamList creates a stream's list over the statics, with the batch's operations.
 func NewStreamList(statics []string, ops stream.Ops) *tree.List {

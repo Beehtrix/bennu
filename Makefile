@@ -11,12 +11,12 @@ include lit/lit.mk
 before_tangle::
 	@echo "Running before_tangle hook"
 
-# livegen walks the tree for every template, and runs before tidy: the
+# The bennu CLI walks the tree for every template, and runs before tidy: the
 # files it writes carry imports tidy must see, and *_templ.go and
 # *_live.go are generated rather than tangled. The tangle leaves go.mod
 # without requires, so go run adds them back first.
 after_tangle::
-	go run -mod=mod ./cmd/livegen .
+	go run -mod=mod ./cmd/bennu .
 	@for d in $$(find . \( -name .claude -o -name node_modules \) -prune -o -name go.mod -exec dirname {} \; | sort); do \
 		echo "go mod tidy: $$d"; \
 		( cd "$$d" && go mod tidy ); \
@@ -24,7 +24,7 @@ after_tangle::
 
 .PHONY: generate test
 generate:
-	go run ./cmd/livegen .
+	go run ./cmd/bennu .
 
 # test runs the examples' tests too: each example is a module of its own,
 # which go test ./... leaves out. A directory that starts with _ holds a
@@ -66,8 +66,8 @@ diagram: generate
 		-exclude 'e2e/...' \
 		-exclude 'internal/conformance' \
 		-exclude 'internal/testcases' \
-		-exclude 'live/internal/fixtures' \
-		-exclude 'gosrc/internal/methodcases/...' \
+		-exclude 'internal/fixtures' \
+		-exclude 'internal/gosrc/internal/methodcases/...' \
 		-exclude 'internal/read' \
 		-exclude 'internal/safe' \
 		-allow-peers \

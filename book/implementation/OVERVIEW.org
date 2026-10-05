@@ -32,7 +32,7 @@ function to create the initial state; a click will eventually call =Inc= or
 #+end_src
 
 The template describes the page for a particular count. It also connects each
-button to a method. =live.On= gives the method an event name, which becomes
+button to a method. =bennu.On= gives the method an event name, which becomes
 the button's =phx-click= attribute.
 
 #+caption: The same state in a templ template.
@@ -46,12 +46,12 @@ next steps after the method call.
 
 ** Two renderers for the same content
 
-=livegen= uses templ's tooling to produce an HTML renderer and generates a
+The bennu CLI uses templ's tooling to produce an HTML renderer and generates a
 tree renderer for the same template. For the counter, the tree renderer is
 =counterPageTree=, which the caller passes directly to =App.Handler=.
 
 templ's HTML renderer provides the comparison for the =...TreeMatchesRender=
-tests and =TestRenderMatchesTempl=. These tests check livegen's tree by
+tests and =TestRenderMatchesTempl=. These tests check the bennu CLI's tree by
 comparing its stitched HTML with templ's output. The library itself uses
 only the tree. The tree renderer returns the constant
 strings, called /statics/, and the values between them, called /dynamics/.
@@ -69,7 +69,7 @@ around it.
 
 Generation supplies an event dispatch table too. An entry for =counter:Inc=
 calls =Inc= on the counter state. The runtime uses that table as an interface;
-[[#code-generation-part][Code generation]] explains how livegen obtains the
+[[#code-generation-part][Code generation]] explains how the bennu CLI obtains the
 renderers and dispatch entries from the template and Go source.
 
 ** The first request produces HTML
@@ -99,7 +99,7 @@ wraps successful markup in a live container with signed data identifying
 the page for the later connection. In development mode, a crash returns
 an error and devtools' container with its crash panel, leaving out the
 page's container. Outside development mode, it returns only the error.
-The handler in =live= wraps a returned body in a document with the client
+The handler in =bennu= wraps a returned body in a document with the client
 scripts and uses status 500 when an error accompanies the body. An error
 without a body gets the generic "Internal Server Error" response.
 

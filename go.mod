@@ -1,13 +1,13 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-module github.com/bilus/live-templ
+module github.com/bilus/bennu
 
 go 1.27
 
 require (
-	github.com/a-h/templ v0.3.1020
+	github.com/a-h/templ v0.3.1070
 	github.com/gorilla/websocket v1.5.3
-	golang.org/x/tools v0.50.0
+	golang.org/x/tools v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
 	pgregory.net/rapid v1.3.0
 )

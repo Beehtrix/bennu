@@ -25,8 +25,8 @@ and any JSON parser restores them, so the escape changes no meaning. The
 encoder turns the escaping off, and the statics go out as written.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix's JSON encoder writes the statics' markup with
-its angle brackets unescaped. livetempl's encoder turns encoding/json's HTML
+*Phoenix vs Bennu:* Phoenix's JSON encoder writes the statics' markup with
+its angle brackets unescaped. Bennu's encoder turns encoding/json's HTML
 escaping off, so both write the same bytes.
 #+end_aside
 
@@ -40,12 +40,12 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: wire-rendered
-#+caption: wire/wire.go
+#+caption: internal/wire/wire.go
 #+begin_src go :tangle no
 // Rendered writes a tree as the client's rendered map: the statics under
 // "s" and each slot under its index, a nested tree as its own map.
@@ -106,12 +106,12 @@ encoder did before these optimizations.
 
 The build tags =go1.27= and =!go1.27= select the writer implementation;
 the rest of the package uses the same =write= and =text= methods.
-On Go 1.27 and later, =wire/json_go127.go= appends each string with
+On Go 1.27 and later, =internal/wire/json_go127.go= appends each string with
 =jsontext.AppendQuote=. It writes into the payload's buffer or a reused
 scratch slice for row statics. The JSON encoding of those statics serves
 as the key for the row template.
 
-On older Go versions, =wire/json_pre127.go= keeps two =json.Encoder=
+On older Go versions, =internal/wire/json_pre127.go= keeps two =json.Encoder=
 values with HTML escaping disabled. One writes to the payload buffer;
 the other writes to a scratch buffer for row statics. The writer removes
 the newline that =Encode= appends to each value.
@@ -136,7 +136,7 @@ import (
 #+end_src
 
 #+name: wire-json-go127
-#+caption: wire/json_go127.go
+#+caption: internal/wire/json_go127.go
 #+begin_src go :tangle no
 // jsonWriter uses jsontext to write strings without HTML escaping.
 // The payload and row statics share this writer.
@@ -209,7 +209,7 @@ import (
 #+end_src
 
 #+name: wire-json-pre127
-#+caption: wire/json_pre127.go
+#+caption: internal/wire/json_pre127.go
 #+begin_src go :tangle no
 // jsonWriter reuses two JSON encoders for the entire payload.
 // Both leave HTML unescaped to preserve markup bytes.
@@ -259,14 +259,14 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 #+end_src
 
 #+name: TestRenderedKeepsMarkupRaw
-#+caption: wire/wire_test.go
+#+caption: internal/wire/wire_test.go
 #+begin_src go :tangle no
 // TestRenderedKeepsMarkupRaw checks markup reaches the wire unescaped, as
 // Phoenix sends.
@@ -283,7 +283,7 @@ func TestRenderedKeepsMarkupRaw(t *testing.T) {
 #+end_src
 
 #+name: TestUnsetSlotRendersEmpty
-#+caption: wire/wire_test.go
+#+caption: internal/wire/wire_test.go
 #+begin_src go :tangle no
 // TestUnsetSlotRendersEmpty checks a slot nothing filled contributes nothing,
 // in the markup and on the wire.
@@ -303,7 +303,7 @@ func TestUnsetSlotRendersEmpty(t *testing.T) {
 #+end_src
 
 #+name: TestTreeInASlotNestsOnTheWire
-#+caption: wire/wire_test.go
+#+caption: internal/wire/wire_test.go
 #+begin_src go :tangle no
 // TestTreeInASlotNestsOnTheWire checks a tree in a slot stitches into the markup
 // and nests under the slot's index on the wire.
@@ -330,7 +330,7 @@ dynamics of a tree as JSON arrays, then its markup and its wire form. The two
 forms must agree: otherwise the page changes on the join.
 
 #+name: rendered-cases
-#+header: :tangle wire/testdata/testcases/rendered.yaml
+#+header: :tangle internal/wire/testdata/testcases/rendered.yaml
 #+caption: =TestRenderedAgreesWithHTML=
 | name             | statics          | dyns        | html           | wire                               |
 |------------------+------------------+-------------+----------------+------------------------------------|
@@ -394,15 +394,15 @@ moved row keeps its node, with its inputs and its focus, and a row moved
 without a change goes out as a skip marker the client fills from the node.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix keys a comprehension by index unless the
+*Phoenix vs Bennu:* Phoenix keys a comprehension by index unless the
 template gives a =:key=, and marks a function component with one root
-element as "r" 1. livetempl keys every list by the template's =key=, and
+element as "r" 1. Bennu keys every list by the template's =key=, and
 marks a row's one element the same way, so a row keeps its DOM identity as a
 component per row would in Phoenix.
 #+end_aside
 
 #+name: wire-list
-#+caption: wire/wire.go
+#+caption: internal/wire/wire.go
 #+begin_src go :tangle no
 // VisitList writes a list as the client's keyed comprehension, by position.
 func (e *encoder) VisitList(l *tree.List) {
@@ -468,9 +468,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 
 // rows builds a list from JSON statics and keyed rows.
@@ -513,7 +513,7 @@ func inList(l *tree.List) *tree.Tree {
 #+end_src
 
 #+name: rendered-list-cases
-#+header: :tangle wire/testdata/testcases/rendered-list.yaml
+#+header: :tangle internal/wire/testdata/testcases/rendered-list.yaml
 #+caption: =TestRenderedList=
 | name                | statics                    | rows                    | wire                                                                |
 |---------------------+----------------------------+-------------------------+---------------------------------------------------------------------|
@@ -547,7 +547,7 @@ index as they do anywhere, with their statics as row templates, and the
 markup stitches the same rows.
 
 #+name: TestRenderedRootMarksTheTree
-#+caption: wire/list_test.go
+#+caption: internal/wire/list_test.go
 #+begin_src go :tangle no
 // TestRenderedRootMarksTheTree checks a root tree writes "r" after its statics.
 func TestRenderedRootMarksTheTree(t *testing.T) {
@@ -564,7 +564,7 @@ func TestRenderedRootMarksTheTree(t *testing.T) {
 #+end_src
 
 #+name: TestListNestsOnTheWire
-#+caption: wire/list_test.go
+#+caption: internal/wire/list_test.go
 #+begin_src go :tangle no
 // TestListNestsOnTheWire checks nested values in a row nest under the row's slot.
 func TestListNestsOnTheWire(t *testing.T) {
@@ -620,9 +620,9 @@ changed its statics. A change inside a row's tree sends no statics, so it
 needs none.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix collects the statics of the renders inside a
+*Phoenix vs Bennu:* Phoenix collects the statics of the renders inside a
 comprehension as templates, under "p" at the root of the view's diff, and a
-row refers to them by index. livetempl does the same for every tree and list
+row refers to them by index. Bennu does the same for every tree and list
 in a row, and calls them row templates, since a template alone is a templ
 template in this book.
 #+end_aside
@@ -638,7 +638,7 @@ import (
 #+end_src
 
 #+name: wire-row-templates-code
-#+caption: wire/row_templates.go
+#+caption: internal/wire/row_templates.go
 #+begin_src go :tangle no
 // rowTemplates holds the statics written inside rows, each array once.
 type rowTemplates struct {
@@ -712,9 +712,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 
 // build reads a tree from wire-shaped JSON, rows as arrays led by keys.
@@ -781,7 +781,7 @@ func texts(t *testing.T, v any) []string {
 #+end_src
 
 #+name: row-templates-cases
-#+header: :tangle wire/testdata/testcases/row-templates.yaml
+#+header: :tangle internal/wire/testdata/testcases/row-templates.yaml
 #+caption: =TestRenderedRowTemplates=
 | name                                   | tree                                                                                                                            | wire                                                                                                                                                                  |
 |----------------------------------------+---------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -812,7 +812,7 @@ func TestRenderedRowTemplates(t *testing.T) {
 #+end_src
 
 #+name: TestDiffCarriesANewRowsTemplate
-#+caption: wire/row_templates_test.go
+#+caption: internal/wire/row_templates_test.go
 #+begin_src go :tangle no
 // TestDiffCarriesANewRowsTemplate checks a new row's statics go out as a row template.
 func TestDiffCarriesANewRowsTemplate(t *testing.T) {
@@ -852,16 +852,16 @@ same payload inserts a row again, the client restores that row's node, so a
 row that stays keeps its DOM node.
 
 #+begin_aside
-*Phoenix vs livetempl:* Phoenix writes this array from its LiveStream, with
-=false= for an insert without the update-only flag. livetempl writes =null=
+*Phoenix vs Bennu:* Phoenix writes this array from its LiveStream, with
+=false= for an insert without the update-only flag. Bennu writes =null=
 there, and the client reads both as no flag. Both take the ref from a
-counter, Phoenix per socket and livetempl per page. The client marks the
+counter, Phoenix per socket and Bennu per page. The client marks the
 rows with the ref, as =data-phx-stream=, and a reset removes the rows with
 that mark.
 #+end_aside
 
 #+name: wire-stream
-#+caption: wire/stream.go
+#+caption: internal/wire/stream.go
 #+begin_src go :tangle no
 // stream writes a stream's operations after the rows: the ref and this render's inserts.
 func (e *encoder) stream(s *tree.StreamOps) {
@@ -917,7 +917,7 @@ package wire
 import (
 	"strconv"
 
-	"github.com/bilus/live-templ/tree"
+	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
@@ -930,9 +930,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 
 // streamed builds a streamed list from JSON, with one insert per row.
@@ -948,7 +948,7 @@ func streamed(t *testing.T, statics, rows string) *tree.List {
 #+end_src
 
 #+name: stream-inserts-cases
-#+header: :tangle wire/testdata/testcases/stream-inserts.yaml
+#+header: :tangle internal/wire/testdata/testcases/stream-inserts.yaml
 #+caption: =TestStreamInserts=
 | name                      | at   | limit | updateOnly | wire                 |
 |---------------------------+------+-------+------------+----------------------|
@@ -1068,7 +1068,7 @@ keeps the count for the next render. The encoder of
 change visitor too.
 
 #+name: wire-diff
-#+caption: wire/wire.go
+#+caption: internal/wire/wire.go
 #+begin_src go :tangle no
 // Diff writes a render's change: the changed slots with their markup raw,
 // or a whole tree with its statics.
@@ -1148,7 +1148,7 @@ with the list in its one slot. An insert at the front moves every row, and
 a move costs one number.
 
 #+name: list-diff-cases
-#+header: :tangle wire/testdata/testcases/list-diff.yaml
+#+header: :tangle internal/wire/testdata/testcases/list-diff.yaml
 #+caption: =TestListDiff=
 | name                     | statics                    | old                               | new                               | diff                                                       |
 |--------------------------+----------------------------+-----------------------------------+-----------------------------------+------------------------------------------------------------|
@@ -1188,7 +1188,7 @@ A change inside a tree in a row, or inside a list in a row, nests under the
 row's slot, as a nested tree's diff does anywhere.
 
 #+name: TestListDiffNests
-#+caption: wire/list_test.go
+#+caption: internal/wire/list_test.go
 #+begin_src go :tangle no
 // TestListDiffNests checks a change nested in a row arrives under the row's slot.
 func TestListDiffNests(t *testing.T) {
@@ -1222,13 +1222,13 @@ package wire_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/tree"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/tree"
+	"github.com/bilus/bennu/internal/wire"
 )
 #+end_src
 
 #+name: TestCompareEncodesOnlyChangedSlots
-#+caption: wire/diff_test.go
+#+caption: internal/wire/diff_test.go
 #+begin_src go :tangle no
 // TestCompareEncodesOnlyChangedSlots checks a diff holds the changed slots
 // alone, raw and in index order.
@@ -1254,7 +1254,7 @@ func TestCompareEncodesOnlyChangedSlots(t *testing.T) {
 #+end_src
 
 #+name: TestCompareEqualTreesEncodeEmpty
-#+caption: wire/diff_test.go
+#+caption: internal/wire/diff_test.go
 #+begin_src go :tangle no
 // TestCompareEqualTreesEncodeEmpty checks the diff of identical render trees
 // encodes as the empty object.
@@ -1276,7 +1276,7 @@ func TestCompareEqualTreesEncodeEmpty(t *testing.T) {
 #+end_src
 
 #+name: TestCompareNestsATreesDiff
-#+caption: wire/diff_test.go
+#+caption: internal/wire/diff_test.go
 #+begin_src go :tangle no
 // TestCompareNestsATreesDiff checks a changed slot inside a nested tree arrives
 // under the outer slot's index, and an unchanged nested tree is absent.
@@ -1357,7 +1357,7 @@ import (
 #+end_src
 
 #+name: source-wire-frame-go-3
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no
 // Frame is a single socket message. An empty ref is null on the wire: a heartbeat
 // has no join_ref, and a server push also no =ref=.
@@ -1375,7 +1375,7 @@ Both preserve null references. An absent payload encodes as ={}=, so the
 decoded frame contains that object rather than a nil payload.
 
 #+name: source-wire-frame-go-4
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no :noweb yes
 // UnmarshalJSON fills the named fields from the JSON array.
 func (f *Frame) UnmarshalJSON(b []byte) error {
@@ -1384,7 +1384,7 @@ func (f *Frame) UnmarshalJSON(b []byte) error {
 #+end_src
 
 #+name: source-wire-frame-go-5
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no :noweb yes
 // MarshalJSON encodes the frame as a JSON array: empty refs become nulls, and a
 // nil payload becomes the empty object.
@@ -1440,8 +1440,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/wire"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/wire"
 )
 
 // frameCase is a test case of TestFrameRoundTrip: a name and the frame's JSON.
@@ -1452,7 +1452,7 @@ Each test case of =TestFrameRoundTrip= is one frame on the socket, and a
 decode followed by an encode must give back its bytes.
 
 #+name: frame-cases
-#+header: :tangle wire/testdata/testcases/frames.yaml
+#+header: :tangle internal/wire/testdata/testcases/frames.yaml
 #+caption: =TestFrameRoundTrip=
 | name        | wire                                                             |
 |-------------+------------------------------------------------------------------|
@@ -1484,7 +1484,7 @@ func TestFrameRoundTrip(t *testing.T) {
 #+end_src
 
 #+name: source-wire-frame-go-8
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no
 // Reply wraps a raw response payload in the ok phx_reply envelope, echoing the
 // refs and topic of the frame.
@@ -1500,7 +1500,7 @@ func Reply(f Frame, response json.RawMessage) Frame {
 #+end_src
 
 #+name: TestHeartbeatRoundTrip
-#+caption: wire/frame_test.go
+#+caption: internal/wire/frame_test.go
 #+begin_src go :tangle no
 // TestHeartbeatRoundTrip checks an empty join_ref stays null on the wire.
 func TestHeartbeatRoundTrip(t *testing.T) {
@@ -1523,7 +1523,7 @@ func TestHeartbeatRoundTrip(t *testing.T) {
 #+end_src
 
 #+name: TestServerPushHasNullRef
-#+caption: wire/frame_test.go
+#+caption: internal/wire/frame_test.go
 #+begin_src go :tangle no
 // TestServerPushHasNullRef checks a push is not marked as a reply.
 func TestServerPushHasNullRef(t *testing.T) {
@@ -1548,7 +1548,7 @@ client responds by attempting a new join. Higher layers decide when a page
 failure requires this frame.
 
 #+name: wire-crashed
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no
 // Crashed is the phx_error frame that makes the client rejoin.
 func Crashed(topic, joinRef string) Frame {
@@ -1560,7 +1560,7 @@ func Crashed(topic, joinRef string) Frame {
 channel's join ref and a null ref, since it answers no request.
 
 #+name: wire-push
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no
 // Push builds an unsolicited event frame with no request reference.
 func Push(topic, joinRef, event string, payload json.RawMessage) Frame {
@@ -1573,7 +1573,7 @@ request's ids with the payload
 ={"status":"error","response":{"reason":...}}=. The reason is JSON text.
 
 #+name: wire-error-reply
-#+caption: wire/frame.go
+#+caption: internal/wire/frame.go
 #+begin_src go :tangle no
 // ErrorReply builds a phx_reply error response containing reason.
 func ErrorReply(f Frame, reason string) Frame {

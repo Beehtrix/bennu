@@ -30,7 +30,7 @@ package read_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/read"
+	"github.com/bilus/bennu/internal/read"
 )
 #+end_src
 

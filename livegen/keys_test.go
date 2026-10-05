@@ -5,8 +5,8 @@ package livegen_test
 import (
 	"testing"
 
-	"github.com/bilus/live-templ/internal/testcases"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/livegen"
 )
 
 // TestKeySegment checks the escaped form of each key.

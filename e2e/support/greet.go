@@ -3,7 +3,7 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
+	"github.com/bilus/bennu"
 )
 
 // greeter is a page state whose name is a script component's argument.
@@ -12,8 +12,8 @@ type greeter struct {
 }
 
 // Rename gives the greeting another name.
-func (g *greeter) Rename(lv live.Ctx) { g.Name = "bob" }
+func (g *greeter) Rename(lv bennu.Ctx) { g.Name = "bob" }
 
-func mountGreeter(live.Ctx) (*greeter, error) {
+func mountGreeter(bennu.Ctx) (*greeter, error) {
 	return &greeter{Name: "alice"}, nil
 }

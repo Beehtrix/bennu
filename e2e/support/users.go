@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bilus/live-templ/form"
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/stream"
 )
 
 // User is a row of the users page.
@@ -108,7 +108,7 @@ type users struct {
 	Count   int
 }
 
-func mountUsers(lv live.Ctx) (*users, error) {
+func mountUsers(lv bennu.Ctx) (*users, error) {
 	return newUsers(dirs.get(lv.PathValue("dir"))), nil
 }
 
@@ -124,7 +124,7 @@ func newUsers(dir *directory) *users {
 func userKey(u User) any { return u.ID }
 
 // Add stores the form's name as a user, keeping the last five rows.
-func (u *users) Add(lv live.Ctx) {
+func (u *users) Add(lv bennu.Ctx) {
 	if u.NewUser.Name == "" {
 		return
 	}
@@ -134,13 +134,13 @@ func (u *users) Add(lv live.Ctx) {
 }
 
 // AddAt stores a user under the name and inserts its row at the position.
-func (u *users) AddAt(lv live.Ctx, name string, at int) {
+func (u *users) AddAt(lv bennu.Ctx, name string, at int) {
 	u.Users.Insert(u.dir.add(name), stream.At(at))
 	u.Count = len(u.dir.users)
 }
 
 // Toggle flips a user between active and inactive and patches its row.
-func (u *users) Toggle(lv live.Ctx, id int) {
+func (u *users) Toggle(lv bennu.Ctx, id int) {
 	user, ok := u.dir.get(id)
 	if !ok {
 		return
@@ -151,20 +151,20 @@ func (u *users) Toggle(lv live.Ctx, id int) {
 }
 
 // Remove drops a user and its row.
-func (u *users) Remove(lv live.Ctx, id int) {
+func (u *users) Remove(lv bennu.Ctx, id int) {
 	u.dir.remove(id)
 	u.Users.DeleteKey(id)
 	u.Count = len(u.dir.users)
 }
 
 // Reload replaces every row from the directory.
-func (u *users) Reload(lv live.Ctx) {
+func (u *users) Reload(lv bennu.Ctx) {
 	u.Users.Reset(u.dir.users)
 	u.Count = len(u.dir.users)
 }
 
 // Run applies the script's operations to the stream in one render.
-func (u *users) Run(lv live.Ctx) {
+func (u *users) Run(lv bennu.Ctx) {
 	for _, op := range strings.Fields(u.Script.Ops) {
 		u.run(op)
 	}

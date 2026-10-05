@@ -1,0 +1,92 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a live template with a state
+  signature: |-
+    page(lv bennu.Ctx, b *B)
+  lv: |-
+    lv
+  state: |-
+    b *B
+  expectedError: |-
+
+- description: |-
+    lv under another name
+  signature: |-
+    page(ctx bennu.Ctx, s *S)
+  lv: |-
+    ctx
+  state: |-
+    s *S
+  expectedError: |-
+
+- description: |-
+    parameters after the state
+  signature: |-
+    page(lv bennu.Ctx, b *B, n int)
+  lv: |-
+    lv
+  state: |-
+    b *B
+  expectedError: |-
+
+- description: |-
+    a live template without a state
+  signature: |-
+    row(lv bennu.Ctx)
+  lv: |-
+    lv
+  state: |-
+
+  expectedError: |-
+    need a state parameter after lv
+- description: |-
+    a state by value
+  signature: |-
+    page(lv bennu.Ctx, b B)
+  lv: |-
+    lv
+  state: |-
+
+  expectedError: |-
+    must be a pointer to a type of this package
+- description: |-
+    a state of another package
+  signature: |-
+    page(lv bennu.Ctx, b *other.B)
+  lv: |-
+    lv
+  state: |-
+
+  expectedError: |-
+    must be a pointer to a type of this package
+- description: |-
+    a plain template
+  signature: |-
+    card(x int)
+  lv: |-
+
+  state: |-
+
+  expectedError: |-
+    no state parameter
+- description: |-
+    bennu.Ctx behind a pointer is plain
+  signature: |-
+    page(lv *bennu.Ctx, b *B)
+  lv: |-
+
+  state: |-
+
+  expectedError: |-
+    no state parameter
+- description: |-
+    a parameter without a type
+  signature: |-
+    page(lv bennu.Ctx, b)
+  lv: |-
+
+  state: |-
+
+  expectedError: |-
+    parameters:

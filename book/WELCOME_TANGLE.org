@@ -5,7 +5,7 @@ package main
 import (
     "errors"
 
-    "github.com/bilus/live-templ/live"
+    "github.com/bilus/bennu"
 )
 
 <<thermostat-state-type>>
@@ -25,11 +25,11 @@ import (
     "log"
     "net/http"
 
-    "github.com/bilus/live-templ/live"
+    "github.com/bilus/bennu"
 )
 
 func main() {
-    app := live.NewApp()
+    app := bennu.NewApp()
 
     mux := http.NewServeMux()
     mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
@@ -51,7 +51,7 @@ go 1.27
 
 #+name: welcome-source-4
 #+begin_src gomod :tangle no :exports none
-replace github.com/bilus/live-templ => ../..
+replace github.com/bilus/bennu => ../..
 #+end_src
 
 #+name: welcome-source-8
@@ -99,7 +99,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
+	"github.com/bilus/bennu"
 )
 #+end_src
 
@@ -108,7 +108,7 @@ import (
 // TestThermostatTreeMatchesRender checks the render tree is marshalled to the same
 // HTML as the static template.
 func TestThermostatTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
+	lv := bennu.NewCtx(t.Context(), "/thermostat", &url.URL{Path: "/thermostat"}, nil, false)
 	th := &Thermostat{Temperature: 70}
 	var b strings.Builder
 	if err := thermostatPage(lv, th).Render(lv, &b); err != nil {
@@ -152,7 +152,7 @@ func TestThermostatTreeMatchesRender(t *testing.T) {
 <<welcome-source-8>>
 #+end_src
 
-#+begin_src go :tangle examples/thermostat/livegen_test.go :noweb yes :exports none
+#+begin_src go :tangle examples/thermostat/bennu_test.go :noweb yes :exports none
 <<welcome-source-20>>
 
 <<TestThermostatTreeMatchesRender>>

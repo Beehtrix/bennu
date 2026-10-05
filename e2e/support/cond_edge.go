@@ -5,8 +5,8 @@ package main
 import (
 	"slices"
 
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/stream"
 )
 
 // condEdge holds the state of the conditionals' edge-case page.
@@ -40,35 +40,35 @@ func newCondEdge(mode, count int, items []*item) *condEdge {
 }
 
 // mountCondEdge starts the page in mode 0, with the items one and two.
-func mountCondEdge(live.Ctx) (*condEdge, error) {
+func mountCondEdge(bennu.Ctx) (*condEdge, error) {
 	return newCondEdge(0, 0, []*item{{ID: 1, Title: "one"}, {ID: 2, Title: "two"}}), nil
 }
 
 // ModeTo sets the page's mode.
-func (c *condEdge) ModeTo(lv live.Ctx, mode int) { c.Mode = mode }
+func (c *condEdge) ModeTo(lv bennu.Ctx, mode int) { c.Mode = mode }
 
 // Inc increments the count.
-func (c *condEdge) Inc(lv live.Ctx) { c.Count++ }
+func (c *condEdge) Inc(lv bennu.Ctx) { c.Count++ }
 
 // Reverse reverses the items.
-func (c *condEdge) Reverse(lv live.Ctx) { slices.Reverse(c.Items) }
+func (c *condEdge) Reverse(lv bennu.Ctx) { slices.Reverse(c.Items) }
 
 // Clear removes every item.
-func (c *condEdge) Clear(lv live.Ctx) { c.Items = nil }
+func (c *condEdge) Clear(lv bennu.Ctx) { c.Items = nil }
 
 // Refill puts back both items, with new titles.
-func (c *condEdge) Refill(lv live.Ctx) {
+func (c *condEdge) Refill(lv bennu.Ctx) {
 	c.Items = []*item{{ID: 1, Title: "ONE"}, {ID: 2, Title: "TWO"}}
 }
 
 // HideRows hides the stream's branch.
-func (c *condEdge) HideRows(lv live.Ctx) { c.ShowRows = false }
+func (c *condEdge) HideRows(lv bennu.Ctx) { c.ShowRows = false }
 
 // ShowRowsAgain shows the stream's branch with no new rows.
-func (c *condEdge) ShowRowsAgain(lv live.Ctx) { c.ShowRows = true }
+func (c *condEdge) ShowRowsAgain(lv bennu.Ctx) { c.ShowRows = true }
 
 // ShowRowsReset shows the stream's branch and resets the stream with its rows.
-func (c *condEdge) ShowRowsReset(lv live.Ctx) {
+func (c *condEdge) ShowRowsReset(lv bennu.Ctx) {
 	c.ShowRows = true
 	c.Rows.Reset(edgeRows())
 }

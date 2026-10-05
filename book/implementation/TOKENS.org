@@ -20,9 +20,9 @@ Verification compares signatures in constant time and rejects an unexpected
 version or a token older than the configured limit.
 
 #+begin_aside
-*Phoenix vs livetempl:* =Phoenix.Token= signs an Erlang term with a key derived
+*Phoenix vs Bennu:* =Phoenix.Token= signs an Erlang term with a key derived
 from the endpoint's secret and a signing salt, wraps the data with a version
-and the signing time, and rejects a token older than two weeks. livetempl's
+and the signing time, and rejects a token older than two weeks. Bennu's
 =token= package signs JSON with the App secret as it is and keeps the rest:
 the same three parts on the wire, the same =HS256= header that renders as
 =SFMyNTY=, a version, a signing time, and the two-week limit.
@@ -54,7 +54,7 @@ The header names the algorithm. The envelope includes a version, so a version
 change invalidates tokens with the earlier payload format.
 
 #+name: token-signer
-#+caption: token/token.go
+#+caption: internal/token/token.go
 #+begin_src go :tangle no
 // header is the protected part: the algorithm's name.
 const header = "HS256"
@@ -107,7 +107,7 @@ func (s Signer) mac(signed string) []byte {
 middle part, and signs the header and that part together.
 
 #+name: token-sign
-#+caption: token/token.go
+#+caption: internal/token/token.go
 #+begin_src go :tangle no
 // Sign encodes v with the current time and signs it.
 func (s Signer) Sign(v any) (string, error) {
@@ -130,7 +130,7 @@ shape, the header, the signature in constant time, and only then the payload,
 whose version and age it checks before it decodes the data.
 
 #+name: token-verify
-#+caption: token/token.go
+#+caption: internal/token/token.go
 #+begin_src go :tangle no
 // Verify checks tok's signature and age, then decodes its payload into v.
 func (s Signer) Verify(tok string, v any) error {
@@ -179,7 +179,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bilus/live-templ/token"
+	"github.com/bilus/bennu/internal/token"
 )
 
 // mustSign signs v or stops the test.
@@ -194,7 +194,7 @@ func mustSign(t *testing.T, s token.Signer, v any) string {
 #+end_src
 
 #+name: TestTokenRoundTrip
-#+caption: token/token_test.go
+#+caption: internal/token/token_test.go
 #+begin_src go :tangle no
 // TestTokenRoundTrip checks a signed payload comes back, and that the token has
 // the three parts with the =HS256= header.
@@ -218,7 +218,7 @@ func TestTokenRoundTrip(t *testing.T) {
 #+end_src
 
 #+name: TestTokenRejections
-#+caption: token/token_test.go
+#+caption: internal/token/token_test.go
 #+begin_src go :tangle no
 // TestTokenRejections checks every way a token fails: an edit, another secret, a
 // missing part, another version, and age.

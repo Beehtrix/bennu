@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/live-templ/interpreter"
-	"github.com/bilus/live-templ/livegen"
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/livegen"
 )
 
 // TestCounterTreeMatchesRender checks the hand-written tree against templ's

@@ -3,8 +3,8 @@
 package main
 
 import (
-	"github.com/bilus/live-templ/live"
-	"github.com/bilus/live-templ/stream"
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/stream"
 )
 
 // twins is the page state of /twins, two streams under one name.
@@ -13,7 +13,7 @@ type twins struct {
 	Second *stream.Stream[string]
 }
 
-func mountTwins(lv live.Ctx) (*twins, error) {
+func mountTwins(lv bennu.Ctx) (*twins, error) {
 	return newTwins(lv.PathValue("name")), nil
 }
 
@@ -29,6 +29,6 @@ func newTwins(name string) *twins {
 func letter(l string) any { return l }
 
 // ResetFirst resets the first stream to its letters.
-func (t *twins) ResetFirst(lv live.Ctx) {
+func (t *twins) ResetFirst(lv bennu.Ctx) {
 	t.First.Reset([]string{"a", "b"})
 }
