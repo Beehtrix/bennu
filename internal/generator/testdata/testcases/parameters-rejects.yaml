@@ -40,3 +40,27 @@
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }
   rejects: |-
     Add wants int, Key wants string
+- name: |-
+    one attribute twice with two values
+  state: |-
+    type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="abc" phx-value-n="5">hi</b> }
+  rejects: |-
+    phx-value-n has two values
+- name: |-
+    two calls with two values for one parameter
+  state: |-
+    type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Sub(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 1) } phx-keyup={ c.Sub(lv, 2) }>hi</b> }
+  rejects: |-
+    phx-value-n has two values
+- name: |-
+    one attribute twice in a branch with two values
+  state: |-
+    type C struct{ On bool }; func (c *C) Add(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n="1" phx-value-n="2" }>hi</b> }
+  rejects: |-
+    phx-value-n has two values

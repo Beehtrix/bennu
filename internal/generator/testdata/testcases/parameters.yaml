@@ -138,3 +138,11 @@
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }
   want: |-
     livegen.Text(livegen.Arg[int](/*line
+- name: |-
+    two calls may pass one value for one parameter
+  state: |-
+    type C struct{ N int }; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Sub(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, c.N) } phx-keyup={ c.Sub(lv, c.N) }>hi</b> }
+  want: |-
+    c.Sub(lv, n_qd2)

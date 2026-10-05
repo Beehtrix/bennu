@@ -53,6 +53,24 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 // phxExpression is a value written as an expression, which fills a slot.
 func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true} }
 
+// same reports whether w repeats v: the same literal, or the same expression.
+func (v phxValue) same(w phxValue) bool {
+	return v.dynamic == w.dynamic && v.literal == w.literal &&
+		strings.TrimSpace(v.expr.text) == strings.TrimSpace(w.expr.text)
+}
+
+// phxValues holds an element's phx-value attributes by key, one value per key.
+type phxValues map[string]phxValue
+
+// add records v under key, or fails when the key holds another value.
+func (vs phxValues) add(element, key string, v phxValue) error {
+	if prev, ok := vs[key]; ok && !prev.same(v) {
+		return fmt.Errorf("<%s>: phx-value-%s has two values, and the browser keeps only the first", element, key)
+	}
+	vs[key] = v
+	return nil
+}
+
 // handlerRef is a bennu.On call's method, with the path to its receiver.
 type handlerRef struct {
 	event, receiver, field, method string

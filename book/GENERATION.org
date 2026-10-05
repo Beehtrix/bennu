@@ -2510,7 +2510,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
 func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
-	values := map[string]phxValue{}
+	values := phxValues{}
 	var refs []handlerRef
 	var conds [][2]sourceElement
 	var calls []scriptCall
@@ -2523,7 +2523,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 		case *parser.ConstantAttribute:
 			mp.append(" " + a.Key.String() + `="` + a.Value + `"`)
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				values[key] = phxLiteral(a.Value)
+				if err := values.add(e.Name, key, phxLiteral(a.Value)); err != nil {
+					return sourceElement{}, err
+				}
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -2535,7 +2537,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				if err := values.add(e.Name, strings.TrimPrefix(key, "phx-value-"), phxExpression(f)); err != nil {
+					return sourceElement{}, err
+				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
@@ -3157,7 +3161,37 @@ func phxLiteral(text string) phxValue { return phxValue{literal: text} }
 
 // phxExpression is a value written as an expression, which fills a slot.
 func phxExpression(f excerpt) phxValue { return phxValue{expr: f, dynamic: true} }
+
+// same reports whether w repeats v: the same literal, or the same expression.
+func (v phxValue) same(w phxValue) bool {
+	return v.dynamic == w.dynamic && v.literal == w.literal &&
+		strings.TrimSpace(v.expr.text) == strings.TrimSpace(w.expr.text)
+}
+
+// phxValues holds an element's phx-value attributes by key, one value per key.
+type phxValues map[string]phxValue
+
+// add records v under key, or fails when the key holds another value.
+func (vs phxValues) add(element, key string, v phxValue) error {
+	if prev, ok := vs[key]; ok && !prev.same(v) {
+		return fmt.Errorf("<%s>: phx-value-%s has two values, and the browser keeps only the first", element, key)
+	}
+	vs[key] = v
+	return nil
+}
 #+end_src
+
+An element may have two =phx-value= attributes with the same key, either
+written by hand or added by the sugar for two calls whose methods share a
+parameter name. The browser keeps only the first attribute with a given
+name, and the client sends that value, while a map assignment keeps the
+last. The bennu CLI therefore uses =phxValues.add= to store one value per
+key. A second attribute may repeat the same literal or the same expression,
+since both handlers then receive the same value. If its value differs, the
+bennu CLI rejects the element. Before this check,
+~phx-value-n="abc" phx-value-n="5"~ passed for =n int= because the bennu CLI
+checked =5=. The client sent =abc=, so the handler's =livegen.Param= failed
+at runtime.
 
 A handler reference has the event, the name of its attribute after =phx-=, the
 receiver and the method of a =bennu.On= call, and the field's name for a handler
@@ -3978,6 +4012,7 @@ source.
 | an expression is left to the compiler                 | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }~                                           | ~livegen.Arg[int](~                                                          |
 | a handler in a conditional attribute gets an entry | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Inc) } }>hi</b> }~ | ~"C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {~ |
 | a value in a conditional attribute gets a witness | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }~ | ~livegen.Text(livegen.Arg[int](/*line~ |
+| two calls may pass one value for one parameter | ~type C struct{ N int }; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Sub(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, c.N) } phx-keyup={ c.Sub(lv, c.N) }>hi</b> }~ | ~c.Sub(lv, n_qd2)~ |
 
 #+name: parameters-a-handler-without-lv-want
 #+begin_src go -i :exports none
@@ -4009,6 +4044,9 @@ message that contains =rejects=.
 | a literal of the wrong type                        | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~                                            | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="five">hi</b> }~                                   | Add wants int                       |
 | a type bennu cannot bind                         | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n []int) {}~                                          | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5">hi</b> }~                                      | cannot bind                         |
 | one expression for two handlers of different types | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, n string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }~ | Add wants int, Key wants string     |
+| one attribute twice with two values | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="abc" phx-value-n="5">hi</b> }~ | phx-value-n has two values |
+| two calls with two values for one parameter | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Sub(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add(lv, 1) } phx-keyup={ c.Sub(lv, 2) }>hi</b> }~ | phx-value-n has two values |
+| one attribute twice in a branch with two values | ~type C struct{ On bool }; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n="1" phx-value-n="2" }>hi</b> }~ | phx-value-n has two values |
 
 #+name: TestParametersRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -10162,7 +10200,7 @@ func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []pars
 // consumeBranchAttrs writes the attributes of a conditional attribute's branch.
 // It returns their bindings.
 func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Attribute, target *decodeTarget) (sourceElement, error) {
-	values := map[string]phxValue{}
+	values := phxValues{}
 	var refs []handlerRef
 	var conds [][2]sourceElement
 	for _, a := range attrs {
@@ -10174,7 +10212,9 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 			}
 			mp.append(" " + key + `="` + a.Value + `"`)
 			if name, ok := strings.CutPrefix(key, "phx-value-"); ok {
-				values[name] = phxLiteral(a.Value)
+				if err := values.add(e.Name, name, phxLiteral(a.Value)); err != nil {
+					return sourceElement{}, err
+				}
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -10188,7 +10228,9 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				if err := values.add(e.Name, strings.TrimPrefix(key, "phx-value-"), phxExpression(f)); err != nil {
+					return sourceElement{}, err
+				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)

@@ -373,7 +373,7 @@ func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, err
 
 // consumeAttrs writes an element's attributes to the static and returns their bindings.
 func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts int) (sourceElement, error) {
-	values := map[string]phxValue{}
+	values := phxValues{}
 	var refs []handlerRef
 	var conds [][2]sourceElement
 	var calls []scriptCall
@@ -386,7 +386,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 		case *parser.ConstantAttribute:
 			mp.append(" " + a.Key.String() + `="` + a.Value + `"`)
 			if key, ok := strings.CutPrefix(a.Key.String(), "phx-value-"); ok {
-				values[key] = phxLiteral(a.Value)
+				if err := values.add(e.Name, key, phxLiteral(a.Value)); err != nil {
+					return sourceElement{}, err
+				}
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -398,7 +400,9 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 			switch {
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				if err := values.add(e.Name, strings.TrimPrefix(key, "phx-value-"), phxExpression(f)); err != nil {
+					return sourceElement{}, err
+				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)
@@ -730,7 +734,7 @@ func (mp *markupParser) attrBranch(e *parser.Element, cond excerpt, attrs []pars
 // consumeBranchAttrs writes the attributes of a conditional attribute's branch.
 // It returns their bindings.
 func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Attribute, target *decodeTarget) (sourceElement, error) {
-	values := map[string]phxValue{}
+	values := phxValues{}
 	var refs []handlerRef
 	var conds [][2]sourceElement
 	for _, a := range attrs {
@@ -742,7 +746,9 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 			}
 			mp.append(" " + key + `="` + a.Value + `"`)
 			if name, ok := strings.CutPrefix(key, "phx-value-"); ok {
-				values[name] = phxLiteral(a.Value)
+				if err := values.add(e.Name, name, phxLiteral(a.Value)); err != nil {
+					return sourceElement{}, err
+				}
 			}
 		case *parser.BoolConstantAttribute:
 			mp.append(" " + a.Key.String())
@@ -756,7 +762,9 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 				return sourceElement{}, fmt.Errorf("<%s> %s inside a conditional attribute is not supported yet", e.Name, key)
 			case strings.HasPrefix(key, "phx-value-"):
 				mp.openAttrSlot(key, newTextSlot(f))
-				values[strings.TrimPrefix(key, "phx-value-")] = phxExpression(f)
+				if err := values.add(e.Name, strings.TrimPrefix(key, "phx-value-"), phxExpression(f)); err != nil {
+					return sourceElement{}, err
+				}
 			case strings.HasPrefix(key, "phx-"):
 				event := strings.TrimPrefix(key, "phx-")
 				ref, err := mp.handlerRef(e.Name, event, a.Expression.Value, target)

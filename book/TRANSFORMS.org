@@ -405,6 +405,15 @@ A duplicate value in another list, such as the element's top-level list
 around the branch, is the bennu CLI's to reject through =newSourceElement=,
 because those lists may render together.
 
+Two calls in one attribute list can add two =phx-value= attributes with the
+same key. For example, =c.Add(lv, a)= and =c.Sub(lv, b)= on one element add
+two =phx-value-n= attributes when both methods take =n=. The transform
+writes both attributes, and the bennu CLI checks their values through
+=phxValues= (see [[file:GENERATION.org::#dispatch-table][The event dispatch table]]).
+It accepts matching values, as in =c.Add(lv, c.N)= and =c.Sub(lv, c.N)=,
+and rejects different values because the browser sends only the first.
+The second handler would otherwise receive the first call's value.
+
 The transform changes a sugared expression's text and keeps the expression's
 position, so a compile error inside the expression still points at the
 template's line, and the column shifts by the length of the inserted text,
