@@ -59,8 +59,38 @@
     "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.MyForm.Validate(lv)
 - name: |-
+    a bool per value fills
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Finish, e_qd1)
+- name: |-
+    a box with a value: tag's value fills
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }
+  want: |-
+    form.Decode(&s.Finish, e_qd1)
+- name: |-
+    a box with a value from an expression fills
+  template: |-
+    templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }
+  want: |-
+    form.Decode(&s.Finish, e_qd1)
+- name: |-
+    named types of the package fill
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Swatch, e_qd1)
+- name: |-
     a field behind a pointer fills
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }
   want: |-
     form.Decode(&s.Optional, e_qd1)
+- name: |-
+    a checkbox group and a radio of a named type fill
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Groups, e_qd1)

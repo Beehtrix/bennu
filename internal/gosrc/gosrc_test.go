@@ -4,6 +4,7 @@ package gosrc_test
 
 import (
 	"fmt"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -38,6 +39,31 @@ func TestParamString(t *testing.T) {
 	}
 	if got := params[1].String(); got != "c *counter" {
 		t.Fatalf("String = %q, want c *counter", got)
+	}
+}
+
+// TestUnderlying checks that Underlying returns the expected declared type
+// for each named type in the fixture package.
+func TestUnderlying(t *testing.T) {
+	type testCase struct{ Description, Type, Expected, Path string }
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/underlying.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			typ, _ := pkg.Type(ref)
+			if got := typ.Underlying(); got != c.Expected {
+				t.Errorf("Underlying(%s) = %q, want %q", c.Type, got, c.Expected)
+			}
+			if got := typ.UnderlyingPath(); got != c.Path {
+				t.Errorf("UnderlyingPath(%s) = %q, want %q", c.Type, got, c.Path)
+			}
+		})
 	}
 }
 
@@ -453,15 +479,15 @@ func TestLoadNames(t *testing.T) {
 	}
 }
 
-// libModule returns the directory of a new fixture module.
-// Its fixture/lib package declares the name helpers.
+// libModule creates a fixture module and returns its directory.
+// The fixture/lib package is named helpers and declares the type Color.
 func libModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "lib/lib.go": "package helpers\n"} {
+	for name, text := range map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "lib/lib.go": "package helpers\n\ntype Color string\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -507,6 +533,21 @@ func TestNamesLoadOutsideAModule(t *testing.T) {
 	}
 	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
 		t.Fatalf("the names are %q, want rand missing", got)
+	}
+}
+
+// TestImportedUnderlying checks that a type in another package of the module resolves to its underlying type and that a missing type returns an error.
+func TestImportedUnderlying(t *testing.T) {
+	dir := libModule(t)
+	u, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := u.(*types.Basic); !ok || b.Name() != "string" {
+		t.Fatalf("the underlying type of Color is %v, want string", u)
+	}
+	if _, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Missing"); err == nil {
+		t.Fatal("a missing type has an underlying type")
 	}
 }
 

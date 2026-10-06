@@ -26,7 +26,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	if err := json.Unmarshal(f.Payload, &body); err != nil {
 		return message.Message{}, fmt.Errorf("event payload: %w", err)
 	}
-	values := map[string]string{}
+	values := map[string][]string{}
 	switch {
 	case len(body.Value) > 0 && body.Value[0] == '{':
 		var raw map[string]any
@@ -34,7 +34,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
 		for k, v := range raw {
-			values[k] = valueText(v)
+			values[k] = []string{valueText(v)}
 		}
 	case len(body.Value) > 0 && body.Value[0] == '"':
 		var encoded string
@@ -48,7 +48,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		values = sent
 	}
 	for k, v := range body.Meta {
-		values[k] = valueText(v)
+		values[k] = []string{valueText(v)}
 	}
 	method, err := target.ParseMethod(body.Event)
 	if err != nil {
@@ -71,19 +71,13 @@ func valueText(v any) string {
 	}
 }
 
-// formValues reads a form event's query string into its keys' last values.
-func formValues(encoded string) (map[string]string, error) {
+// formValues parses a form event's query string, retaining every value for each key.
+func formValues(encoded string) (map[string][]string, error) {
 	query, err := url.ParseQuery(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("event form value: %w", err)
 	}
-	values := make(map[string]string, len(query))
-	for name, texts := range query {
-		if len(texts) > 0 {
-			values[name] = texts[len(texts)-1]
-		}
-	}
-	return values, nil
+	return query, nil
 }
 
 // liveviewVersion is the client version the join reply names.

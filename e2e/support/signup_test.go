@@ -19,6 +19,15 @@ func (e signupEvent) Value(name string) (string, bool) {
 	return v, ok
 }
 
+// List returns the input's value as a one-element list, or false if it is absent.
+func (e signupEvent) List(name string) ([]string, bool) {
+	v, ok := e[name]
+	if !ok {
+		return nil, false
+	}
+	return []string{v}, true
+}
+
 // TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
 func TestSignupTreeMatchesRender(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)

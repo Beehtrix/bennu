@@ -3,12 +3,15 @@
 package transform
 
 import (
+	"strings"
+
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// CheckboxHiddenInput puts a hidden false input before each named checkbox.
+// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// The hidden value is false, or empty for a [] name.
 func CheckboxHiddenInput() Transform {
 	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
@@ -22,6 +25,25 @@ func CheckboxHiddenInput() Transform {
 			n.Children = withHiddenInputs(n.Children)
 			return walkElement(n)
 		}
+		walkFor := v.ForExpression
+		v.ForExpression = func(n *parser.ForExpression) error {
+			n.Children = withHiddenInputs(n.Children)
+			return walkFor(n)
+		}
+		walkIf := v.IfExpression
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				*nodes = withHiddenInputs(*nodes)
+			}
+			return walkIf(n)
+		}
+		walkSwitch := v.SwitchExpression
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for i := range n.Cases {
+				n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
+			}
+			return walkSwitch(n)
+		}
 		return tf.Visit(v)
 	})
 }
@@ -31,7 +53,7 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	out := make([]parser.Node, 0, len(nodes))
 	for _, n := range nodes {
 		if name, ok := checkboxName(n); ok && !followsHiddenInput(out, name) {
-			out = append(out, hiddenInput(name))
+			out = append(out, hiddenInput(n.(*parser.Element), name))
 		}
 		out = append(out, n)
 	}
@@ -70,14 +92,41 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput is an input that sends false under the name.
-func hiddenInput(name string) *parser.Element {
-	return &parser.Element{
-		Name: "input",
-		Attributes: []parser.Attribute{
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: "false"},
-		},
+// hiddenInput creates a hidden input that sends false, or an empty value for a [] name.
+// It copies the box's disabled attribute.
+func hiddenInput(box *parser.Element, name string) *parser.Element {
+	value := "false"
+	if strings.HasSuffix(name, "[]") {
+		value = ""
 	}
+	attrs := []parser.Attribute{
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
+	}
+	if disabled, ok := disabledAttribute(box); ok {
+		attrs = append(attrs, disabled)
+	}
+	return &parser.Element{Name: "input", Attributes: attrs}
+}
+
+// disabledAttribute copies the box's disabled attribute and reports whether it exists.
+func disabledAttribute(box *parser.Element) (parser.Attribute, bool) {
+	for _, a := range box.Attributes {
+		var key parser.AttributeKey
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			key = a.Key
+		case *parser.BoolConstantAttribute:
+			key = a.Key
+		case *parser.BoolExpressionAttribute:
+			key = a.Key
+		case *parser.ExpressionAttribute:
+			key = a.Key
+		}
+		if key != nil && key.String() == "disabled" {
+			return a.Copy(), true
+		}
+	}
+	return nil, false
 }

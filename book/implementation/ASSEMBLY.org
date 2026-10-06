@@ -591,7 +591,7 @@ package tree
 
 <<TestServeRepliesToAJoin>>
 
-<<TestServeKeepsTheLastValueOfAFormKey>>
+<<TestServeKeepsEveryValueOfAFormKey>>
 
 <<TestServeReturnsWhenCtxEnds>>
 
@@ -616,6 +616,12 @@ package tree
 
 #+begin_src go :tangle internal/message/msg.go :noweb yes :exports none
 <<interp-msg>>
+#+end_src
+
+#+begin_src go :tangle internal/message/msg_test.go :noweb yes :exports none
+<<source-internal-message-msg-test-go>>
+
+<<TestNewEventDropsAKeyWithoutValues>>
 #+end_src
 
 #+begin_src go :tangle internal/message/message.go :noweb yes :exports none
@@ -807,6 +813,12 @@ package tree
 
 <<TestUpdateDropsTheOldErrorOfAChangedField>>
 
+<<TestUpdateDropsTheOldErrorOfAChangedList>>
+
+<<TestUpdateKeepsTheErrorOfAnUnchangedList>>
+
+<<TestUpdateDropsTheOldErrorOfAChangedBool>>
+
 <<TestUpdateLeavesAReplacedFormAlone>>
 
 <<TestUpdateKeepsAnErrorTheHandlerAdded>>
@@ -842,6 +854,26 @@ package tree
 <<TestDecodeClearsAnOptionalInput>>
 
 <<TestDecodeSkipsOnlyAnUntouchedEmptyInput>>
+
+<<TestDecodeReadsAList>>
+
+<<TestDecodeReadsNamedTypes>>
+
+<<TestDecodeParsesAListOfInts>>
+
+<<TestDecodeEmptiesAListWithNothingChecked>>
+
+<<TestDecodeKeepsAnInputTheEventLeftOut>>
+
+<<TestDecodeKeepsAGroupTheEventLeftOut>>
+
+<<TestDecodeRejectsAMismatchedList>>
+
+<<TestDecodeRejectsAFieldItCannotSet>>
+
+<<TestDecodeReadsABoolPerValue>>
+
+<<TestDecodeRejectsAValueTagItCannotRead>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/signup_test.go :noweb yes :exports none
@@ -864,6 +896,30 @@ package tree
 <<source-e2e-tests-signup-on-submit-spec-js-54>>
 
 <<signup-on-submit-spec>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/groups.go :noweb yes :exports none
+<<source-e2e-support-groups-go>>
+
+<<groups-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/groups.templ :noweb yes :exports none
+<<source-e2e-support-groups-templ>>
+
+<<groups-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/groups_test.go :noweb yes :exports none
+<<source-e2e-support-groups-test-go>>
+
+<<TestGroupsTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/groups.spec.js :noweb yes :exports none
+<<source-e2e-tests-groups-spec-js>>
+
+<<groups-spec>>
 #+end_src
 
 #+begin_src go :tangle internal/read/read.go :noweb yes :exports none

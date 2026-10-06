@@ -17,3 +17,5 @@ type Form struct{}
 type Account struct{ Owner Profile }
 
 type ID string
+
+type batch []f.Form

@@ -43,6 +43,7 @@ func main() {
 	mux.Handle(app.Handler("/greet", greetPageTree, mountGreeter))
 	mux.Handle(app.Handler("/signup", signupPageTree, mountSignup))
 	mux.Handle(app.Handler("/signup-on-submit", signupOnSubmitPageTree, mountSignupOnSubmit))
+	mux.Handle(app.Handler("/groups", groupsPageTree, mountGroups))
 	mux.Handle(app.Handler("/dev/probe", devProbePageTree, mountDevProbe))
 	mux.Handle(app.Handler("/dev/crash", devProbePageTree, mountDevCrash))
 	mux.Handle(app.Handler("/dev/join-crash", devProbePageTree, mountDevJoinCrash))

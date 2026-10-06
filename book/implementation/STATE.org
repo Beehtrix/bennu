@@ -711,13 +711,18 @@ The caller must authenticate =Join.View=, =URL= and =Session= before the
 call. =ClientURL= remains untrusted; the interpreter compares it with =URL=.
 The socket chapter will establish those authenticated values from tokens.
 
+An event keeps every value the client sent under a key, in the order sent.
+=Value= returns the last value, and =List= returns them all. A checkbox group
+sends one value per checked box under a single name ending in =[]=. The
+=form= package reads the group's values through =List=.
+
 #+name: interp-msg
 #+caption: internal/message/msg.go
 #+begin_src go :tangle no
 package message
 
 import (
-	"maps"
+	"slices"
 
 	"github.com/bilus/bennu/internal/effect"
 	"github.com/bilus/bennu/internal/target"
@@ -743,22 +748,45 @@ type Join struct {
 // Event delivers a client's event, with the method it named and its values.
 type Event struct {
 	Method target.Method
-	values map[string]string
+	values map[string][]string
 }
 
-// NewEvent returns a method's event with a copy of the values.
-func NewEvent(m target.Method, values map[string]string) Event {
-	return Event{Method: m, values: maps.Clone(values)}
+// NewEvent creates an event for m, copying each list of values.
+// Keys with empty lists are omitted.
+func NewEvent(m target.Method, values map[string][]string) Event {
+	copied := make(map[string][]string, len(values))
+	for key, list := range values {
+		if len(list) > 0 {
+			copied[key] = slices.Clone(list)
+		}
+	}
+	return Event{Method: m, values: copied}
 }
 
-// Value returns the named value and whether the client sent it.
+// Value returns the last value for key and reports whether the client sent it.
 func (e Event) Value(key string) (string, bool) {
-	v, ok := e.values[key]
-	return v, ok
+	list := e.values[key]
+	if len(list) == 0 {
+		return "", false
+	}
+	return list[len(list)-1], true
 }
 
-// Values returns a copy of the event's values.
-func (e Event) Values() map[string]string { return maps.Clone(e.values) }
+// List returns a copy of all values for key in the order the client sent them.
+// The boolean reports whether the client sent the key.
+func (e Event) List(key string) ([]string, bool) {
+	list := e.values[key]
+	return slices.Clone(list), len(list) > 0
+}
+
+// Values returns a map from each sent key to its last value.
+func (e Event) Values() map[string]string {
+	last := make(map[string]string, len(e.values))
+	for key := range e.values {
+		last[key], _ = e.Value(key)
+	}
+	return last
+}
 
 // ServerEvent delivers a payload from another process on the same
 // connection and identifies the sender by topic.
@@ -800,6 +828,37 @@ func (Join) isMsg()        {}
 func (Event) isMsg()       {}
 func (ServerEvent) isMsg() {}
 func (Failure) isMsg()     {}
+#+end_src
+
+=NewEvent= omits keys with empty lists of values. This keeps =Value=,
+=List= and =Values= in agreement about which keys the client sent.
+
+#+name: source-internal-message-msg-test-go
+#+begin_src go :tangle no :exports none
+package message_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/target"
+)
+#+end_src
+
+#+name: TestNewEventDropsAKeyWithoutValues
+#+caption: internal/message/msg_test.go
+#+begin_src go :tangle no
+// TestNewEventDropsAKeyWithoutValues checks that Value reports an empty list
+// as absent and Values omits its key.
+func TestNewEventDropsAKeyWithoutValues(t *testing.T) {
+	e := message.NewEvent(target.Method{}, map[string][]string{"id": {}, "name": {"Ada"}})
+	if _, ok := e.Value("id"); ok {
+		t.Fatal("an empty list has a value")
+	}
+	if got := e.Values(); len(got) != 1 || got["name"] != "Ada" {
+		t.Fatalf("the values are %v, want name alone", got)
+	}
+}
 #+end_src
 
 A =Failure= reaches a process through its mailbox, after the messages queued

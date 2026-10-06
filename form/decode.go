@@ -5,13 +5,15 @@ package form
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 )
 
-// source is an event's values by input name.
+// source provides an event's submitted values by input name.
 type source interface {
-	Value(name string) (string, bool)
+	Value(name string) (string, bool)  // returns the last value and whether the name was sent
+	List(name string) ([]string, bool) // returns every value and whether the name was sent
 }
 
 // Decode reads the form struct's tagged fields from the event's values.
@@ -40,12 +42,15 @@ func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields
 type fieldPlan struct {
 	index   int
 	name    string
-	kind    reflect.Kind
+	kind    reflect.Kind // the element's kind, for a list
 	pointer bool
+	list    bool   // identifies a slice field read from a [] name
+	value   string // value records the value: tag for a bool read from a [] name, or an empty string
 }
 
-func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
+// newFieldPlan records a tagged field's index, input name, kind and pointer or list shape.
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer, list bool, value string) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer, list: list, value: value}
 }
 
 var (
@@ -66,7 +71,7 @@ func planFor(t reflect.Type) (plan, error) {
 	return pl, nil
 }
 
-// readPlan reads the type's tags and rejects a field Decode cannot read.
+// readPlan builds a plan from the type's tags, rejecting fields Decode cannot fill.
 func readPlan(t reflect.Type) (plan, error) {
 	form := -1
 	var fields []fieldPlan
@@ -80,16 +85,43 @@ func readPlan(t reflect.Type) (plan, error) {
 		if name == "" {
 			continue
 		}
-		ft, pointer := f.Type, false
-		if ft.Kind() == reflect.Pointer {
+		if !f.IsExported() {
+			return plan{}, fmt.Errorf("form: %s.%s is unexported, and Decode sets only exported fields", t.Name(), f.Name)
+		}
+		if value := f.Tag.Get("value"); value != "" {
+			if f.Type.Kind() != reflect.Bool || !isList(name) {
+				return plan{}, fmt.Errorf("form: %s.%s has the tag value:%q, which needs a bool field and a name ending in []", t.Name(), f.Name, value)
+			}
+			fields = append(fields, newFieldPlan(i, name, reflect.Bool, false, false, value))
+			continue
+		}
+		ft, pointer, list := f.Type, false, f.Type.Kind() == reflect.Slice
+		switch {
+		case list && !isList(name):
+			return plan{}, fmt.Errorf("form: %s.%s is a slice, so its input's name ends in [], not %q", t.Name(), f.Name, name)
+		case !list && isList(name):
+			return plan{}, fmt.Errorf("form: %s.%s reads %q, whose values need a slice or bools with value: tags", t.Name(), f.Name, name)
+		case list:
+			ft = ft.Elem()
+		case ft.Kind() == reflect.Pointer:
 			ft, pointer = ft.Elem(), true
 		}
-		switch ft.Kind() {
-		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
-			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
+		switch k := ft.Kind(); {
+		case k == reflect.String, k == reflect.Int, k == reflect.Int64, k == reflect.Float64, k == reflect.Bool && !list:
+			fields = append(fields, newFieldPlan(i, name, k, pointer, list, ""))
 		default:
 			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
 		}
+	}
+	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
+	for _, fp := range fields {
+		if !isList(fp.name) {
+			continue
+		}
+		if slice, ok := readsSlice[fp.name]; ok && slice != fp.list {
+			return plan{}, fmt.Errorf("form: %s reads %q both into a slice and into bools with value: tags", t.Name(), fp.name)
+		}
+		readsSlice[fp.name] = fp.list
 	}
 	if form < 0 {
 		return plan{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
@@ -97,40 +129,107 @@ func readPlan(t reflect.Type) (plan, error) {
 	return newPlan(form, fields), nil
 }
 
-// decode reads every planned field and sets the embedded Form.
+// decode reads every planned field and replaces the embedded Form.
+// Inputs missing from the event count as unused, following Phoenix's used_input?.
 func (pl plan) decode(v reflect.Value, src source) {
-	texts, errs, unused := map[string]string{}, map[string]string{}, map[string]bool{}
+	prev := v.Field(pl.form).Interface().(Form)
+	texts := map[string]string{}
+	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
-		text, sent := src.Value(fp.name)
-		if sent {
-			texts[fp.name] = text
-		}
-		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
+		_, marked := src.Value(UnusedKey(fp.name))
+		_, sent := src.List(fp.name)
+		unused[fp.name] = marked || !sent // Phoenix counts an input missing from the event as unused
 		field := v.Field(fp.index)
-		if fp.kind == reflect.Bool && !fp.pointer {
+		switch {
+		case fp.list:
+			values, sent := src.List(fp.name)
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
+			}
+			kept := nonEmpty(values)
+			if unused[fp.name] && len(kept) == 0 {
+				continue
+			}
+			if msg := setList(field, fp.kind, kept); msg != "" {
+				errs[fp.name] = msg
+			}
+		case fp.value != "":
+			values, sent := src.List(fp.name)
+			kept := nonEmpty(values)
+			if !sent || unused[fp.name] && len(kept) == 0 {
+				continue
+			}
+			field.SetBool(slices.Contains(kept, fp.value))
+		case fp.kind == reflect.Bool && !fp.pointer:
+			text, sent := src.Value(fp.name)
+			if sent {
+				texts[fp.name] = text
+			}
 			field.SetBool(sent && (text == "on" || text == "true"))
-			continue
-		}
-		if !sent || (unused[fp.name] && text == "") {
-			continue
-		}
-		if fp.pointer && text == "" {
-			field.Set(reflect.Zero(field.Type()))
-			continue
-		}
-		target := field
-		if fp.pointer {
-			target = reflect.New(field.Type().Elem()).Elem()
-		}
-		if msg := set(target, fp.kind, text); msg != "" {
-			errs[fp.name] = msg
-			continue
-		}
-		if fp.pointer {
-			field.Set(target.Addr())
+		default:
+			text, sent := src.Value(fp.name)
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
+			}
+			texts[fp.name] = text
+			if unused[fp.name] && text == "" {
+				continue
+			}
+			if msg := decodeText(field, fp, text); msg != "" {
+				errs[fp.name] = msg
+			}
 		}
 	}
-	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
+	v.Field(pl.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true)))
+}
+
+// carry preserves a missing input's nonempty text and parse error from the previous form.
+// It omits empty text so Blank does not count the missing input as sent empty.
+func (f Form) carry(name string, texts, errs map[string]string) {
+	if text := f.texts[name]; text != "" {
+		texts[name] = text // without an empty text, Blank reads the input as not sent
+	}
+	if f.malformed[name] {
+		errs[name] = f.errs[name]
+	}
+}
+
+// decodeText parses a scalar or a pointer field's text, or returns the message.
+func decodeText(field reflect.Value, fp fieldPlan, text string) string {
+	if fp.pointer && text == "" {
+		field.Set(reflect.Zero(field.Type()))
+		return ""
+	}
+	target := field
+	if fp.pointer {
+		target = reflect.New(field.Type().Elem()).Elem()
+	}
+	if msg := set(target, fp.kind, text); msg != "" {
+		return msg
+	}
+	if fp.pointer {
+		field.Set(target.Addr())
+	}
+	return ""
+}
+
+// setList parses values into the slice field, returning an error message on failure.
+func setList(field reflect.Value, kind reflect.Kind, values []string) string {
+	list := reflect.MakeSlice(field.Type(), len(values), len(values))
+	for i, text := range values {
+		if msg := set(list.Index(i), kind, text); msg != "" {
+			return msg
+		}
+	}
+	field.Set(list)
+	return ""
+}
+
+// nonEmpty returns a copy of values with empty strings removed.
+func nonEmpty(values []string) []string {
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 }
 
 // set parses text into the field, or returns the message for the kind.

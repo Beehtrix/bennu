@@ -2,6 +2,8 @@
 
 package form
 
+import "strings"
+
 // Form is the state of one form, embedded in the form state struct.
 type Form struct {
 	texts     map[string]string
@@ -18,12 +20,17 @@ func (Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
-	return Form{texts: texts, errs: map[string]string{}}
+	return newForm(texts, map[string]string{}, nil, false)
 }
 
 // Filled is a helper used to populate the form after a submission.
 func Filled(texts, errs map[string]string, unused map[string]bool) Form {
-	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: true}
+	return newForm(texts, errs, unused, true)
+}
+
+// newForm initializes a Form, marking inputs with errors as malformed.
+func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
+	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
 	for name := range errs {
 		f.malformed[name] = true
 	}
@@ -78,6 +85,9 @@ func (f *Form) setText(name, text string) {
 	}
 	f.texts[name] = text
 }
+
+// isList reports whether name ends in [], indicating that every value is retained.
+func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
 // clearError drops the input's validation error and its parse failure.
 func (f *Form) clearError(name string) {

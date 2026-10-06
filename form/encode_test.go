@@ -89,6 +89,49 @@ func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 	}
 }
 
+// TestUpdateDropsTheOldErrorOfAChangedList checks that Update clears a group's
+// parse error when a handler replaces its list.
+func TestUpdateDropsTheOldErrorOfAChangedList(t *testing.T) {
+	var p post
+	if err := form.Decode(&p, lists{"sizes[]": {"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Sizes = []int{1, 2} }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("sizes[]") != "" || !p.Parsed() {
+		t.Fatalf("after the handler: error %q, parsed %v", p.Error("sizes[]"), p.Parsed())
+	}
+}
+
+// TestUpdateKeepsTheErrorOfAnUnchangedList checks that an unchanged list
+// retains its parse error after the handler runs.
+func TestUpdateKeepsTheErrorOfAnUnchangedList(t *testing.T) {
+	p := post{Sizes: []int{7}}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("sizes[]") != "must be a whole number" || !p.Malformed("sizes[]") {
+		t.Fatalf("an unchanged list has error %q and malformed %v", p.Error("sizes[]"), p.Malformed("sizes[]"))
+	}
+}
+
+// TestUpdateDropsTheOldErrorOfAChangedBool checks that Update clears a group's old error
+// when a handler changes a bool with a value: tag.
+func TestUpdateDropsTheOldErrorOfAChangedBool(t *testing.T) {
+	p := form.New(finish{})
+	p.AddError("finish[]", "pick a finish")
+	if err := form.Update(&p, func() { p.Gloss = true }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("finish[]") != "" || p.Text("finish[]") != "" {
+		t.Fatalf("after the handler: error %q and text %q", p.Error("finish[]"), p.Text("finish[]"))
+	}
+}
+
 // TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
 func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
 	var p profile

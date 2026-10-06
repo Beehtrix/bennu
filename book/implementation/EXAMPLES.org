@@ -746,6 +746,15 @@ func (e signupEvent) Value(name string) (string, bool) {
 	v, ok := e[name]
 	return v, ok
 }
+
+// List returns the input's value as a one-element list, or false if it is absent.
+func (e signupEvent) List(name string) ([]string, bool) {
+	v, ok := e[name]
+	if !ok {
+		return nil, false
+	}
+	return []string{v}, true
+}
 #+end_src
 
 #+name: TestSignupTreeMatchesRender
@@ -1065,3 +1074,308 @@ test('signup on submit: messages change only on a submit', async ({ page }) => {
   }
 });
 #+end_src
+
+** Groups: checkbox and radio groups
+:PROPERTIES:
+:CUSTOM_ID: groups-example
+:END:
+
+The groups fixture at =/groups= has a form with a checkbox group of colors
+and a radio group of shades. The checkboxes share the name =colors[]= and
+read into =Colors []color=, tagged =colors[]=. Their values use the named
+type =color=, with a constant for each color. The radio group reads a single
+value of the named type =shade=, with a constant for each radio. Each radio
+sets =checked= by comparing the field with its constant.
+
+Each box renders =checked= when =slices.Contains= finds its color in the
+=Colors= field. The template reads the group's typed values, and the form
+keeps no texts for the group.
+
+A loop over =palette= renders the boxes directly in its body. The checkbox
+transform therefore puts a hidden input before each box inside the loop.
+
+A third group, finish, reads into one bool per value. =Gloss= and =Matte=
+share the tag =form:"finish[]"= and have =value:"gloss"= and =value:"matte"=
+tags respectively. Each box sets =checked= from its bool, and =Save= appends
+=+gloss= or =+matte= to the saved choice.
+
+The page starts with no color checked and the light shade chosen. A rule
+requires at least one color once the user touches the group. =Save= keeps
+the colors and shade of a valid form.
+
+#+name: source-e2e-support-groups-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"strings"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+name: groups-state
+#+caption: e2e/support/groups.go
+#+begin_src go :tangle no
+// groups stores the page's groups form and last saved choice.
+type groups struct {
+	Choice choice
+	Saved  string
+}
+
+// color defines the named string value of a checkbox.
+type color string
+
+const (
+	red  color = "red"
+	blue color = "blue"
+)
+
+// palette lists the available colors, with one checkbox per color.
+var palette = []color{red, blue}
+
+// shade defines the radio group's string value.
+type shade string
+
+const (
+	light shade = "light"
+	dark  shade = "dark"
+)
+
+// choice stores the groups form: checked colors, the chosen shade and the Gloss and Matte finish bools.
+type choice struct {
+	form.Form
+	Colors []color `form:"colors[]"`
+	Shade  shade   `form:"shade"`
+	Gloss  bool    `form:"finish[]" value:"gloss"`
+	Matte  bool    `form:"finish[]" value:"matte"`
+}
+
+// Validate requires at least one color after the user touches the group.
+func (c *choice) Validate() {
+	if c.Used("colors[]") && len(c.Colors) == 0 {
+		c.AddError("colors[]", "pick at least one color")
+	}
+}
+
+// Changed handles each change event after decoding and validation, without further action.
+func (c *choice) Changed(lv bennu.Ctx) {}
+
+// Save records the colors and shade when the form has no errors,
+// appending +gloss or +matte for each selected finish.
+func (g *groups) Save(lv bennu.Ctx) {
+	if g.Choice.HasErrors() {
+		return
+	}
+	names := make([]string, len(g.Choice.Colors))
+	for i, c := range g.Choice.Colors {
+		names[i] = string(c)
+	}
+	g.Saved = strings.Join(names, ",") + "/" + string(g.Choice.Shade)
+	if g.Choice.Gloss {
+		g.Saved += "+gloss"
+	}
+	if g.Choice.Matte {
+		g.Saved += "+matte"
+	}
+}
+
+// mountGroups initializes the page with no checked colors and the light shade selected.
+func mountGroups(bennu.Ctx) (*groups, error) {
+	return &groups{Choice: form.New(choice{Shade: light})}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-groups-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"slices"
+
+	"github.com/bilus/bennu"
+)
+#+end_src
+
+#+name: groups-templ
+#+caption: e2e/support/groups.templ
+#+begin_src go :tangle no
+templ groupsPage(lv bennu.Ctx, g *groups) {
+	<form id="groups" for={ bennu.For(lv, g.Choice) } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
+		for _, c := range palette {
+			<input key={ string(c) } type="checkbox" name="colors[]" value={ string(c) } checked?={ slices.Contains(g.Choice.Colors, c) }/> { string(c) }
+		}
+		<span class="error" data-for="colors" style="color: red">{ g.Choice.Error("colors[]") }</span>
+		<label><input type="radio" name="shade" value="light" checked?={ g.Choice.Shade == light }/> Light</label>
+		<label><input type="radio" name="shade" value="dark" checked?={ g.Choice.Shade == dark }/> Dark</label>
+		<label><input type="checkbox" name="finish[]" value="gloss" checked?={ g.Choice.Gloss }/> Gloss</label>
+		<label><input type="checkbox" name="finish[]" value="matte" checked?={ g.Choice.Matte }/> Matte</label>
+		<button type="submit">Save</button>
+	</form>
+	<p id="saved">{ g.Saved }</p>
+}
+#+end_src
+
+=TestGroupsTreeMatchesRender= checks that stitching the tree gives templ's
+render, both for the form as mounted by the page and after a decode with
+both colors checked and the dark shade chosen.
+
+#+name: source-e2e-support-groups-test-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/interpreter"
+)
+
+// groupsEvent supplies every input value from a form event to decoding tests.
+type groupsEvent map[string][]string
+
+// Value returns the input's last value, or false if it has no values.
+func (e groupsEvent) Value(name string) (string, bool) {
+	vs := e[name]
+	if len(vs) == 0 {
+		return "", false
+	}
+	return vs[len(vs)-1], true
+}
+
+// List returns all values for the input and reports whether its name is present.
+func (e groupsEvent) List(name string) ([]string, bool) {
+	vs, ok := e[name]
+	return vs, ok
+}
+#+end_src
+
+#+name: TestGroupsTreeMatchesRender
+#+caption: e2e/support/groups_test.go
+#+begin_src go :tangle no
+// TestGroupsTreeMatchesRender checks that the stitched tree matches templ's
+// render for both the mounted form and the filled form.
+func TestGroupsTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/groups", &url.URL{Path: "/groups"}, nil, false)
+	mounted, err := mountGroups(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled, err := mountGroups(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&filled.Choice, groupsEvent{"colors[]": {"", "red", "", "blue"}, "shade": {"dark"}, "finish[]": {"", "gloss", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []*groups{mounted, filled} {
+		var w strings.Builder
+		if err := groupsPage(lv, g).Render(lv, &w); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := groupsPageTree(lv, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(tr.MarshalHTML()); got != w.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+		}
+	}
+}
+#+end_src
+
+#+name: source-e2e-tests-groups-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+const box = (value) => `#groups input[type=checkbox][value=${value}]`;
+const radio = (value) => `#groups input[type=radio][value=${value}]`;
+const message = '#groups .error[data-for=colors]';
+const submit = '#groups button[type=submit]';
+
+// Feature: Checkbox and radio groups
+//   The groups form reads its checked colors as a list and its shade as one value.
+
+test.beforeEach(async ({ page }) => {
+  // Given the groups form is open
+  const resp = await page.goto('/groups');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+The specs cover choosing a shade without touching the colors, checking
+both colors and saving them with the dark shade, and unchecking the last
+checked color to empty the list.
+
+#+name: groups-spec
+#+caption: e2e/tests/groups.spec.js
+#+begin_src js :tangle no
+test('groups: a shade alone leaves the untouched colors without a message', async ({ page }) => {
+  // Then the light shade is chosen and no color is checked
+  await expect(page.locator(radio('light'))).toBeChecked();
+  await expect(page.locator(box('red'))).not.toBeChecked();
+  // When the user chooses the dark shade
+  await page.check(radio('dark'));
+  await syncLV(page);
+  // Then the colors message is empty
+  await expect(page.locator(message)).toHaveText('');
+  // And the dark shade is chosen
+  await expect(page.locator(radio('dark'))).toBeChecked();
+});
+
+test('groups: the checked colors and the chosen shade reach Save', async ({ page }) => {
+  // When the user checks red and blue
+  await page.check(box('red'));
+  await syncLV(page);
+  await page.check(box('blue'));
+  await syncLV(page);
+  // And the user chooses the dark shade
+  await page.check(radio('dark'));
+  await syncLV(page);
+  // And the user clicks "Save"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved choice is "red,blue/dark"
+  await expect(page.locator('#saved')).toHaveText('red,blue/dark');
+  // And both colors stay checked
+  await expect(page.locator(box('red'))).toBeChecked();
+  await expect(page.locator(box('blue'))).toBeChecked();
+});
+
+test('groups: a bool per value reaches Save', async ({ page }) => {
+  // When the user checks red and gloss
+  await page.check(box('red'));
+  await syncLV(page);
+  await page.check(box('gloss'));
+  await syncLV(page);
+  // And the user clicks "Save"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the saved choice is "red/light+gloss"
+  await expect(page.locator('#saved')).toHaveText('red/light+gloss');
+  // And gloss stays checked, and matte unchecked
+  await expect(page.locator(box('gloss'))).toBeChecked();
+  await expect(page.locator(box('matte'))).not.toBeChecked();
+});
+
+test('groups: unchecking the last color empties the list', async ({ page }) => {
+  // When the user checks red and then unchecks it
+  await page.check(box('red'));
+  await syncLV(page);
+  await page.uncheck(box('red'));
+  await syncLV(page);
+  // Then the colors message is "pick at least one color"
+  await expect(page.locator(message)).toHaveText('pick at least one color');
+  // When the user clicks "Save"
+  await page.click(submit);
+  await syncLV(page);
+  // Then nothing is saved
+  await expect(page.locator('#saved')).toHaveText('');
+});
+#+end_src
+

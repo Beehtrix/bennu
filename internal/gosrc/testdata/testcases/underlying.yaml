@@ -1,0 +1,50 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a named basic type
+  type: |-
+    shade
+  expected: |-
+    string
+  path: |-
+
+- description: |-
+    a struct
+  type: |-
+    Thermostat
+  expected: |-
+
+  path: |-
+
+- description: |-
+    a type outside the scan
+  type: |-
+    f.Form
+  expected: |-
+
+  path: |-
+
+- description: |-
+    a named slice type
+  type: |-
+    palette
+  expected: |-
+    []string
+  path: |-
+
+- description: |-
+    a named type over another
+  type: |-
+    tone
+  expected: |-
+    shade
+  path: |-
+
+- description: |-
+    a slice of another package's type
+  type: |-
+    batch
+  expected: |-
+    []f.Form
+  path: |-
+    github.com/bilus/bennu/form

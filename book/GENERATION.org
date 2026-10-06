@@ -2574,7 +2574,54 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 	if scripts >= 0 {
 		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
 	}
-	return newSourceElement(e.Name, values, refs, conds)
+	var inputs []groupInput
+	if e.Name == "form" {
+		inputs = groupInputs(e.Children)
+	}
+	return newSourceElement(e.Name, values, refs, conds, inputs)
+}
+
+// groupInput records a form checkbox or radio with a literal name and any literal value.
+type groupInput struct {
+	typ, name, value string // value is empty when an expression computes it
+}
+
+// groupInputs collects checkboxes and radios with literal names from the nodes.
+func groupInputs(nodes []parser.Node) []groupInput {
+	var inputs []groupInput
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			typ, name := literalAttr(n, "type"), literalAttr(n, "name")
+			if n.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
+				inputs = append(inputs, groupInput{typ: typ, name: name, value: literalAttr(n, "value")})
+			}
+			inputs = append(inputs, groupInputs(n.Children)...)
+		case *parser.ForExpression:
+			inputs = append(inputs, groupInputs(n.Children)...)
+		case *parser.IfExpression:
+			inputs = append(inputs, groupInputs(n.Then)...)
+			for _, b := range n.ElseIfs {
+				inputs = append(inputs, groupInputs(b.Then)...)
+			}
+			inputs = append(inputs, groupInputs(n.Else)...)
+		case *parser.SwitchExpression:
+			for _, c := range n.Cases {
+				inputs = append(inputs, groupInputs(c.Children)...)
+			}
+		}
+	}
+	return inputs
+}
+
+// literalAttr returns a literal attribute value, or an empty string when none is present.
+func literalAttr(e *parser.Element, key string) string {
+	for _, a := range e.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
+			return c.Value
+		}
+	}
+	return ""
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -3119,11 +3166,12 @@ type sourceElement struct {
 	values map[string]phxValue
 	refs   []handlerRef
 	conds  [][2]sourceElement // the then and else branches of each conditional attribute
+	inputs []groupInput       // inputs records the form's checkboxes and radios
 }
 
 // newSourceElement rejects a phx-value key in two lists that may render together.
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement) (sourceElement, error) {
-	at := sourceElement{name: name, values: values, refs: refs, conds: conds}
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement, inputs []groupInput) (sourceElement, error) {
+	at := sourceElement{name: name, values: values, refs: refs, conds: conds, inputs: inputs}
 	if _, err := at.valueKeys(); err != nil {
 		return sourceElement{}, err
 	}
@@ -3351,7 +3399,10 @@ package generator
 
 import (
 	"fmt"
+	"go/token"
+	"go/types"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -3441,7 +3492,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref.target); err != nil {
+		if err := checkFill(state, pkg, ref.target, at.inputs); err != nil {
 			return nil, err
 		}
 		fill := ""
@@ -10260,7 +10311,7 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
-	return newSourceElement(e.Name, values, refs, conds)
+	return newSourceElement(e.Name, values, refs, conds, nil)
 }
 #+end_src
 
@@ -10549,12 +10600,13 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRe
 }
 #+end_src
 
-The entry decodes the event into the form, runs the form's rules, and calls the
-handler inside =form.Update= (see [[file:implementation/FORMS.org::#form-fill][Filling the form]] and [[file:implementation/FORMS.org::#form-write][Writing a form]]).
-=Update= writes the texts of the fields the handler changed, so an input shows
-a value the handler set. An error from =Decode= or from the rules crashes the
-process. The state parameter is a pointer, so Go takes the field's address for
-the method, and the entry does not declare a local.
+The entry decodes the event into the form, runs the form's rules, and calls
+the handler inside =form.Update= (see [[file:implementation/FORMS.org::#form-fill][Filling the form]] and [[file:implementation/FORMS.org::#form-write][Writing a form]]).
+=Update= writes the texts of changed scalar fields, so an input shows the
+value set by the handler. List fields get no text; the template reads their
+values from the fields. An error from =Decode= or the rules crashes the
+process. The state parameter is a pointer, so Go takes the field's address
+for the method without a local declaration in the entry.
 
 #+caption: The entry for a handler on a form field, with the fill
 #+begin_src go :tangle no
@@ -10621,8 +10673,8 @@ even when the template has no import of it.
 
 #+name: livegen-check-fill
 #+begin_src go :tangle internal/generator/bindings.go
-// checkFill rejects a decode target unless Decode can read its form.
-func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error {
+// checkFill checks that Decode can fill the target form and that its inputs match its tags.
+func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget, inputs []groupInput) error {
 	if target == nil {
 		return nil
 	}
@@ -10633,14 +10685,172 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
 	}
+	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {
-		if f.Tag("form") != "" && !fillable(f.Type) {
-			return fmt.Errorf("%s.%s.%s has type %s, which bennu cannot fill", state.Name, target.field, f.Name, f.Type.Text)
+		name := f.Tag("form")
+		if name == "" {
+			continue
+		}
+		if err := checkFormField(f, pkg); err != nil {
+			return fmt.Errorf("%s.%s.%s %w", state.Name, target.field, f.Name, err)
+		}
+		if !strings.HasSuffix(name, "[]") {
+			continue
+		}
+		slice := f.Tag("value") == ""
+		if was, ok := readsSlice[name]; ok && was != slice {
+			return fmt.Errorf("%s.%s reads %q both into a slice and into bools with value: tags", state.Name, target.field, name)
+		}
+		readsSlice[name] = slice
+	}
+	if err := checkGroupInputs(inputs, formType); err != nil {
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+	}
+	return nil
+}
+
+// checkGroupInputs rejects checkbox and radio names without matching form tags.
+// For groups read into bools, it also rejects literal checkbox values without matching value: tags.
+func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
+	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
+	for _, f := range formType.Fields() {
+		if name := f.Tag("form"); name != "" {
+			values[name] = append(values[name], f.Tag("value"))
+		}
+	}
+	for _, in := range inputs {
+		tags, ok := values[in.name]
+		switch {
+		case !ok:
+			return fmt.Errorf("<input type=%q name=%q>: no field has the tag form:%q", in.typ, in.name, in.name)
+		case in.typ == "checkbox" && in.value != "" && !slices.Contains(tags, "") && !slices.Contains(tags, in.value):
+			return fmt.Errorf("<input type=%q name=%q value=%q>: no field has the tag value:%q", in.typ, in.name, in.value, in.value)
 		}
 	}
 	return nil
 }
+
+// checkFormField returns nil for a tagged field Decode can fill, or an error explaining its rejection.
+func checkFormField(f gosrc.Field, pkg gosrc.Package) error {
+	name, value := f.Tag("form"), f.Tag("value")
+	if !token.IsExported(f.Name) {
+		return fmt.Errorf("is unexported, and Decode sets only exported fields")
+	}
+	shape, ok, err := shapeOf(f.Type.Text, f.Path(), pkg)
+	switch {
+	case err != nil:
+		return fmt.Errorf("has type %s: %w", f.Type.Text, err)
+	case !ok:
+		return fmt.Errorf("has type %s, which bennu cannot fill", f.Type.Text)
+	case value != "" && (shape != (fieldShape{basic: "bool"}) || !strings.HasSuffix(name, "[]")):
+		return fmt.Errorf("has the tag value:%q, which needs a bool field and a name ending in []", value)
+	case value != "":
+		return nil
+	case shape.slice && !strings.HasSuffix(name, "[]"):
+		return fmt.Errorf("is a slice, so its input's name ends in [], not %q", name)
+	case !shape.slice && strings.HasSuffix(name, "[]"):
+		return fmt.Errorf("reads %q, whose values need a slice or bools with value: tags", name)
+	}
+	return nil
+}
+
+// fieldShape describes a basic type Decode can read, directly, through a pointer or in a slice.
+type fieldShape struct {
+	basic   string
+	pointer bool
+	slice   bool
+}
+
+// shapeOf resolves type declarations to a shape Decode can read, reporting false for unsupported shapes.
+// The path identifies the package of a qualified name in text.
+func shapeOf(text, path string, pkg gosrc.Package) (fieldShape, bool, error) {
+	var s fieldShape
+	for range 10 { // a cycle, such as type a b with type b a, stops after ten declarations
+		if rest, ok := strings.CutPrefix(text, "[]"); ok {
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.slice, text = true, rest
+			continue
+		}
+		if rest, ok := strings.CutPrefix(text, "*"); ok {
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.pointer, text = true, rest
+			continue
+		}
+		ref, err := gosrc.ParseType(text)
+		switch {
+		case err != nil || ref.Name == "":
+			return fieldShape{}, false, nil
+		case ref.Pkg != "" && path == "":
+			return fieldShape{}, false, fmt.Errorf("no import declares %s", ref.Pkg)
+		case ref.Pkg != "":
+			return importedShape(s, pkg.Path, path, ref.Name)
+		case read.Reads(ref.Name):
+			s.basic = ref.Name
+			return s, !(s.slice && s.basic == "bool"), nil
+		}
+		t, ok := pkg.Type(ref)
+		if !ok || t.Underlying() == "" {
+			return fieldShape{}, false, nil
+		}
+		text, path = t.Underlying(), t.UnderlyingPath()
+	}
+	return fieldShape{}, false, nil
+}
+
+// importedShape completes a field shape using the underlying type from another package.
+func importedShape(s fieldShape, dir, path, name string) (fieldShape, bool, error) {
+	u, err := gosrc.ImportedUnderlying(dir, path, name)
+	if err != nil {
+		return fieldShape{}, false, err
+	}
+	for {
+		switch t := u.(type) {
+		case *types.Slice:
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.slice, u = true, t.Elem().Underlying()
+		case *types.Pointer:
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.pointer, u = true, t.Elem().Underlying()
+		case *types.Basic:
+			s.basic = t.Name()
+			return s, read.Reads(s.basic) && !(s.slice && s.basic == "bool"), nil
+		default:
+			return fieldShape{}, false, nil
+		}
+	}
+}
 #+end_src
+
+=checkFormField= follows the =form= package's rules. =shapeOf= follows a
+field's type through a slice or pointer and through named type declarations
+to a basic type supported by =Decode=, using the same kinds as =readPlan=.
+For a named type in the package, it uses the scan's =Underlying= and
+=UnderlyingPath=, so =type shade string=, =type palette []color= and =type
+tone shade= all pass. For a named type in another package,
+=gosrc.ImportedUnderlying= loads that package with =go/types= from the
+template's module, and only for a form field using one of its types.
+
+A slice needs a name ending in =[]=, and a =[]= name needs a slice. Slices
+of slices, slices of pointers, pointers to slices and slices of bools fail,
+just as they do in =readPlan=.
+
+=checkFormField= accepts a =value:= tag on a =bool= field with a name ending
+in =[]=. Like =readPlan=, =checkFill= rejects a name shared by a slice and
+bools with =value:= tags. It also checks the form's markup. =consumeAttrs=
+lists checkboxes and radios with literal names inside a =form= element,
+including nested elements and the bodies of =for=, =if= and =switch=.
+=checkGroupInputs= rejects an input if no field of the form's type has a tag
+for its name. For a checkbox group read into bools, it also rejects a
+literal value with no matching =value:= tag. It does not check values
+computed by expressions or see inputs inside called components.
 
 When a template binds one method on two form fields of one type, as in
 =s.A.Validate= and =s.B.Validate=, =bennu.On= gives both calls the same event
@@ -10662,17 +10872,33 @@ the =form= package.
 package fixture
 
 import (
+	"fixture/model"
+
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
 )
 
 // S is a page state with forms and a field that is not one.
 type S struct {
-	MyForm   Profile
-	Other    Profile
-	Notes    Notes
-	Draft    Draft
-	Optional Optional
+	MyForm    Profile
+	Other     Profile
+	Notes     Notes
+	Draft     Draft
+	Optional  Optional
+	Groups    Groups
+	Labels    Labels
+	Single    Single
+	Flags     Flags
+	Refs      Refs
+	Hidden    Hidden
+	Swatch    Swatch
+	Imported  Imported
+	Foreign   Foreign
+	Toggles   Toggles
+	Grid      Grid
+	Finish    Finish
+	Mixed     Mixed
+	Misvalued Misvalued
 }
 
 func (s *S) Save(lv bennu.Ctx) {}
@@ -10694,10 +10920,62 @@ func (n *Notes) Add(lv bennu.Ctx) {}
 // Draft is a form with a field the bennu CLI cannot fill.
 type Draft struct {
 	form.Form
-	Tags []string `form:"tags"`
+	Tags map[string]string `form:"tags"`
 }
 
 func (d *Draft) Validate(lv bennu.Ctx) {}
+
+// Groups provides a checkbox group and a shade radio group for generation tests.
+type Groups struct {
+	form.Form
+	Colors []string `form:"colors[]"`
+	Shade  shade    `form:"shade"`
+}
+
+func (g *Groups) Validate(lv bennu.Ctx) {}
+
+// shade defines the named string type for the radio group's value.
+type shade string
+
+// Labels tests rejection of a form slice whose input name lacks [].
+type Labels struct {
+	form.Form
+	Tags []string `form:"tags"`
+}
+
+func (l *Labels) Validate(lv bennu.Ctx) {}
+
+// Single tests rejection of a [] input name on a string form field.
+type Single struct {
+	form.Form
+	Tag string `form:"tag[]"`
+}
+
+func (s *Single) Validate(lv bennu.Ctx) {}
+
+// Flags tests rejection of a form list containing bools.
+type Flags struct {
+	form.Form
+	On []bool `form:"on[]"`
+}
+
+func (f *Flags) Validate(lv bennu.Ctx) {}
+
+// Refs tests rejection of a form list containing pointers.
+type Refs struct {
+	form.Form
+	Names []*string `form:"names[]"`
+}
+
+func (r *Refs) Validate(lv bennu.Ctx) {}
+
+// Hidden tests rejection of an unexported tagged form field.
+type Hidden struct {
+	form.Form
+	name string `form:"name"`
+}
+
+func (h *Hidden) Validate(lv bennu.Ctx) {}
 
 // Optional is a form with a field behind a pointer.
 type Optional struct {
@@ -10706,6 +10984,109 @@ type Optional struct {
 }
 
 func (o *Optional) Validate(lv bennu.Ctx) {}
+
+// Swatch supplies form fields with named types from the fixture package.
+type Swatch struct {
+	form.Form
+	Colors []color `form:"colors[]"`
+	Picks  palette `form:"picks[]"`
+	Tone   tone    `form:"tone"`
+}
+
+func (s *Swatch) Validate(lv bennu.Ctx) {}
+
+// color defines the named string value of a checkbox.
+type color string
+
+// palette groups colors in a named slice type.
+type palette []color
+
+// tone defines a named type over shade.
+type tone shade
+
+// Imported supplies form fields with named types from another package.
+type Imported struct {
+	form.Form
+	Colors []model.Color `form:"colors[]"`
+	Picks  model.Colors  `form:"picks[]"`
+	Tone   model.Tone    `form:"tone"`
+}
+
+func (i *Imported) Validate(lv bennu.Ctx) {}
+
+// Foreign supplies a form field with a struct type from another package.
+type Foreign struct {
+	form.Form
+	Item model.Item `form:"item"`
+}
+
+func (f *Foreign) Validate(lv bennu.Ctx) {}
+
+// Toggles supplies a form list of bools named in another package.
+type Toggles struct {
+	form.Form
+	Flags []model.Flag `form:"flags[]"`
+}
+
+func (t *Toggles) Validate(lv bennu.Ctx) {}
+
+// Grid supplies a form field containing a slice of slices.
+type Grid struct {
+	form.Form
+	Rows [][]string `form:"rows[]"`
+}
+
+func (g *Grid) Validate(lv bennu.Ctx) {}
+
+// Finish reads a form group into one bool per value.
+type Finish struct {
+	form.Form
+	Gloss bool `form:"finish[]" value:"gloss"`
+	Matte bool `form:"finish[]" value:"matte"`
+}
+
+func (f *Finish) Validate(lv bennu.Ctx) {}
+
+// Mixed assigns one form input name to both a slice and a bool.
+type Mixed struct {
+	form.Form
+	Colors []string `form:"colors[]"`
+	Red    bool     `form:"colors[]" value:"red"`
+}
+
+func (m *Mixed) Validate(lv bennu.Ctx) {}
+
+// Misvalued assigns a value: tag to a string form field.
+type Misvalued struct {
+	form.Form
+	Tint string `form:"tint[]" value:"dark"`
+}
+
+func (m *Misvalued) Validate(lv bennu.Ctx) {}
+#+end_src
+
+The fixture's =model= package supplies the forms with types from another
+package: a named string, a named type over that string, a named slice, a
+named bool and a struct.
+
+#+caption: internal/generator/testdata/forms/model/model.go
+#+begin_src go :tangle internal/generator/testdata/forms/model/model.go
+package model
+
+// Color defines a checkbox value outside the form's package.
+type Color string
+
+// Tone defines a named type over Color.
+type Tone Color
+
+// Colors groups Color values in a named slice type.
+type Colors []Color
+
+// Flag defines a named bool that Decode cannot read in a list.
+type Flag bool
+
+// Item supplies a struct type that Decode cannot read.
+type Item struct{}
 #+end_src
 
 #+caption: internal/generator/testdata/forms/p.templ
@@ -10763,7 +11144,12 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 | the generated file imports form for the fill                                    | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/bennu/form"~                                                                                                                                                                                                    |
 | a for that is not bennu.For is a text slot                                       | ~templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~var pTreeStatics = [][]string{\n\t{"<label for=\"", "\">x</label>"},~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing                                 | ~templ p(lv bennu.Ctx, s *S) { <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
+| a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
 | a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
+| a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none
@@ -10830,6 +11216,17 @@ with a message that contains =rejects=.
 | a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | or of a form field                     |
 | two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
 | a form field bennu cannot fill              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | cannot fill                            |
+| a slice without [] in its name | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
+| a [] name on a string field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
+| a list of bools | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | has type []bool |
+| a list of pointers | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | has type []*string |
+| an unexported field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
+| a slice of slices | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | has type [][]string |
+| a value: tag on a string | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
+| one name for a slice and a bool | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
+| a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
+| a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
+| a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
 | for naming a field that is not a form       | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
 | for naming another form than the handler's  | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
 | for on another receiver                     | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
@@ -10844,6 +11241,36 @@ func TestFormHandlersRejects(t *testing.T) {
 	runTestCases(t, "forms-rejects", func(t *testing.T, c generatorCase) {
 		_, err := generateBeside(t, "forms", c.Template)
 		checkRejected(t, c, err)
+	})
+}
+#+end_src
+
+=TestFormHandlersReadImportedTypes= runs the bennu CLI in the fixture's own
+module so that =go/types= can load the =model= package. The form with the
+model's named types fills; the form with its struct fails.
+
+#+name: forms-imported-cases
+#+header: :tangle internal/generator/testdata/testcases/forms-imported.yaml
+#+caption: =TestFormHandlersReadImportedTypes=
+| name                                          | template                                                                                          | want                               | rejects                |
+|-----------------------------------------------+---------------------------------------------------------------------------------------------------+------------------------------------+------------------------|
+| named types of another package fill           | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |                        |
+| a struct of another package is rejected       | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~  |                                    | ~has type model.Item~ |
+| a list of another package's bools is rejected | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~  |                                    | ~has type []model.Flag~ |
+
+#+name: TestFormHandlersReadImportedTypes
+#+begin_src go :tangle internal/generator/generator_test.go :exports none
+// TestFormHandlersReadImportedTypes checks that named types from another package in the fixture's module fill,
+// while its struct and list of bools are rejected.
+func TestFormHandlersReadImportedTypes(t *testing.T) {
+	dir := fixtureModule(t, "forms")
+	runTestCases(t, "forms-imported", func(t *testing.T, c generatorCase) {
+		out, err := generateIn(t, dir, c.Template)
+		if c.Rejects != "" {
+			checkRejected(t, c, err)
+			return
+		}
+		checkGenerated(t, c, out, err)
 	})
 }
 #+end_src

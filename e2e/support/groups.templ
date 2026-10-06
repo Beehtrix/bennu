@@ -1,0 +1,24 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"slices"
+
+	"github.com/bilus/bennu"
+)
+
+templ groupsPage(lv bennu.Ctx, g *groups) {
+	<form id="groups" for={ bennu.For(lv, g.Choice) } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
+		for _, c := range palette {
+			<input key={ string(c) } type="checkbox" name="colors[]" value={ string(c) } checked?={ slices.Contains(g.Choice.Colors, c) }/> { string(c) }
+		}
+		<span class="error" data-for="colors" style="color: red">{ g.Choice.Error("colors[]") }</span>
+		<label><input type="radio" name="shade" value="light" checked?={ g.Choice.Shade == light }/> Light</label>
+		<label><input type="radio" name="shade" value="dark" checked?={ g.Choice.Shade == dark }/> Dark</label>
+		<label><input type="checkbox" name="finish[]" value="gloss" checked?={ g.Choice.Gloss }/> Gloss</label>
+		<label><input type="checkbox" name="finish[]" value="matte" checked?={ g.Choice.Matte }/> Matte</label>
+		<button type="submit">Save</button>
+	</form>
+	<p id="saved">{ g.Saved }</p>
+}

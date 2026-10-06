@@ -322,3 +322,9 @@
 - Fixed the space after a nested branch inside a branch or a row.
 - Examples share the e2e helpers and run as Playwright projects.
 - Tree keeps its fields to itself.
+* 2026-10-06
+- Support for checkbox groups read into slices.
+- Fixed the text of an input missing from an event.
+- Support for groups of named types, from any package.
+- Support for a bool per checkbox value.
+- The bennu CLI checks a form's checkboxes and radios against its type.

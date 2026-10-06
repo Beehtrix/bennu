@@ -3,7 +3,7 @@
 package message
 
 import (
-	"maps"
+	"slices"
 
 	"github.com/bilus/bennu/internal/effect"
 	"github.com/bilus/bennu/internal/target"
@@ -29,22 +29,45 @@ type Join struct {
 // Event delivers a client's event, with the method it named and its values.
 type Event struct {
 	Method target.Method
-	values map[string]string
+	values map[string][]string
 }
 
-// NewEvent returns a method's event with a copy of the values.
-func NewEvent(m target.Method, values map[string]string) Event {
-	return Event{Method: m, values: maps.Clone(values)}
+// NewEvent creates an event for m, copying each list of values.
+// Keys with empty lists are omitted.
+func NewEvent(m target.Method, values map[string][]string) Event {
+	copied := make(map[string][]string, len(values))
+	for key, list := range values {
+		if len(list) > 0 {
+			copied[key] = slices.Clone(list)
+		}
+	}
+	return Event{Method: m, values: copied}
 }
 
-// Value returns the named value and whether the client sent it.
+// Value returns the last value for key and reports whether the client sent it.
 func (e Event) Value(key string) (string, bool) {
-	v, ok := e.values[key]
-	return v, ok
+	list := e.values[key]
+	if len(list) == 0 {
+		return "", false
+	}
+	return list[len(list)-1], true
 }
 
-// Values returns a copy of the event's values.
-func (e Event) Values() map[string]string { return maps.Clone(e.values) }
+// List returns a copy of all values for key in the order the client sent them.
+// The boolean reports whether the client sent the key.
+func (e Event) List(key string) ([]string, bool) {
+	list := e.values[key]
+	return slices.Clone(list), len(list) > 0
+}
+
+// Values returns a map from each sent key to its last value.
+func (e Event) Values() map[string]string {
+	last := make(map[string]string, len(e.values))
+	for key := range e.values {
+		last[key], _ = e.Value(key)
+	}
+	return last
+}
 
 // ServerEvent delivers a payload from another process on the same
 // connection and identifies the sender by topic.

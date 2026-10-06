@@ -18,11 +18,12 @@ type sourceElement struct {
 	values map[string]phxValue
 	refs   []handlerRef
 	conds  [][2]sourceElement // the then and else branches of each conditional attribute
+	inputs []groupInput       // inputs records the form's checkboxes and radios
 }
 
 // newSourceElement rejects a phx-value key in two lists that may render together.
-func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement) (sourceElement, error) {
-	at := sourceElement{name: name, values: values, refs: refs, conds: conds}
+func newSourceElement(name string, values map[string]phxValue, refs []handlerRef, conds [][2]sourceElement, inputs []groupInput) (sourceElement, error) {
+	at := sourceElement{name: name, values: values, refs: refs, conds: conds, inputs: inputs}
 	if _, err := at.valueKeys(); err != nil {
 		return sourceElement{}, err
 	}

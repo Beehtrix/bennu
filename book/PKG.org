@@ -46,6 +46,7 @@ package gosrc_test
 
 import (
 	"fmt"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -216,12 +217,28 @@ Type is a named type with its methods and, for a struct, its fields.
 #+name: gosrc-type
 #+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 type Type struct {
-	name    string
-	methods map[string]Signature
-	fields  []Field // declaration order keeps a generated file the same on every run
+	name           string
+	methods        map[string]Signature
+	fields         []Field // declaration order keeps a generated file the same on every run
+	underlying     string  // stores the declared type behind the name, such as string, or empty
+	underlyingPath string  // underlyingPath records the underlying type's package import path, or an empty string
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+#+end_src
+
+Underlying returns the declared type behind a named type, or empty for a struct.
+
+#+name: gosrc-underlying
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func (t Type) Underlying() string { return t.underlying }
+#+end_src
+
+UnderlyingPath returns the underlying type's package import path, or an empty string for a type in this package.
+
+#+name: gosrc-underlying-path
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func (t Type) UnderlyingPath() string { return t.underlyingPath }
 #+end_src
 
 Method reports a method's signature, and whether the type declares the
@@ -265,6 +282,13 @@ Tag is the field's tag value for the key, as reflect reads it.
 #+name: gosrc-field-tag
 #+begin_src go :tangle internal/gosrc/gosrc.go :comments org
 func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
+#+end_src
+
+Path returns the field type's package import path through pointers or slices, or an empty string for a type in this package.
+
+#+name: gosrc-field-path
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func (f Field) Path() string { return f.path }
 #+end_src
 
 Field reports a field's declaration, and whether the struct declares the field.
@@ -348,6 +372,48 @@ package below, or fails to.
 | a missing field                      | ~*Thermostat~ | ~Degrees~     |               |
 | a field of a type outside the scan   | ~Profile~     | ~Form.Kind~   |               |
 | a type outside the scan              | ~f.Form~      | ~Kind~        |               |
+
+Each test case of =TestUnderlying= reads the underlying type of a type of the fixture package.
+
+#+name: gosrc-underlying-cases
+#+header: :tangle internal/gosrc/testdata/testcases/underlying.yaml
+#+caption: =TestUnderlying=
+| description                       | type         | expected   | path                         |
+|-----------------------------------+--------------+------------+------------------------------|
+| a named basic type                | ~shade~      | ~string~   |                              |
+| a struct                          | ~Thermostat~ |            |                              |
+| a type outside the scan           | ~f.Form~     |            |                              |
+| a named slice type                | ~palette~    | ~[]string~ |                              |
+| a named type over another         | ~tone~       | ~shade~    |                              |
+| a slice of another package's type | ~batch~      | ~[]f.Form~ | ~github.com/bilus/bennu/form~ |
+
+#+name: TestUnderlying
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
+// TestUnderlying checks that Underlying returns the expected declared type
+// for each named type in the fixture package.
+func TestUnderlying(t *testing.T) {
+	type testCase struct{ Description, Type, Expected, Path string }
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/underlying.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Type)
+			if err != nil {
+				t.Fatal(err)
+			}
+			typ, _ := pkg.Type(ref)
+			if got := typ.Underlying(); got != c.Expected {
+				t.Errorf("Underlying(%s) = %q, want %q", c.Type, got, c.Expected)
+			}
+			if got := typ.UnderlyingPath(); got != c.Path {
+				t.Errorf("UnderlyingPath(%s) = %q, want %q", c.Type, got, c.Path)
+			}
+		})
+	}
+}
+#+end_src
 
 #+name: TestFieldType
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
@@ -740,6 +806,12 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 		if !ok {
 			t = newType(ts.Name.Name)
 		}
+		switch ts.Type.(type) {
+		case *goast.StructType, *goast.InterfaceType:
+		default:
+			t.underlying = types.ExprString(ts.Type)
+			t.underlyingPath = importPath(pkgName(ts.Type), imports, names, p.Path)
+		}
 		if it, ok := ts.Type.(*goast.InterfaceType); ok {
 			for _, m := range it.Methods.List {
 				if ft, ok := m.Type.(*goast.FuncType); ok {
@@ -752,7 +824,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
-				path := importPath(typ.Pkg, imports, names, p.Path)
+				path := importPath(pkgName(field.Type), imports, names, p.Path)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
@@ -766,6 +838,36 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 			}
 		}
 		p.types[ts.Name.Name] = t
+	}
+}
+#+end_src
+
+For declarations other than structs and interfaces, =addTypes= records the
+declared type's text as the underlying type, along with the import path of
+its package. For =type palette []string= the text is =[]string=; for =type
+tone shade= it is =shade=. =pkgName= finds the package name through pointers
+and slices, so fields of type =[]f.Form= and =f.Form= both have the import
+path of =f=.
+
+pkgName finds the import name before the dot in a type expression, looking through pointers, slices and arrays.
+
+#+name: gosrc-pkg-name
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func pkgName(expr goast.Expr) string {
+	for {
+		switch e := expr.(type) {
+		case *goast.StarExpr:
+			expr = e.X
+		case *goast.ArrayType:
+			expr = e.Elt
+		case *goast.SelectorExpr:
+			if x, ok := e.X.(*goast.Ident); ok {
+				return x.Name
+			}
+			return ""
+		default:
+			return ""
+		}
 	}
 }
 #+end_src
@@ -803,6 +905,12 @@ func (t *Thermostat) Set(lv Ctx, degrees int) {}
 func (t Thermostat) Read(lv Ctx) {}
 
 type Ctx struct{}
+
+type shade string
+
+type palette []string
+
+type tone shade
 
 type List[T any] struct{}
 
@@ -889,6 +997,8 @@ type Form struct{}
 type Account struct{ Owner Profile }
 
 type ID string
+
+type batch []f.Form
 #+end_src
 
 TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
@@ -2382,15 +2492,15 @@ func TestLoadNames(t *testing.T) {
 	}
 }
 
-// libModule returns the directory of a new fixture module.
-// Its fixture/lib package declares the name helpers.
+// libModule creates a fixture module and returns its directory.
+// The fixture/lib package is named helpers and declares the type Color.
 func libModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "lib/lib.go": "package helpers\n"} {
+	for name, text := range map[string]string{"go.mod": "module fixture\n\ngo 1.26\n", "lib/lib.go": "package helpers\n\ntype Color string\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -2444,6 +2554,53 @@ func TestNamesLoadOutsideAModule(t *testing.T) {
 	}
 	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
 		t.Fatalf("the names are %q, want rand missing", got)
+	}
+}
+#+end_src
+
+The scan reads only one package's source. For a type from another package,
+=ImportedUnderlying= loads that package with =go/types= from the module of
+the supplied directory and returns the type's underlying type. The bennu CLI
+calls it only for a form field whose type comes from another package.
+
+ImportedUnderlying loads the package at path with go/types from dir's module and returns the underlying type of its named declaration.
+
+#+name: gosrc-imported-underlying
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func ImportedUnderlying(dir, path, name string) (types.Type, error) {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: dir}, path)
+	if err != nil {
+		return nil, fmt.Errorf("gosrc: load %s: %w", path, err)
+	}
+	if len(pkgs) != 1 {
+		return nil, fmt.Errorf("gosrc: load %s: %d packages", path, len(pkgs))
+	}
+	if p := pkgs[0]; len(p.Errors) > 0 || p.Types == nil {
+		return nil, fmt.Errorf("gosrc: load %s: %v", path, p.Errors)
+	}
+	tn, ok := pkgs[0].Types.Scope().Lookup(name).(*types.TypeName)
+	if !ok {
+		return nil, fmt.Errorf("gosrc: %s declares no type %s", path, name)
+	}
+	return tn.Type().Underlying(), nil
+}
+#+end_src
+
+TestImportedUnderlying checks that a type in another package of the module resolves to its underlying type and that a missing type returns an error.
+
+#+name: TestImportedUnderlying
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestImportedUnderlying(t *testing.T) {
+	dir := libModule(t)
+	u, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Color")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := u.(*types.Basic); !ok || b.Name() != "string" {
+		t.Fatalf("the underlying type of Color is %v, want string", u)
+	}
+	if _, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Missing"); err == nil {
+		t.Fatal("a missing type has an underlying type")
 	}
 }
 #+end_src

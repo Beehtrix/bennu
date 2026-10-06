@@ -62,6 +62,8 @@ field.
 #+name: source-form-form-go-8
 #+begin_src go :tangle no :exports none
 package form
+
+import "strings"
 #+end_src
 
 #+name: form-form
@@ -83,12 +85,17 @@ func (Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
-	return Form{texts: texts, errs: map[string]string{}}
+	return newForm(texts, map[string]string{}, nil, false)
 }
 
 // Filled is a helper used to populate the form after a submission.
 func Filled(texts, errs map[string]string, unused map[string]bool) Form {
-	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: true}
+	return newForm(texts, errs, unused, true)
+}
+
+// newForm initializes a Form, marking inputs with errors as malformed.
+func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
+	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
 	for name := range errs {
 		f.malformed[name] = true
 	}
@@ -143,6 +150,9 @@ func (f *Form) setText(name, text string) {
 	}
 	f.texts[name] = text
 }
+
+// isList reports whether name ends in [], indicating that every value is retained.
+func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
 // clearError drops the input's validation error and its parse failure.
 func (f *Form) clearError(name string) {
@@ -290,6 +300,7 @@ package form
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -298,9 +309,10 @@ import (
 #+name: form-source
 #+caption: form/decode.go
 #+begin_src go :tangle no
-// source is an event's values by input name.
+// source provides an event's submitted values by input name.
 type source interface {
-	Value(name string) (string, bool)
+	Value(name string) (string, bool)  // returns the last value and whether the name was sent
+	List(name string) ([]string, bool) // returns every value and whether the name was sent
 }
 #+end_src
 
@@ -343,12 +355,15 @@ func newPlan(form int, fields []fieldPlan) plan { return plan{form: form, fields
 type fieldPlan struct {
 	index   int
 	name    string
-	kind    reflect.Kind
+	kind    reflect.Kind // the element's kind, for a list
 	pointer bool
+	list    bool   // identifies a slice field read from a [] name
+	value   string // value records the value: tag for a bool read from a [] name, or an empty string
 }
 
-func newFieldPlan(index int, name string, kind reflect.Kind, pointer bool) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer}
+// newFieldPlan records a tagged field's index, input name, kind and pointer or list shape.
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer, list bool, value string) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer, list: list, value: value}
 }
 
 var (
@@ -369,7 +384,7 @@ func planFor(t reflect.Type) (plan, error) {
 	return pl, nil
 }
 
-// readPlan reads the type's tags and rejects a field Decode cannot read.
+// readPlan builds a plan from the type's tags, rejecting fields Decode cannot fill.
 func readPlan(t reflect.Type) (plan, error) {
 	form := -1
 	var fields []fieldPlan
@@ -383,16 +398,43 @@ func readPlan(t reflect.Type) (plan, error) {
 		if name == "" {
 			continue
 		}
-		ft, pointer := f.Type, false
-		if ft.Kind() == reflect.Pointer {
+		if !f.IsExported() {
+			return plan{}, fmt.Errorf("form: %s.%s is unexported, and Decode sets only exported fields", t.Name(), f.Name)
+		}
+		if value := f.Tag.Get("value"); value != "" {
+			if f.Type.Kind() != reflect.Bool || !isList(name) {
+				return plan{}, fmt.Errorf("form: %s.%s has the tag value:%q, which needs a bool field and a name ending in []", t.Name(), f.Name, value)
+			}
+			fields = append(fields, newFieldPlan(i, name, reflect.Bool, false, false, value))
+			continue
+		}
+		ft, pointer, list := f.Type, false, f.Type.Kind() == reflect.Slice
+		switch {
+		case list && !isList(name):
+			return plan{}, fmt.Errorf("form: %s.%s is a slice, so its input's name ends in [], not %q", t.Name(), f.Name, name)
+		case !list && isList(name):
+			return plan{}, fmt.Errorf("form: %s.%s reads %q, whose values need a slice or bools with value: tags", t.Name(), f.Name, name)
+		case list:
+			ft = ft.Elem()
+		case ft.Kind() == reflect.Pointer:
 			ft, pointer = ft.Elem(), true
 		}
-		switch ft.Kind() {
-		case reflect.String, reflect.Int, reflect.Int64, reflect.Float64, reflect.Bool:
-			fields = append(fields, newFieldPlan(i, name, ft.Kind(), pointer))
+		switch k := ft.Kind(); {
+		case k == reflect.String, k == reflect.Int, k == reflect.Int64, k == reflect.Float64, k == reflect.Bool && !list:
+			fields = append(fields, newFieldPlan(i, name, k, pointer, list, ""))
 		default:
 			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
 		}
+	}
+	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
+	for _, fp := range fields {
+		if !isList(fp.name) {
+			continue
+		}
+		if slice, ok := readsSlice[fp.name]; ok && slice != fp.list {
+			return plan{}, fmt.Errorf("form: %s reads %q both into a slice and into bools with value: tags", t.Name(), fp.name)
+		}
+		readsSlice[fp.name] = fp.list
 	}
 	if form < 0 {
 		return plan{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
@@ -424,40 +466,107 @@ text.
 #+name: form-decode-fields
 #+caption: form/decode.go
 #+begin_src go :tangle no
-// decode reads every planned field and sets the embedded Form.
+// decode reads every planned field and replaces the embedded Form.
+// Inputs missing from the event count as unused, following Phoenix's used_input?.
 func (pl plan) decode(v reflect.Value, src source) {
-	texts, errs, unused := map[string]string{}, map[string]string{}, map[string]bool{}
+	prev := v.Field(pl.form).Interface().(Form)
+	texts := map[string]string{}
+	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
-		text, sent := src.Value(fp.name)
-		if sent {
-			texts[fp.name] = text
-		}
-		_, unused[fp.name] = src.Value(UnusedKey(fp.name))
+		_, marked := src.Value(UnusedKey(fp.name))
+		_, sent := src.List(fp.name)
+		unused[fp.name] = marked || !sent // Phoenix counts an input missing from the event as unused
 		field := v.Field(fp.index)
-		if fp.kind == reflect.Bool && !fp.pointer {
+		switch {
+		case fp.list:
+			values, sent := src.List(fp.name)
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
+			}
+			kept := nonEmpty(values)
+			if unused[fp.name] && len(kept) == 0 {
+				continue
+			}
+			if msg := setList(field, fp.kind, kept); msg != "" {
+				errs[fp.name] = msg
+			}
+		case fp.value != "":
+			values, sent := src.List(fp.name)
+			kept := nonEmpty(values)
+			if !sent || unused[fp.name] && len(kept) == 0 {
+				continue
+			}
+			field.SetBool(slices.Contains(kept, fp.value))
+		case fp.kind == reflect.Bool && !fp.pointer:
+			text, sent := src.Value(fp.name)
+			if sent {
+				texts[fp.name] = text
+			}
 			field.SetBool(sent && (text == "on" || text == "true"))
-			continue
-		}
-		if !sent || (unused[fp.name] && text == "") {
-			continue
-		}
-		if fp.pointer && text == "" {
-			field.Set(reflect.Zero(field.Type()))
-			continue
-		}
-		target := field
-		if fp.pointer {
-			target = reflect.New(field.Type().Elem()).Elem()
-		}
-		if msg := set(target, fp.kind, text); msg != "" {
-			errs[fp.name] = msg
-			continue
-		}
-		if fp.pointer {
-			field.Set(target.Addr())
+		default:
+			text, sent := src.Value(fp.name)
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
+			}
+			texts[fp.name] = text
+			if unused[fp.name] && text == "" {
+				continue
+			}
+			if msg := decodeText(field, fp, text); msg != "" {
+				errs[fp.name] = msg
+			}
 		}
 	}
-	v.Field(pl.form).Set(reflect.ValueOf(Filled(texts, errs, unused)))
+	v.Field(pl.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true)))
+}
+
+// carry preserves a missing input's nonempty text and parse error from the previous form.
+// It omits empty text so Blank does not count the missing input as sent empty.
+func (f Form) carry(name string, texts, errs map[string]string) {
+	if text := f.texts[name]; text != "" {
+		texts[name] = text // without an empty text, Blank reads the input as not sent
+	}
+	if f.malformed[name] {
+		errs[name] = f.errs[name]
+	}
+}
+
+// decodeText parses a scalar or a pointer field's text, or returns the message.
+func decodeText(field reflect.Value, fp fieldPlan, text string) string {
+	if fp.pointer && text == "" {
+		field.Set(reflect.Zero(field.Type()))
+		return ""
+	}
+	target := field
+	if fp.pointer {
+		target = reflect.New(field.Type().Elem()).Elem()
+	}
+	if msg := set(target, fp.kind, text); msg != "" {
+		return msg
+	}
+	if fp.pointer {
+		field.Set(target.Addr())
+	}
+	return ""
+}
+
+// setList parses values into the slice field, returning an error message on failure.
+func setList(field reflect.Value, kind reflect.Kind, values []string) string {
+	list := reflect.MakeSlice(field.Type(), len(values), len(values))
+	for i, text := range values {
+		if msg := set(list.Index(i), kind, text); msg != "" {
+			return msg
+		}
+	}
+	field.Set(list)
+	return ""
+}
+
+// nonEmpty returns a copy of values with empty strings removed.
+func nonEmpty(values []string) []string {
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 }
 
 // set parses text into the field, or returns the message for the kind.
@@ -489,6 +598,7 @@ func set(field reflect.Value, kind reflect.Kind, text string) string {
 package form_test
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -499,13 +609,61 @@ import (
 // decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.
 type decodeCase struct{ Name, Age, Unused, Want, Message string }
 
-// source is an event's values, for a decode.
+// source is an event's values, one per input, for a decode.
 type source map[string]string
 
 func (s source) Value(name string) (string, bool) {
 	v, ok := s[name]
 	return v, ok
 }
+
+func (s source) List(name string) ([]string, bool) {
+	v, ok := s[name]
+	if !ok {
+		return nil, false
+	}
+	return []string{v}, true
+}
+
+// lists supplies every submitted value of each input to decoding tests.
+type lists map[string][]string
+
+func (s lists) Value(name string) (string, bool) {
+	vs := s[name]
+	if len(vs) == 0 {
+		return "", false
+	}
+	return vs[len(vs)-1], true
+}
+
+func (s lists) List(name string) ([]string, bool) {
+	vs, ok := s[name]
+	return vs, ok
+}
+
+// post provides two checkbox groups and a radio group for form tests.
+type post struct {
+	form.Form
+	Colors []string `form:"colors[]"`
+	Sizes  []int    `form:"sizes[]"`
+	Shade  string   `form:"shade"`
+}
+
+// finish reads a form group into one bool per value.
+type finish struct {
+	form.Form
+	Gloss bool `form:"finish[]" value:"gloss"`
+	Matte bool `form:"finish[]" value:"matte"`
+}
+
+// hue defines a named string for group values.
+type hue string
+
+// sizes groups ints in a named slice type.
+type sizes []int
+
+// tint defines a named type over hue.
+type tint hue
 
 // profile is a form with a field of each kind, and an untagged one.
 type profile struct {
@@ -675,15 +833,317 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 }
 #+end_src
 
+** Checkbox and radio groups
+:PROPERTIES:
+:CUSTOM_ID: form-groups
+:END:
+
+A checkbox group sends one value per checked box under a single name,
+while a radio group sends the checked radio's value. Bennu reads a group
+the way Gin does: a name ending in =[]= keeps every value in a slice field,
+as in =Colors []string `form:"colors[]"`=. The plan rejects a slice whose
+name lacks =[]= and a =[]= name on a field that is not a slice. =Decode=
+reads the list through the source's =List=, drops empty values and parses
+each remaining value as the slice's element kind. A bad element leaves the
+field unchanged and records the kind's message under the =[]= name. The
+checkbox transform puts a hidden empty input before each box of a group
+(see [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]),
+so a group with no checked box still arrives. Dropping the empty values
+leaves an empty list. An untouched group with nothing checked keeps its
+field, just as an untouched empty text input does.
+
+A group may also set one bool per value. A =Gloss bool= field tagged
+=form:"finish[]"= and =value:"gloss"= is true when ="gloss"= occurs among
+the group's values. The template sets its box's checked state with
+~checked?={ s.Post.Gloss }~. A =value:= tag requires a bool field and a name
+ending in =[]=. One name can supply either a slice or bools with =value:=
+tags, but not both.
+
+An untouched or missing group keeps its bools, just as it keeps a list. When
+a handler changes one of those bools, =Update= drops the group's old error.
+Radios use a named type because separate bools would allow two radios in the
+same group to be checked.
+
+#+name: TestDecodeReadsABoolPerValue
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeReadsABoolPerValue checks that submitted values set their bools,
+// missing or untouched groups keep them, and emptied groups clear them.
+func TestDecodeReadsABoolPerValue(t *testing.T) {
+	var p finish
+	if err := form.Decode(&p, lists{"finish[]": {"", "gloss", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Gloss || p.Matte {
+		t.Fatalf("gloss %v and matte %v, want true and false", p.Gloss, p.Matte)
+	}
+	if err := form.Decode(&p, lists{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}, form.UnusedKey("finish[]"): {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Gloss {
+		t.Fatal("a missing or untouched group cleared gloss")
+	}
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Gloss || p.Matte {
+		t.Fatalf("an emptied group left gloss %v and matte %v", p.Gloss, p.Matte)
+	}
+}
+#+end_src
+
+#+name: TestDecodeRejectsAValueTagItCannotRead
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeRejectsAValueTagItCannotRead checks rejection of value: tags on strings,
+// on names without [], and on bools sharing a name with a slice.
+func TestDecodeRejectsAValueTagItCannotRead(t *testing.T) {
+	var onString struct {
+		form.Form
+		Tint string `form:"tint[]" value:"dark"`
+	}
+	if err := form.Decode(&onString, lists{}); err == nil {
+		t.Fatal("a value: tag on a string was decoded")
+	}
+	var plainName struct {
+		form.Form
+		Gloss bool `form:"gloss" value:"gloss"`
+	}
+	if err := form.Decode(&plainName, lists{}); err == nil {
+		t.Fatal("a value: tag on a plain name was decoded")
+	}
+	var mixed struct {
+		form.Form
+		Colors []string `form:"colors[]"`
+		Red    bool     `form:"colors[]" value:"red"`
+	}
+	if err := form.Decode(&mixed, lists{}); err == nil {
+		t.Fatal("one name read into a slice and into a bool was decoded")
+	}
+}
+#+end_src
+
+A group's elements may have a named type, as in =Colors []color= with =type
+color string=. The field itself may use a named slice type, such as =type
+palette []color=, and a named type may be defined over another named type.
+=readPlan= uses the kind behind each name, so =Decode= reads these types
+just as it reads =[]string=.
+
+#+name: TestDecodeReadsNamedTypes
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeReadsNamedTypes checks decoding into a slice of a named type, a named slice and a type named over another.
+func TestDecodeReadsNamedTypes(t *testing.T) {
+	var p struct {
+		form.Form
+		Hues  []hue `form:"hues[]"`
+		Sizes sizes `form:"sizes[]"`
+		Tint  tint  `form:"tint"`
+	}
+	if err := form.Decode(&p, lists{"hues[]": {"", "red"}, "sizes[]": {"1", "2"}, "tint": {"dark"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Hues, []hue{"red"}) || !slices.Equal(p.Sizes, sizes{1, 2}) || p.Tint != "dark" {
+		t.Fatalf("hues %q, sizes %v and tint %q", p.Hues, p.Sizes, p.Tint)
+	}
+}
+#+end_src
+
+A radio group uses a plain name and a scalar field, since the browser sends
+only the checked radio. The template sets =checked= from the typed fields:
+~checked?={ slices.Contains(g.Choice.Colors, c) }~ for a box, and
+~checked?={ g.Choice.Shade == dark }~ for a radio, comparing the field with
+a constant. The form keeps no texts for an input name ending in =[]=;
+=New= and =Update= write texts only for scalar fields. When a handler
+changes a list, =Update= clears the list's old parse error.
+
+An input missing from the event keeps its field, text and parse error.
+For a disabled input or a radio group with nothing checked, =Decode= copies
+the text and parse error from the previous form. A checkbox is the exception
+for both its field and its text: the browser omits an unchecked box, so a
+missing checkbox reads as unchecked and has empty text. =Blank= stays false
+for a missing input because the client sent nothing for it.
+
+A missing input also counts as unused, following Phoenix's =used_input?=,
+which returns false for a field absent from the params. A rule guarded by
+=Used= therefore stays quiet for an unanswered radio group, after both a
+change and a submit. To require an answer, the group either starts with a
+checked radio or has a hidden input with its name and an empty value
+before the radios, so the name always arrives.
+
+#+name: TestDecodeReadsAList
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeReadsAList checks that Decode keeps the checked values of a group
+// and discards its empty values.
+func TestDecodeReadsAList(t *testing.T) {
+	var p post
+	if err := form.Decode(&p, lists{"colors[]": {"", "red", "", "blue"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 2 || p.Colors[0] != "red" || p.Colors[1] != "blue" {
+		t.Fatalf("colors %q, want red and blue", p.Colors)
+	}
+}
+#+end_src
+
+#+name: TestDecodeParsesAListOfInts
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeParsesAListOfInts checks that a bad element preserves the field
+// and records a parse error, and that valid integers replace the list and clear the error.
+func TestDecodeParsesAListOfInts(t *testing.T) {
+	p := post{Sizes: []int{7}}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sizes) != 1 || p.Sizes[0] != 7 {
+		t.Fatalf("sizes %v, want the 7 from before", p.Sizes)
+	}
+	if !p.Malformed("sizes[]") || p.Error("sizes[]") != "must be a whole number" {
+		t.Fatalf("sizes[]: malformed %v, error %q", p.Malformed("sizes[]"), p.Error("sizes[]"))
+	}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sizes) != 2 || p.Sizes[1] != 2 || p.Error("sizes[]") != "" {
+		t.Fatalf("sizes %v and error %q, want 1, 2 and none", p.Sizes, p.Error("sizes[]"))
+	}
+}
+#+end_src
+
+#+name: TestDecodeEmptiesAListWithNothingChecked
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeEmptiesAListWithNothingChecked checks that an untouched empty group
+// keeps its field, while a used empty group clears it.
+func TestDecodeEmptiesAListWithNothingChecked(t *testing.T) {
+	p := post{Colors: []string{"red"}}
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}, form.UnusedKey("colors[]"): {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 1 || p.Used("colors[]") {
+		t.Fatalf("an untouched group gave colors %q and used %v", p.Colors, p.Used("colors[]"))
+	}
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 0 {
+		t.Fatalf("an emptied group kept colors %q", p.Colors)
+	}
+}
+#+end_src
+
+#+name: TestDecodeKeepsAnInputTheEventLeftOut
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeKeepsAnInputTheEventLeftOut checks that an omitted input retains
+// its field, submitted text and parse error.
+func TestDecodeKeepsAnInputTheEventLeftOut(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "forty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&p, source{"price": "9.5"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Ada" || p.Text("name") != "Ada" {
+		t.Fatalf("name %q with text %q, want Ada for both", p.Name, p.Text("name"))
+	}
+	if p.Text("age") != "forty" || p.Error("age") != "must be a whole number" {
+		t.Fatalf("age text %q and error %q, want what the first event left", p.Text("age"), p.Error("age"))
+	}
+}
+#+end_src
+
+#+name: TestDecodeKeepsAGroupTheEventLeftOut
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeKeepsAGroupTheEventLeftOut checks that an omitted group retains
+// its values and parse error and counts as unused; an unanswered radio is not blank.
+func TestDecodeKeepsAGroupTheEventLeftOut(t *testing.T) {
+	p := form.New(post{})
+	if err := form.Decode(&p, lists{"colors[]": {"", "red"}, "sizes[]": {"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Used("shade") || p.Blank("shade") {
+		t.Fatalf("a radio group with nothing checked is used %v and blank %v, want neither", p.Used("shade"), p.Blank("shade"))
+	}
+	if err := form.Decode(&p, lists{"shade": {"dark"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Colors, []string{"red"}) || p.Used("colors[]") {
+		t.Fatalf("a missing group has colors %q and is used %v, want red and false", p.Colors, p.Used("colors[]"))
+	}
+	if p.Error("sizes[]") != "must be a whole number" {
+		t.Fatalf("a missing group's error is %q", p.Error("sizes[]"))
+	}
+}
+#+end_src
+
+#+name: TestDecodeRejectsAMismatchedList
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeRejectsAMismatchedList checks that Decode rejects both a slice
+// without a [] name and a [] name on a scalar field.
+func TestDecodeRejectsAMismatchedList(t *testing.T) {
+	var slice struct {
+		form.Form
+		Tags []string `form:"tags"`
+	}
+	if err := form.Decode(&slice, lists{}); err == nil {
+		t.Fatal("a slice without [] in its name was decoded")
+	}
+	var scalar struct {
+		form.Form
+		Tag string `form:"tag[]"`
+	}
+	if err := form.Decode(&scalar, lists{}); err == nil {
+		t.Fatal("a [] name on a string field was decoded")
+	}
+}
+#+end_src
+
+The plan rejects unexported tagged fields because reflection cannot set
+them. It also rejects lists of bools: a checkbox in a group sends its
+value rather than =on=.
+
+#+name: TestDecodeRejectsAFieldItCannotSet
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeRejectsAFieldItCannotSet checks that Decode rejects unexported
+// tagged fields and lists of bools.
+func TestDecodeRejectsAFieldItCannotSet(t *testing.T) {
+	var hidden struct {
+		form.Form
+		name string `form:"name"`
+	}
+	if err := form.Decode(&hidden, source{"name": "Ada"}); err == nil {
+		t.Fatal("an unexported field was decoded")
+	}
+	var flags struct {
+		form.Form
+		Flags []bool `form:"flags[]"`
+	}
+	if err := form.Decode(&flags, lists{"flags[]": {"on"}}); err == nil {
+		t.Fatal("a list of bools was decoded")
+	}
+}
+#+end_src
+
 ** Writing a form
 :PROPERTIES:
 :CUSTOM_ID: form-write
 :END:
 
-=New= fills a form's input texts from its tagged fields. For example,
-=form.New(profile{Age: 30})= initializes the age text to "30". A
-struct without that call keeps an empty form, whose inputs render empty, and
-=New(profile{Age: 0})= renders the zero as "0".
+=New= fills a form's input texts from its tagged scalar fields. A list
+field, whose input name ends in =[]=, gets no text; the template reads its
+value from the field. For example, =form.New(profile{Age: 30})= sets the age
+text to ="30"=. Without that call, the struct keeps an empty form whose
+inputs render empty, while =New(profile{Age: 0})= renders the zero as ="0"=.
 
 Every function below takes the form struct through =Struct=. The marker method
 comes from the embedded =Form=, so a struct without it fails to compile.
@@ -695,6 +1155,7 @@ package form
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 )
 #+end_src
@@ -702,7 +1163,7 @@ import (
 #+name: form-new
 #+caption: form/encode.go
 #+begin_src go :tangle no
-// New is the value with its texts filled from its tagged fields.
+// New initializes form texts from v's tagged scalar fields and returns v.
 func New[T Struct](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
 	pl, err := planFor(rv.Type())
@@ -711,9 +1172,11 @@ func New[T Struct](v T) T {
 	}
 	texts := map[string]string{}
 	for _, fp := range pl.fields {
-		texts[fp.name] = format(rv.Field(fp.index), fp.kind)
+		if !isList(fp.name) {
+			texts[fp.name] = format(rv.Field(fp.index), fp.kind)
+		}
 	}
-	rv.Field(pl.form).Set(reflect.ValueOf(Form{texts: texts, errs: map[string]string{}}))
+	rv.Field(pl.form).Set(reflect.ValueOf(newForm(texts, map[string]string{}, nil, false)))
 	return v
 }
 
@@ -726,16 +1189,17 @@ func Validate[T Struct](f *T) error {
 }
 #+end_src
 
-=Update= runs a handler between two reads of the form. It writes the text of
-every field the handler changed, and drops the validation errors those fields
-held before the call, so an error the handler adds during the call stays. A
-handler that replaces the whole form, with =profile{}= or with =New=, gives it
-a texts map of its own, and =Update= leaves those texts alone.
+=Update= reads the form before and after running a handler. It writes
+the text of each changed scalar field and gives no text to a list field.
+For every changed field, including a list, it drops the validation errors
+from before the call, so an error added by the handler during the call stays.
+A handler that replaces the whole form with =profile{}= or =New= gives it
+its own texts map, and =Update= leaves those texts alone.
 
 #+name: form-update
 #+caption: form/encode.go
 #+begin_src go :tangle no
-// Update runs fn, then writes the texts of the fields it changed.
+// Update calls fn and then updates the texts of scalar fields changed by fn.
 func Update[T Struct](f *T, fn func()) error {
 	before, err := snapshot(f)
 	if err != nil {
@@ -745,23 +1209,32 @@ func Update[T Struct](f *T, fn func()) error {
 	return encode(f, before)
 }
 
-// snap is a form's values and validation errors before a handler.
+// snap stores a form's scalar values, lists and validation errors before a handler call.
 type snap struct {
-	values map[string]string
-	errs   map[string]string
-	texts  uintptr
+	values  map[string]string
+	lists   map[string][]string
+	members map[int]bool // members records each bool with a value: tag by its field index
+	errs    map[string]string
+	texts   uintptr
 }
 
-// snapshot reads the form's values and its validation errors.
+// snapshot captures the form's scalar values, lists and validation errors.
 func snapshot(f any) (snap, error) {
 	rv, pl, err := formPlan(f)
 	if err != nil {
 		return snap{}, err
 	}
 	fm := rv.Field(pl.form).Interface().(Form)
-	s := snap{values: map[string]string{}, errs: map[string]string{}, texts: mapID(fm.texts)}
+	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
-		s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
+		switch {
+		case fp.list:
+			s.lists[fp.name] = formatList(rv.Field(fp.index), fp.kind)
+		case fp.value != "":
+			s.members[fp.index] = rv.Field(fp.index).Bool()
+		default:
+			s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
+		}
 		if msg := fm.errs[fp.name]; msg != "" {
 			s.errs[fp.name] = msg
 		}
@@ -769,7 +1242,8 @@ func snapshot(f any) (snap, error) {
 	return s, nil
 }
 
-// encode writes the texts of changed fields and drops their old errors.
+// encode updates the texts of changed scalar fields and clears old errors
+// for all changed fields.
 func encode(f any, before snap) error {
 	rv, pl, err := formPlan(f)
 	if err != nil {
@@ -780,11 +1254,22 @@ func encode(f any, before snap) error {
 		return nil // the handler replaced the whole form, so its texts stand
 	}
 	for _, fp := range pl.fields {
-		text := format(rv.Field(fp.index), fp.kind)
-		if text == before.values[fp.name] {
-			continue
+		switch {
+		case fp.list:
+			if slices.Equal(formatList(rv.Field(fp.index), fp.kind), before.lists[fp.name]) {
+				continue
+			}
+		case fp.value != "":
+			if rv.Field(fp.index).Bool() == before.members[fp.index] {
+				continue
+			}
+		default:
+			text := format(rv.Field(fp.index), fp.kind)
+			if text == before.values[fp.name] {
+				continue
+			}
+			fm.setText(fp.name, text)
 		}
-		fm.setText(fp.name, text)
 		if _, had := before.errs[fp.name]; had {
 			fm.clearError(fp.name)
 		}
@@ -827,6 +1312,15 @@ func format(v reflect.Value, kind reflect.Kind) string {
 		return strconv.FormatBool(v.Bool())
 	}
 	return ""
+}
+
+// formatList formats each element of a list field as input text.
+func formatList(v reflect.Value, kind reflect.Kind) []string {
+	values := make([]string, v.Len())
+	for i := range v.Len() {
+		values[i] = format(v.Index(i), kind)
+	}
+	return values
 }
 #+end_src
 
@@ -942,6 +1436,61 @@ func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 }
 #+end_src
 
+#+name: TestUpdateDropsTheOldErrorOfAChangedList
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateDropsTheOldErrorOfAChangedList checks that Update clears a group's
+// parse error when a handler replaces its list.
+func TestUpdateDropsTheOldErrorOfAChangedList(t *testing.T) {
+	var p post
+	if err := form.Decode(&p, lists{"sizes[]": {"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Sizes = []int{1, 2} }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("sizes[]") != "" || !p.Parsed() {
+		t.Fatalf("after the handler: error %q, parsed %v", p.Error("sizes[]"), p.Parsed())
+	}
+}
+#+end_src
+
+#+name: TestUpdateKeepsTheErrorOfAnUnchangedList
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsTheErrorOfAnUnchangedList checks that an unchanged list
+// retains its parse error after the handler runs.
+func TestUpdateKeepsTheErrorOfAnUnchangedList(t *testing.T) {
+	p := post{Sizes: []int{7}}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("sizes[]") != "must be a whole number" || !p.Malformed("sizes[]") {
+		t.Fatalf("an unchanged list has error %q and malformed %v", p.Error("sizes[]"), p.Malformed("sizes[]"))
+	}
+}
+#+end_src
+
+#+name: TestUpdateDropsTheOldErrorOfAChangedBool
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateDropsTheOldErrorOfAChangedBool checks that Update clears a group's old error
+// when a handler changes a bool with a value: tag.
+func TestUpdateDropsTheOldErrorOfAChangedBool(t *testing.T) {
+	p := form.New(finish{})
+	p.AddError("finish[]", "pick a finish")
+	if err := form.Update(&p, func() { p.Gloss = true }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("finish[]") != "" || p.Text("finish[]") != "" {
+		t.Fatalf("after the handler: error %q and text %q", p.Error("finish[]"), p.Text("finish[]"))
+	}
+}
+#+end_src
+
 #+name: TestUpdateLeavesAReplacedFormAlone
 #+caption: form/encode_test.go
 #+begin_src go :tangle no
@@ -992,3 +1541,21 @@ func TestValidateRunsTheStructsRules(t *testing.T) {
 	}
 }
 #+end_src
+
+** A form after a reconnect
+:PROPERTIES:
+:CUSTOM_ID: form-recovery
+:END:
+
+After a reconnect, the client replays a form's typed text only when the form
+has an =id= and a =phx-change= binding, as in Phoenix. The 1.2.8 client's
+=getFormsForRecovery= selects forms with =phx-change= inside the view,
+skipping those without an =id= or with =phx-auto-recover="ignore"=. It sends
+each form's values as its =phx-change= event, or as the event named by
+=phx-auto-recover=. The server decodes these values like any change event,
+restoring the form's texts.
+
+The bennu CLI adds neither =id= nor =phx-change=. A form without them,
+such as one that only binds =phx-submit=, starts with the texts of the new
+mount after a reconnect, as in Phoenix.
+

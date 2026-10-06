@@ -3,6 +3,7 @@
 package form_test
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -13,13 +14,61 @@ import (
 // decodeCase is a test case of TestDecodeSkipsOnlyAnUntouchedEmptyInput.
 type decodeCase struct{ Name, Age, Unused, Want, Message string }
 
-// source is an event's values, for a decode.
+// source is an event's values, one per input, for a decode.
 type source map[string]string
 
 func (s source) Value(name string) (string, bool) {
 	v, ok := s[name]
 	return v, ok
 }
+
+func (s source) List(name string) ([]string, bool) {
+	v, ok := s[name]
+	if !ok {
+		return nil, false
+	}
+	return []string{v}, true
+}
+
+// lists supplies every submitted value of each input to decoding tests.
+type lists map[string][]string
+
+func (s lists) Value(name string) (string, bool) {
+	vs := s[name]
+	if len(vs) == 0 {
+		return "", false
+	}
+	return vs[len(vs)-1], true
+}
+
+func (s lists) List(name string) ([]string, bool) {
+	vs, ok := s[name]
+	return vs, ok
+}
+
+// post provides two checkbox groups and a radio group for form tests.
+type post struct {
+	form.Form
+	Colors []string `form:"colors[]"`
+	Sizes  []int    `form:"sizes[]"`
+	Shade  string   `form:"shade"`
+}
+
+// finish reads a form group into one bool per value.
+type finish struct {
+	form.Form
+	Gloss bool `form:"finish[]" value:"gloss"`
+	Matte bool `form:"finish[]" value:"matte"`
+}
+
+// hue defines a named string for group values.
+type hue string
+
+// sizes groups ints in a named slice type.
+type sizes []int
+
+// tint defines a named type over hue.
+type tint hue
 
 // profile is a form with a field of each kind, and an untagged one.
 type profile struct {
@@ -142,5 +191,203 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 				t.Errorf("message %q, want %q", got, c.Message)
 			}
 		})
+	}
+}
+
+// TestDecodeReadsAList checks that Decode keeps the checked values of a group
+// and discards its empty values.
+func TestDecodeReadsAList(t *testing.T) {
+	var p post
+	if err := form.Decode(&p, lists{"colors[]": {"", "red", "", "blue"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 2 || p.Colors[0] != "red" || p.Colors[1] != "blue" {
+		t.Fatalf("colors %q, want red and blue", p.Colors)
+	}
+}
+
+// TestDecodeReadsNamedTypes checks decoding into a slice of a named type, a named slice and a type named over another.
+func TestDecodeReadsNamedTypes(t *testing.T) {
+	var p struct {
+		form.Form
+		Hues  []hue `form:"hues[]"`
+		Sizes sizes `form:"sizes[]"`
+		Tint  tint  `form:"tint"`
+	}
+	if err := form.Decode(&p, lists{"hues[]": {"", "red"}, "sizes[]": {"1", "2"}, "tint": {"dark"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Hues, []hue{"red"}) || !slices.Equal(p.Sizes, sizes{1, 2}) || p.Tint != "dark" {
+		t.Fatalf("hues %q, sizes %v and tint %q", p.Hues, p.Sizes, p.Tint)
+	}
+}
+
+// TestDecodeParsesAListOfInts checks that a bad element preserves the field
+// and records a parse error, and that valid integers replace the list and clear the error.
+func TestDecodeParsesAListOfInts(t *testing.T) {
+	p := post{Sizes: []int{7}}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sizes) != 1 || p.Sizes[0] != 7 {
+		t.Fatalf("sizes %v, want the 7 from before", p.Sizes)
+	}
+	if !p.Malformed("sizes[]") || p.Error("sizes[]") != "must be a whole number" {
+		t.Fatalf("sizes[]: malformed %v, error %q", p.Malformed("sizes[]"), p.Error("sizes[]"))
+	}
+	if err := form.Decode(&p, lists{"sizes[]": {"1", "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sizes) != 2 || p.Sizes[1] != 2 || p.Error("sizes[]") != "" {
+		t.Fatalf("sizes %v and error %q, want 1, 2 and none", p.Sizes, p.Error("sizes[]"))
+	}
+}
+
+// TestDecodeEmptiesAListWithNothingChecked checks that an untouched empty group
+// keeps its field, while a used empty group clears it.
+func TestDecodeEmptiesAListWithNothingChecked(t *testing.T) {
+	p := post{Colors: []string{"red"}}
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}, form.UnusedKey("colors[]"): {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 1 || p.Used("colors[]") {
+		t.Fatalf("an untouched group gave colors %q and used %v", p.Colors, p.Used("colors[]"))
+	}
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Colors) != 0 {
+		t.Fatalf("an emptied group kept colors %q", p.Colors)
+	}
+}
+
+// TestDecodeKeepsAnInputTheEventLeftOut checks that an omitted input retains
+// its field, submitted text and parse error.
+func TestDecodeKeepsAnInputTheEventLeftOut(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "forty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&p, source{"price": "9.5"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Ada" || p.Text("name") != "Ada" {
+		t.Fatalf("name %q with text %q, want Ada for both", p.Name, p.Text("name"))
+	}
+	if p.Text("age") != "forty" || p.Error("age") != "must be a whole number" {
+		t.Fatalf("age text %q and error %q, want what the first event left", p.Text("age"), p.Error("age"))
+	}
+}
+
+// TestDecodeKeepsAGroupTheEventLeftOut checks that an omitted group retains
+// its values and parse error and counts as unused; an unanswered radio is not blank.
+func TestDecodeKeepsAGroupTheEventLeftOut(t *testing.T) {
+	p := form.New(post{})
+	if err := form.Decode(&p, lists{"colors[]": {"", "red"}, "sizes[]": {"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Used("shade") || p.Blank("shade") {
+		t.Fatalf("a radio group with nothing checked is used %v and blank %v, want neither", p.Used("shade"), p.Blank("shade"))
+	}
+	if err := form.Decode(&p, lists{"shade": {"dark"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Colors, []string{"red"}) || p.Used("colors[]") {
+		t.Fatalf("a missing group has colors %q and is used %v, want red and false", p.Colors, p.Used("colors[]"))
+	}
+	if p.Error("sizes[]") != "must be a whole number" {
+		t.Fatalf("a missing group's error is %q", p.Error("sizes[]"))
+	}
+}
+
+// TestDecodeRejectsAMismatchedList checks that Decode rejects both a slice
+// without a [] name and a [] name on a scalar field.
+func TestDecodeRejectsAMismatchedList(t *testing.T) {
+	var slice struct {
+		form.Form
+		Tags []string `form:"tags"`
+	}
+	if err := form.Decode(&slice, lists{}); err == nil {
+		t.Fatal("a slice without [] in its name was decoded")
+	}
+	var scalar struct {
+		form.Form
+		Tag string `form:"tag[]"`
+	}
+	if err := form.Decode(&scalar, lists{}); err == nil {
+		t.Fatal("a [] name on a string field was decoded")
+	}
+}
+
+// TestDecodeRejectsAFieldItCannotSet checks that Decode rejects unexported
+// tagged fields and lists of bools.
+func TestDecodeRejectsAFieldItCannotSet(t *testing.T) {
+	var hidden struct {
+		form.Form
+		name string `form:"name"`
+	}
+	if err := form.Decode(&hidden, source{"name": "Ada"}); err == nil {
+		t.Fatal("an unexported field was decoded")
+	}
+	var flags struct {
+		form.Form
+		Flags []bool `form:"flags[]"`
+	}
+	if err := form.Decode(&flags, lists{"flags[]": {"on"}}); err == nil {
+		t.Fatal("a list of bools was decoded")
+	}
+}
+
+// TestDecodeReadsABoolPerValue checks that submitted values set their bools,
+// missing or untouched groups keep them, and emptied groups clear them.
+func TestDecodeReadsABoolPerValue(t *testing.T) {
+	var p finish
+	if err := form.Decode(&p, lists{"finish[]": {"", "gloss", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Gloss || p.Matte {
+		t.Fatalf("gloss %v and matte %v, want true and false", p.Gloss, p.Matte)
+	}
+	if err := form.Decode(&p, lists{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}, form.UnusedKey("finish[]"): {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Gloss {
+		t.Fatal("a missing or untouched group cleared gloss")
+	}
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Gloss || p.Matte {
+		t.Fatalf("an emptied group left gloss %v and matte %v", p.Gloss, p.Matte)
+	}
+}
+
+// TestDecodeRejectsAValueTagItCannotRead checks rejection of value: tags on strings,
+// on names without [], and on bools sharing a name with a slice.
+func TestDecodeRejectsAValueTagItCannotRead(t *testing.T) {
+	var onString struct {
+		form.Form
+		Tint string `form:"tint[]" value:"dark"`
+	}
+	if err := form.Decode(&onString, lists{}); err == nil {
+		t.Fatal("a value: tag on a string was decoded")
+	}
+	var plainName struct {
+		form.Form
+		Gloss bool `form:"gloss" value:"gloss"`
+	}
+	if err := form.Decode(&plainName, lists{}); err == nil {
+		t.Fatal("a value: tag on a plain name was decoded")
+	}
+	var mixed struct {
+		form.Form
+		Colors []string `form:"colors[]"`
+		Red    bool     `form:"colors[]" value:"red"`
+	}
+	if err := form.Decode(&mixed, lists{}); err == nil {
+		t.Fatal("one name read into a slice and into a bool was decoded")
 	}
 }

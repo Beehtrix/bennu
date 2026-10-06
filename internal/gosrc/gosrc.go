@@ -102,12 +102,20 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 
 // Type is a named type with its methods and, for a struct, its fields.
 type Type struct {
-	name    string
-	methods map[string]Signature
-	fields  []Field // declaration order keeps a generated file the same on every run
+	name           string
+	methods        map[string]Signature
+	fields         []Field // declaration order keeps a generated file the same on every run
+	underlying     string  // stores the declared type behind the name, such as string, or empty
+	underlyingPath string  // underlyingPath records the underlying type's package import path, or an empty string
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+
+// Underlying returns the declared type behind a named type, or empty for a struct.
+func (t Type) Underlying() string { return t.underlying }
+
+// UnderlyingPath returns the underlying type's package import path, or an empty string for a type in this package.
+func (t Type) UnderlyingPath() string { return t.underlyingPath }
 
 // Method reports a method's signature, and whether the type declares the
 // method.
@@ -133,6 +141,9 @@ func newField(name string, typ TypeRef, embedded bool, path, tag string) Field {
 
 // Tag is the field's tag value for the key, as reflect reads it.
 func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
+
+// Path returns the field type's package import path through pointers or slices, or an empty string for a type in this package.
+func (f Field) Path() string { return f.path }
 
 // Field reports a field's declaration, and whether the struct declares the field.
 func (t Type) Field(name string) (Field, bool) {
@@ -279,6 +290,12 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 		if !ok {
 			t = newType(ts.Name.Name)
 		}
+		switch ts.Type.(type) {
+		case *goast.StructType, *goast.InterfaceType:
+		default:
+			t.underlying = types.ExprString(ts.Type)
+			t.underlyingPath = importPath(pkgName(ts.Type), imports, names, p.Path)
+		}
 		if it, ok := ts.Type.(*goast.InterfaceType); ok {
 			for _, m := range it.Methods.List {
 				if ft, ok := m.Type.(*goast.FuncType); ok {
@@ -291,7 +308,7 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
 				typ := typeRefOf(field.Type)
-				path := importPath(typ.Pkg, imports, names, p.Path)
+				path := importPath(pkgName(field.Type), imports, names, p.Path)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
@@ -305,6 +322,25 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 			}
 		}
 		p.types[ts.Name.Name] = t
+	}
+}
+
+// pkgName finds the import name before the dot in a type expression, looking through pointers, slices and arrays.
+func pkgName(expr goast.Expr) string {
+	for {
+		switch e := expr.(type) {
+		case *goast.StarExpr:
+			expr = e.X
+		case *goast.ArrayType:
+			expr = e.Elt
+		case *goast.SelectorExpr:
+			if x, ok := e.X.(*goast.Ident); ok {
+				return x.Name
+			}
+			return ""
+		default:
+			return ""
+		}
 	}
 }
 
@@ -872,6 +908,25 @@ func assumedName(importPath string) string {
 		name = name[:end]
 	}
 	return name
+}
+
+// ImportedUnderlying loads the package at path with go/types from dir's module and returns the underlying type of its named declaration.
+func ImportedUnderlying(dir, path, name string) (types.Type, error) {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: dir}, path)
+	if err != nil {
+		return nil, fmt.Errorf("gosrc: load %s: %w", path, err)
+	}
+	if len(pkgs) != 1 {
+		return nil, fmt.Errorf("gosrc: load %s: %d packages", path, len(pkgs))
+	}
+	if p := pkgs[0]; len(p.Errors) > 0 || p.Types == nil {
+		return nil, fmt.Errorf("gosrc: load %s: %v", path, p.Errors)
+	}
+	tn, ok := pkgs[0].Types.Scope().Lookup(name).(*types.TypeName)
+	if !ok {
+		return nil, fmt.Errorf("gosrc: %s declares no type %s", path, name)
+	}
+	return tn.Type().Underlying(), nil
 }
 
 // ParseImports parses the import declarations of a Go source, which needs

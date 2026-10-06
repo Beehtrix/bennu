@@ -36,7 +36,7 @@ func roundTrip[T read.Readable](t *testing.T, v T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := message.NewEvent(m, map[string]string{"v": fmt.Sprint(livegen.Arg(v))})
+	e := message.NewEvent(m, map[string][]string{"v": {fmt.Sprint(livegen.Arg(v))}})
 	got, err := livegen.Param[T](e, "v")
 	if err != nil {
 		t.Fatalf("Param[%T] of %v: %v", v, v, err)

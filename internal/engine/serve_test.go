@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -127,8 +128,9 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Even
 	return state, nil
 }
 
-// TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
-func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
+// TestServeKeepsEveryValueOfAFormKey checks that a view receives every value
+// for a repeated form key and can read the last value of each key.
+func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	e := newEngine()
 	events := make(chan message.Event, 1)
 	e.RegisterView("/recorder", recorder{events: events})
@@ -148,13 +150,16 @@ func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
 	topic := "lv:" + engine.ViewID("/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
-	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&_csrf_token=x"}]`, topic)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
 
 	select {
 	case ev := <-events:
-		want := map[string]string{"agree": "on", "_unused_age": "", "_csrf_token": "x"}
+		want := map[string]string{"agree": "on", "_unused_age": "", "colors[]": "blue", "_csrf_token": "x"}
 		if got := ev.Values(); !maps.Equal(got, want) {
 			t.Fatalf("the view got %v, want %v", got, want)
+		}
+		if got, _ := ev.List("colors[]"); !slices.Equal(got, []string{"red", "blue"}) {
+			t.Fatalf("the colors[] list is %v, want red and blue", got)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the view got no event")

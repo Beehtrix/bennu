@@ -93,7 +93,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	if err := json.Unmarshal(f.Payload, &body); err != nil {
 		return message.Message{}, fmt.Errorf("event payload: %w", err)
 	}
-	values := map[string]string{}
+	values := map[string][]string{}
 	switch {
 	case len(body.Value) > 0 && body.Value[0] == '{':
 		var raw map[string]any
@@ -101,7 +101,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 			return message.Message{}, fmt.Errorf("event value: %w", err)
 		}
 		for k, v := range raw {
-			values[k] = valueText(v)
+			values[k] = []string{valueText(v)}
 		}
 	case len(body.Value) > 0 && body.Value[0] == '"':
 		var encoded string
@@ -115,7 +115,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 		values = sent
 	}
 	for k, v := range body.Meta {
-		values[k] = valueText(v)
+		values[k] = []string{valueText(v)}
 	}
 	method, err := target.ParseMethod(body.Event)
 	if err != nil {
@@ -145,40 +145,36 @@ handles this in its channel: =decode_event_type("form", ...)= calls
 the query string. Here, the unexported =formValues= lives beside =messageOf=
 in =internal/engine/translate.go= and decodes the string with =url.ParseQuery=.
 
-For a repeated key, =formValues= keeps the last value, following Plug's
-rule. Thus =agree=false&agree=true= gives =agree=true=: a checked checkbox
-overrides the hidden false input that =CheckboxHiddenInput= puts before it
-(see [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]).
+=formValues= keeps every value of a repeated key in order. The event exposes
+these values through =Value= and =List=. For a plain name, =Value= returns
+the last value, following Plug's rule, so =agree=false&agree=true= reads as
+=true=. A checked checkbox therefore overrides the hidden =false= input
+that =CheckboxHiddenInput= puts before it (see
+[[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]).
+=List= returns all the values for a name ending in =[]=, which a checkbox
+group or a multiple select sends once per chosen value.
 The map also retains the client's =_unused_<name>= markers, which distinguish
 an untouched input from an edited input with empty text. =form.Decode=
 reads these markers through =form.UnusedKey=. If the query string cannot be
 parsed, =formValues= returns an error beginning with "event form value",
 which crashes the view.
 
-{{{missing(The decoder retains all values for checkbox groups and multiple
-selects.)}}}
-
 #+begin_aside
-*Phoenix vs Bennu:* Plug keeps the last value of a repeated key.
-Bennu uses the same rule for a form event's values.
+*Phoenix vs Bennu:* Plug keeps the last value of a repeated plain name and
+collects the values of a name ending in =[]= into a list. Bennu's =Value=
+and =List= follow the same two rules.
 #+end_aside
 
 #+name: engine-form-values
 #+caption: internal/engine/translate.go
 #+begin_src go :tangle no
-// formValues reads a form event's query string into its keys' last values.
-func formValues(encoded string) (map[string]string, error) {
+// formValues parses a form event's query string, retaining every value for each key.
+func formValues(encoded string) (map[string][]string, error) {
 	query, err := url.ParseQuery(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("event form value: %w", err)
 	}
-	values := make(map[string]string, len(query))
-	for name, texts := range query {
-		if len(texts) > 0 {
-			values[name] = texts[len(texts)-1]
-		}
-	}
-	return values, nil
+	return query, nil
 }
 #+end_src
 
@@ -847,6 +843,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -963,13 +960,14 @@ func TestServeRepliesToAJoin(t *testing.T) {
 }
 #+end_src
 
-=TestServeKeepsTheLastValueOfAFormKey= checks that decoding preserves the
+=TestServeKeepsEveryValueOfAFormKey= checks that decoding preserves the
 values delivered to a view's handler. It joins a view that records its
-client events, then sends a form event whose query string repeats a key
-and includes an unused marker and another key. The handler must receive
-the repeated key's last value, the marker and the other key.
+client events, then sends a form event whose query string repeats a plain
+key and a key ending in =[]=, alongside an unused marker and another key.
+The handler's =Values= must return the plain key's last value, the marker
+and the other key. =List= must return both values of the =[]= key in order.
 
-#+name: TestServeKeepsTheLastValueOfAFormKey
+#+name: TestServeKeepsEveryValueOfAFormKey
 #+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
 // recorder hands each client event to its channel.
@@ -983,8 +981,9 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Even
 	return state, nil
 }
 
-// TestServeKeepsTheLastValueOfAFormKey checks the values a form event gives its view.
-func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
+// TestServeKeepsEveryValueOfAFormKey checks that a view receives every value
+// for a repeated form key and can read the last value of each key.
+func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	e := newEngine()
 	events := make(chan message.Event, 1)
 	e.RegisterView("/recorder", recorder{events: events})
@@ -1004,13 +1003,16 @@ func TestServeKeepsTheLastValueOfAFormKey(t *testing.T) {
 	topic := "lv:" + engine.ViewID("/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
-	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&_csrf_token=x"}]`, topic)
+	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)
 
 	select {
 	case ev := <-events:
-		want := map[string]string{"agree": "on", "_unused_age": "", "_csrf_token": "x"}
+		want := map[string]string{"agree": "on", "_unused_age": "", "colors[]": "blue", "_csrf_token": "x"}
 		if got := ev.Values(); !maps.Equal(got, want) {
 			t.Fatalf("the view got %v, want %v", got, want)
+		}
+		if got, _ := ev.List("colors[]"); !slices.Equal(got, []string{"red", "blue"}) {
+			t.Fatalf("the colors[] list is %v, want red and blue", got)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the view got no event")

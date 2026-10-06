@@ -191,6 +191,20 @@ func TestFormHandlersRejects(t *testing.T) {
 	})
 }
 
+// TestFormHandlersReadImportedTypes checks that named types from another package in the fixture's module fill,
+// while its struct and list of bools are rejected.
+func TestFormHandlersReadImportedTypes(t *testing.T) {
+	dir := fixtureModule(t, "forms")
+	runTestCases(t, "forms-imported", func(t *testing.T, c generatorCase) {
+		out, err := generateIn(t, dir, c.Template)
+		if c.Rejects != "" {
+			checkRejected(t, c, err)
+			return
+		}
+		checkGenerated(t, c, out, err)
+	})
+}
+
 // TestFormEntriesCompile checks the generated fill compiles against the form package.
 func TestFormEntriesCompile(t *testing.T) {
 	if out := compileFixture(t, "forms"); out != "" {

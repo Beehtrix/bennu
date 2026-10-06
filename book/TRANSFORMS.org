@@ -172,13 +172,13 @@ func format(t *testing.T, tf *parser.TemplateFile) string {
 :CUSTOM_ID: checkbox-hidden-input
 :END:
 
-A browser leaves an unchecked checkbox out of the form's data, and the client
-adds an =_unused_= marker only for a field that it can find there. The signup form
-in [[#forms][Forms]] has an email input, an age input, and a box for the Terms of Use. The
-user types an email and leaves the checkbox alone, so the change event has the
-email and the age, and it does not have =agree= or a marker for it. =Used("agree")=
-then returns true, and a =Validate= rule on the box adds its validation error, so
-"must be accepted" shows under an untouched box.
+An unchecked checkbox is absent from the browser's form data, and the
+client adds an =_unused_= marker only for a field present there. The signup
+form in [[#forms][Forms]] has an email input, an age input and a Terms of Use
+checkbox. While the box is unchecked, neither a change event nor a submit
+includes =agree= or its marker. Like Phoenix's =used_input?=, =Decode=
+counts a missing input as unused. Even after a submit, =Used("agree")=
+therefore remains false, and the form never shows "must be accepted".
 
 A hidden input with the box's name and the value =false= puts =agree= into the
 form data on every event. The client marks it unused until the user changes the
@@ -192,12 +192,30 @@ component. Bennu adds it with this transform, so a template writes a plain
 checkbox.
 #+end_aside
 
-The transform matches an =<input>= element with the constant attributes
-=type="checkbox"= and =name=, among a template's nodes or an element's children.
-It leaves a checkbox as written when a hidden input with the same name comes
-right before it, or when its name is an expression. A checkbox directly in an
-=if=, =for= or =switch= body keeps its markup, since the bennu CLI rejects those nodes
-for now.
+Each box in a checkbox group whose name ends in =[]= gets its own hidden
+input with an empty value instead of =false=. A group with no checked box
+therefore still sends its name, and the client marks it unused until the
+user touches a box. The =form= package drops the empty values from the
+group's list (see [[file:implementation/FORMS.org::#form-groups][Checkbox and radio groups]]).
+
+Radios get no hidden input, as in Phoenix. The transform works box by box,
+so a hidden input before a later radio would follow the checked radio in
+the form data. A plain name keeps its last value, so that hidden input
+would override the choice.
+
+The transform matches =<input>= elements with constant =type="checkbox"=
+and =name= attributes. It checks the nodes of templates, elements and
+=for= bodies, every =if= branch and every =switch= case, so a loop over a
+group's options gets a hidden input for each box. A checkbox stays as
+written if a hidden input with the same name immediately precedes it, or
+if its name is an expression.
+
+The hidden input copies the box's =disabled= attribute, as Phoenix's core
+input component does. The attribute can be =disabled=, =disabled="..."=,
+=disabled={ expr }= or =disabled?={ expr }=. The browser omits disabled
+inputs from the form data, so both the box and its hidden input stay out,
+and =Decode= keeps the field. An enabled hidden input would instead send
+=false= for a disabled box, or an empty value that empties a disabled group.
 
 Each test case of =TestCheckboxHiddenInput= gives a template and its
 transformed version, =want=.
@@ -214,14 +232,25 @@ transformed version, =want=.
 | a checkbox with an expression name stays as written              | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                                                                                                  |
 | a checkbox without a name stays as written                       | ~templ p() { <input type="checkbox"/> }~                                                   | ~templ p() { <input type="checkbox"/> }~                                                                                                                                     |
 | a text input stays as written                                    | ~templ p() { <input type="text" name="email"/> }~                                          | ~templ p() { <input type="text" name="email"/> }~                                                                                                                            |
+| a box of a [] group gets a hidden empty input | ~templ p() { <input type="checkbox" name="colors[]" value="red"/> }~ | ~templ p() { <input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="red"/> }~ |
+| each box of a [] group gets its own hidden input | ~templ p() { <div><input type="checkbox" name="colors[]" value="red"/><input type="checkbox" name="colors[]" value="blue"/></div> }~ | ~templ p() { <div><input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="red"/><input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="blue"/></div> }~ |
+| a radio stays as written | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ |
+| a box in a for body gets a hidden input | ~templ p(cs []string) {\n\tfor _, c := range cs {\n\t\t<input type="checkbox" name="colors[]" value={ c }/>\n\t}\n}~ | ~templ p(cs []string) {\n\tfor _, c := range cs {\n\t\t<input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value={ c }/>\n\t}\n}~ |
+| a box in each if branch gets a hidden input | ~templ p(ok bool) {\n\tif ok {\n\t\t<input type="checkbox" name="a"/>\n\t} else {\n\t\t<input type="checkbox" name="b"/>\n\t}\n}~ | ~templ p(ok bool) {\n\tif ok {\n\t\t<input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/>\n\t} else {\n\t\t<input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/>\n\t}\n}~ |
+| a box in a switch case gets a hidden input | ~templ p(n int) {\n\tswitch n {\n\t\tcase 1:\n\t\t\t<input type="checkbox" name="agree"/>\n\t}\n}~ | ~templ p(n int) {\n\tswitch n {\n\t\tcase 1:\n\t\t\t<input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/>\n\t}\n}~ |
+| a disabled box's hidden input is disabled too | ~templ p() { <input type="checkbox" name="agree" disabled/> }~ | ~templ p() { <input type="hidden" name="agree" value="false" disabled/><input type="checkbox" name="agree" disabled/> }~ |
+| a box disabled by an expression shares it with its hidden input | ~templ p(off bool) { <input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }~ | ~templ p(off bool) { <input type="hidden" name="colors[]" value="" disabled?={ off }/><input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }~ |
 
-Both overrides rewrite a node's children, then call the saved default, which
-visits the new children too.
+Each visitor override rewrites its nodes before calling the saved default:
+the children of a template, an element or a =for= body, each =if= branch,
+or each =switch= case. The default then visits the new nodes too.
 
 #+begin_src go :tangle internal/transform/checkbox_hidden_input.go :exports none
 package transform
 
 import (
+	"strings"
+
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
@@ -230,7 +259,8 @@ import (
 
 #+name: checkbox-hidden-input
 #+begin_src go :tangle internal/transform/checkbox_hidden_input.go
-// CheckboxHiddenInput puts a hidden false input before each named checkbox.
+// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// The hidden value is false, or empty for a [] name.
 func CheckboxHiddenInput() Transform {
 	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
@@ -243,6 +273,25 @@ func CheckboxHiddenInput() Transform {
 		v.Element = func(n *parser.Element) error {
 			n.Children = withHiddenInputs(n.Children)
 			return walkElement(n)
+		}
+		walkFor := v.ForExpression
+		v.ForExpression = func(n *parser.ForExpression) error {
+			n.Children = withHiddenInputs(n.Children)
+			return walkFor(n)
+		}
+		walkIf := v.IfExpression
+		v.IfExpression = func(n *parser.IfExpression) error {
+			for _, nodes := range branchesOf(n) {
+				*nodes = withHiddenInputs(*nodes)
+			}
+			return walkIf(n)
+		}
+		walkSwitch := v.SwitchExpression
+		v.SwitchExpression = func(n *parser.SwitchExpression) error {
+			for i := range n.Cases {
+				n.Cases[i].Children = withHiddenInputs(n.Cases[i].Children)
+			}
+			return walkSwitch(n)
 		}
 		return tf.Visit(v)
 	})
@@ -259,7 +308,7 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	out := make([]parser.Node, 0, len(nodes))
 	for _, n := range nodes {
 		if name, ok := checkboxName(n); ok && !followsHiddenInput(out, name) {
-			out = append(out, hiddenInput(name))
+			out = append(out, hiddenInput(n.(*parser.Element), name))
 		}
 		out = append(out, n)
 	}
@@ -298,16 +347,43 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput is an input that sends false under the name.
-func hiddenInput(name string) *parser.Element {
-	return &parser.Element{
-		Name: "input",
-		Attributes: []parser.Attribute{
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
-			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: "false"},
-		},
+// hiddenInput creates a hidden input that sends false, or an empty value for a [] name.
+// It copies the box's disabled attribute.
+func hiddenInput(box *parser.Element, name string) *parser.Element {
+	value := "false"
+	if strings.HasSuffix(name, "[]") {
+		value = ""
 	}
+	attrs := []parser.Attribute{
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
+	}
+	if disabled, ok := disabledAttribute(box); ok {
+		attrs = append(attrs, disabled)
+	}
+	return &parser.Element{Name: "input", Attributes: attrs}
+}
+
+// disabledAttribute copies the box's disabled attribute and reports whether it exists.
+func disabledAttribute(box *parser.Element) (parser.Attribute, bool) {
+	for _, a := range box.Attributes {
+		var key parser.AttributeKey
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			key = a.Key
+		case *parser.BoolConstantAttribute:
+			key = a.Key
+		case *parser.BoolExpressionAttribute:
+			key = a.Key
+		case *parser.ExpressionAttribute:
+			key = a.Key
+		}
+		if key != nil && key.String() == "disabled" {
+			return a.Copy(), true
+		}
+	}
+	return nil, false
 }
 #+end_src
 

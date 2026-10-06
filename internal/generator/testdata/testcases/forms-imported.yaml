@@ -1,0 +1,26 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    named types of another package fill
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Imported, e_qd1)
+  rejects: |-
+
+- name: |-
+    a struct of another package is rejected
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }
+  want: |-
+
+  rejects: |-
+    has type model.Item
+- name: |-
+    a list of another package's bools is rejected
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }
+  want: |-
+
+  rejects: |-
+    has type []model.Flag

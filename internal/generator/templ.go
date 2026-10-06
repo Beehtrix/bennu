@@ -437,7 +437,54 @@ func (mp *markupParser) consumeAttrs(e *parser.Element, styles []int, scripts in
 	if scripts >= 0 {
 		mp.slots[scripts] = newScriptsSlot(mp.lv, calls[0].excerpt, calls)
 	}
-	return newSourceElement(e.Name, values, refs, conds)
+	var inputs []groupInput
+	if e.Name == "form" {
+		inputs = groupInputs(e.Children)
+	}
+	return newSourceElement(e.Name, values, refs, conds, inputs)
+}
+
+// groupInput records a form checkbox or radio with a literal name and any literal value.
+type groupInput struct {
+	typ, name, value string // value is empty when an expression computes it
+}
+
+// groupInputs collects checkboxes and radios with literal names from the nodes.
+func groupInputs(nodes []parser.Node) []groupInput {
+	var inputs []groupInput
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			typ, name := literalAttr(n, "type"), literalAttr(n, "name")
+			if n.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
+				inputs = append(inputs, groupInput{typ: typ, name: name, value: literalAttr(n, "value")})
+			}
+			inputs = append(inputs, groupInputs(n.Children)...)
+		case *parser.ForExpression:
+			inputs = append(inputs, groupInputs(n.Children)...)
+		case *parser.IfExpression:
+			inputs = append(inputs, groupInputs(n.Then)...)
+			for _, b := range n.ElseIfs {
+				inputs = append(inputs, groupInputs(b.Then)...)
+			}
+			inputs = append(inputs, groupInputs(n.Else)...)
+		case *parser.SwitchExpression:
+			for _, c := range n.Cases {
+				inputs = append(inputs, groupInputs(c.Children)...)
+			}
+		}
+	}
+	return inputs
+}
+
+// literalAttr returns a literal attribute value, or an empty string when none is present.
+func literalAttr(e *parser.Element, key string) string {
+	for _, a := range e.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
+			return c.Value
+		}
+	}
+	return ""
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -794,5 +841,5 @@ func (mp *markupParser) consumeBranchAttrs(e *parser.Element, attrs []parser.Att
 			return sourceElement{}, fmt.Errorf("<%s>: %T is not supported yet", e.Name, a)
 		}
 	}
-	return newSourceElement(e.Name, values, refs, conds)
+	return newSourceElement(e.Name, values, refs, conds, nil)
 }

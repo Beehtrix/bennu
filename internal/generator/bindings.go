@@ -4,7 +4,10 @@ package generator
 
 import (
 	"fmt"
+	"go/token"
+	"go/types"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -50,7 +53,7 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref.target); err != nil {
+		if err := checkFill(state, pkg, ref.target, at.inputs); err != nil {
 			return nil, err
 		}
 		fill := ""
@@ -327,8 +330,8 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRe
 	return field, formType, nil
 }
 
-// checkFill rejects a decode target unless Decode can read its form.
-func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error {
+// checkFill checks that Decode can fill the target form and that its inputs match its tags.
+func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget, inputs []groupInput) error {
 	if target == nil {
 		return nil
 	}
@@ -339,10 +342,145 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget) error
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
 	}
+	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {
-		if f.Tag("form") != "" && !fillable(f.Type) {
-			return fmt.Errorf("%s.%s.%s has type %s, which bennu cannot fill", state.Name, target.field, f.Name, f.Type.Text)
+		name := f.Tag("form")
+		if name == "" {
+			continue
+		}
+		if err := checkFormField(f, pkg); err != nil {
+			return fmt.Errorf("%s.%s.%s %w", state.Name, target.field, f.Name, err)
+		}
+		if !strings.HasSuffix(name, "[]") {
+			continue
+		}
+		slice := f.Tag("value") == ""
+		if was, ok := readsSlice[name]; ok && was != slice {
+			return fmt.Errorf("%s.%s reads %q both into a slice and into bools with value: tags", state.Name, target.field, name)
+		}
+		readsSlice[name] = slice
+	}
+	if err := checkGroupInputs(inputs, formType); err != nil {
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+	}
+	return nil
+}
+
+// checkGroupInputs rejects checkbox and radio names without matching form tags.
+// For groups read into bools, it also rejects literal checkbox values without matching value: tags.
+func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
+	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
+	for _, f := range formType.Fields() {
+		if name := f.Tag("form"); name != "" {
+			values[name] = append(values[name], f.Tag("value"))
+		}
+	}
+	for _, in := range inputs {
+		tags, ok := values[in.name]
+		switch {
+		case !ok:
+			return fmt.Errorf("<input type=%q name=%q>: no field has the tag form:%q", in.typ, in.name, in.name)
+		case in.typ == "checkbox" && in.value != "" && !slices.Contains(tags, "") && !slices.Contains(tags, in.value):
+			return fmt.Errorf("<input type=%q name=%q value=%q>: no field has the tag value:%q", in.typ, in.name, in.value, in.value)
 		}
 	}
 	return nil
+}
+
+// checkFormField returns nil for a tagged field Decode can fill, or an error explaining its rejection.
+func checkFormField(f gosrc.Field, pkg gosrc.Package) error {
+	name, value := f.Tag("form"), f.Tag("value")
+	if !token.IsExported(f.Name) {
+		return fmt.Errorf("is unexported, and Decode sets only exported fields")
+	}
+	shape, ok, err := shapeOf(f.Type.Text, f.Path(), pkg)
+	switch {
+	case err != nil:
+		return fmt.Errorf("has type %s: %w", f.Type.Text, err)
+	case !ok:
+		return fmt.Errorf("has type %s, which bennu cannot fill", f.Type.Text)
+	case value != "" && (shape != (fieldShape{basic: "bool"}) || !strings.HasSuffix(name, "[]")):
+		return fmt.Errorf("has the tag value:%q, which needs a bool field and a name ending in []", value)
+	case value != "":
+		return nil
+	case shape.slice && !strings.HasSuffix(name, "[]"):
+		return fmt.Errorf("is a slice, so its input's name ends in [], not %q", name)
+	case !shape.slice && strings.HasSuffix(name, "[]"):
+		return fmt.Errorf("reads %q, whose values need a slice or bools with value: tags", name)
+	}
+	return nil
+}
+
+// fieldShape describes a basic type Decode can read, directly, through a pointer or in a slice.
+type fieldShape struct {
+	basic   string
+	pointer bool
+	slice   bool
+}
+
+// shapeOf resolves type declarations to a shape Decode can read, reporting false for unsupported shapes.
+// The path identifies the package of a qualified name in text.
+func shapeOf(text, path string, pkg gosrc.Package) (fieldShape, bool, error) {
+	var s fieldShape
+	for range 10 { // a cycle, such as type a b with type b a, stops after ten declarations
+		if rest, ok := strings.CutPrefix(text, "[]"); ok {
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.slice, text = true, rest
+			continue
+		}
+		if rest, ok := strings.CutPrefix(text, "*"); ok {
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.pointer, text = true, rest
+			continue
+		}
+		ref, err := gosrc.ParseType(text)
+		switch {
+		case err != nil || ref.Name == "":
+			return fieldShape{}, false, nil
+		case ref.Pkg != "" && path == "":
+			return fieldShape{}, false, fmt.Errorf("no import declares %s", ref.Pkg)
+		case ref.Pkg != "":
+			return importedShape(s, pkg.Path, path, ref.Name)
+		case read.Reads(ref.Name):
+			s.basic = ref.Name
+			return s, !(s.slice && s.basic == "bool"), nil
+		}
+		t, ok := pkg.Type(ref)
+		if !ok || t.Underlying() == "" {
+			return fieldShape{}, false, nil
+		}
+		text, path = t.Underlying(), t.UnderlyingPath()
+	}
+	return fieldShape{}, false, nil
+}
+
+// importedShape completes a field shape using the underlying type from another package.
+func importedShape(s fieldShape, dir, path, name string) (fieldShape, bool, error) {
+	u, err := gosrc.ImportedUnderlying(dir, path, name)
+	if err != nil {
+		return fieldShape{}, false, err
+	}
+	for {
+		switch t := u.(type) {
+		case *types.Slice:
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.slice, u = true, t.Elem().Underlying()
+		case *types.Pointer:
+			if s.slice || s.pointer {
+				return fieldShape{}, false, nil
+			}
+			s.pointer, u = true, t.Elem().Underlying()
+		case *types.Basic:
+			s.basic = t.Name()
+			return s, read.Reads(s.basic) && !(s.slice && s.basic == "bool"), nil
+		default:
+			return fieldShape{}, false, nil
+		}
+	}
 }

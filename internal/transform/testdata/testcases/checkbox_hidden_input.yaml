@@ -42,3 +42,81 @@
     templ p() { <input type="text" name="email"/> }
   want: |-
     templ p() { <input type="text" name="email"/> }
+- name: |-
+    a box of a [] group gets a hidden empty input
+  template: |-
+    templ p() { <input type="checkbox" name="colors[]" value="red"/> }
+  want: |-
+    templ p() { <input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="red"/> }
+- name: |-
+    each box of a [] group gets its own hidden input
+  template: |-
+    templ p() { <div><input type="checkbox" name="colors[]" value="red"/><input type="checkbox" name="colors[]" value="blue"/></div> }
+  want: |-
+    templ p() { <div><input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="red"/><input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="blue"/></div> }
+- name: |-
+    a radio stays as written
+  template: |-
+    templ p() { <input type="radio" name="shade" value="dark"/> }
+  want: |-
+    templ p() { <input type="radio" name="shade" value="dark"/> }
+- name: |-
+    a box in a for body gets a hidden input
+  template: |-
+    templ p(cs []string) {
+    	for _, c := range cs {
+    		<input type="checkbox" name="colors[]" value={ c }/>
+    	}
+    }
+  want: |-
+    templ p(cs []string) {
+    	for _, c := range cs {
+    		<input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value={ c }/>
+    	}
+    }
+- name: |-
+    a box in each if branch gets a hidden input
+  template: |-
+    templ p(ok bool) {
+    	if ok {
+    		<input type="checkbox" name="a"/>
+    	} else {
+    		<input type="checkbox" name="b"/>
+    	}
+    }
+  want: |-
+    templ p(ok bool) {
+    	if ok {
+    		<input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/>
+    	} else {
+    		<input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/>
+    	}
+    }
+- name: |-
+    a box in a switch case gets a hidden input
+  template: |-
+    templ p(n int) {
+    	switch n {
+    		case 1:
+    			<input type="checkbox" name="agree"/>
+    	}
+    }
+  want: |-
+    templ p(n int) {
+    	switch n {
+    		case 1:
+    			<input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/>
+    	}
+    }
+- name: |-
+    a disabled box's hidden input is disabled too
+  template: |-
+    templ p() { <input type="checkbox" name="agree" disabled/> }
+  want: |-
+    templ p() { <input type="hidden" name="agree" value="false" disabled/><input type="checkbox" name="agree" disabled/> }
+- name: |-
+    a box disabled by an expression shares it with its hidden input
+  template: |-
+    templ p(off bool) { <input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }
+  want: |-
+    templ p(off bool) { <input type="hidden" name="colors[]" value="" disabled?={ off }/><input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }
