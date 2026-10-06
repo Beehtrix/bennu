@@ -52,8 +52,8 @@ test('signup: each input shows its own message during typing', async ({ page }) 
   // When the user clears the age input
   await page.fill(input('age'), '');
   await syncLV(page);
-  // Then the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // Then the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
 });
 
 test('signup: a failed submit shows every message, and each correction clears its own message', async ({ page }) => {
@@ -62,8 +62,8 @@ test('signup: a failed submit shows every message, and each correction clears it
   await syncLV(page);
   // Then the email message is "must contain @"
   await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // And the saved email is empty
@@ -73,8 +73,8 @@ test('signup: a failed submit shows every message, and each correction clears it
   await syncLV(page);
   // Then the email message is empty
   await expect(page.locator(message('email'))).toHaveText('');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // When the user types "30" into the age input

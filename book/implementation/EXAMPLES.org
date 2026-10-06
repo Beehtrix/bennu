@@ -609,7 +609,7 @@ type signup struct {
 type profile struct {
 	form.Form
 	Email string `form:"email"`
-	Age   int    `form:"age"`
+	Age   int    `form:"age" validate:"required"`
 	Agree bool   `form:"agree"`
 }
 #+end_src
@@ -657,6 +657,8 @@ and validation messages.
 
 XXX: It is not the simplest validation example.
 
+DRAFT: The age carries the tag validate:"required", so an emptied age reads "is required" rather than "must be a whole number". The custom age rule runs after the tags and skips a blank age, which leaves that input to the tag: the decode keeps the age field of an empty required input, so the rule would otherwise read the old number.
+
 #+caption: The form's validation and the page's save.
 #+name: signup-handlers
 #+begin_src go :tangle no
@@ -665,7 +667,7 @@ func (p *profile) Validate() {
 	if p.Used("email") && !strings.Contains(p.Email, "@") {
 		p.AddError("email", "must contain @")
 	}
-	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
+	if p.Used("age") && !p.Malformed("age") && !p.Blank("age") && p.Age < 18 {
 		p.AddError("age", "must be 18 or older")
 	}
 	if p.Used("agree") && !p.Agree {
@@ -856,8 +858,8 @@ test('signup: each input shows its own message during typing', async ({ page }) 
   // When the user clears the age input
   await page.fill(input('age'), '');
   await syncLV(page);
-  // Then the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // Then the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
 });
 #+end_src
 
@@ -873,8 +875,8 @@ test('signup: a failed submit shows every message, and each correction clears it
   await syncLV(page);
   // Then the email message is "must contain @"
   await expect(page.locator(message('email'))).toHaveText('must contain @');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // And the saved email is empty
@@ -884,8 +886,8 @@ test('signup: a failed submit shows every message, and each correction clears it
   await syncLV(page);
   // Then the email message is empty
   await expect(page.locator(message('email'))).toHaveText('');
-  // And the age message is "must be a whole number"
-  await expect(page.locator(message('age'))).toHaveText('must be a whole number');
+  // And the age message is "is required"
+  await expect(page.locator(message('age'))).toHaveText('is required');
   // And the agree message is "must be accepted"
   await expect(page.locator(message('agree'))).toHaveText('must be accepted');
   // When the user types "30" into the age input

@@ -1,0 +1,45 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a radio group gets one hidden input at the start of its form
+  template: |-
+    templ p() { <form><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }
+  want: |-
+    templ p() { <form><input type="hidden" name="shade" value=""/><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }
+- name: |-
+    each radio name gets its own hidden input, in order
+  template: |-
+    templ p() { <form><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }
+  want: |-
+    templ p() { <form><input type="hidden" name="shade" value=""/><input type="hidden" name="size" value=""/><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }
+- name: |-
+    radios in a loop get one hidden input
+  template: |-
+    templ p(vs []string) {
+    	<form>
+    		for _, v := range vs {
+    			<input type="radio" name="shade" value={ v }/>
+    		}
+    	</form>
+    }
+  want: |-
+    templ p(vs []string) {
+    	<form>
+    		<input type="hidden" name="shade" value=""/>
+    		for _, v := range vs {
+    			<input type="radio" name="shade" value={ v }/>
+    		}
+    	</form>
+    }
+- name: |-
+    a form with a hidden input for the name stays as written
+  template: |-
+    templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }
+  want: |-
+    templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }
+- name: |-
+    a radio outside a form stays as written
+  template: |-
+    templ p() { <input type="radio" name="shade" value="dark"/> }
+  want: |-
+    templ p() { <input type="radio" name="shade" value="dark"/> }

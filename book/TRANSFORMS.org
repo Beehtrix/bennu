@@ -60,11 +60,13 @@ runs first, so every later transform and both generators see each handler as
 a =bennu.On= call and each live call with its id. The keys transform follows,
 and gives every loop the check of its rows' keys.
 
+DRAFT: The checkbox transform and the radio transform run last. They add hidden inputs, which no earlier transform needs to see.
+
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
 // Pipeline returns every transform, in the order ApplyAll applies them.
 func Pipeline() []Transform {
-	return []Transform{Sugar(), Keys(), CheckboxHiddenInput()}
+	return []Transform{Sugar(), Keys(), CheckboxHiddenInput(), RadioHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
@@ -198,10 +200,7 @@ therefore still sends its name, and the client marks it unused until the
 user touches a box. The =form= package drops the empty values from the
 group's list (see [[file:implementation/FORMS.org::#form-groups][Checkbox and radio groups]]).
 
-Radios get no hidden input, as in Phoenix. The transform works box by box,
-so a hidden input before a later radio would follow the checked radio in
-the form data. A plain name keeps its last value, so that hidden input
-would override the choice.
+DRAFT: This transform leaves radios alone. It works box by box, so a hidden input before a later radio would follow the checked radio in the form data, and since a plain name keeps its last value, that hidden input would override the choice. The radio transform gives each radio group one hidden input at the start of its form instead.
 
 The transform matches =<input>= elements with constant =type="checkbox"=
 and =name= attributes. It checks the nodes of templates, elements and
@@ -407,6 +406,151 @@ func TestCheckboxHiddenInput(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
 			if err := transform.CheckboxHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
+				t.Errorf("transformed to\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+#+end_src
+
+** A hidden input for each radio group
+:PROPERTIES:
+:CUSTOM_ID: radio-hidden-input
+:END:
+
+DRAFT: A radio group with nothing selected sends nothing, so its input is missing from the event and counts as unused, and a required rule never runs on it, even after a submit. The radio transform puts a hidden input with the group's name and an empty value at the start of each form, one per radio name, in the order the names first appear. The name then always arrives: the client marks it unused until the user picks a radio, and a submit sends it empty, so a required group reads "is required". A checked radio comes later in the form data than the hidden input, so its value wins, since a plain name keeps its last value. One hidden input at the start of the form also serves radios rendered by a loop or inside conditionals, which a hidden input before each radio could not.
+
+DRAFT: The transform finds radios with a constant type="radio" and a constant name among a form's nodes, through nested elements and the bodies of for, if and switch. It skips a name for which the form already has a hidden input, and it leaves a radio outside a form as written.
+
+#+begin_aside
+DRAFT: *Phoenix vs Bennu:* Phoenix renders no hidden input for radios, so an unanswered radio group is missing from the params, and a Phoenix template that needs an answer adds the hidden input itself. Bennu adds it in this transform, a deviation the maintainer chose on 2026-10-06 so that a required radio group works without extra markup.
+#+end_aside
+
+#+begin_src go :tangle internal/transform/radio_hidden_input.go :exports none
+package transform
+
+import (
+	"slices"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/gosrc"
+)
+#+end_src
+
+#+name: radio-hidden-input
+#+begin_src go :tangle internal/transform/radio_hidden_input.go
+// RadioHiddenInput puts a hidden empty input for each radio name at the start of its form.
+func RadioHiddenInput() Transform {
+	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
+		v := visitor.New()
+		walkElement := v.Element
+		v.Element = func(n *parser.Element) error {
+			if n.Name == "form" {
+				n.Children = withRadioInputs(n.Children)
+			}
+			return walkElement(n)
+		}
+		return tf.Visit(v)
+	})
+}
+
+// withRadioInputs is a form's nodes, led by a hidden empty input for each radio name lacking one.
+func withRadioInputs(nodes []parser.Node) []parser.Node {
+	var names []string
+	hidden := map[string]bool{}
+	eachInput(nodes, func(e *parser.Element) {
+		name := constantAttribute(e, "name")
+		switch constantAttribute(e, "type") {
+		case "radio":
+			if name != "" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		case "hidden":
+			hidden[name] = true
+		}
+	})
+	var lead []parser.Node
+	for _, name := range names {
+		if !hidden[name] {
+			lead = append(lead, emptyInput(name))
+		}
+	}
+	return append(lead, nodes...)
+}
+
+// eachInput calls fn for each input among the nodes, through elements and the bodies of for, if and switch.
+func eachInput(nodes []parser.Node, fn func(*parser.Element)) {
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if n.Name == "input" {
+				fn(n)
+			}
+			eachInput(n.Children, fn)
+		case *parser.ForExpression:
+			eachInput(n.Children, fn)
+		case *parser.IfExpression:
+			for _, branch := range branchesOf(n) {
+				eachInput(*branch, fn)
+			}
+		case *parser.SwitchExpression:
+			for _, c := range n.Cases {
+				eachInput(c.Children, fn)
+			}
+		}
+	}
+}
+
+// emptyInput returns a hidden input that sends an empty value under the name.
+func emptyInput(name string) *parser.Element {
+	return &parser.Element{
+		Name: "input",
+		Attributes: []parser.Attribute{
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: ""},
+		},
+	}
+}
+#+end_src
+
+Each test case of =TestRadioHiddenInput= gives a template and its transformed version, =want=.
+
+#+name: radio-hidden-input-cases
+#+header: :tangle internal/transform/testdata/testcases/radio_hidden_input.yaml
+#+caption: =TestRadioHiddenInput=
+| name | template | want |
+|---+---+---|
+| a radio group gets one hidden input at the start of its form | ~templ p() { <form><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }~ |
+| each radio name gets its own hidden input, in order | ~templ p() { <form><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="hidden" name="size" value=""/><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }~ |
+| radios in a loop get one hidden input | ~templ p(vs []string) {\n\t<form>\n\t\tfor _, v := range vs {\n\t\t\t<input type="radio" name="shade" value={ v }/>\n\t\t}\n\t</form>\n}~ | ~templ p(vs []string) {\n\t<form>\n\t\t<input type="hidden" name="shade" value=""/>\n\t\tfor _, v := range vs {\n\t\t\t<input type="radio" name="shade" value={ v }/>\n\t\t}\n\t</form>\n}~ |
+| a form with a hidden input for the name stays as written | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }~ |
+| a radio outside a form stays as written | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ |
+
+#+begin_src go :tangle internal/transform/radio_hidden_input_test.go :exports none
+package transform_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
+	"github.com/bilus/bennu/internal/transform"
+)
+#+end_src
+
+#+name: TestRadioHiddenInput
+#+begin_src go :tangle internal/transform/radio_hidden_input_test.go :exports none
+// TestRadioHiddenInput checks each transformed template against its wanted template.
+func TestRadioHiddenInput(t *testing.T) {
+	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			tf := parse(t, c.Template)
+			if err := transform.RadioHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {

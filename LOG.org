@@ -328,3 +328,5 @@
 - Support for groups of named types, from any package.
 - Support for a bool per checkbox value.
 - The bennu CLI checks a form's checkboxes and radios against its type.
+- Support for validate: tags, with go-playground/validator.
+- Required checkboxes and radio groups, and a matrix of field rules.

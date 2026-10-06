@@ -26,8 +26,15 @@ func New[T Struct](v T) T {
 	return v
 }
 
-// Validate runs the struct's own rules, when it declares any.
+// Validate runs the tag rules of the used fields, then the struct's own rules when it declares any.
 func Validate[T Struct](f *T) error {
+	rv, pl, err := formPlan(f)
+	if err != nil {
+		return err
+	}
+	if err := pl.checkTags(rv, rv.Field(pl.form).Addr().Interface().(*Form)); err != nil {
+		return err
+	}
 	if rules, ok := any(f).(interface{ Validate() }); ok {
 		rules.Validate()
 	}

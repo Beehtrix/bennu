@@ -46,11 +46,12 @@ type fieldPlan struct {
 	pointer bool
 	list    bool   // identifies a slice field read from a [] name
 	value   string // value records the value: tag for a bool read from a [] name, or an empty string
+	rules   string // the field's validate: tag
 }
 
 // newFieldPlan records a tagged field's index, input name, kind and pointer or list shape.
-func newFieldPlan(index int, name string, kind reflect.Kind, pointer, list bool, value string) fieldPlan {
-	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer, list: list, value: value}
+func newFieldPlan(index int, name string, kind reflect.Kind, pointer, list bool, value, rules string) fieldPlan {
+	return fieldPlan{index: index, name: name, kind: kind, pointer: pointer, list: list, value: value, rules: rules}
 }
 
 var (
@@ -92,7 +93,7 @@ func readPlan(t reflect.Type) (plan, error) {
 			if f.Type.Kind() != reflect.Bool || !isList(name) {
 				return plan{}, fmt.Errorf("form: %s.%s has the tag value:%q, which needs a bool field and a name ending in []", t.Name(), f.Name, value)
 			}
-			fields = append(fields, newFieldPlan(i, name, reflect.Bool, false, false, value))
+			fields = append(fields, newFieldPlan(i, name, reflect.Bool, false, false, value, f.Tag.Get("validate")))
 			continue
 		}
 		ft, pointer, list := f.Type, false, f.Type.Kind() == reflect.Slice
@@ -108,7 +109,7 @@ func readPlan(t reflect.Type) (plan, error) {
 		}
 		switch k := ft.Kind(); {
 		case k == reflect.String, k == reflect.Int, k == reflect.Int64, k == reflect.Float64, k == reflect.Bool && !list:
-			fields = append(fields, newFieldPlan(i, name, k, pointer, list, ""))
+			fields = append(fields, newFieldPlan(i, name, k, pointer, list, "", f.Tag.Get("validate")))
 		default:
 			return plan{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
 		}
@@ -174,7 +175,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 				continue
 			}
 			texts[fp.name] = text
-			if unused[fp.name] && text == "" {
+			if text == "" && (unused[fp.name] || fp.required()) {
 				continue
 			}
 			if msg := decodeText(field, fp, text); msg != "" {

@@ -19,7 +19,7 @@ type signup struct {
 type profile struct {
 	form.Form
 	Email string `form:"email"`
-	Age   int    `form:"age"`
+	Age   int    `form:"age" validate:"required"`
 	Agree bool   `form:"agree"`
 }
 
@@ -28,7 +28,7 @@ func (p *profile) Validate() {
 	if p.Used("email") && !strings.Contains(p.Email, "@") {
 		p.AddError("email", "must contain @")
 	}
-	if p.Used("age") && !p.Malformed("age") && p.Age < 18 {
+	if p.Used("age") && !p.Malformed("age") && !p.Blank("age") && p.Age < 18 {
 		p.AddError("age", "must be 18 or older")
 	}
 	if p.Used("agree") && !p.Agree {

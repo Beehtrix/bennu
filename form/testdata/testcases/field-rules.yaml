@@ -1,0 +1,518 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a required text, empty
+  input: |-
+    name
+  sent: |-
+
+  unused: |-
+
+  value: |-
+
+  error: |-
+    is required
+- description: |-
+    a required text, sent
+  input: |-
+    name
+  sent: |-
+    Ada
+  unused: |-
+
+  value: |-
+    Ada
+  error: |-
+
+- description: |-
+    a required text, untouched
+  input: |-
+    name
+  sent: |-
+
+  unused: |-
+    yes
+  value: |-
+
+  error: |-
+
+- description: |-
+    a required text, missing
+  input: |-
+    name
+  sent: |-
+    -
+  unused: |-
+
+  value: |-
+
+  error: |-
+
+- description: |-
+    a text below its minimum length
+  input: |-
+    nick
+  sent: |-
+    ab
+  unused: |-
+
+  value: |-
+    ab
+  error: |-
+    must have at least 3 characters
+- description: |-
+    a text above its maximum length
+  input: |-
+    nick
+  sent: |-
+    abcdefghi
+  unused: |-
+
+  value: |-
+    abcdefghi
+  error: |-
+    must have at most 8 characters
+- description: |-
+    a text within its lengths
+  input: |-
+    nick
+  sent: |-
+    ada
+  unused: |-
+
+  value: |-
+    ada
+  error: |-
+
+- description: |-
+    an optional text with rules, empty
+  input: |-
+    nick
+  sent: |-
+
+  unused: |-
+
+  value: |-
+
+  error: |-
+
+- description: |-
+    an email that is not one
+  input: |-
+    email
+  sent: |-
+    ada
+  unused: |-
+
+  value: |-
+    ada
+  error: |-
+    must be an email address
+- description: |-
+    an email
+  input: |-
+    email
+  sent: |-
+    ada@example.com
+  unused: |-
+
+  value: |-
+    ada@example.com
+  error: |-
+
+- description: |-
+    a required int, empty
+  input: |-
+    age
+  sent: |-
+
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    is required
+- description: |-
+    a required int below its minimum
+  input: |-
+    age
+  sent: |-
+    17
+  unused: |-
+
+  value: |-
+    17
+  error: |-
+    must be at least 18
+- description: |-
+    a required int
+  input: |-
+    age
+  sent: |-
+    30
+  unused: |-
+
+  value: |-
+    30
+  error: |-
+
+- description: |-
+    a required int, not a number
+  input: |-
+    age
+  sent: |-
+    forty
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    must be a whole number
+- description: |-
+    an int without rules, empty
+  input: |-
+    count
+  sent: |-
+
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    must be a whole number
+- description: |-
+    an int, zero
+  input: |-
+    count
+  sent: |-
+    0
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+
+- description: |-
+    an int64 at its limit
+  input: |-
+    big
+  sent: |-
+    100
+  unused: |-
+
+  value: |-
+    100
+  error: |-
+    must be less than 100
+- description: |-
+    a required int64, empty
+  input: |-
+    big
+  sent: |-
+
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    is required
+- description: |-
+    a float out of its range
+  input: |-
+    score
+  sent: |-
+    11.5
+  unused: |-
+
+  value: |-
+    11.5
+  error: |-
+    must be at most 10
+- description: |-
+    a float, not a number
+  input: |-
+    score
+  sent: |-
+    ten
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    must be a number
+- description: |-
+    a float in its range
+  input: |-
+    score
+  sent: |-
+    9.5
+  unused: |-
+
+  value: |-
+    9.5
+  error: |-
+
+- description: |-
+    a required optional text, empty
+  input: |-
+    bio
+  sent: |-
+
+  unused: |-
+
+  value: |-
+    nil
+  error: |-
+    is required
+- description: |-
+    a required optional text, sent
+  input: |-
+    bio
+  sent: |-
+    hi
+  unused: |-
+
+  value: |-
+    hi
+  error: |-
+
+- description: |-
+    an optional int, empty
+  input: |-
+    rank
+  sent: |-
+
+  unused: |-
+
+  value: |-
+    nil
+  error: |-
+
+- description: |-
+    an optional int below its minimum
+  input: |-
+    rank
+  sent: |-
+    0
+  unused: |-
+
+  value: |-
+    0
+  error: |-
+    must be at least 1
+- description: |-
+    a required checkbox, unchecked
+  input: |-
+    agree
+  sent: |-
+    false
+  unused: |-
+
+  value: |-
+    false
+  error: |-
+    must be selected
+- description: |-
+    a required checkbox, checked
+  input: |-
+    agree
+  sent: |-
+    false,on
+  unused: |-
+
+  value: |-
+    true
+  error: |-
+
+- description: |-
+    a required checkbox, untouched
+  input: |-
+    agree
+  sent: |-
+    false
+  unused: |-
+    yes
+  value: |-
+    false
+  error: |-
+
+- description: |-
+    a checkbox without rules, unchecked
+  input: |-
+    news
+  sent: |-
+    false
+  unused: |-
+
+  value: |-
+    false
+  error: |-
+
+- description: |-
+    a required radio group, nothing selected
+  input: |-
+    tint
+  sent: |-
+
+  unused: |-
+
+  value: |-
+
+  error: |-
+    is required
+- description: |-
+    a required radio group, untouched
+  input: |-
+    tint
+  sent: |-
+
+  unused: |-
+    yes
+  value: |-
+
+  error: |-
+
+- description: |-
+    a required radio group, selected
+  input: |-
+    tint
+  sent: |-
+    dark
+  unused: |-
+
+  value: |-
+    dark
+  error: |-
+
+- description: |-
+    a radio group without its hidden input, nothing selected
+  input: |-
+    tint
+  sent: |-
+    -
+  unused: |-
+
+  value: |-
+
+  error: |-
+
+- description: |-
+    a radio value outside its options
+  input: |-
+    plan
+  sent: |-
+    gold
+  unused: |-
+
+  value: |-
+    gold
+  error: |-
+    must be one of free pro
+- description: |-
+    a radio value among its options
+  input: |-
+    plan
+  sent: |-
+    pro
+  unused: |-
+
+  value: |-
+    pro
+  error: |-
+
+- description: |-
+    a required group, nothing checked
+  input: |-
+    colors[]
+  sent: |-
+    ,
+  unused: |-
+
+  value: |-
+    []
+  error: |-
+    must have at least one selected
+- description: |-
+    a required group, one checked
+  input: |-
+    colors[]
+  sent: |-
+    ,red
+  unused: |-
+
+  value: |-
+    [red]
+  error: |-
+
+- description: |-
+    a group over its maximum
+  input: |-
+    colors[]
+  sent: |-
+    red,blue,green
+  unused: |-
+
+  value: |-
+    [red blue green]
+  error: |-
+    must have at most 2 values
+- description: |-
+    a required group, untouched
+  input: |-
+    colors[]
+  sent: |-
+    ,
+  unused: |-
+    yes
+  value: |-
+    []
+  error: |-
+
+- description: |-
+    a group of ints with a bad value
+  input: |-
+    sizes[]
+  sent: |-
+    1,x
+  unused: |-
+
+  value: |-
+    []
+  error: |-
+    must be a whole number
+- description: |-
+    a required group of bools, nothing checked
+  input: |-
+    finish[]
+  sent: |-
+    ,
+  unused: |-
+
+  value: |-
+    [false false]
+  error: |-
+    must have at least one selected
+- description: |-
+    a required group of bools, matte checked
+  input: |-
+    finish[]
+  sent: |-
+    ,matte
+  unused: |-
+
+  value: |-
+    [false true]
+  error: |-
+
+- description: |-
+    a required group of bools, gloss checked
+  input: |-
+    finish[]
+  sent: |-
+    gloss,
+  unused: |-
+
+  value: |-
+    [true false]
+  error: |-
+
