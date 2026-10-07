@@ -202,12 +202,7 @@ group's list (see [[file:implementation/FORMS.org::#form-groups][Checkbox and ra
 
 DRAFT: This transform leaves radios alone. It works box by box, so a hidden input before a later radio would follow the checked radio in the form data, and since a plain name keeps its last value, that hidden input would override the choice. The radio transform gives each radio group one hidden input at the start of its form instead.
 
-The transform matches =<input>= elements with constant =type="checkbox"=
-and =name= attributes. It checks the nodes of templates, elements and
-=for= bodies, every =if= branch and every =switch= case, so a loop over a
-group's options gets a hidden input for each box. A checkbox stays as
-written if a hidden input with the same name immediately precedes it, or
-if its name is an expression.
+DRAFT: The transform matches <input> elements with a constant type="checkbox" and a name, written as text or as an expression, among the nodes of templates, elements and for bodies, every if branch and every switch case, so a loop over a group's options gets a hidden input for each box. A box whose name is an expression gets a hidden input with the same expression and an empty value, since the transform cannot tell whether the name ends in []: an empty value reads as unchecked for a plain name and drops out of a list. A checkbox stays as written if a hidden input with the same name, the same text or the same expression, immediately precedes it.
 
 The hidden input copies the box's =disabled= attribute, as Phoenix's core
 input component does. The attribute can be =disabled=, =disabled="..."=,
@@ -228,7 +223,8 @@ transformed version, =want=.
 | a checkbox inside a label gets its hidden input inside the label | ~templ p() { <label><input type="checkbox" name="agree"/> I agree</label> }~               | ~templ p() { <label><input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> I agree</label> }~                                               |
 | each checkbox gets its own hidden input                          | ~templ p() { <div><input type="checkbox" name="a"/><input type="checkbox" name="b"/></div> }~ | ~templ p() { <div><input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/><input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/></div> }~ |
 | a checkbox after its hidden input stays as written               | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~ | ~templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }~                                                         |
-| a checkbox with an expression name stays as written              | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                | ~templ p(n string) { <input type="checkbox" name={ n }/> }~                                                                                                                  |
+| a checkbox with an expression name gets an empty hidden input with that name | ~templ p(n string) { <input type="checkbox" name={ n }/> }~ | ~templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }~ |
+| a checkbox after a hidden input with its expression name stays as written | ~templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }~ | ~templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }~ |
 | a checkbox without a name stays as written                       | ~templ p() { <input type="checkbox"/> }~                                                   | ~templ p() { <input type="checkbox"/> }~                                                                                                                                     |
 | a text input stays as written                                    | ~templ p() { <input type="text" name="email"/> }~                                          | ~templ p() { <input type="text" name="email"/> }~                                                                                                                            |
 | a box of a [] group gets a hidden empty input | ~templ p() { <input type="checkbox" name="colors[]" value="red"/> }~ | ~templ p() { <input type="hidden" name="colors[]" value=""/><input type="checkbox" name="colors[]" value="red"/> }~ |
@@ -314,24 +310,57 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	return out
 }
 
-// checkboxName is the constant name of an input with the constant type checkbox.
-func checkboxName(n parser.Node) (string, bool) {
+// checkboxName is the name attribute of an input with the constant type checkbox.
+func checkboxName(n parser.Node) (parser.Attribute, bool) {
 	e, ok := n.(*parser.Element)
 	if !ok || e.Name != "input" || constantAttribute(e, "type") != "checkbox" {
-		return "", false
+		return nil, false
 	}
-	name := constantAttribute(e, "name")
-	return name, name != ""
+	return nameAttribute(e)
 }
 
-// followsHiddenInput reports whether the nodes end in a hidden input for the name.
-func followsHiddenInput(nodes []parser.Node, name string) bool {
+// nameAttribute returns the element's name attribute, written as nonempty text or as an expression.
+func nameAttribute(e *parser.Element) (parser.Attribute, bool) {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			if a.Key.String() == "name" && a.Value != "" {
+				return a, true
+			}
+		case *parser.ExpressionAttribute:
+			if a.Key.String() == "name" {
+				return a, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// sameName reports whether two name attributes hold the same text or the same expression.
+func sameName(a, b parser.Attribute) bool {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		b, ok := b.(*parser.ConstantAttribute)
+		return ok && a.Value == b.Value
+	case *parser.ExpressionAttribute:
+		b, ok := b.(*parser.ExpressionAttribute)
+		return ok && strings.TrimSpace(a.Expression.Value) == strings.TrimSpace(b.Expression.Value)
+	}
+	return false
+}
+
+// followsHiddenInput reports whether the nodes end in a hidden input with the name.
+func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
 	for i := len(nodes) - 1; i >= 0; i-- {
 		if _, ok := nodes[i].(*parser.Whitespace); ok {
 			continue
 		}
 		e, ok := nodes[i].(*parser.Element)
-		return ok && e.Name == "input" && constantAttribute(e, "type") == "hidden" && constantAttribute(e, "name") == name
+		if !ok || e.Name != "input" || constantAttribute(e, "type") != "hidden" {
+			return false
+		}
+		other, ok := nameAttribute(e)
+		return ok && sameName(name, other)
 	}
 	return false
 }
@@ -346,16 +375,16 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput creates a hidden input that sends false, or an empty value for a [] name.
+// hiddenInput creates a hidden input that sends false, or an empty value for a [] name or a name from an expression.
 // It copies the box's disabled attribute.
-func hiddenInput(box *parser.Element, name string) *parser.Element {
-	value := "false"
-	if strings.HasSuffix(name, "[]") {
-		value = ""
+func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
+	value := "" // an expression's name may end in [], and an empty value reads as unchecked
+	if c, ok := name.(*parser.ConstantAttribute); ok && !strings.HasSuffix(c.Value, "[]") {
+		value = "false"
 	}
 	attrs := []parser.Attribute{
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
-		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+		name.Copy(),
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
 	}
 	if disabled, ok := disabledAttribute(box); ok {

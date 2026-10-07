@@ -25,11 +25,17 @@
   want: |-
     templ p() { <input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/> }
 - name: |-
-    a checkbox with an expression name stays as written
+    a checkbox with an expression name gets an empty hidden input with that name
   template: |-
     templ p(n string) { <input type="checkbox" name={ n }/> }
   want: |-
-    templ p(n string) { <input type="checkbox" name={ n }/> }
+    templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }
+- name: |-
+    a checkbox after a hidden input with its expression name stays as written
+  template: |-
+    templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }
+  want: |-
+    templ p(n string) { <input type="hidden" name={ n } value=""/><input type="checkbox" name={ n }/> }
 - name: |-
     a checkbox without a name stays as written
   template: |-

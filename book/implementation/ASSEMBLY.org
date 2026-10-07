@@ -792,6 +792,12 @@ package tree
 <<TestUsedReadsTheUnusedMarkers>>
 #+end_src
 
+#+begin_src go :tangle form/values_test.go :noweb yes :exports none
+<<source-form-values-test-go>>
+
+<<TestUnusedKey>>
+#+end_src
+
 #+begin_src go :tangle form/validate.go :noweb yes :exports none
 <<source-form-validate-go>>
 
@@ -840,6 +846,8 @@ package tree
 <<TestUpdateKeepsTheErrorOfAnUnchangedList>>
 
 <<TestUpdateDropsTheOldErrorOfAChangedBool>>
+
+<<TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField>>
 
 <<TestUpdateLeavesAReplacedFormAlone>>
 

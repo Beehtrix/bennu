@@ -330,3 +330,4 @@
 - The bennu CLI checks a form's checkboxes and radios against its type.
 - Support for validate: tags, with go-playground/validator.
 - Required checkboxes and radio groups, and a matrix of field rules.
+- Fixed three form bugs: a handler's fresh error, nested unused markers, a disabled box.

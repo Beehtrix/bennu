@@ -31,13 +31,71 @@ uses these markers to decide which validation messages to display.
 #+begin_src go :tangle no :exports none
 // Package form contains types and helpers for handling web forms.
 package form
+
+import "strings"
 #+end_src
+
+DRAFT: For a nested name, the client puts the _unused_ prefix before the last segment of the name, after a closing ] and before a trailing [], so the marker of post[colors][] is post[_unused_colors][]. UnusedKey writes it the way Phoenix's prependFormDataKey does.
 
 #+name: form-values
 #+caption: form/values.go
 #+begin_src go :tangle no
-// UnusedKey is the key the client sends for an input nobody has used.
-func UnusedKey(name string) string { return "_unused_" + name }
+// UnusedKey is the key the client sends for an input nobody has used, with the prefix on the last segment.
+func UnusedKey(name string) string {
+	base, list := strings.CutSuffix(name, "[]")
+	segment, closed := strings.CutSuffix(base, "]")
+	if start := strings.LastIndexAny(segment, "[]") + 1; start < len(segment) {
+		base = segment[:start] + "_unused_" + segment[start:]
+		if closed {
+			base += "]"
+		}
+	}
+	if list {
+		base += "[]"
+	}
+	return base
+}
+#+end_src
+
+Each test case of =TestUnusedKey= gives an input's name and the marker the client sends for it.
+
+#+name: unused-key-cases
+#+header: :tangle form/testdata/testcases/unused-key.yaml
+#+caption: =TestUnusedKey=
+| name           | key                    |
+|----------------+------------------------|
+| email          | _unused_email          |
+| user[email]    | user[_unused_email]    |
+| colors[]       | _unused_colors[]       |
+| post[colors][] | post[_unused_colors][] |
+| a[b][c]        | a[b][_unused_c]        |
+
+#+name: source-form-values-test-go
+#+begin_src go :tangle no :exports none
+package form_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/testcases"
+)
+#+end_src
+
+#+name: TestUnusedKey
+#+caption: form/values_test.go
+#+begin_src go :tangle no
+// TestUnusedKey checks the marker of each test case's name against the client's.
+func TestUnusedKey(t *testing.T) {
+	type testCase struct{ Name, Key string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/unused-key.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := form.UnusedKey(c.Name); got != c.Key {
+				t.Errorf("UnusedKey(%q) = %q, want %q", c.Name, got, c.Key)
+			}
+		})
+	}
+}
 #+end_src
 
 ** The state of a form
@@ -73,6 +131,8 @@ import "strings"
 type Form struct {
 	texts     map[string]string
 	errs      map[string]string
+	stamps    map[string]int // each error's count of AddError calls when it was added
+	adds      int            // the count of AddError calls
 	malformed map[string]bool
 	unused    map[string]bool
 	dirty     bool
@@ -140,7 +200,12 @@ func (f *Form) AddError(name, msg string) {
 	if f.errs == nil {
 		f.errs = map[string]string{}
 	}
+	if f.stamps == nil {
+		f.stamps = map[string]int{}
+	}
+	f.adds++
 	f.errs[name] = msg
+	f.stamps[name] = f.adds
 }
 
 // setText records the input's text.
@@ -444,10 +509,9 @@ func readPlan(t reflect.Type) (plan, error) {
 }
 #+end_src
 
-A bool field is a checkbox, and =decode= sets it on every event: to true when
-the client sent the input as =on= or =true=, and to false otherwise: the client
-sends an unchecked box's hidden =false=, or nothing for a box without a hidden
-input. A pointer field holds an optional value: an empty text sets it to nil,
+DRAFT: A bool field is a checkbox, and decode sets it from the box's text: true when the client sent on or true, and false for the hidden input's false or empty value. A box the client did not send at all, such as a disabled one, keeps its field and its text, as any missing input does.
+
+A pointer field holds an optional value: an empty text sets it to nil,
 and a text that parses sets the value. A field of any other kind keeps its
 value, and =decode= does not record a message, when the client did not send the input, or
 sent the input empty with an =_unused_= marker. Otherwise =set= parses the text
@@ -501,10 +565,12 @@ func (pl plan) decode(v reflect.Value, src source) {
 			field.SetBool(slices.Contains(kept, fp.value))
 		case fp.kind == reflect.Bool && !fp.pointer:
 			text, sent := src.Value(fp.name)
-			if sent {
-				texts[fp.name] = text
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
 			}
-			field.SetBool(sent && (text == "on" || text == "true"))
+			texts[fp.name] = text
+			field.SetBool(text == "on" || text == "true")
 		default:
 			text, sent := src.Value(fp.name)
 			if !sent {
@@ -720,14 +786,14 @@ func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
 #+name: TestDecodeLeavesAnInputTheClientDidNotSend
 #+caption: form/decode_test.go
 #+begin_src go :tangle no
-// TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps a field and unchecks a box.
+// TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps its field, a box included.
 func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
 	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
 	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "Ada" || p.Agree || p.Notes != "kept" {
-		t.Fatalf("name %q, agree %v and notes %q, want Ada, false and kept", p.Name, p.Agree, p.Notes)
+	if p.Name != "Ada" || !p.Agree || p.Notes != "kept" {
+		t.Fatalf("name %q, agree %v and notes %q, want Ada, true and kept", p.Name, p.Agree, p.Notes)
 	}
 	if p.Blank("name") || p.Used("name") {
 		t.Fatalf("name is blank %v and used %v, want neither", p.Blank("name"), p.Used("name"))
@@ -961,12 +1027,7 @@ a constant. The form keeps no texts for an input name ending in =[]=;
 =New= and =Update= write texts only for scalar fields. When a handler
 changes a list, =Update= clears the list's old parse error.
 
-An input missing from the event keeps its field, text and parse error.
-For a disabled input or a radio group with nothing checked, =Decode= copies
-the text and parse error from the previous form. A checkbox is the exception
-for both its field and its text: the browser omits an unchecked box, so a
-missing checkbox reads as unchecked and has empty text. =Blank= stays false
-for a missing input because the client sent nothing for it.
+DRAFT: An input missing from the event keeps its field, text and parse error, as in Phoenix, where a field absent from the params keeps its value. For a disabled input or a radio group with nothing checked, Decode copies the text and parse error from the previous form. A checkbox is no exception: the checkbox transform puts a hidden input before every box, so an unchecked box still arrives, and a box goes missing only when it is disabled, with its hidden input disabled too. Blank stays false for a missing input because the client sent nothing for it.
 
 A missing input also counts as unused, following Phoenix's =used_input?=,
 which returns false for a field absent from the params. A rule guarded by
@@ -1223,6 +1284,7 @@ type snap struct {
 	lists   map[string][]string
 	members map[int]bool // members records each bool with a value: tag by its field index
 	errs    map[string]string
+	adds    int // the form's count of AddError calls before the handler
 	texts   uintptr
 }
 
@@ -1233,7 +1295,7 @@ func snapshot(f any) (snap, error) {
 		return snap{}, err
 	}
 	fm := rv.Field(pl.form).Interface().(Form)
-	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, texts: mapID(fm.texts)}
+	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
@@ -1278,8 +1340,8 @@ func encode(f any, before snap) error {
 			}
 			fm.setText(fp.name, text)
 		}
-		if _, had := before.errs[fp.name]; had {
-			fm.clearError(fp.name)
+		if _, had := before.errs[fp.name]; had && fm.stamps[fp.name] <= before.adds {
+			fm.clearError(fp.name) // an error the handler added during the call stays
 		}
 	}
 	return nil
@@ -1495,6 +1557,25 @@ func TestUpdateDropsTheOldErrorOfAChangedBool(t *testing.T) {
 	}
 	if p.Error("finish[]") != "" || p.Text("finish[]") != "" {
 		t.Fatalf("after the handler: error %q and text %q", p.Error("finish[]"), p.Text("finish[]"))
+	}
+}
+#+end_src
+
+#+name: TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField checks a fresh error on a field that had one before the call.
+func TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	p.AddError("age", "must be 18 or older")
+	if err := form.Update(&p, func() {
+		p.Age = 10
+		p.AddError("age", "must be 18 or older")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("age") != "must be 18 or older" {
+		t.Fatalf("the handler's error became %q", p.Error("age"))
 	}
 }
 #+end_src

@@ -60,24 +60,57 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	return out
 }
 
-// checkboxName is the constant name of an input with the constant type checkbox.
-func checkboxName(n parser.Node) (string, bool) {
+// checkboxName is the name attribute of an input with the constant type checkbox.
+func checkboxName(n parser.Node) (parser.Attribute, bool) {
 	e, ok := n.(*parser.Element)
 	if !ok || e.Name != "input" || constantAttribute(e, "type") != "checkbox" {
-		return "", false
+		return nil, false
 	}
-	name := constantAttribute(e, "name")
-	return name, name != ""
+	return nameAttribute(e)
 }
 
-// followsHiddenInput reports whether the nodes end in a hidden input for the name.
-func followsHiddenInput(nodes []parser.Node, name string) bool {
+// nameAttribute returns the element's name attribute, written as nonempty text or as an expression.
+func nameAttribute(e *parser.Element) (parser.Attribute, bool) {
+	for _, a := range e.Attributes {
+		switch a := a.(type) {
+		case *parser.ConstantAttribute:
+			if a.Key.String() == "name" && a.Value != "" {
+				return a, true
+			}
+		case *parser.ExpressionAttribute:
+			if a.Key.String() == "name" {
+				return a, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// sameName reports whether two name attributes hold the same text or the same expression.
+func sameName(a, b parser.Attribute) bool {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		b, ok := b.(*parser.ConstantAttribute)
+		return ok && a.Value == b.Value
+	case *parser.ExpressionAttribute:
+		b, ok := b.(*parser.ExpressionAttribute)
+		return ok && strings.TrimSpace(a.Expression.Value) == strings.TrimSpace(b.Expression.Value)
+	}
+	return false
+}
+
+// followsHiddenInput reports whether the nodes end in a hidden input with the name.
+func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
 	for i := len(nodes) - 1; i >= 0; i-- {
 		if _, ok := nodes[i].(*parser.Whitespace); ok {
 			continue
 		}
 		e, ok := nodes[i].(*parser.Element)
-		return ok && e.Name == "input" && constantAttribute(e, "type") == "hidden" && constantAttribute(e, "name") == name
+		if !ok || e.Name != "input" || constantAttribute(e, "type") != "hidden" {
+			return false
+		}
+		other, ok := nameAttribute(e)
+		return ok && sameName(name, other)
 	}
 	return false
 }
@@ -92,16 +125,16 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput creates a hidden input that sends false, or an empty value for a [] name.
+// hiddenInput creates a hidden input that sends false, or an empty value for a [] name or a name from an expression.
 // It copies the box's disabled attribute.
-func hiddenInput(box *parser.Element, name string) *parser.Element {
-	value := "false"
-	if strings.HasSuffix(name, "[]") {
-		value = ""
+func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
+	value := "" // an expression's name may end in [], and an empty value reads as unchecked
+	if c, ok := name.(*parser.ConstantAttribute); ok && !strings.HasSuffix(c.Value, "[]") {
+		value = "false"
 	}
 	attrs := []parser.Attribute{
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
-		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
+		name.Copy(),
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
 	}
 	if disabled, ok := disabledAttribute(box); ok {

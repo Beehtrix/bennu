@@ -112,14 +112,14 @@ func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
 	}
 }
 
-// TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps a field and unchecks a box.
+// TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps its field, a box included.
 func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
 	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
 	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "Ada" || p.Agree || p.Notes != "kept" {
-		t.Fatalf("name %q, agree %v and notes %q, want Ada, false and kept", p.Name, p.Agree, p.Notes)
+	if p.Name != "Ada" || !p.Agree || p.Notes != "kept" {
+		t.Fatalf("name %q, agree %v and notes %q, want Ada, true and kept", p.Name, p.Agree, p.Notes)
 	}
 	if p.Blank("name") || p.Used("name") {
 		t.Fatalf("name is blank %v and used %v, want neither", p.Blank("name"), p.Used("name"))

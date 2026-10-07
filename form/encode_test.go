@@ -132,6 +132,21 @@ func TestUpdateDropsTheOldErrorOfAChangedBool(t *testing.T) {
 	}
 }
 
+// TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField checks a fresh error on a field that had one before the call.
+func TestUpdateKeepsAnErrorTheHandlerAddsToAChangedField(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	p.AddError("age", "must be 18 or older")
+	if err := form.Update(&p, func() {
+		p.Age = 10
+		p.AddError("age", "must be 18 or older")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Error("age") != "must be 18 or older" {
+		t.Fatalf("the handler's error became %q", p.Error("age"))
+	}
+}
+
 // TestUpdateLeavesAReplacedFormAlone checks empty texts after a handler resets the form.
 func TestUpdateLeavesAReplacedFormAlone(t *testing.T) {
 	var p profile

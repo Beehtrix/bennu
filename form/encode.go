@@ -57,6 +57,7 @@ type snap struct {
 	lists   map[string][]string
 	members map[int]bool // members records each bool with a value: tag by its field index
 	errs    map[string]string
+	adds    int // the form's count of AddError calls before the handler
 	texts   uintptr
 }
 
@@ -67,7 +68,7 @@ func snapshot(f any) (snap, error) {
 		return snap{}, err
 	}
 	fm := rv.Field(pl.form).Interface().(Form)
-	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, texts: mapID(fm.texts)}
+	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
@@ -112,8 +113,8 @@ func encode(f any, before snap) error {
 			}
 			fm.setText(fp.name, text)
 		}
-		if _, had := before.errs[fp.name]; had {
-			fm.clearError(fp.name)
+		if _, had := before.errs[fp.name]; had && fm.stamps[fp.name] <= before.adds {
+			fm.clearError(fp.name) // an error the handler added during the call stays
 		}
 	}
 	return nil

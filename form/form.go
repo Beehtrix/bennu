@@ -8,6 +8,8 @@ import "strings"
 type Form struct {
 	texts     map[string]string
 	errs      map[string]string
+	stamps    map[string]int // each error's count of AddError calls when it was added
+	adds      int            // the count of AddError calls
 	malformed map[string]bool
 	unused    map[string]bool
 	dirty     bool
@@ -75,7 +77,12 @@ func (f *Form) AddError(name, msg string) {
 	if f.errs == nil {
 		f.errs = map[string]string{}
 	}
+	if f.stamps == nil {
+		f.stamps = map[string]int{}
+	}
+	f.adds++
 	f.errs[name] = msg
+	f.stamps[name] = f.adds
 }
 
 // setText records the input's text.

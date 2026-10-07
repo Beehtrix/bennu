@@ -164,10 +164,12 @@ func (pl plan) decode(v reflect.Value, src source) {
 			field.SetBool(slices.Contains(kept, fp.value))
 		case fp.kind == reflect.Bool && !fp.pointer:
 			text, sent := src.Value(fp.name)
-			if sent {
-				texts[fp.name] = text
+			if !sent {
+				prev.carry(fp.name, texts, errs)
+				continue
 			}
-			field.SetBool(sent && (text == "on" || text == "true"))
+			texts[fp.name] = text
+			field.SetBool(text == "on" || text == "true")
 		default:
 			text, sent := src.Value(fp.name)
 			if !sent {
