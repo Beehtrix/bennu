@@ -25,8 +25,8 @@ func (c Ctx) Target(state any) Ctx {
 	return c
 }
 
-// TargetOf returns the state recorded at id during the last render.
-func (c Ctx) TargetOf(id target.ID) (any, bool) {
+// targetOf returns the state recorded at id during the last render.
+func (c Ctx) targetOf(id target.ID) (any, bool) {
 	if c.targets == nil {
 		return nil, false
 	}

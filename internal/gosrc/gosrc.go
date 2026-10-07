@@ -145,8 +145,8 @@ func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key)
 // Path returns the field type's package import path through pointers or slices, or an empty string for a type in this package.
 func (f Field) Path() string { return f.path }
 
-// Field reports a field's declaration, and whether the struct declares the field.
-func (t Type) Field(name string) (Field, bool) {
+// field reports a field's declaration, and whether the struct declares the field.
+func (t Type) field(name string) (Field, bool) {
 	for _, f := range t.fields {
 		if f.Name == name {
 			return f, true
@@ -178,7 +178,7 @@ func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
 		if !ok {
 			return TypeRef{}, false
 		}
-		f, found := typ.Field(name)
+		f, found := typ.field(name)
 		if !found {
 			return TypeRef{}, false
 		}

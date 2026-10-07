@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -90,22 +92,39 @@ func (s frameSink) next(t *testing.T) wire.Frame {
 	}
 }
 
+// container matches a dead render's container, with its id and both tokens.
+var container = regexp.MustCompile(`<div id="([^"]+)"[^>]* data-phx-session="([^"]*)" data-phx-static="([^"]*)"`)
+
+// joinOf dead-renders the view and returns the topic and the join payload the client would send.
+func joinOf(t *testing.T, e *engine.Engine, name, page string) (string, []byte) {
+	t.Helper()
+	u, err := url.Parse(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := e.DeadRender(t.Context(), name, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := container.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no container in %s", body)
+	}
+	payload, err := json.Marshal(map[string]string{"session": m[2], "static": m[3], "url": page})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "lv:" + m[1], payload
+}
+
 func TestServeRepliesToAJoin(t *testing.T) {
 	e := newEngine()
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
 	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
-	const url = "http://example.com/hello"
-	session, static, err := e.SignView("/hello", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/hello"), payload)
+	topic, payload := joinOf(t, e, "/hello", "http://example.com/hello")
+	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 
 	reply := sink.next(t)
 	if reply.Event != "phx_reply" || !strings.Contains(string(reply.Payload), `"rendered"`) {
@@ -138,16 +157,7 @@ func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
-	const url = "http://example.com/recorder"
-	session, static, err := e.SignView("/recorder", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	topic := "lv:" + engine.ViewID("/recorder")
+	topic, payload := joinOf(t, e, "/recorder", "http://example.com/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
 	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)

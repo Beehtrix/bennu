@@ -151,14 +151,19 @@ func TestParseRecordsStructFields(t *testing.T) {
 		}
 		types[name] = typ
 	}
-	if email, ok := types["Profile"].Field("Email"); !ok || email.Type.Text != "string" || email.Tag("form") != "email" {
-		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
-	}
-	if fields := types["Profile"].Fields(); len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
+	fields := types["Profile"].Fields()
+	if len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
 		t.Fatalf("Profile's fields are %+v, want Form, Name and Email in order", fields)
 	}
-	if _, ok := types["Thermostat"].Field("Missing"); ok {
-		t.Fatal("Field found Missing on Thermostat")
+	if email := fields[2]; email.Type.Text != "string" || email.Tag("form") != "email" {
+		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
+	}
+	thermostat, err := gosrc.ParseType("Thermostat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := pkg.FieldType(thermostat, "Missing"); ok {
+		t.Fatal("FieldType found Missing on Thermostat")
 	}
 	const formPath = "github.com/bilus/bennu/form"
 	if !types["Profile"].Embeds(formPath, "Form") {

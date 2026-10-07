@@ -251,7 +251,7 @@ inward, and it rejects an empty segment and one with a slash or a colon.
 writes. No segment is empty, so the zero =ID= is the empty id, and =View=
 returns it. The empty id belongs to the view itself. A component id is a
 path through nested components, starting at the view. The view needs no
-segment of its own because the frame's channel topic, =engine.ViewID=,
+segment of its own because the frame's channel topic, =engine.viewID=,
 already identified it before the event reached its process. Its handlers
 therefore have event names without an id, such as =counter:Inc=. A component
 call without an id also has the empty id and adds nothing to the surrounding

@@ -15,7 +15,7 @@ the same way.
 
 A =Transform= changes the template AST in place. It has a callback, containing the
 transformation, and a name, used for error reporting. You apply a transform by
-calling its =Apply= method, with the scan of the package, for a rewrite that
+calling its =apply= method, with the scan of the package, for a rewrite that
 depends on a Go declaration.
 
 #+begin_src go :tangle internal/transform/transform.go :exports none
@@ -45,8 +45,8 @@ func newTransform(name string, rewriteFn RewriteFn) Transform {
 	return Transform{name: name, rewriteFn: rewriteFn}
 }
 
-// Apply rewrites the file, and names the transform in an error.
-func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
+// apply rewrites the file, and names the transform in an error.
+func (t Transform) apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 	if err := t.rewriteFn(tf, pkg); err != nil {
 		return fmt.Errorf("transform %s: %w", t.name, err)
 	}
@@ -54,7 +54,7 @@ func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 }
 #+end_src
 
-=Pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
+=pipeline= lists the transforms in the order =ApplyAll= applies them. It is a
 function, so a caller cannot change the list at run time. The sugar transform
 runs first, so every later transform and both generators see each handler as
 a =bennu.On= call and each live call with its id. The keys transform follows,
@@ -64,15 +64,15 @@ DRAFT: The checkbox transform and the radio transform run last. They add hidden 
 
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
-// Pipeline returns every transform, in the order ApplyAll applies them.
-func Pipeline() []Transform {
-	return []Transform{Sugar(), Keys(), CheckboxHiddenInput(), RadioHiddenInput()}
+// pipeline returns every transform, in the order ApplyAll applies them.
+func pipeline() []Transform {
+	return []Transform{sugar(), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
 func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	for _, t := range Pipeline() {
-		if err := t.Apply(tf, pkg); err != nil {
+	for _, t := range pipeline() {
+		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
 	}
@@ -254,9 +254,9 @@ import (
 
 #+name: checkbox-hidden-input
 #+begin_src go :tangle internal/transform/checkbox_hidden_input.go
-// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// checkboxHiddenInput inserts a hidden input before each named checkbox lacking one.
 // The hidden value is false, or empty for a [] name.
-func CheckboxHiddenInput() Transform {
+func checkboxHiddenInput() Transform {
 	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
@@ -434,7 +434,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.CheckboxHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -472,8 +472,8 @@ import (
 
 #+name: radio-hidden-input
 #+begin_src go :tangle internal/transform/radio_hidden_input.go
-// RadioHiddenInput puts a hidden empty input for each radio name at the start of its form.
-func RadioHiddenInput() Transform {
+// radioHiddenInput puts a hidden empty input for each radio name at the start of its form.
+func radioHiddenInput() Transform {
 	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkElement := v.Element
@@ -579,7 +579,7 @@ func TestRadioHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.RadioHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -711,7 +711,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                                    |
 | a call of a template in another file gets the field's id |                                                           | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }~                        |
 | a call with lv alone is the method                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~                                       |
-| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
+| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
 | a second loop over the collection | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
 | a handler on a field of the state records it | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | <<sugar-a-handler-on-a-field-of-the-state-records-it-want>> |
 | a second handler on the field reuses its lv | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; func (s *S) Reset(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }~ | <<sugar-a-second-handler-on-the-field-reuses-its-lv-want>> |
@@ -720,7 +720,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a handler on a loop's element | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-loops-element-want>> |
 | a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv bennu.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
 | a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
-| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
+| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
 | a call without arguments is the method            |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~                                       |
 | an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~        | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv bennu.Ctx, by int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
@@ -754,8 +754,8 @@ import (
 
 #+name: sugar
 #+begin_src go :tangle internal/transform/sugar.go
-// Sugar returns the transform that writes lv into handlers and ids into live calls.
-func Sugar() Transform {
+// sugar returns the transform that writes lv into handlers and ids into live calls.
+func sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression
@@ -1319,11 +1319,17 @@ import (
 #+name: sugar-a-second-loop-over-the-collection-want
 #+begin_src go -i :exports none
 templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
-		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+		{{ _key3_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
 	}
 	for _, it := range b.Items {
-		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
+		{{ _key6_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+		<li>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
 	}
 }
 #+end_src
@@ -1358,9 +1364,12 @@ templ p(lv bennu.Ctx, b *B) {
 #+name: sugar-a-handler-on-a-loops-element-want
 #+begin_src go -i :exports none
 templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
+		{{ _key3_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
 		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<li key={ it.ID } phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>x</li>
+		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>x</li>
 	}
 }
 #+end_src
@@ -1368,10 +1377,13 @@ templ p(lv bennu.Ctx, b *B) {
 #+name: sugar-a-handler-on-a-field-of-the-element-want
 #+begin_src go -i :exports none
 templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
+		{{ _key3_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
 		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
 		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
-		<li key={ it.ID } phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+		<li phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
 	}
 }
 #+end_src
@@ -1379,9 +1391,12 @@ templ p(lv bennu.Ctx, b *B) {
 #+name: sugar-a-handler-on-the-element-takes-a-value-want
 #+begin_src go -i :exports none
 templ p(lv bennu.Ctx, b *B) {
+	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
+		{{ _key3_5 := it.ID }}
+		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
 		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<li key={ it.ID } phx-click={ bennu.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
 	}
 }
 #+end_src
@@ -1393,7 +1408,7 @@ func TestSugar(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.Sugar().Apply(tf, packageOf(t, c.State)); err != nil {
+			if err := transform.ApplyAll(tf, packageOf(t, c.State)); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -1427,9 +1442,9 @@ func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.Sugar().Apply(parse(t, c.Template), packageOf(t, c.State))
+			err := transform.ApplyAll(parse(t, c.Template), packageOf(t, c.State))
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
-				t.Fatalf("Sugar answered %v, want a rejection naming %q", err, c.ExpectedError)
+				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
 	}
@@ -1562,7 +1577,7 @@ import (
 const formPath = "github.com/bilus/bennu/form"
 
 // RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
-// Sugar puts them before the keyed element because its handler runs with its attributes, before any child.
+// sugar puts them before the keyed element because its handler runs with its attributes, before any child.
 // They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
 const RowLvMarker = "/* row lv */"
 
@@ -1910,7 +1925,7 @@ for the key's declaration ahead of them.
 #+name: transform-keys
 #+begin_src go :tangle internal/transform/keys.go
 // Keys gives every loop of a live template the check of its rows' keys.
-func Keys() Transform {
+func keys() Transform {
 	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		v := visitor.New()
@@ -2323,7 +2338,7 @@ func TestKeys(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/keys.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.Keys().Apply(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -2338,7 +2353,7 @@ func TestKeysRejects(t *testing.T) {
 	type testCase struct{ Name, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/keys-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.Keys().Apply(parse(t, c.Template), gosrc.Package{})
+			err := transform.ApplyAll(parse(t, c.Template), gosrc.Package{})
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("Keys answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -2350,7 +2365,7 @@ func TestKeysRejects(t *testing.T) {
 func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {
 	pkg := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
 	tf := parse(t, "templ p(lv bennu.Ctx, t *T) {\n\tfor id, u := range t.Users.Items() {\n\t\t<tr key={ id }>{ u.Name }</tr>\n\t}\n}")
-	err := transform.Keys().Apply(tf, pkg)
+	err := transform.ApplyAll(tf, pkg)
 	if err == nil || !strings.Contains(err.Error(), "the one child of an element") {
 		t.Fatalf("Keys answered %v, want a rejection of a stream loop outside a container", err)
 	}

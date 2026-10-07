@@ -16,7 +16,7 @@ func TestKeys(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/keys.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.Keys().Apply(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -31,7 +31,7 @@ func TestKeysRejects(t *testing.T) {
 	type testCase struct{ Name, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/keys-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.Keys().Apply(parse(t, c.Template), gosrc.Package{})
+			err := transform.ApplyAll(parse(t, c.Template), gosrc.Package{})
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("Keys answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -43,7 +43,7 @@ func TestKeysRejects(t *testing.T) {
 func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {
 	pkg := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
 	tf := parse(t, "templ p(lv bennu.Ctx, t *T) {\n\tfor id, u := range t.Users.Items() {\n\t\t<tr key={ id }>{ u.Name }</tr>\n\t}\n}")
-	err := transform.Keys().Apply(tf, pkg)
+	err := transform.ApplyAll(tf, pkg)
 	if err == nil || !strings.Contains(err.Error(), "the one child of an element") {
 		t.Fatalf("Keys answered %v, want a rejection of a stream loop outside a container", err)
 	}

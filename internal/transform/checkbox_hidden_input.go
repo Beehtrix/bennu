@@ -10,9 +10,9 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// CheckboxHiddenInput inserts a hidden input before each named checkbox lacking one.
+// checkboxHiddenInput inserts a hidden input before each named checkbox lacking one.
 // The hidden value is false, or empty for a [] name.
-func CheckboxHiddenInput() Transform {
+func checkboxHiddenInput() Transform {
 	return newTransform("checkbox-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate

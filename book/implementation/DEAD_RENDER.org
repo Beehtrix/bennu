@@ -38,19 +38,19 @@ func container(id, attrs, session, static, inner string) string {
 #+end_src
 
 The engine's =containerOf= method supplies =container= with an =id= from
-=ViewID=, which hashes the view's name. The client finds the container,
+=viewID=, which hashes the view's name. The client finds the container,
 takes its DOM id and opens its channel on the topic =lv:= plus that id.
 Every frame for the view carries that topic from then on: the join, the
-events, the leave. =ViewID= lives in =internal/engine/engine.go=; =containerOf=,
+events, the leave. =viewID= lives in =internal/engine/engine.go=; =containerOf=,
 =spawnJoin= and =devtoolsTopic= use the same function. Both =container=
 and =containerOf= live in =internal/engine/deadrender.go=.
 
 #+name: page-id
 #+caption: internal/engine/engine.go
 #+begin_src go :tangle no
-// ViewID derives a stable DOM ID from name. The container and the
+// viewID derives a stable DOM ID from name. The container and the
 // engine use the same ID for the client's channel topic.
-func ViewID(name string) string {
+func viewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
@@ -501,10 +501,10 @@ func internalError(w http.ResponseWriter) {
 #+end_src
 
 The engine's =containerOf(name, attrs, url, session, inner)= method gets
-both tokens from its =SignView(name, url, session)= method. The session
+both tokens from its =signView(name, url, session)= method. The session
 token contains the view's name, URL and session; the static token contains
 the view's name. The engine holds the signer, and =App= holds none.
-=containerOf= calls =container= with the ID from =ViewID= and the supplied
+=containerOf= calls =container= with the ID from =viewID= and the supplied
 attributes. Both =DeadRender= and =renderDevtools= use this method, so no
 view's container is written by hand.
 
@@ -516,15 +516,15 @@ record of the render.
 #+caption: internal/engine/deadrender.go
 #+begin_src go :tangle no
 // containerOf wraps inner with the view's ID, attrs and signed tokens.
-// SignView supplies both tokens for the client to return on join.
+// signView supplies both tokens for the client to return on join.
 // The session token holds the name, mount URL and session map, so the
 // server needs no record of the render.
 func (e *Engine) containerOf(name, attrs, url string, session map[string]string, inner string) (string, error) {
-	tok, static, err := e.SignView(name, url, session)
+	tok, static, err := e.signView(name, url, session)
 	if err != nil {
 		return "", err
 	}
-	return container(ViewID(name), attrs, tok, static, inner), nil
+	return container(viewID(name), attrs, tok, static, inner), nil
 }
 #+end_src
 
@@ -541,10 +541,10 @@ package engine_test
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/engine"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/tree"
 )
@@ -560,8 +560,8 @@ func TestDeadRenderReturnsTheMainContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<div id="` + engine.ViewID("/hello") + `" data-phx-main data-phx-session="`
-	if !strings.HasPrefix(body, want) || !strings.HasSuffix(body, `"><p>hello</p></div>`) {
+	want := regexp.MustCompile(`^<div id="phx-[0-9a-f]+" data-phx-main data-phx-session="`)
+	if !want.MatchString(body) || !strings.HasSuffix(body, `"><p>hello</p></div>`) {
 		t.Fatalf("DeadRender = %s, want the hello markup in its main container", body)
 	}
 }

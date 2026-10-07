@@ -16,9 +16,9 @@ type staticToken struct {
 	View string `json:"v"`
 }
 
-// SignView returns signed session and static tokens for the dead render.
+// signView returns signed session and static tokens for the dead render.
 // Both name the view; the session token also holds url and session.
-func (e *Engine) SignView(name, url string, session map[string]string) (sessionTok, staticTok string, err error) {
+func (e *Engine) signView(name, url string, session map[string]string) (sessionTok, staticTok string, err error) {
 	sessionTok, err = e.signer.Sign(sessionToken{View: name, URL: url, Session: session})
 	if err != nil {
 		return "", "", err

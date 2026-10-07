@@ -6,37 +6,58 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/target"
 )
 
-// TestTargetRecordsByID checks separate states at Left and Left/Inner and no entry at Right.
-func TestTargetRecordsByID(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
-	left, right := new(int), new(int)
-	lv.WithID("Left").Target(left)
-	lv.WithID("Left").WithID("Inner").Target(right)
-	if got, ok := lv.TargetOf(target.MustID("Left")); !ok || got != left {
-		t.Fatalf("Left gave %v, %v; want the left state", got, ok)
+// tally is a component that counts its Inc events.
+type tally struct{ n int }
+
+func (c *tally) DispatchTable() interpreter.DispatchTable {
+	return interpreter.DispatchTable{"tally:Inc": func(interpreter.Ctx, message.Event) error {
+		c.n++
+		return nil
+	}}
+}
+
+// send dispatches the named event to a page state with no table of its own.
+func send(t *testing.T, lv interpreter.Ctx, name string) {
+	t.Helper()
+	m, err := target.ParseMethod(name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, ok := lv.TargetOf(target.MustID("Left", "Inner")); !ok || got != right {
-		t.Fatalf("Left/Inner gave %v, %v; want the inner state", got, ok)
-	}
-	if _, ok := lv.TargetOf(target.MustID("Right")); ok {
-		t.Fatal("Right gave a state, want none")
+	if err := interpreter.Dispatch(lv, struct{}{}, message.NewEvent(m, nil)); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestTargetSkipsThePageAndTheDeadRender checks that Target ignores empty ids and dead renders.
-func TestTargetSkipsThePageAndTheDeadRender(t *testing.T) {
+// TestDispatchReachesTheRecordedComponent checks events at Left and Left/Inner reach their components, and Right none.
+func TestDispatchReachesTheRecordedComponent(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
-	lv.Target(new(int))
-	if _, ok := lv.TargetOf(target.View()); ok {
-		t.Fatal("the page's empty id has a state, want none")
+	left, inner := &tally{}, &tally{}
+	lv.WithID("Left").Target(left)
+	lv.WithID("Left").WithID("Inner").Target(inner)
+	send(t, lv, "Left/tally:Inc")
+	send(t, lv, "Left/Inner/tally:Inc")
+	send(t, lv, "Right/tally:Inc")
+	if left.n != 1 || inner.n != 1 {
+		t.Fatalf("left got %d events and inner %d, want one each", left.n, inner.n)
 	}
+}
+
+// TestDispatchSkipsThePageAndTheDeadRender checks a component recorded at the page's id or in a dead render gets no event.
+func TestDispatchSkipsThePageAndTheDeadRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
+	page := &tally{}
+	lv.Target(page)
+	send(t, lv, "tally:Inc")
 	dead := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
-	dead.WithID("Left").Target(new(int))
-	if _, ok := dead.TargetOf(target.MustID("Left")); ok {
-		t.Fatal("a dead render recorded a state, want none")
+	left := &tally{}
+	dead.WithID("Left").Target(left)
+	send(t, dead, "Left/tally:Inc")
+	if page.n != 0 || left.n != 0 {
+		t.Fatalf("the page's component got %d events and the dead render's %d, want none", page.n, left.n)
 	}
 }

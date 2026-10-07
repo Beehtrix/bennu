@@ -149,7 +149,7 @@ in =internal/engine/translate.go= and decodes the string with =url.ParseQuery=.
 these values through =Value= and =List=. For a plain name, =Value= returns
 the last value, following Plug's rule, so =agree=false&agree=true= reads as
 =true=. A checked checkbox therefore overrides the hidden =false= input
-that =CheckboxHiddenInput= puts before it (see
+that =checkboxHiddenInput= puts before it (see
 [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]).
 =List= returns all the values for a name ending in =[]=, which a checkbox
 group or a multiple select sends once per chosen value.
@@ -302,7 +302,7 @@ the session token using the engine's signer, supplied by =Serve=. The
 function lives in =internal/engine/serve.go=. If the payload includes a static token, it
 verifies its signature and checks that both =View= fields name the same
 view. It does not inspect the topic. Afterward, =spawnJoin= checks that a
-view's topic is =lv:= followed by =ViewID= of the token's view name.
+view's topic is =lv:= followed by =viewID= of the token's view name.
 =spawnJoin= puts the verified claims and the client's URL in the internal
 join message.
 
@@ -362,7 +362,7 @@ the token's view name in =Join.View=, its URL and session and the client's URL.
 #+name: spawn-join
 #+caption: internal/engine/serve.go
 #+begin_src go :tangle no
-// spawnJoin validates the topic against ViewID of the verified view,
+// spawnJoin validates the topic against viewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
 	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
@@ -370,7 +370,7 @@ func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims se
 	})
 	// Bind the topic to the signed view name through the same ID
 	// that identifies the dead render's container.
-	if f.Topic != "lv:"+ViewID(claims.View) {
+	if f.Topic != "lv:"+viewID(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
 	v, err := e.BootView(claims.View)
@@ -826,8 +826,7 @@ func closed(err error) bool {
 The socket returns each message sent on its channel, then =io.EOF= after
 the test closes the channel. The sink decodes each =Write= into a frame.
 
-=TestServeRepliesToAJoin= signs tokens with =SignView=, sends a join on the
-view's topic and checks for a =phx_reply= containing the rendered tree.
+DRAFT: TestServeRepliesToAJoin dead-renders the view and reads the topic and both tokens from its container, as the client does, then sends a join on that topic and checks for a phx_reply containing the rendered tree.
 Closing the socket's channel then makes =Serve= return =io.EOF=.
 =TestServeReturnsWhenCtxEnds= cancels the context and checks that =Serve=
 returns =context.Canceled= while a read is still pending.
@@ -843,6 +842,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -932,22 +933,39 @@ func (s frameSink) next(t *testing.T) wire.Frame {
 #+name: TestServeRepliesToAJoin
 #+caption: internal/engine/serve_test.go
 #+begin_src go :tangle no
+// container matches a dead render's container, with its id and both tokens.
+var container = regexp.MustCompile(`<div id="([^"]+)"[^>]* data-phx-session="([^"]*)" data-phx-static="([^"]*)"`)
+
+// joinOf dead-renders the view and returns the topic and the join payload the client would send.
+func joinOf(t *testing.T, e *engine.Engine, name, page string) (string, []byte) {
+	t.Helper()
+	u, err := url.Parse(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := e.DeadRender(t.Context(), name, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := container.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no container in %s", body)
+	}
+	payload, err := json.Marshal(map[string]string{"session": m[2], "static": m[3], "url": page})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "lv:" + m[1], payload
+}
+
 func TestServeRepliesToAJoin(t *testing.T) {
 	e := newEngine()
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
 	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
-	const url = "http://example.com/hello"
-	session, static, err := e.SignView("/hello", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock.in <- fmt.Appendf(nil, `["1","1","lv:%s","phx_join",%s]`, engine.ViewID("/hello"), payload)
+	topic, payload := joinOf(t, e, "/hello", "http://example.com/hello")
+	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 
 	reply := sink.next(t)
 	if reply.Event != "phx_reply" || !strings.Contains(string(reply.Payload), `"rendered"`) {
@@ -991,16 +1009,7 @@ func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- e.Serve(t.Context(), sock, sink) }()
 
-	const url = "http://example.com/recorder"
-	session, static, err := e.SignView("/recorder", url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"session": session, "static": static, "url": url})
-	if err != nil {
-		t.Fatal(err)
-	}
-	topic := "lv:" + engine.ViewID("/recorder")
+	topic, payload := joinOf(t, e, "/recorder", "http://example.com/recorder")
 	sock.in <- fmt.Appendf(nil, `["1","1",%q,"phx_join",%s]`, topic, payload)
 	sink.next(t)
 	sock.in <- fmt.Appendf(nil, `["1","2",%q,"event",{"type":"form","event":"Recorder:Save","value":"agree=false&agree=on&_unused_age=&colors%%5B%%5D=red&colors%%5B%%5D=blue&_csrf_token=x"}]`, topic)

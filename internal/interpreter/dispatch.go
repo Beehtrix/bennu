@@ -58,7 +58,7 @@ func Param[T read.Readable](e message.Event, name string) (T, error) {
 
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
 func dispatchNested(lv Ctx, state any, e message.Event) error {
-	target, ok := lv.TargetOf(e.Method.ID)
+	target, ok := lv.targetOf(e.Method.ID)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())
 		return nil

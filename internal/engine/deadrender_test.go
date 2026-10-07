@@ -5,10 +5,10 @@ package engine_test
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/engine"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/tree"
 )
@@ -20,8 +20,8 @@ func TestDeadRenderReturnsTheMainContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<div id="` + engine.ViewID("/hello") + `" data-phx-main data-phx-session="`
-	if !strings.HasPrefix(body, want) || !strings.HasSuffix(body, `"><p>hello</p></div>`) {
+	want := regexp.MustCompile(`^<div id="phx-[0-9a-f]+" data-phx-main data-phx-session="`)
+	if !want.MatchString(body) || !strings.HasSuffix(body, `"><p>hello</p></div>`) {
 		t.Fatalf("DeadRender = %s, want the hello markup in its main container", body)
 	}
 }

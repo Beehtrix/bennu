@@ -68,7 +68,7 @@
   <text x="240" y="971" fill="#000" text-anchor="middle">Run the page's entry or look up</text>
   <text x="240" y="992" fill="#000" text-anchor="middle">the component by the event's id</text>
   <text x="240" y="1013" fill="#000" text-anchor="middle">(live.dispatch, live.dispatchNested,</text>
-  <text x="240" y="1034" fill="#000" text-anchor="middle">interpreter.Ctx.TargetOf)</text>
+  <text x="240" y="1034" fill="#000" text-anchor="middle">interpreter.Ctx.targetOf)</text>
   <line x1="240" y1="650" x2="240" y2="877" stroke="#000" stroke-width="1.5" marker-end="url(#ah)"/>
   <text x="248" y="770" fill="#000">event</text>
   <line x1="165" y1="1154" x2="315" y2="1154" stroke="#000" stroke-width="2"/>

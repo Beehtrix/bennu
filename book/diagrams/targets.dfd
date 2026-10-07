@@ -29,7 +29,7 @@ and send the rendered page
 [5. Run the page's entry or look up
 the component by the event's id
 (live.dispatch, live.dispatchNested,
-interpreter.Ctx.TargetOf)]
+interpreter.Ctx.targetOf)]
 < component states by id
 |Targets|
 > handler and component Ctx

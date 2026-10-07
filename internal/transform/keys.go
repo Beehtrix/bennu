@@ -14,7 +14,7 @@ import (
 )
 
 // Keys gives every loop of a live template the check of its rows' keys.
-func Keys() Transform {
+func keys() Transform {
 	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		v := visitor.New()

@@ -51,15 +51,15 @@ func (e *Engine) view(name string) (interpreter.View, bool) {
 }
 
 // containerOf wraps inner with the view's ID, attrs and signed tokens.
-// SignView supplies both tokens for the client to return on join.
+// signView supplies both tokens for the client to return on join.
 // The session token holds the name, mount URL and session map, so the
 // server needs no record of the render.
 func (e *Engine) containerOf(name, attrs, url string, session map[string]string, inner string) (string, error) {
-	tok, static, err := e.SignView(name, url, session)
+	tok, static, err := e.signView(name, url, session)
 	if err != nil {
 		return "", err
 	}
-	return container(ViewID(name), attrs, tok, static, inner), nil
+	return container(viewID(name), attrs, tok, static, inner), nil
 }
 
 // container encloses a view's markup in a div with its ID and tokens.

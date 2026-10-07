@@ -333,3 +333,4 @@
 - Fixed three form bugs: a handler's fresh error, nested unused markers, a disabled box.
 * 2026-10-07
 - Removed names exported only for tests from form and livegen, and two dead functions.
+- Unexported internal names that only tests used; their tests go through the public entry points.

@@ -10,8 +10,8 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// RadioHiddenInput puts a hidden empty input for each radio name at the start of its form.
-func RadioHiddenInput() Transform {
+// radioHiddenInput puts a hidden empty input for each radio name at the start of its form.
+func radioHiddenInput() Transform {
 	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
 		walkElement := v.Element

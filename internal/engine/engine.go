@@ -59,9 +59,9 @@ func (e *Engine) BootView(name string) (*interpreter.Interpreter, error) {
 	return interpreter.New(v), nil
 }
 
-// ViewID derives a stable DOM ID from name. The container and the
+// viewID derives a stable DOM ID from name. The container and the
 // engine use the same ID for the client's channel topic.
-func ViewID(name string) string {
+func viewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
@@ -92,10 +92,10 @@ func (e *Engine) viewMonitors(name string) []string {
 func (e *Engine) suppressJoinCrash(topic string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.devtools != "" && topic != "lv:"+ViewID(e.devtools)
+	return e.devtools != "" && topic != "lv:"+viewID(e.devtools)
 }
 
-// devtoolsTopic derives the registered devtools topic from ViewID.
+// devtoolsTopic derives the registered devtools topic from viewID.
 // It returns false if devtools is absent or name identifies devtools.
 func (e *Engine) devtoolsTopic(name string) (string, bool) {
 	e.mu.Lock()
@@ -103,5 +103,5 @@ func (e *Engine) devtoolsTopic(name string) (string, bool) {
 	if e.devtools == "" || name == e.devtools {
 		return "", false
 	}
-	return "lv:" + ViewID(e.devtools), true
+	return "lv:" + viewID(e.devtools), true
 }

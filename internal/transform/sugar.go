@@ -14,8 +14,8 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// Sugar returns the transform that writes lv into handlers and ids into live calls.
-func Sugar() Transform {
+// sugar returns the transform that writes lv into handlers and ids into live calls.
+func sugar() Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression

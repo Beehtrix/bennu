@@ -220,8 +220,11 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
     	}
     }
 - name: |-
@@ -239,11 +242,17 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>
     	}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
+    		{{ _key6_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys6_5.Add(_key6_5); err != nil { return err } }}
+    		<li>@cell(lv.WithID(livegen.RowID("Items~2", _key6_5)), it)</li>
     	}
     }
 - name: |-
@@ -310,9 +319,12 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li key={ it.ID } phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>x</li>
+    		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>x</li>
     	}
     }
 - name: |-
@@ -327,10 +339,13 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
     		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
-    		<li key={ it.ID } phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+    		<li phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
     	}
     }
 - name: |-
@@ -345,9 +360,12 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li key={ it.ID } phx-click={ bennu.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+    		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
 - name: |-
@@ -362,8 +380,11 @@
     }
   want: |-
     templ p(lv bennu.Ctx, b *B) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
-    		<li key={ it.ID }>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
+    		{{ _key3_5 := it.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>
     	}
     }
 - name: |-

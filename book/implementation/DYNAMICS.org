@@ -526,7 +526,7 @@ the id among the components recorded during the last render.
 [[#dynamic-dispatch][Dispatch to nested components]] explains how that
 lookup reaches the handler. Routing belongs to the interpreter because it
 uses the interpreter's =Event=, =Ctx= and target table. The render records
-state through =Target=, and dispatch retrieves it through =TargetOf=, so
+state through =Target=, and dispatch retrieves it through =targetOf=, so
 both operations belong to the same package. The =livegen= package exposes the interpreter's types and
 parameter reader to generated code as =livegen.Event=,
 =livegen.DispatchTable= and =livegen.Param=. The generated file imports
@@ -1025,7 +1025,7 @@ id through =WithID=, so the callee records its state under that id. For a
 component called in a loop row, the id includes the row's key, as in
 =Items[3]=. The page's tree function also calls =Target=, but its id is
 empty and =Target= records nothing: =dispatch= receives the page's state
-as an argument. =TargetOf(id)= returns the state recorded under an id. =Target= returns the context whose id it used, allowing a handler
+as an argument. =targetOf(id)= returns the state recorded under an id. =Target= returns the context whose id it used, allowing a handler
 expression to record its receiver in place:
 =bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)=. Every handler's
 receiver is a target. A template's tree function records its state;
@@ -1069,8 +1069,8 @@ func (c Ctx) Target(state any) Ctx {
 	return c
 }
 
-// TargetOf returns the state recorded at id during the last render.
-func (c Ctx) TargetOf(id target.ID) (any, bool) {
+// targetOf returns the state recorded at id during the last render.
+func (c Ctx) targetOf(id target.ID) (any, bool) {
 	if c.targets == nil {
 		return nil, false
 	}
@@ -1094,10 +1094,7 @@ which renders outside the interpreter. Making it a function rather than a
 method keeps it out of =bennu.Ctx='s method set: =bennu.Ctx= aliases =Ctx=,
 so a method would also be available to applications.
 
-=TestTargetRecordsByID= records states under =Left= and =Left/Inner=,
-reads each back by its id, and checks that =Right= has no entry.
-=TestTargetSkipsThePageAndTheDeadRender= checks that =Target= records
-nothing under the empty id or through a dead render's =lv=.
+DRAFT: TestDispatchReachesTheRecordedComponent records two components under Left and Left/Inner, dispatches an event to each id and one to Right, and checks that each recorded component got its event while the event for Right reached none. TestDispatchSkipsThePageAndTheDeadRender checks that a component recorded under the page's empty id, or through a dead render's lv, gets no event.
 
 #+begin_src go :tangle internal/interpreter/target_test.go :exports none
 package interpreter_test
@@ -1106,38 +1103,59 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/target"
 )
 
-// TestTargetRecordsByID checks separate states at Left and Left/Inner and no entry at Right.
-func TestTargetRecordsByID(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
-	left, right := new(int), new(int)
-	lv.WithID("Left").Target(left)
-	lv.WithID("Left").WithID("Inner").Target(right)
-	if got, ok := lv.TargetOf(target.MustID("Left")); !ok || got != left {
-		t.Fatalf("Left gave %v, %v; want the left state", got, ok)
+// tally is a component that counts its Inc events.
+type tally struct{ n int }
+
+func (c *tally) DispatchTable() interpreter.DispatchTable {
+	return interpreter.DispatchTable{"tally:Inc": func(interpreter.Ctx, message.Event) error {
+		c.n++
+		return nil
+	}}
+}
+
+// send dispatches the named event to a page state with no table of its own.
+func send(t *testing.T, lv interpreter.Ctx, name string) {
+	t.Helper()
+	m, err := target.ParseMethod(name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, ok := lv.TargetOf(target.MustID("Left", "Inner")); !ok || got != right {
-		t.Fatalf("Left/Inner gave %v, %v; want the inner state", got, ok)
-	}
-	if _, ok := lv.TargetOf(target.MustID("Right")); ok {
-		t.Fatal("Right gave a state, want none")
+	if err := interpreter.Dispatch(lv, struct{}{}, message.NewEvent(m, nil)); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestTargetSkipsThePageAndTheDeadRender checks that Target ignores empty ids and dead renders.
-func TestTargetSkipsThePageAndTheDeadRender(t *testing.T) {
+// TestDispatchReachesTheRecordedComponent checks events at Left and Left/Inner reach their components, and Right none.
+func TestDispatchReachesTheRecordedComponent(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
-	lv.Target(new(int))
-	if _, ok := lv.TargetOf(target.View()); ok {
-		t.Fatal("the page's empty id has a state, want none")
+	left, inner := &tally{}, &tally{}
+	lv.WithID("Left").Target(left)
+	lv.WithID("Left").WithID("Inner").Target(inner)
+	send(t, lv, "Left/tally:Inc")
+	send(t, lv, "Left/Inner/tally:Inc")
+	send(t, lv, "Right/tally:Inc")
+	if left.n != 1 || inner.n != 1 {
+		t.Fatalf("left got %d events and inner %d, want one each", left.n, inner.n)
 	}
+}
+
+// TestDispatchSkipsThePageAndTheDeadRender checks a component recorded at the page's id or in a dead render gets no event.
+func TestDispatchSkipsThePageAndTheDeadRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, true)
+	page := &tally{}
+	lv.Target(page)
+	send(t, lv, "tally:Inc")
 	dead := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
-	dead.WithID("Left").Target(new(int))
-	if _, ok := dead.TargetOf(target.MustID("Left")); ok {
-		t.Fatal("a dead render recorded a state, want none")
+	left := &tally{}
+	dead.WithID("Left").Target(left)
+	send(t, dead, "Left/tally:Inc")
+	if page.n != 0 || left.n != 0 {
+		t.Fatalf("the page's component got %d events and the dead render's %d, want none", page.n, left.n)
 	}
 }
 #+end_src
@@ -1146,7 +1164,7 @@ func TestTargetSkipsThePageAndTheDeadRender(t *testing.T) {
 
 =entry=, from the event handling chapter, finds no match when the page's
 state has no table or its table lacks the event's full name. =dispatch=
-then calls =dispatchNested=, which looks up the event's id with =TargetOf=
+then calls =dispatchNested=, which looks up the event's id with =targetOf=
 and runs the entry under the method's key, =cell:Inc=, in the component's
 own table. The handler receives an =lv= with the component's id.
 =dispatchNested= builds it with one =WithID= call per id segment, matching
@@ -1173,7 +1191,7 @@ click can race with the render that removed it.
 #+begin_src go :tangle no
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.
 func dispatchNested(lv Ctx, state any, e message.Event) error {
-	target, ok := lv.TargetOf(e.Method.ID)
+	target, ok := lv.targetOf(e.Method.ID)
 	if !ok {
 		lv.Warn("an event for a component the last render did not include", "event", e.Method.String())
 		return nil

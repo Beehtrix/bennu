@@ -40,7 +40,7 @@ The session token's =View= field holds the view's name, beside the URL from
 the dead render mount and the session. The static token's =View= field holds
 the same name, so the server can check that both tokens name the same view.
 Both types, =sessionToken= and =staticToken=, belong to =internal/engine/token.go=.
-The engine's =SignView(name, url, session)= signs these payloads and returns
+The engine's =signView(name, url, session)= signs these payloads and returns
 both tokens for the dead render.
 
 #+name: source-live-session-go-1
@@ -72,9 +72,9 @@ type staticToken struct {
 	View string `json:"v"`
 }
 
-// SignView returns signed session and static tokens for the dead render.
+// signView returns signed session and static tokens for the dead render.
 // Both name the view; the session token also holds url and session.
-func (e *Engine) SignView(name, url string, session map[string]string) (sessionTok, staticTok string, err error) {
+func (e *Engine) signView(name, url string, session map[string]string) (sessionTok, staticTok string, err error) {
 	sessionTok, err = e.signer.Sign(sessionToken{View: name, URL: url, Session: session})
 	if err != nil {
 		return "", "", err
@@ -138,7 +138,7 @@ func (v *view) readSession(r *http.Request) (map[string]string, error) {
 #+end_src
 
 The read's result goes into the claims beside the view's name and the URL. The
-handler gets the signed tokens from the engine's =SignView= and writes them
+handler gets the signed tokens from the engine's =signView= and writes them
 into the container.
 
 The next chapter combines these claims with the rendered HTML in the

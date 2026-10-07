@@ -17,7 +17,7 @@ import (
 const formPath = "github.com/bilus/bennu/form"
 
 // RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
-// Sugar puts them before the keyed element because its handler runs with its attributes, before any child.
+// sugar puts them before the keyed element because its handler runs with its attributes, before any child.
 // They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
 const RowLvMarker = "/* row lv */"
 

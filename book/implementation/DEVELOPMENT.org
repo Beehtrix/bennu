@@ -696,7 +696,7 @@ shows the page's crash and still restarts after its own.
 =RegisterDevTools(name, v)= registers =v= as a view and records =name= as
 devtools' name. A later call replaces the recorded name. =viewMonitors=
 finds the topic through =devtoolsTopic(name)=, which
-returns =lv:= followed by =ViewID= of devtools' name. It returns false when
+returns =lv:= followed by =viewID= of devtools' name. It returns false when
 no devtools is registered or when =name= is devtools' own name.
 
 #+name: engine-devtools
@@ -728,10 +728,10 @@ func (e *Engine) viewMonitors(name string) []string {
 func (e *Engine) suppressJoinCrash(topic string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.devtools != "" && topic != "lv:"+ViewID(e.devtools)
+	return e.devtools != "" && topic != "lv:"+viewID(e.devtools)
 }
 
-// devtoolsTopic derives the registered devtools topic from ViewID.
+// devtoolsTopic derives the registered devtools topic from viewID.
 // It returns false if devtools is absent or name identifies devtools.
 func (e *Engine) devtoolsTopic(name string) (string, bool) {
 	e.mu.Lock()
@@ -739,7 +739,7 @@ func (e *Engine) devtoolsTopic(name string) (string, bool) {
 	if e.devtools == "" || name == e.devtools {
 		return "", false
 	}
-	return "lv:" + ViewID(e.devtools), true
+	return "lv:" + viewID(e.devtools), true
 }
 #+end_src
 

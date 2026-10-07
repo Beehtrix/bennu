@@ -15,7 +15,7 @@ func TestRadioHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.RadioHiddenInput().Apply(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {

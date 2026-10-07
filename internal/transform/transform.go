@@ -23,23 +23,23 @@ func newTransform(name string, rewriteFn RewriteFn) Transform {
 	return Transform{name: name, rewriteFn: rewriteFn}
 }
 
-// Apply rewrites the file, and names the transform in an error.
-func (t Transform) Apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
+// apply rewrites the file, and names the transform in an error.
+func (t Transform) apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 	if err := t.rewriteFn(tf, pkg); err != nil {
 		return fmt.Errorf("transform %s: %w", t.name, err)
 	}
 	return nil
 }
 
-// Pipeline returns every transform, in the order ApplyAll applies them.
-func Pipeline() []Transform {
-	return []Transform{Sugar(), Keys(), CheckboxHiddenInput(), RadioHiddenInput()}
+// pipeline returns every transform, in the order ApplyAll applies them.
+func pipeline() []Transform {
+	return []Transform{sugar(), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file.
 func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	for _, t := range Pipeline() {
-		if err := t.Apply(tf, pkg); err != nil {
+	for _, t := range pipeline() {
+		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
 	}
