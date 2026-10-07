@@ -1,0 +1,22 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    email
+  marker: |-
+    _unused_email
+- name: |-
+    user[email]
+  marker: |-
+    user[_unused_email]
+- name: |-
+    colors[]
+  marker: |-
+    _unused_colors[]
+- name: |-
+    post[colors][]
+  marker: |-
+    post[_unused_colors][]
+- name: |-
+    a[b][c]
+  marker: |-
+    a[b][_unused_c]

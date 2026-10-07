@@ -248,8 +248,7 @@ component's id, and neither can change the other's.
 A string becomes an id in one place. =NewID= takes the segments from the page
 inward, and it rejects an empty segment and one with a slash or a colon.
 =MustID= panics on the same segments, for an id that the program itself
-writes. =ParseID= splits a joined id at its slashes and passes the parts to
-=NewID=. No segment is empty, so the zero =ID= is the empty id, and =View=
+writes. No segment is empty, so the zero =ID= is the empty id, and =View=
 returns it. The empty id belongs to the view itself. A component id is a
 path through nested components, starting at the view. The view needs no
 segment of its own because the frame's channel topic, =engine.ViewID=,
@@ -319,14 +318,6 @@ func MustID(segments ...string) ID {
 	return id
 }
 
-// ParseID returns the id that a slash-joined string names.
-func ParseID(joined string) (ID, error) {
-	if joined == "" {
-		return View(), nil
-	}
-	return NewID(strings.Split(joined, "/")...)
-}
-
 // IsEmpty reports whether id has no segments.
 func (id ID) IsEmpty() bool { return id.segment == "" }
 
@@ -380,7 +371,7 @@ import (
 
 Each test case of =TestPlusNestsTheRightID= parses two joined ids, adds the
 right one to the left one, and compares the joined result. A test case with an
-empty right side is a round trip through =ParseID= and =String=. Without the
+empty right side is a round trip through =NewID= and =String=. Without the
 last two test cases, =Plus= could drop all but the last segment of its right
 side.
 
@@ -399,18 +390,24 @@ side.
 
 #+name: TestPlusNestsTheRightID
 #+begin_src go :tangle no :exports none
+// idOf returns the id of a slash-joined string, the view's for an empty one.
+func idOf(t *testing.T, joined string) target.ID {
+	t.Helper()
+	if joined == "" {
+		return target.View()
+	}
+	id, err := target.NewID(strings.Split(joined, "/")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestPlusNestsTheRightID(t *testing.T) {
 	type testCase struct{ Description, Left, Right, ExpectedText string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-plus.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			left, err := target.ParseID(c.Left)
-			if err != nil {
-				t.Fatal(err)
-			}
-			right, err := target.ParseID(c.Right)
-			if err != nil {
-				t.Fatal(err)
-			}
+			left, right := idOf(t, c.Left), idOf(t, c.Right)
 			if got := left.Plus(right).String(); got != c.ExpectedText {
 				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
 			}
@@ -578,14 +575,14 @@ any field path after the element. With collection =Items=, key =3= and
 field =Counter=, a click sends =Items[3]/Counter/counter:Inc= (see
 [[file:GENERATION.org::#loops-components][Components in loops]]). =RowID=
 combines the name with the enclosing loops' keys, formatting each key
-through =KeySegment=. That function uses =fmt.Sprint= and percent-encodes
+through =keySegment=. That function uses =fmt.Sprint= and percent-encodes
 only the slash, colon and percent sign: the slash separates component id
 segments, the colon precedes the method, and the percent sign introduces
 an escape. Brackets remain unchanged because nothing parses a row id:
 the render records the state under that id, and dispatch compares its
-text. An empty key produces an empty =KeySegment=, which =WithID= rejects
+text. An empty key produces an empty segment, which =WithID= rejects
 as a standalone id segment. Inside a row id, the empty key sits between
-brackets, as in =Items[]=. =RowID= and =KeySegment= belong to the =livegen=
+brackets, as in =Items[]=. =RowID= and =keySegment= belong to the =livegen=
 package, in =livegen/keys.go=. The sugar transform emits =livegen.RowID(...)=
 into a template, and the generator adds the package's import to the
 transformed file. These helpers have no other callers. Escaping the slash and
@@ -607,18 +604,18 @@ import (
 #+name: live-row-id
 #+caption: livegen/keys.go
 #+begin_src go :tangle no
-// RowID builds a row id from the name and keys formatted by KeySegment.
+// RowID builds a row id from the name and keys formatted by keySegment.
 func RowID(name string, keys ...any) string {
 	var b strings.Builder
 	b.WriteString(name)
 	for _, key := range keys {
-		b.WriteString("[" + KeySegment(key) + "]")
+		b.WriteString("[" + keySegment(key) + "]")
 	}
 	return b.String()
 }
 
-// KeySegment formats a key and escapes only slashes, colons and percent signs.
-func KeySegment(key any) string {
+// keySegment formats a key and escapes only slashes, colons and percent signs.
+func keySegment(key any) string {
 	return keyEscaper.Replace(fmt.Sprint(key))
 }
 
@@ -629,20 +626,20 @@ func KeySegment(key any) string {
 var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A")
 #+end_src
 
-Each test case of =TestKeySegment= escapes one key. =TestKeySegmentFormatsAnInt=
+Each test case of =TestRowIDEscapesEachKey= builds the row id of =Items= with one key. =TestRowIDFormatsAnInt=
 checks a key that is not a string. =TestRowIDJoinsTheKeys= checks that a
 row id joins two keys and escapes the slash in one of them.
 
 #+name: component-key-segment-cases
-#+header: :tangle livegen/testdata/testcases/key-segment.yaml
-#+caption: =TestKeySegment=
-| description    | key    | expected   |
-|----------------+--------+------------|
-| a plain key    | ~user~ | ~user~     |
-| a slash        | ~a/b~  | ~a%2Fb~    |
-| a colon        | ~a:b~  | ~a%3Ab~    |
-| a percent sign | ~50%~  | ~50%25~    |
-| brackets       | ~x[1]~ | ~x[1]~     |
+#+header: :tangle livegen/testdata/testcases/row-id-key.yaml
+#+caption: =TestRowIDEscapesEachKey=
+| description    | key    | expected          |
+|----------------+--------+-------------------|
+| a plain key    | ~user~ | ~Items[user]~     |
+| a slash        | ~a/b~  | ~Items[a%2Fb]~    |
+| a colon        | ~a:b~  | ~Items[a%3Ab]~    |
+| a percent sign | ~50%~  | ~Items[50%25]~    |
+| brackets       | ~x[1]~ | ~Items[x[1]]~     |
 
 #+name: live-keys-test-imports
 #+begin_src go :tangle no :exports none
@@ -656,15 +653,15 @@ import (
 )
 #+end_src
 
-#+name: TestKeySegment
+#+name: TestRowIDEscapesEachKey
 #+begin_src go :tangle no :exports none
-// TestKeySegment checks the escaped form of each key.
-func TestKeySegment(t *testing.T) {
+// TestRowIDEscapesEachKey checks the row id of each key.
+func TestRowIDEscapesEachKey(t *testing.T) {
 	type testCase struct{ Description, Key, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/key-segment.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/row-id-key.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			if got := livegen.KeySegment(c.Key); got != c.Expected {
-				t.Errorf("KeySegment(%q) = %q, want %q", c.Key, got, c.Expected)
+			if got := livegen.RowID("Items", c.Key); got != c.Expected {
+				t.Errorf("RowID(Items, %q) = %q, want %q", c.Key, got, c.Expected)
 			}
 		})
 	}
@@ -677,10 +674,10 @@ func TestRowIDJoinsTheKeys(t *testing.T) {
 	}
 }
 
-// TestKeySegmentFormatsAnInt checks a key that is not a string.
-func TestKeySegmentFormatsAnInt(t *testing.T) {
-	if got := livegen.KeySegment(42); got != "42" {
-		t.Fatalf("KeySegment(42) = %q, want 42", got)
+// TestRowIDFormatsAnInt checks a key that is not a string.
+func TestRowIDFormatsAnInt(t *testing.T) {
+	if got := livegen.RowID("Rows", 42); got != "Rows[42]" {
+		t.Fatalf("RowID(Rows, 42) = %q, want Rows[42]", got)
 	}
 }
 #+end_src

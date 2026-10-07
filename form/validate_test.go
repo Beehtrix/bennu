@@ -131,7 +131,7 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 // TestValidateSkipsAnUntouchedOrMalformedInput checks an unused input and a parse error get no rule errors.
 func TestValidateSkipsAnUntouchedOrMalformedInput(t *testing.T) {
 	var a account
-	if err := form.Decode(&a, lists{"name": {""}, form.UnusedKey("name"): {""}, "age": {"abab"}, "count": {"2"}, "agree": {"false", "on"}, "tags[]": {"a"}}); err != nil {
+	if err := form.Decode(&a, lists{"name": {""}, "_unused_name": {""}, "age": {"abab"}, "count": {"2"}, "agree": {"false", "on"}, "tags[]": {"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := form.Validate(&a); err != nil {
@@ -177,7 +177,7 @@ func TestFieldRules(t *testing.T) {
 				src[c.Input] = strings.Split(c.Sent, ",")
 			}
 			if c.Unused == "yes" {
-				src[form.UnusedKey(c.Input)] = []string{""}
+				src["_unused_"+c.Input] = []string{""} // the table's names are flat, so the prefix leads
 			}
 			var m matrix
 			if err := form.Decode(&m, src); err != nil {

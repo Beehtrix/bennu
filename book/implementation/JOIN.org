@@ -155,7 +155,7 @@ that =CheckboxHiddenInput= puts before it (see
 group or a multiple select sends once per chosen value.
 The map also retains the client's =_unused_<name>= markers, which distinguish
 an untouched input from an edited input with empty text. =form.Decode=
-reads these markers through =form.UnusedKey=. If the query string cannot be
+reads these markers under the names the client gives them. If the query string cannot be
 parsed, =formValues= returns an error beginning with "event form value",
 which crashes the view.
 

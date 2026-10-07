@@ -90,8 +90,8 @@ func TestDecodeParsesEachKind(t *testing.T) {
 	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
 		t.Fatalf("decoded %+v", p)
 	}
-	if !p.Parsed() || !p.Dirty() {
-		t.Fatalf("the form is parsed %v and dirty %v, want both", p.Parsed(), p.Dirty())
+	if !p.Parsed() || !p.Used("age") {
+		t.Fatalf("the form is parsed %v and its age used %v, want both", p.Parsed(), p.Used("age"))
 	}
 }
 
@@ -115,7 +115,7 @@ func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
 // TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps its field, a box included.
 func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
 	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
-	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
+	if err := form.Decode(&p, source{"_unused_name": ""}); err != nil {
 		t.Fatal(err)
 	}
 	if p.Name != "Ada" || !p.Agree || p.Notes != "kept" {
@@ -178,7 +178,7 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			src := source{"age": c.Age}
 			if c.Unused == "yes" {
-				src[form.UnusedKey("age")] = ""
+				src["_unused_age"] = ""
 			}
 			p := profile{Age: 30}
 			if err := form.Decode(&p, src); err != nil {
@@ -247,7 +247,7 @@ func TestDecodeParsesAListOfInts(t *testing.T) {
 // keeps its field, while a used empty group clears it.
 func TestDecodeEmptiesAListWithNothingChecked(t *testing.T) {
 	p := post{Colors: []string{"red"}}
-	if err := form.Decode(&p, lists{"colors[]": {"", ""}, form.UnusedKey("colors[]"): {""}}); err != nil {
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}, "_unused_colors[]": {""}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.Colors) != 1 || p.Used("colors[]") {
@@ -351,7 +351,7 @@ func TestDecodeReadsABoolPerValue(t *testing.T) {
 	if err := form.Decode(&p, lists{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := form.Decode(&p, lists{"finish[]": {"", ""}, form.UnusedKey("finish[]"): {""}}); err != nil {
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}, "_unused_finish[]": {""}}); err != nil {
 		t.Fatal(err)
 	}
 	if !p.Gloss {

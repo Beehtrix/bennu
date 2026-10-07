@@ -24,11 +24,11 @@ func TestNewFillsTheTextsFromTheFields(t *testing.T) {
 	if p.Text("name") != "Ada" || p.Text("age") != "0" || p.Text("price") != "9.5" {
 		t.Fatalf("texts %q, %q and %q", p.Text("name"), p.Text("age"), p.Text("price"))
 	}
-	if !p.Checked("agree") {
-		t.Fatal("the checkbox reads as unchecked")
+	if p.Text("agree") != "true" {
+		t.Fatalf("the checkbox's text is %q, want true", p.Text("agree"))
 	}
-	if p.Dirty() || p.HasErrors() {
-		t.Fatalf("a new form is dirty=%v hasErrors=%v", p.Dirty(), p.HasErrors())
+	if p.Used("age") || p.HasErrors() {
+		t.Fatalf("a new form has used=%v hasErrors=%v", p.Used("age"), p.HasErrors())
 	}
 }
 

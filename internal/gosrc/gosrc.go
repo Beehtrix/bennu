@@ -563,30 +563,6 @@ func leadingName(x goast.Expr) string {
 	}
 }
 
-// UsesIdent reports whether a Go expression written as text uses an identifier.
-func UsesIdent(expr, name string) (bool, error) {
-	parsed, err := goparser.ParseExpr(expr)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", expr, err)
-	}
-	fields := map[*goast.Ident]bool{}
-	used := false
-	goast.Inspect(parsed, func(n goast.Node) bool {
-		switch n := n.(type) {
-		case *goast.SelectorExpr:
-			fields[n.Sel] = true
-		case *goast.KeyValueExpr:
-			if key, ok := n.Key.(*goast.Ident); ok {
-				fields[key] = true
-			}
-		case *goast.Ident:
-			used = used || (n.Name == name && !fields[n])
-		}
-		return !used
-	})
-	return used, nil
-}
-
 // DeclaredNames lists the top-level names the statements declare with :=, var or const.
 func DeclaredNames(stmts string) ([]string, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")

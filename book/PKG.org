@@ -1662,74 +1662,7 @@ func TestParsePrimary(t *testing.T) {
 }
 #+end_src
 
-A state argument may use only the template's state parameter, since the
-dispatch methods see nothing else. =UsesIdent= finds the other parameters. It
-skips a field name, after a dot or before a colon in a composite literal, so
-=&b.extra= does not use =extra=.
-
-UsesIdent reports whether a Go expression written as text uses an identifier.
-
-#+name: gosrc-uses-ident
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func UsesIdent(expr, name string) (bool, error) {
-	parsed, err := goparser.ParseExpr(expr)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", expr, err)
-	}
-	fields := map[*goast.Ident]bool{}
-	used := false
-	goast.Inspect(parsed, func(n goast.Node) bool {
-		switch n := n.(type) {
-		case *goast.SelectorExpr:
-			fields[n.Sel] = true
-		case *goast.KeyValueExpr:
-			if key, ok := n.Key.(*goast.Ident); ok {
-				fields[key] = true
-			}
-		case *goast.Ident:
-			used = used || (n.Name == name && !fields[n])
-		}
-		return !used
-	})
-	return used, nil
-}
-#+end_src
-
-Each test case of =TestUsesIdent= asks whether an expression uses =extra=.
-
-#+name: gosrc-uses-ident-cases
-#+header: :tangle internal/gosrc/testdata/testcases/uses-ident.yaml
-#+caption: =TestUsesIdent=
-| description                   | expr            | expected |
-|-------------------------------+-----------------+----------|
-| a use                         | ~&extra.Inner~  | ~true~   |
-| a use in a call               | ~pick(extra)~   | ~true~   |
-| a field of that name          | ~&b.extra~      | ~false~  |
-| a longer name                 | ~&extras.Inner~ | ~false~  |
-| a key of a composite literal  | ~&T{extra: 1}~  | ~false~  |
-
-#+name: TestUsesIdent
-#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
-func TestUsesIdent(t *testing.T) {
-	type testCase struct{ Description, Expr, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/uses-ident.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			got, err := gosrc.UsesIdent(c.Expr, "extra")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strconv.FormatBool(got) != c.Expected {
-				t.Errorf("UsesIdent(%s) = %v, want %s", c.Expr, got, c.Expected)
-			}
-		})
-	}
-	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
-		t.Fatal("text that is not an expression was accepted")
-	}
-}
-#+end_src
-
-A state argument cannot use a name from a Go code block either.
+A state argument cannot use a name from a Go code block.
 =DeclaredNames= lists the names that the statements of a block declare at their
 own level, with ~:=~, =var= or =const=. A name in a nested block belongs to
 that block and is missing from the list, and so is the blank name.

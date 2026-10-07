@@ -137,7 +137,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 	texts := map[string]string{}
 	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
-		_, marked := src.Value(UnusedKey(fp.name))
+		_, marked := src.Value(unusedKey(fp.name))
 		_, sent := src.List(fp.name)
 		unused[fp.name] = marked || !sent // Phoenix counts an input missing from the event as unused
 		field := v.Field(fp.index)

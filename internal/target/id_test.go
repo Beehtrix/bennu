@@ -10,18 +10,24 @@ import (
 	"github.com/bilus/bennu/internal/testcases"
 )
 
+// idOf returns the id of a slash-joined string, the view's for an empty one.
+func idOf(t *testing.T, joined string) target.ID {
+	t.Helper()
+	if joined == "" {
+		return target.View()
+	}
+	id, err := target.NewID(strings.Split(joined, "/")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestPlusNestsTheRightID(t *testing.T) {
 	type testCase struct{ Description, Left, Right, ExpectedText string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-plus.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			left, err := target.ParseID(c.Left)
-			if err != nil {
-				t.Fatal(err)
-			}
-			right, err := target.ParseID(c.Right)
-			if err != nil {
-				t.Fatal(err)
-			}
+			left, right := idOf(t, c.Left), idOf(t, c.Right)
 			if got := left.Plus(right).String(); got != c.ExpectedText {
 				t.Errorf("%q plus %q = %q, want %q", c.Left, c.Right, got, c.ExpectedText)
 			}

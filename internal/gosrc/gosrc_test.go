@@ -301,24 +301,6 @@ func TestParsePrimary(t *testing.T) {
 	}
 }
 
-func TestUsesIdent(t *testing.T) {
-	type testCase struct{ Description, Expr, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/uses-ident.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			got, err := gosrc.UsesIdent(c.Expr, "extra")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strconv.FormatBool(got) != c.Expected {
-				t.Errorf("UsesIdent(%s) = %v, want %s", c.Expr, got, c.Expected)
-			}
-		})
-	}
-	if _, err := gosrc.UsesIdent("&b.", "extra"); err == nil {
-		t.Fatal("text that is not an expression was accepted")
-	}
-}
-
 func TestDeclaredNames(t *testing.T) {
 	type testCase struct{ Description, Stmts, ExpectedNames string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declared-names.yaml") {

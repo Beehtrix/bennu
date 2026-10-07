@@ -81,7 +81,7 @@
 #+begin_src go :tangle livegen/keys_test.go :noweb yes :exports none
 <<live-keys-test-imports>>
 
-<<TestKeySegment>>
+<<TestRowIDEscapesEachKey>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/hello.templ :noweb yes :exports none
@@ -781,9 +781,9 @@ package tree
 
 <<TestAZeroFormRendersEmpty>>
 
-<<TestASeededFormIsNotDirty>>
+<<TestASeededFormIsUnused>>
 
-<<TestAFilledFormKeepsWhatTheUserTyped>>
+<<TestADecodedFormKeepsWhatTheUserTyped>>
 
 <<TestAddedErrorsLeaveTheFormParsed>>
 
@@ -795,7 +795,7 @@ package tree
 #+begin_src go :tangle form/values_test.go :noweb yes :exports none
 <<source-form-values-test-go>>
 
-<<TestUnusedKey>>
+<<TestDecodeReadsTheClientsUnusedMarker>>
 #+end_src
 
 #+begin_src go :tangle form/validate.go :noweb yes :exports none

@@ -9,13 +9,13 @@ import (
 	"github.com/bilus/bennu/livegen"
 )
 
-// TestKeySegment checks the escaped form of each key.
-func TestKeySegment(t *testing.T) {
+// TestRowIDEscapesEachKey checks the row id of each key.
+func TestRowIDEscapesEachKey(t *testing.T) {
 	type testCase struct{ Description, Key, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/key-segment.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/row-id-key.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			if got := livegen.KeySegment(c.Key); got != c.Expected {
-				t.Errorf("KeySegment(%q) = %q, want %q", c.Key, got, c.Expected)
+			if got := livegen.RowID("Items", c.Key); got != c.Expected {
+				t.Errorf("RowID(Items, %q) = %q, want %q", c.Key, got, c.Expected)
 			}
 		})
 	}
@@ -28,9 +28,9 @@ func TestRowIDJoinsTheKeys(t *testing.T) {
 	}
 }
 
-// TestKeySegmentFormatsAnInt checks a key that is not a string.
-func TestKeySegmentFormatsAnInt(t *testing.T) {
-	if got := livegen.KeySegment(42); got != "42" {
-		t.Fatalf("KeySegment(42) = %q, want 42", got)
+// TestRowIDFormatsAnInt checks a key that is not a string.
+func TestRowIDFormatsAnInt(t *testing.T) {
+	if got := livegen.RowID("Rows", 42); got != "Rows[42]" {
+		t.Fatalf("RowID(Rows, 42) = %q, want Rows[42]", got)
 	}
 }

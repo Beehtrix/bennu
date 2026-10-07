@@ -25,11 +25,6 @@ func NewForm(texts map[string]string) Form {
 	return newForm(texts, map[string]string{}, nil, false)
 }
 
-// Filled is a helper used to populate the form after a submission.
-func Filled(texts, errs map[string]string, unused map[string]bool) Form {
-	return newForm(texts, errs, unused, true)
-}
-
 // newForm initializes a Form, marking inputs with errors as malformed.
 func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
 	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
@@ -51,9 +46,6 @@ func (f Form) Blank(name string) bool {
 	return sent && text == ""
 }
 
-// Dirty reports whether the browser has submitted this form.
-func (f Form) Dirty() bool { return f.dirty }
-
 // Used reports whether the client counts the input as used.
 func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
 
@@ -62,12 +54,6 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
-
-// Checked reports whether the input arrived as a checked box.
-func (f Form) Checked(name string) bool {
-	text := f.texts[name]
-	return text == "on" || text == "true"
-}
 
 // HasErrors reports whether the form has a validation error.
 func (f Form) HasErrors() bool { return len(f.errs) > 0 }

@@ -49,14 +49,6 @@ func MustID(segments ...string) ID {
 	return id
 }
 
-// ParseID returns the id that a slash-joined string names.
-func ParseID(joined string) (ID, error) {
-	if joined == "" {
-		return View(), nil
-	}
-	return NewID(strings.Split(joined, "/")...)
-}
-
 // IsEmpty reports whether id has no segments.
 func (id ID) IsEmpty() bool { return id.segment == "" }
 

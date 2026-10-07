@@ -25,7 +25,7 @@ it.
 The values retain the client's =_unused_<name>= markers, which distinguish
 an untouched input from an edited input with empty text. The form state
 uses these markers to decide which validation messages to display.
-=UnusedKey= names the marker for an input.
+=unusedKey= names the marker for an input.
 
 #+name: source-form-values-go-6
 #+begin_src go :tangle no :exports none
@@ -35,13 +35,13 @@ package form
 import "strings"
 #+end_src
 
-DRAFT: For a nested name, the client puts the _unused_ prefix before the last segment of the name, after a closing ] and before a trailing [], so the marker of post[colors][] is post[_unused_colors][]. UnusedKey writes it the way Phoenix's prependFormDataKey does.
+DRAFT: For a nested name, the client puts the _unused_ prefix before the last segment of the name, after a closing ] and before a trailing [], so the marker of post[colors][] is post[_unused_colors][]. unusedKey writes it the way Phoenix's prependFormDataKey does.
 
 #+name: form-values
 #+caption: form/values.go
 #+begin_src go :tangle no
-// UnusedKey is the key the client sends for an input nobody has used, with the prefix on the last segment.
-func UnusedKey(name string) string {
+// unusedKey is the key the client sends for an input nobody has used, with the prefix on the last segment.
+func unusedKey(name string) string {
 	base, list := strings.CutSuffix(name, "[]")
 	segment, closed := strings.CutSuffix(base, "]")
 	if start := strings.LastIndexAny(segment, "[]") + 1; start < len(segment) {
@@ -57,12 +57,12 @@ func UnusedKey(name string) string {
 }
 #+end_src
 
-Each test case of =TestUnusedKey= gives an input's name and the marker the client sends for it.
+Each test case of =TestDecodeReadsTheClientsUnusedMarker= gives an input's name and the marker the client sends for it, and the test checks that =Decode= counts the input as unused.
 
-#+name: unused-key-cases
-#+header: :tangle form/testdata/testcases/unused-key.yaml
-#+caption: =TestUnusedKey=
-| name           | key                    |
+#+name: unused-marker-cases
+#+header: :tangle form/testdata/testcases/unused-marker.yaml
+#+caption: =TestDecodeReadsTheClientsUnusedMarker=
+| name           | marker                 |
 |----------------+------------------------|
 | email          | _unused_email          |
 | user[email]    | user[_unused_email]    |
@@ -82,16 +82,28 @@ import (
 )
 #+end_src
 
-#+name: TestUnusedKey
+#+name: TestDecodeReadsTheClientsUnusedMarker
 #+caption: form/values_test.go
 #+begin_src go :tangle no
-// TestUnusedKey checks the marker of each test case's name against the client's.
-func TestUnusedKey(t *testing.T) {
-	type testCase struct{ Name, Key string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/unused-key.yaml") {
+// TestDecodeReadsTheClientsUnusedMarker checks each input with the client's marker counts as unused.
+func TestDecodeReadsTheClientsUnusedMarker(t *testing.T) {
+	type nested struct {
+		form.Form
+		Email      string   `form:"email"`
+		UserEmail  string   `form:"user[email]"`
+		Colors     []string `form:"colors[]"`
+		PostColors []string `form:"post[colors][]"`
+		Deep       string   `form:"a[b][c]"`
+	}
+	type testCase struct{ Name, Marker string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/unused-marker.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			if got := form.UnusedKey(c.Name); got != c.Key {
-				t.Errorf("UnusedKey(%q) = %q, want %q", c.Name, got, c.Key)
+			var f nested
+			if err := form.Decode(&f, lists{c.Name: {""}, c.Marker: {""}}); err != nil {
+				t.Fatal(err)
+			}
+			if f.Used(c.Name) {
+				t.Errorf("%s with the marker %s is used", c.Name, c.Marker)
 			}
 		})
 	}
@@ -148,11 +160,6 @@ func NewForm(texts map[string]string) Form {
 	return newForm(texts, map[string]string{}, nil, false)
 }
 
-// Filled is a helper used to populate the form after a submission.
-func Filled(texts, errs map[string]string, unused map[string]bool) Form {
-	return newForm(texts, errs, unused, true)
-}
-
 // newForm initializes a Form, marking inputs with errors as malformed.
 func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
 	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
@@ -174,9 +181,6 @@ func (f Form) Blank(name string) bool {
 	return sent && text == ""
 }
 
-// Dirty reports whether the browser has submitted this form.
-func (f Form) Dirty() bool { return f.dirty }
-
 // Used reports whether the client counts the input as used.
 func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
 
@@ -185,12 +189,6 @@ func (f Form) Parsed() bool { return len(f.malformed) == 0 }
 
 // Malformed reports whether the input's text did not parse.
 func (f Form) Malformed(name string) bool { return f.malformed[name] }
-
-// Checked reports whether the input arrived as a checked box.
-func (f Form) Checked(name string) bool {
-	text := f.texts[name]
-	return text == "on" || text == "true"
-}
 
 // HasErrors reports whether the form has a validation error.
 func (f Form) HasErrors() bool { return len(f.errs) > 0 }
@@ -241,55 +239,54 @@ import (
 #+caption: form/form_test.go
 #+begin_src go :tangle no
 // TestAZeroFormRendersEmpty checks a zero form has no text, no error messages and
-// no submission.
+// no used input.
 func TestAZeroFormRendersEmpty(t *testing.T) {
 	var f form.Form
 	if f.Text("email") != "" || f.Error("email") != "" {
 		t.Fatalf("a zero form gave %q and %q", f.Text("email"), f.Error("email"))
 	}
-	if f.Dirty() || f.HasErrors() || !f.Parsed() {
-		t.Fatalf("a zero form is dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
+	if f.Used("email") || f.HasErrors() || !f.Parsed() {
+		t.Fatalf("a zero form has used=%v hasErrors=%v parsed=%v", f.Used("email"), f.HasErrors(), f.Parsed())
 	}
 }
 #+end_src
 
-#+name: TestASeededFormIsNotDirty
+#+name: TestASeededFormIsUnused
 #+caption: form/form_test.go
 #+begin_src go :tangle no
-// TestASeededFormIsNotDirty checks seeded text renders and seeding leaves the form
-// clean.
-func TestASeededFormIsNotDirty(t *testing.T) {
+// TestASeededFormIsUnused checks seeded text renders and seeding leaves the input
+// unused.
+func TestASeededFormIsUnused(t *testing.T) {
 	f := form.NewForm(map[string]string{"email": "ada@example.com"})
 	if got := f.Text("email"); got != "ada@example.com" {
 		t.Fatalf("seeded text is %q", got)
 	}
-	if f.Dirty() {
-		t.Fatal("seeding made the form dirty")
+	if f.Used("email") {
+		t.Fatal("seeding made the input used")
 	}
 }
 #+end_src
 
-#+name: TestAFilledFormKeepsWhatTheUserTyped
+#+name: TestADecodedFormKeepsWhatTheUserTyped
 #+caption: form/form_test.go
 #+begin_src go :tangle no
-// TestAFilledFormKeepsWhatTheUserTyped checks a submission keeps the typed text
-// and marks bad fields.
-func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
-	f := form.Filled(
-		map[string]string{"name": "Ada", "age": "12a"},
-		map[string]string{"age": "must be a whole number"},
-		nil,
-	)
-	if got := f.Text("age"); got != "12a" {
+// TestADecodedFormKeepsWhatTheUserTyped checks a decode keeps the typed text
+// and marks the bad field.
+func TestADecodedFormKeepsWhatTheUserTyped(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "12a"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("age"); got != "12a" {
 		t.Fatalf("the text is %q, want what was typed", got)
 	}
-	if !f.Dirty() || !f.HasErrors() || f.Parsed() {
-		t.Fatalf("filled form: dirty=%v hasErrors=%v parsed=%v", f.Dirty(), f.HasErrors(), f.Parsed())
+	if !p.Used("age") || !p.HasErrors() || p.Parsed() {
+		t.Fatalf("decoded form: used=%v hasErrors=%v parsed=%v", p.Used("age"), p.HasErrors(), p.Parsed())
 	}
-	if !f.Malformed("age") || f.Malformed("name") {
-		t.Fatalf("malformed: age=%v name=%v", f.Malformed("age"), f.Malformed("name"))
+	if !p.Malformed("age") || p.Malformed("name") {
+		t.Fatalf("malformed: age=%v name=%v", p.Malformed("age"), p.Malformed("name"))
 	}
-	if got := f.Error("age"); got != "must be a whole number" {
+	if got := p.Error("age"); got != "must be a whole number" {
 		t.Fatalf("the message is %q", got)
 	}
 }
@@ -301,12 +298,15 @@ func TestAFilledFormKeepsWhatTheUserTyped(t *testing.T) {
 // TestAddedErrorsLeaveTheFormParsed checks a handler's message leaves every field
 // parsed.
 func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
-	f := form.Filled(map[string]string{"email": "ada@example.com"}, map[string]string{}, nil)
-	f.AddError("email", "is already registered")
-	if !f.HasErrors() {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada"}); err != nil {
+		t.Fatal(err)
+	}
+	p.AddError("name", "is already registered")
+	if !p.HasErrors() {
 		t.Fatal("an added message left the form without errors")
 	}
-	if !f.Parsed() || f.Malformed("email") {
+	if !p.Parsed() || p.Malformed("name") {
 		t.Fatal("an added message marked the field as malformed")
 	}
 }
@@ -317,11 +317,14 @@ func TestAddedErrorsLeaveTheFormParsed(t *testing.T) {
 #+begin_src go :tangle no
 // TestBlankIsSubmittedAndEmpty checks blank means sent and empty, not missing.
 func TestBlankIsSubmittedAndEmpty(t *testing.T) {
-	f := form.Filled(map[string]string{"name": ""}, map[string]string{}, nil)
-	if !f.Blank("name") {
+	var p profile
+	if err := form.Decode(&p, source{"name": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Blank("name") {
 		t.Fatal("an empty field is not blank")
 	}
-	if f.Blank("email") {
+	if p.Blank("age") {
 		t.Fatal("a field nobody sent is blank")
 	}
 }
@@ -333,9 +336,12 @@ func TestBlankIsSubmittedAndEmpty(t *testing.T) {
 // TestUsedReadsTheUnusedMarkers checks an input marked unused is not used, and
 // the rest are.
 func TestUsedReadsTheUnusedMarkers(t *testing.T) {
-	f := form.Filled(map[string]string{"name": "Ada", "age": ""}, map[string]string{}, map[string]bool{"age": true})
-	if !f.Used("name") || f.Used("age") {
-		t.Fatalf("used: name=%v age=%v", f.Used("name"), f.Used("age"))
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "", "_unused_age": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Used("name") || p.Used("age") {
+		t.Fatalf("used: name=%v age=%v", p.Used("name"), p.Used("age"))
 	}
 	var zero form.Form
 	if zero.Used("name") {
@@ -538,7 +544,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 	texts := map[string]string{}
 	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
-		_, marked := src.Value(UnusedKey(fp.name))
+		_, marked := src.Value(unusedKey(fp.name))
 		_, sent := src.List(fp.name)
 		unused[fp.name] = marked || !sent // Phoenix counts an input missing from the event as unused
 		field := v.Field(fp.index)
@@ -756,8 +762,8 @@ func TestDecodeParsesEachKind(t *testing.T) {
 	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
 		t.Fatalf("decoded %+v", p)
 	}
-	if !p.Parsed() || !p.Dirty() {
-		t.Fatalf("the form is parsed %v and dirty %v, want both", p.Parsed(), p.Dirty())
+	if !p.Parsed() || !p.Used("age") {
+		t.Fatalf("the form is parsed %v and its age used %v, want both", p.Parsed(), p.Used("age"))
 	}
 }
 #+end_src
@@ -789,7 +795,7 @@ func TestDecodeKeepsTheFieldWhenTheTextDoesNotParse(t *testing.T) {
 // TestDecodeLeavesAnInputTheClientDidNotSend checks an absent input keeps its field, a box included.
 func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
 	p := profile{Name: "Ada", Agree: true, Notes: "kept"}
-	if err := form.Decode(&p, source{form.UnusedKey("name"): ""}); err != nil {
+	if err := form.Decode(&p, source{"_unused_name": ""}); err != nil {
 		t.Fatal(err)
 	}
 	if p.Name != "Ada" || !p.Agree || p.Notes != "kept" {
@@ -883,7 +889,7 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			src := source{"age": c.Age}
 			if c.Unused == "yes" {
-				src[form.UnusedKey("age")] = ""
+				src["_unused_age"] = ""
 			}
 			p := profile{Age: 30}
 			if err := form.Decode(&p, src); err != nil {
@@ -947,7 +953,7 @@ func TestDecodeReadsABoolPerValue(t *testing.T) {
 	if err := form.Decode(&p, lists{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := form.Decode(&p, lists{"finish[]": {"", ""}, form.UnusedKey("finish[]"): {""}}); err != nil {
+	if err := form.Decode(&p, lists{"finish[]": {"", ""}, "_unused_finish[]": {""}}); err != nil {
 		t.Fatal(err)
 	}
 	if !p.Gloss {
@@ -1084,7 +1090,7 @@ func TestDecodeParsesAListOfInts(t *testing.T) {
 // keeps its field, while a used empty group clears it.
 func TestDecodeEmptiesAListWithNothingChecked(t *testing.T) {
 	p := post{Colors: []string{"red"}}
-	if err := form.Decode(&p, lists{"colors[]": {"", ""}, form.UnusedKey("colors[]"): {""}}); err != nil {
+	if err := form.Decode(&p, lists{"colors[]": {"", ""}, "_unused_colors[]": {""}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.Colors) != 1 || p.Used("colors[]") {
@@ -1424,11 +1430,11 @@ func TestNewFillsTheTextsFromTheFields(t *testing.T) {
 	if p.Text("name") != "Ada" || p.Text("age") != "0" || p.Text("price") != "9.5" {
 		t.Fatalf("texts %q, %q and %q", p.Text("name"), p.Text("age"), p.Text("price"))
 	}
-	if !p.Checked("agree") {
-		t.Fatal("the checkbox reads as unchecked")
+	if p.Text("agree") != "true" {
+		t.Fatalf("the checkbox's text is %q, want true", p.Text("agree"))
 	}
-	if p.Dirty() || p.HasErrors() {
-		t.Fatalf("a new form is dirty=%v hasErrors=%v", p.Dirty(), p.HasErrors())
+	if p.Used("age") || p.HasErrors() {
+		t.Fatalf("a new form has used=%v hasErrors=%v", p.Used("age"), p.HasErrors())
 	}
 }
 #+end_src
@@ -1939,7 +1945,7 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 // TestValidateSkipsAnUntouchedOrMalformedInput checks an unused input and a parse error get no rule errors.
 func TestValidateSkipsAnUntouchedOrMalformedInput(t *testing.T) {
 	var a account
-	if err := form.Decode(&a, lists{"name": {""}, form.UnusedKey("name"): {""}, "age": {"abab"}, "count": {"2"}, "agree": {"false", "on"}, "tags[]": {"a"}}); err != nil {
+	if err := form.Decode(&a, lists{"name": {""}, "_unused_name": {""}, "age": {"abab"}, "count": {"2"}, "agree": {"false", "on"}, "tags[]": {"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := form.Validate(&a); err != nil {
@@ -2044,7 +2050,7 @@ func TestFieldRules(t *testing.T) {
 				src[c.Input] = strings.Split(c.Sent, ",")
 			}
 			if c.Unused == "yes" {
-				src[form.UnusedKey(c.Input)] = []string{""}
+				src["_unused_"+c.Input] = []string{""} // the table's names are flat, so the prefix leads
 			}
 			var m matrix
 			if err := form.Decode(&m, src); err != nil {
