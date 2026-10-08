@@ -17,6 +17,18 @@
   expectedError: |-
     cannot find the parameters
 - name: |-
+    a row handler in a template without a state
+  state: |-
+    type item struct{ ID string }; func (i *item) Add(lv bennu.Ctx, n int) {}; type holder struct{ Items []*item }; var x holder
+  template: |-
+    templ p(lv bennu.Ctx) {
+    	for _, it := range x.Items {
+    		<b key={ it.ID } phx-click={ it.Add(1) }>x</b>
+    	}
+    }
+  expectedError: |-
+    cannot find the parameters
+- name: |-
     the same value from the element and the call
   state: |-
     type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}

@@ -1463,6 +1463,7 @@ error message.
 |----------------------------------------+---------------------------------------------------------+-----------------------------------------------------------------------------------+------------------------|
 | more arguments than parameters         | ~type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}~      | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, 1) }>x</b> }~              | takes 0 values, not 1  |
 | a method missing from the scan         | ~type C struct{}~                                       | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Nope(lv, 1) }>x</b> }~             | cannot find the parameters |
+| a row handler in a template without a state | ~type item struct{ ID string }; func (i *item) Add(lv bennu.Ctx, n int) {}; type holder struct{ Items []*item }; var x holder~ | ~templ p(lv bennu.Ctx) {\n\tfor _, it := range x.Items {\n\t\t<b key={ it.ID } phx-click={ it.Add(1) }>x</b>\n\t}\n}~ | cannot find the parameters |
 | the same value from the element and the call | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 1) } phx-value-n="2">x</b> }~ | both give phx-value-n  |
 | the same value from the branch and the call | ~type C struct{ On bool }; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 1) } phx-value-n="2" }>x</b> }~ | both give phx-value-n  |
 | a handler on a copy of the element     | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | a copy of the element |
@@ -1809,7 +1810,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 		return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
 	}
 	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
-	if sel.Path[0] == t.params[1].Name {
+	if len(t.params) > 1 && sel.Path[0] == t.params[1].Name {
 		ref, ok := pkg.FieldType(t.params[1].Type, path...)
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)

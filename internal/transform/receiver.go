@@ -215,7 +215,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 		return gosrc.TypeRef{}, fmt.Errorf("a handler on the element needs a range over a field, not %s", rangeOf)
 	}
 	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
-	if sel.Path[0] == t.params[1].Name {
+	if len(t.params) > 1 && sel.Path[0] == t.params[1].Name {
 		ref, ok := pkg.FieldType(t.params[1].Type, path...)
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)

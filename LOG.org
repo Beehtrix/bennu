@@ -339,3 +339,4 @@
 - Fixed a duplicate entry in an element type's table, for one method bound in two templates.
 - Analyze each template once.
 - Unify dispatch table generation.
+- Fixed a panic on a row handler in a template without a state.
