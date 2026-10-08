@@ -88,7 +88,7 @@ func TestDecodeParsesEachKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
-		t.Fatalf("decoded %+v", p)
+		t.Fatalf("decoded %+v", &p)
 	}
 	if !p.Parsed() || !p.Used("age") {
 		t.Fatalf("the form is parsed %v and its age used %v, want both", p.Parsed(), p.Used("age"))

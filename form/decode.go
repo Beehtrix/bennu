@@ -133,7 +133,7 @@ func readPlan(t reflect.Type) (plan, error) {
 // decode reads every planned field and replaces the embedded Form.
 // Inputs missing from the event count as unused, following Phoenix's used_input?.
 func (pl plan) decode(v reflect.Value, src source) {
-	prev := v.Field(pl.form).Interface().(Form)
+	prev := v.Field(pl.form).Addr().Interface().(*Form)
 	texts := map[string]string{}
 	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
@@ -190,7 +190,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 
 // carry preserves a missing input's nonempty text and parse error from the previous form.
 // It omits empty text so Blank does not count the missing input as sent empty.
-func (f Form) carry(name string, texts, errs map[string]string) {
+func (f *Form) carry(name string, texts, errs map[string]string) {
 	if text := f.texts[name]; text != "" {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}

@@ -109,7 +109,7 @@ func desugarForCall(lv, field string) string {
 //line sugar_qudy.go:84
 	return qudyCapture(func() {
 //line sugar_qudy.go:85
-		qudyOut(`%v.For(%v, %v)`, templsrc.BennuPkgName, lv, field)
+		qudyOut(`%v.For(%v, &%v)`, templsrc.BennuPkgName, lv, field)
 //line sugar_qudy.go:86
 	})
 }

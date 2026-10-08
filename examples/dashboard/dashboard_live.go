@@ -18,9 +18,9 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	lv.Target(d)
 	t_qd1 := livegen.New(dashboardPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line dashboard.templ:62:41*/d.Org/*line dashboard_live.go:20:95*/))
-	t_qd1.Set(1, livegen.Text(/*line dashboard.templ:63:28*/bennu.For(lv, d.Filter)/*line dashboard_live.go:21:114*/))
-	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:63:67*/bennu.On(lv, d.Search)/*line dashboard_live.go:22:113*/))
-	t_qd1.Set(3, livegen.Text(/*line dashboard.templ:63:91*/bennu.On(lv, d.Search)/*line dashboard_live.go:23:113*/))
+	t_qd1.Set(1, livegen.Text(/*line dashboard.templ:63:28*/bennu.For(lv, &d.Filter)/*line dashboard_live.go:21:115*/))
+	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:63:68*/bennu.On(lv, d.Search)/*line dashboard_live.go:22:113*/))
+	t_qd1.Set(3, livegen.Text(/*line dashboard.templ:63:92*/bennu.On(lv, d.Search)/*line dashboard_live.go:23:113*/))
 	classes_qd2 := []any{/*line dashboard.templ:67:32*/templ.KV("unread", d.Unread() > 0)/*line dashboard_live.go:24:120*/}
 	t_qd1.Set(4, livegen.CSS(lv, classes_qd2...))
 	t_qd1.Set(5, livegen.Text(livegen.Classes(classes_qd2...)))

@@ -10,7 +10,11 @@ import (
 )
 
 // New initializes form texts from v's tagged scalar fields and returns v.
-func New[T Struct](v T) T {
+// P only makes the compiler check that T embeds Form.
+func New[T any, P interface {
+	*T
+	Struct
+}](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
 	pl, err := planFor(rv.Type())
 	if err != nil {
@@ -27,7 +31,7 @@ func New[T Struct](v T) T {
 }
 
 // Validate runs the tag rules of the used fields, then the struct's own rules when it declares any.
-func Validate[T Struct](f *T) error {
+func Validate(f Struct) error {
 	rv, pl, err := formPlan(f)
 	if err != nil {
 		return err
@@ -35,14 +39,14 @@ func Validate[T Struct](f *T) error {
 	if err := pl.checkTags(rv, rv.Field(pl.form).Addr().Interface().(*Form)); err != nil {
 		return err
 	}
-	if rules, ok := any(f).(interface{ Validate() }); ok {
+	if rules, ok := f.(interface{ Validate() }); ok {
 		rules.Validate()
 	}
 	return nil
 }
 
 // Update calls fn and then updates the texts of scalar fields changed by fn.
-func Update[T Struct](f *T, fn func()) error {
+func Update(f Struct, fn func()) error {
 	before, err := snapshot(f)
 	if err != nil {
 		return err
@@ -67,7 +71,7 @@ func snapshot(f any) (snap, error) {
 	if err != nil {
 		return snap{}, err
 	}
-	fm := rv.Field(pl.form).Interface().(Form)
+	fm := rv.Field(pl.form).Addr().Interface().(*Form)
 	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {

@@ -341,3 +341,4 @@
 - Unify dispatch table generation.
 - Fixed a panic on a row handler in a template without a state.
 - Support for the form sugar: for={ s.Profile } and value={ s.Profile.Age }.
+- Fixed go vet report of a copied form.

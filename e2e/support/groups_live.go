@@ -16,9 +16,9 @@ var _ = bennu_groups
 func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	lv.Target(g)
 	t_qd1 := livegen.New(groupsPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line groups.templ:12:26*/bennu.For(lv, g.Choice)/*line groups_live.go:19:108*/))
-	t_qd1.Set(1, livegen.Text(/*line groups.templ:12:65*/bennu.On(lv, g.Choice.Changed)/*line groups_live.go:20:115*/))
-	t_qd1.Set(2, livegen.Text(/*line groups.templ:12:111*/bennu.On(lv, g.Save)/*line groups_live.go:21:106*/))
+	t_qd1.Set(0, livegen.Text(/*line groups.templ:12:26*/bennu.For(lv, &g.Choice)/*line groups_live.go:19:109*/))
+	t_qd1.Set(1, livegen.Text(/*line groups.templ:12:66*/bennu.On(lv, g.Choice.Changed)/*line groups_live.go:20:115*/))
+	t_qd1.Set(2, livegen.Text(/*line groups.templ:12:112*/bennu.On(lv, g.Save)/*line groups_live.go:21:106*/))
 	rows_qd3 := livegen.NewList(groupsPageTreeStatics[1])
 	for/*line groups.templ:13:7*/_, c := range palette/*line groups_live.go:23:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)

@@ -39,7 +39,8 @@ func TestNewRendersAnOptionalValue(t *testing.T) {
 	if got := p.Text("nick"); got != "ada" {
 		t.Fatalf("the text is %q, want ada", got)
 	}
-	if got := form.New(profile{}).Text("nick"); got != "" {
+	empty := form.New(profile{})
+	if got := empty.Text("nick"); got != "" {
 		t.Fatalf("a nil field gave %q", got)
 	}
 }

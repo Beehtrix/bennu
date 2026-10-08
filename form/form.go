@@ -6,6 +6,7 @@ import "strings"
 
 // Form is the state of one form, embedded in the form state struct.
 type Form struct {
+	noCopy    noCopy // go vet reports a copied form
 	texts     map[string]string
 	errs      map[string]string
 	stamps    map[string]int // each error's count of AddError calls when it was added
@@ -15,10 +16,18 @@ type Form struct {
 	dirty     bool
 }
 
-// Struct is a struct that embeds Form.
+// noCopy makes go vet report a copy of a form, as it does for a sync.Mutex.
+type noCopy struct{}
+
+// Lock and Unlock mark noCopy for go vet's copylocks check.
+func (*noCopy) Lock() {}
+
+func (*noCopy) Unlock() {}
+
+// Struct is a pointer to a struct that embeds Form.
 type Struct interface{ isForm() }
 
-func (Form) isForm() {}
+func (*Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
@@ -27,36 +36,36 @@ func NewForm(texts map[string]string) Form {
 
 // newForm initializes a Form, marking inputs with errors as malformed.
 func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
-	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
+	malformed := map[string]bool{}
 	for name := range errs {
-		f.malformed[name] = true
+		malformed[name] = true
 	}
-	return f
+	return Form{texts: texts, errs: errs, malformed: malformed, unused: unused, dirty: dirty}
 }
 
 // Text is the input's text, for its value attribute.
-func (f Form) Text(name string) string { return f.texts[name] }
+func (f *Form) Text(name string) string { return f.texts[name] }
 
 // Error is the message for the input, empty when it has none.
-func (f Form) Error(name string) string { return f.errs[name] }
+func (f *Form) Error(name string) string { return f.errs[name] }
 
 // Blank reports whether the input was sent empty.
-func (f Form) Blank(name string) bool {
+func (f *Form) Blank(name string) bool {
 	text, sent := f.texts[name]
 	return sent && text == ""
 }
 
 // Used reports whether the client counts the input as used.
-func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+func (f *Form) Used(name string) bool { return f.dirty && !f.unused[name] }
 
 // Parsed reports whether every field parsed.
-func (f Form) Parsed() bool { return len(f.malformed) == 0 }
+func (f *Form) Parsed() bool { return len(f.malformed) == 0 }
 
 // Malformed reports whether the input's text did not parse.
-func (f Form) Malformed(name string) bool { return f.malformed[name] }
+func (f *Form) Malformed(name string) bool { return f.malformed[name] }
 
 // HasErrors reports whether the form has a validation error.
-func (f Form) HasErrors() bool { return len(f.errs) > 0 }
+func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
 
 // AddError records a message for the input.
 func (f *Form) AddError(name, msg string) {

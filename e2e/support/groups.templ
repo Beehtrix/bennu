@@ -9,7 +9,7 @@ import (
 )
 
 templ groupsPage(lv bennu.Ctx, g *groups) {
-	<form id="groups" for={ bennu.For(lv, g.Choice) } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
+	<form id="groups" for={ bennu.For(lv, &g.Choice) } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
 		for _, c := range palette {
 			<input key={ string(c) } type="checkbox" name="colors[]" value={ string(c) } checked?={ slices.Contains(g.Choice.Colors, c) }/> { string(c) }
 		}

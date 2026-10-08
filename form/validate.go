@@ -19,7 +19,7 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 		if fp.rules == "" || !fm.Used(fp.name) || fm.Malformed(fp.name) {
 			continue
 		}
-		msg, err := pl.firstFailure(rv, fp, *fm)
+		msg, err := pl.firstFailure(rv, fp, fm)
 		if err != nil {
 			return err
 		}
@@ -31,7 +31,7 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 }
 
 // firstFailure returns the message of the field's first failing rule, or empty.
-func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm Form) (string, error) {
+func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm *Form) (string, error) {
 	if pl.blank(rv, fp, fm) {
 		if fp.required() {
 			return fp.requiredMessage(), nil
@@ -46,7 +46,7 @@ func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm Form) (string, er
 }
 
 // blank reports whether the field holds nothing the client sent: an empty text, list or group.
-func (pl plan) blank(rv reflect.Value, fp fieldPlan, fm Form) bool {
+func (pl plan) blank(rv reflect.Value, fp fieldPlan, fm *Form) bool {
 	switch {
 	case fp.list:
 		return rv.Field(fp.index).Len() == 0

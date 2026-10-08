@@ -15,9 +15,9 @@ var _ = bennu_signup
 func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:8:26*/bennu.For(lv, s.Profile)/*line signup_live.go:18:108*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:8:66*/bennu.On(lv, s.Profile.Changed)/*line signup_live.go:19:115*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:8:113*/bennu.On(lv, s.Save)/*line signup_live.go:20:105*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:8:26*/bennu.For(lv, &s.Profile)/*line signup_live.go:18:109*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:8:67*/bennu.On(lv, s.Profile.Changed)/*line signup_live.go:19:115*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:8:114*/bennu.On(lv, s.Save)/*line signup_live.go:20:105*/))
 	t_qd1.Set(3, livegen.Text(/*line signup.templ:9:44*/s.Profile.Text("email")/*line signup_live.go:21:107*/))
 	t_qd1.Set(4, livegen.Text(/*line signup.templ:10:61*/s.Profile.Error("email")/*line signup_live.go:22:109*/))
 	t_qd1.Set(5, livegen.Text(/*line signup.templ:11:40*/s.Profile.Text("age")/*line signup_live.go:23:106*/))
@@ -66,8 +66,8 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 func signupOnSubmitPageTree(lv bennu.Ctx, s *signupOnSubmit) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupOnSubmitPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:21:26*/bennu.For(lv, s.Profile)/*line signup_live.go:69:109*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:21:66*/bennu.On(lv, s.Save)/*line signup_live.go:70:105*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:21:26*/bennu.For(lv, &s.Profile)/*line signup_live.go:69:110*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:21:67*/bennu.On(lv, s.Save)/*line signup_live.go:70:105*/))
 	t_qd1.Set(2, livegen.Text(/*line signup.templ:22:44*/s.Profile.Text("email")/*line signup_live.go:71:108*/))
 	t_qd1.Set(3, livegen.Text(/*line signup.templ:23:61*/s.Profile.Error("email")/*line signup_live.go:72:109*/))
 	t_qd1.Set(4, livegen.Text(/*line signup.templ:24:40*/s.Profile.Text("age")/*line signup_live.go:73:106*/))

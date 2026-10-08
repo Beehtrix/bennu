@@ -36,8 +36,8 @@ type matrix struct {
 }
 
 // valueOf formats the fields that read the input, nil for an empty pointer.
-func valueOf(m matrix, input string) string {
-	v := reflect.ValueOf(m)
+func valueOf(m *matrix, input string) string {
+	v := reflect.ValueOf(m).Elem()
 	var values []string
 	for i := range v.NumField() {
 		if v.Type().Field(i).Tag.Get("form") != input {
@@ -79,7 +79,7 @@ type coat struct {
 }
 
 // errorsOf returns the form's error of each input that has one.
-func errorsOf(f account) map[string]string {
+func errorsOf(f *account) map[string]string {
 	got := map[string]string{}
 	for _, name := range []string{"name", "email", "age", "count", "agree", "tags[]", "plan"} {
 		if msg := f.Error(name); msg != "" {
@@ -99,7 +99,7 @@ func TestValidateRequiresASentValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"name": "is required", "age": "is required", "agree": "must be selected", "tags[]": "must have at least one selected"}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 	if a.Malformed("age") {
@@ -123,7 +123,7 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 		"tags[]": "must have at most 2 values",
 		"plan":   "must be one of free pro",
 	}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 }
@@ -138,7 +138,7 @@ func TestValidateSkipsAnUntouchedOrMalformedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"age": "must be a whole number"}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 }
@@ -186,7 +186,7 @@ func TestFieldRules(t *testing.T) {
 			if err := form.Validate(&m); err != nil {
 				t.Fatal(err)
 			}
-			if got := valueOf(m, c.Input); got != c.Value {
+			if got := valueOf(&m, c.Input); got != c.Value {
 				t.Errorf("the field holds %s, want %s", got, c.Value)
 			}
 			if got := m.Error(c.Input); got != c.Error {

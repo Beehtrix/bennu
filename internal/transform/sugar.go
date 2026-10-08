@@ -429,9 +429,9 @@ func newFormScope(field string, typ gosrc.Type, lv string) formScope {
 
 // desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
 //
-//	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), s.Profile): a field of the state
-//	<form for={ t.Edit }>                     bennu.For(lv, t.Edit): a field of a loop's element
-//	<form for={ bennu.For(lv, s.Profile) }>   as written, still a scope for its inputs
+//	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), &s.Profile): a field of the state
+//	<form for={ t.Edit }>                     bennu.For(lv, &t.Edit): a field of a loop's element
+//	<form for={ bennu.For(lv, &s.Profile) }>   as written, still a scope for its inputs
 func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) (formScope, bool) {
 	x := forAttribute(e)
 	if x == nil {
@@ -439,7 +439,7 @@ func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*
 	}
 	expr, written := x.Expression.Value, false
 	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
-		expr, written = call.Args[1], true
+		expr, written = strings.TrimPrefix(call.Args[1], "&"), true
 	}
 	field, typ, ok := t.formField(expr, pkg, loops)
 	if !ok {

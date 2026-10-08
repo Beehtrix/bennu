@@ -404,11 +404,11 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	}
 	steps, err := ref.formSteps(state)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
 	_, formType, err := formTypeOf(state, pkg, steps)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
 	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {
@@ -429,7 +429,7 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 		readsSlice[name] = slice
 	}
 	if err := checkGroupInputs(inputs, formType); err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)
 	}
 	return nil
 }

@@ -315,9 +315,9 @@ func inlineOrText(n parser.Node) bool {
 
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
 //
-//	<form id="add" for={ bennu.For(lv, u.NewUser) } phx-submit={ u.Add }>
-//	                     ^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's bennu.For call
-//	                                  ^ ^^^^^^^   the target: receiver u, field NewUser
+//	<form id="add" for={ bennu.For(lv, &u.NewUser) } phx-submit={ u.Add }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's bennu.For call
+//	                                    ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil

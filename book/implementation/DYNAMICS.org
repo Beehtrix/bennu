@@ -69,12 +69,8 @@ func On(lv Ctx, f any) string {
 }
 
 // For returns a form field's identity, for a form's for attribute.
-func For[T any](lv Ctx, v T) string {
-	t := reflect.TypeFor[T]()
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	base, err := target.NewBaseType(t.Name())
+func For[T any](lv Ctx, v *T) string {
+	base, err := target.NewBaseType(reflect.TypeFor[T]().Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: For: %v", err))
 	}
@@ -137,18 +133,14 @@ func TestOnRejectsAFunction(t *testing.T) {
 #+name: TestForNamesTheFieldType
 #+caption: name_test.go
 #+begin_src go :tangle no
-// TestForNamesTheFieldType checks =For= names a field by its type, for values and
-// pointers.
+// TestForNamesTheFieldType checks =For= names a field by its type.
 func TestForNamesTheFieldType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
-	if got := bennu.For(lv, f); got != "profile" {
+	if got := bennu.For(lv, &f); got != "profile" {
 		t.Fatalf("For gave %q, want profile", got)
 	}
-	if got := bennu.For(lv, &f); got != "profile" {
-		t.Fatalf("For on a pointer gave %q, want profile", got)
-	}
-	if got := bennu.For(lv.WithID("form1"), f); got != "form1/profile" {
+	if got := bennu.For(lv.WithID("form1"), &f); got != "form1/profile" {
 		t.Fatalf("For under an id gave %q, want form1/profile", got)
 	}
 }

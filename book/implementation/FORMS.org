@@ -114,6 +114,8 @@ func TestDecodeReadsTheClientsUnusedMarker(t *testing.T) {
 
 A form struct must embed =Form= and map struct fields to input elements using struct tags, containing inputs' names.
 
+DRAFT: A form must not be copied. Its texts and errors live in maps, so a copy shares them with the original, and a change through one copy shows up in the other. =Form= therefore embeds a =noCopy= marker with =Lock= and =Unlock= methods, and =go vet='s =copylocks= check reports a copy of a form as it reports a copy of a =sync.Mutex=: a form passed by value, assigned from a variable, ranged over by value, or a method with a value receiver on a form struct. Every method of =Form= has a pointer receiver for the same reason. Two idioms stay valid, since =go vet= reads neither as a copy: a reset with a composite literal, =s.Profile = profile{}=, and a call's result, =s.Profile = form.New(profile{Age: 30})=. Inside a handler, =Update= notices the replaced form and keeps the new texts (see [[#form-write][Writing a form]]). =bennu.For= takes the form's address for the same reason: =bennu.For(lv, &s.Profile)=.
+
 #+caption: A form struct.
 #+begin_src go :tangle no
 type Profile struct {
@@ -141,6 +143,7 @@ import "strings"
 #+begin_src go :tangle no
 // Form is the state of one form, embedded in the form state struct.
 type Form struct {
+	noCopy    noCopy // go vet reports a copied form
 	texts     map[string]string
 	errs      map[string]string
 	stamps    map[string]int // each error's count of AddError calls when it was added
@@ -150,10 +153,18 @@ type Form struct {
 	dirty     bool
 }
 
-// Struct is a struct that embeds Form.
+// noCopy makes go vet report a copy of a form, as it does for a sync.Mutex.
+type noCopy struct{}
+
+// Lock and Unlock mark noCopy for go vet's copylocks check.
+func (*noCopy) Lock() {}
+
+func (*noCopy) Unlock() {}
+
+// Struct is a pointer to a struct that embeds Form.
 type Struct interface{ isForm() }
 
-func (Form) isForm() {}
+func (*Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
@@ -162,36 +173,36 @@ func NewForm(texts map[string]string) Form {
 
 // newForm initializes a Form, marking inputs with errors as malformed.
 func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
-	f := Form{texts: texts, errs: errs, malformed: map[string]bool{}, unused: unused, dirty: dirty}
+	malformed := map[string]bool{}
 	for name := range errs {
-		f.malformed[name] = true
+		malformed[name] = true
 	}
-	return f
+	return Form{texts: texts, errs: errs, malformed: malformed, unused: unused, dirty: dirty}
 }
 
 // Text is the input's text, for its value attribute.
-func (f Form) Text(name string) string { return f.texts[name] }
+func (f *Form) Text(name string) string { return f.texts[name] }
 
 // Error is the message for the input, empty when it has none.
-func (f Form) Error(name string) string { return f.errs[name] }
+func (f *Form) Error(name string) string { return f.errs[name] }
 
 // Blank reports whether the input was sent empty.
-func (f Form) Blank(name string) bool {
+func (f *Form) Blank(name string) bool {
 	text, sent := f.texts[name]
 	return sent && text == ""
 }
 
 // Used reports whether the client counts the input as used.
-func (f Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+func (f *Form) Used(name string) bool { return f.dirty && !f.unused[name] }
 
 // Parsed reports whether every field parsed.
-func (f Form) Parsed() bool { return len(f.malformed) == 0 }
+func (f *Form) Parsed() bool { return len(f.malformed) == 0 }
 
 // Malformed reports whether the input's text did not parse.
-func (f Form) Malformed(name string) bool { return f.malformed[name] }
+func (f *Form) Malformed(name string) bool { return f.malformed[name] }
 
 // HasErrors reports whether the form has a validation error.
-func (f Form) HasErrors() bool { return len(f.errs) > 0 }
+func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
 
 // AddError records a message for the input.
 func (f *Form) AddError(name, msg string) {
@@ -540,7 +551,7 @@ text.
 // decode reads every planned field and replaces the embedded Form.
 // Inputs missing from the event count as unused, following Phoenix's used_input?.
 func (pl plan) decode(v reflect.Value, src source) {
-	prev := v.Field(pl.form).Interface().(Form)
+	prev := v.Field(pl.form).Addr().Interface().(*Form)
 	texts := map[string]string{}
 	errs, unused := map[string]string{}, map[string]bool{}
 	for _, fp := range pl.fields {
@@ -597,7 +608,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 
 // carry preserves a missing input's nonempty text and parse error from the previous form.
 // It omits empty text so Blank does not count the missing input as sent empty.
-func (f Form) carry(name string, texts, errs map[string]string) {
+func (f *Form) carry(name string, texts, errs map[string]string) {
 	if text := f.texts[name]; text != "" {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}
@@ -760,7 +771,7 @@ func TestDecodeParsesEachKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Age != 42 || p.Price != 9.5 || p.Name != "Ada" || !p.Agree {
-		t.Fatalf("decoded %+v", p)
+		t.Fatalf("decoded %+v", &p)
 	}
 	if !p.Parsed() || !p.Used("age") {
 		t.Fatalf("the form is parsed %v and its age used %v, want both", p.Parsed(), p.Used("age"))
@@ -1216,6 +1227,8 @@ inputs render empty, while =New(profile{Age: 0})= renders the zero as ="0"=.
 Every function below takes the form struct through =Struct=. The marker method
 comes from the embedded =Form=, so a struct without it fails to compile.
 
+DRAFT: The marker method has a pointer receiver, so =Struct= holds a pointer to the form struct: =Validate= and =Update= take =&s.Profile=, as the generated entries pass it. =New= takes the struct itself and returns it, so its second type parameter, the pointer, carries the check: =form.New(profile{Age: 30})= compiles only when =*profile= is a =Struct=.
+
 #+name: source-form-encode-go-17
 #+begin_src go :tangle no :exports none
 package form
@@ -1232,7 +1245,11 @@ import (
 #+caption: form/encode.go
 #+begin_src go :tangle no
 // New initializes form texts from v's tagged scalar fields and returns v.
-func New[T Struct](v T) T {
+// P only makes the compiler check that T embeds Form.
+func New[T any, P interface {
+	*T
+	Struct
+}](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
 	pl, err := planFor(rv.Type())
 	if err != nil {
@@ -1249,7 +1266,7 @@ func New[T Struct](v T) T {
 }
 
 // Validate runs the tag rules of the used fields, then the struct's own rules when it declares any.
-func Validate[T Struct](f *T) error {
+func Validate(f Struct) error {
 	rv, pl, err := formPlan(f)
 	if err != nil {
 		return err
@@ -1257,7 +1274,7 @@ func Validate[T Struct](f *T) error {
 	if err := pl.checkTags(rv, rv.Field(pl.form).Addr().Interface().(*Form)); err != nil {
 		return err
 	}
-	if rules, ok := any(f).(interface{ Validate() }); ok {
+	if rules, ok := f.(interface{ Validate() }); ok {
 		rules.Validate()
 	}
 	return nil
@@ -1275,7 +1292,7 @@ its own texts map, and =Update= leaves those texts alone.
 #+caption: form/encode.go
 #+begin_src go :tangle no
 // Update calls fn and then updates the texts of scalar fields changed by fn.
-func Update[T Struct](f *T, fn func()) error {
+func Update(f Struct, fn func()) error {
 	before, err := snapshot(f)
 	if err != nil {
 		return err
@@ -1300,7 +1317,7 @@ func snapshot(f any) (snap, error) {
 	if err != nil {
 		return snap{}, err
 	}
-	fm := rv.Field(pl.form).Interface().(Form)
+	fm := rv.Field(pl.form).Addr().Interface().(*Form)
 	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {
@@ -1449,7 +1466,8 @@ func TestNewRendersAnOptionalValue(t *testing.T) {
 	if got := p.Text("nick"); got != "ada" {
 		t.Fatalf("the text is %q, want ada", got)
 	}
-	if got := form.New(profile{}).Text("nick"); got != "" {
+	empty := form.New(profile{})
+	if got := empty.Text("nick"); got != "" {
 		t.Fatalf("a nil field gave %q", got)
 	}
 }
@@ -1673,7 +1691,7 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 		if fp.rules == "" || !fm.Used(fp.name) || fm.Malformed(fp.name) {
 			continue
 		}
-		msg, err := pl.firstFailure(rv, fp, *fm)
+		msg, err := pl.firstFailure(rv, fp, fm)
 		if err != nil {
 			return err
 		}
@@ -1685,7 +1703,7 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 }
 
 // firstFailure returns the message of the field's first failing rule, or empty.
-func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm Form) (string, error) {
+func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm *Form) (string, error) {
 	if pl.blank(rv, fp, fm) {
 		if fp.required() {
 			return fp.requiredMessage(), nil
@@ -1700,7 +1718,7 @@ func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm Form) (string, er
 }
 
 // blank reports whether the field holds nothing the client sent: an empty text, list or group.
-func (pl plan) blank(rv reflect.Value, fp fieldPlan, fm Form) bool {
+func (pl plan) blank(rv reflect.Value, fp fieldPlan, fm *Form) bool {
 	switch {
 	case fp.list:
 		return rv.Field(fp.index).Len() == 0
@@ -1838,8 +1856,8 @@ type matrix struct {
 }
 
 // valueOf formats the fields that read the input, nil for an empty pointer.
-func valueOf(m matrix, input string) string {
-	v := reflect.ValueOf(m)
+func valueOf(m *matrix, input string) string {
+	v := reflect.ValueOf(m).Elem()
 	var values []string
 	for i := range v.NumField() {
 		if v.Type().Field(i).Tag.Get("form") != input {
@@ -1881,7 +1899,7 @@ type coat struct {
 }
 
 // errorsOf returns the form's error of each input that has one.
-func errorsOf(f account) map[string]string {
+func errorsOf(f *account) map[string]string {
 	got := map[string]string{}
 	for _, name := range []string{"name", "email", "age", "count", "agree", "tags[]", "plan"} {
 		if msg := f.Error(name); msg != "" {
@@ -1905,7 +1923,7 @@ func TestValidateRequiresASentValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"name": "is required", "age": "is required", "agree": "must be selected", "tags[]": "must have at least one selected"}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 	if a.Malformed("age") {
@@ -1933,7 +1951,7 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 		"tags[]": "must have at most 2 values",
 		"plan":   "must be one of free pro",
 	}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 }
@@ -1952,7 +1970,7 @@ func TestValidateSkipsAnUntouchedOrMalformedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"age": "must be a whole number"}
-	if got := errorsOf(a); !maps.Equal(got, want) {
+	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
 	}
 }
@@ -2059,7 +2077,7 @@ func TestFieldRules(t *testing.T) {
 			if err := form.Validate(&m); err != nil {
 				t.Fatal(err)
 			}
-			if got := valueOf(m, c.Input); got != c.Value {
+			if got := valueOf(&m, c.Input); got != c.Value {
 				t.Errorf("the field holds %s, want %s", got, c.Value)
 			}
 			if got := m.Error(c.Input); got != c.Error {

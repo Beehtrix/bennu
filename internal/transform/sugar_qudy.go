@@ -82,7 +82,7 @@ func desugarExplicitID(expr, lv string) string {
 // desugarForCall returns the bennu.For call of a form's field.
 func desugarForCall(lv, field string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.BennuPkgName}.For(~lv, ~field)\
+		//`~{templsrc.BennuPkgName}.For(~lv, &~field)\
 	})
 }
 

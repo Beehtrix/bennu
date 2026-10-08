@@ -60,7 +60,7 @@ templ dashboardPage(lv bennu.Ctx, d *Dashboard) {
 	<div id="app" class="app">
 		<header class="topbar">
 			<a class="brand" href="/dashboard">{ d.Org }</a>
-			<form id="search" for={ bennu.For(lv, d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+			<form id="search" for={ bennu.For(lv, &d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
 				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
 			</form>
 			<div class="inbox">

@@ -24,12 +24,8 @@ func On(lv Ctx, f any) string {
 }
 
 // For returns a form field's identity, for a form's for attribute.
-func For[T any](lv Ctx, v T) string {
-	t := reflect.TypeFor[T]()
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	base, err := target.NewBaseType(t.Name())
+func For[T any](lv Ctx, v *T) string {
+	base, err := target.NewBaseType(reflect.TypeFor[T]().Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: For: %v", err))
 	}

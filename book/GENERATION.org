@@ -2442,9 +2442,9 @@ element only when =handlers= finds no handler in it or its branches.
 #+begin_src go :tangle internal/generator/templ.go
 // parseDecodeTarget reads the decode target from a form's for attribute, nil without one.
 //
-//	<form id="add" for={ bennu.For(lv, u.NewUser) } phx-submit={ u.Add }>
-//	                     ^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's bennu.For call
-//	                                  ^ ^^^^^^^   the target: receiver u, field NewUser
+//	<form id="add" for={ bennu.For(lv, &u.NewUser) } phx-submit={ u.Add }>
+//	                     ^^^^^^^^^^^^^^^^^^^^^^^^^  the for attribute's bennu.For call
+//	                                    ^ ^^^^^^^   the target: receiver u, field NewUser
 func (mp *markupParser) parseDecodeTarget(e *parser.Element) (*decodeTarget, error) {
 	if e.Name != "form" {
 		return nil, nil
@@ -3319,7 +3319,7 @@ the form's page handlers (see [[#forms-generation][Forms]]). =decodeTargetOf=
 reads the state parameter and the field out of the call and rejects any other
 shape, while =isFormCall= tells such a =for= from an ordinary one, on a label.
 
-DRAFT: The call's =lv= may carry literal ids, as =bennu.On='s does: the sugar of a form's =for= writes =bennu.For(lv.WithID("Profile"), s.Profile)= for a field of the state (see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). The ids name the form's events, through its handlers' =lv=, and play no part in the decode target.
+DRAFT: The call's =lv= may carry literal ids, as =bennu.On='s does: the sugar of a form's =for= writes =bennu.For(lv.WithID("Profile"), &s.Profile)= for a field of the state (see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). The ids name the form's events, through its handlers' =lv=, and play no part in the decode target.
 
 #+name: livegen-decode-target
 #+begin_src go :tangle internal/generator/handler.go
@@ -3332,28 +3332,28 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 
 // decodeTargetOf reads the form field out of a bennu.For call with the template's lv.
 //
-//	bennu.For(lv, s.Profile)                     receiver s, field Profile
-//	         ^^  ^ ^^^^^^^
-//	bennu.For(lv.WithID("Profile"), s.Profile)   the same, with an id on lv
+//	bennu.For(lv, &s.Profile)                     receiver s, field Profile
+//	          ^^   ^ ^^^^^^^
+//	bennu.For(lv.WithID("Profile"), &s.Profile)   the same, with an id on lv
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
-		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, field) call", expr, lv)
+		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, &field) call", expr, lv)
 	}
 	if base, _ := literalIDs(call.Args[0]); base != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
-	if err != nil || sel.Ptr || len(sel.Path) == 0 {
-		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state, or of a loop's element", expr)
+	if err != nil || !sel.Ptr || len(sel.Path) == 0 {
+		return decodeTarget{}, fmt.Errorf("%s: want a pointer to a field of the template's state, or of a loop's element", expr)
 	}
 	return newDecodeTarget(sel.Path[0], strings.Join(append(sel.Path[1:], sel.Sel), ".")), nil
 }
 
 // isFormCall reports whether the expression is a bennu.For call.
 //
-//	<form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>    a bennu.For call
-//	            ^^^^^^^^^^^^^^^^^^^^^^
+//	<form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>   a bennu.For call
+//	            ^^^^^^^^^^^^^^^^^^^^^^^^
 //	<label for={ id }>x</label>                                                not one: a plain for attribute, a text slot
 func isFormCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
@@ -8248,11 +8248,11 @@ import (
 
 templ usersPage(lv bennu.Ctx, u *users) {
 	<main id="users-page">
-		<form id="add" for={ bennu.For(lv, u.NewUser) } phx-submit={ u.Add }>
+		<form id="add" for={ bennu.For(lv, &u.NewUser) } phx-submit={ u.Add }>
 			<input name="name" placeholder="New user" autocomplete="off"/>
 			<button type="submit">Add</button>
 		</form>
-		<form id="run" for={ bennu.For(lv, u.Script) } phx-submit={ u.Run }>
+		<form id="run" for={ bennu.For(lv, &u.Script) } phx-submit={ u.Run }>
 			<input name="ops" placeholder="Operations" autocomplete="off"/>
 			<button type="submit">Run</button>
 		</form>
@@ -10511,7 +10511,7 @@ Only a form event's handler fills. A click has no form in its payload, so a
 handler on a form field bound with =phx-click= calls the method on the field
 without a decode. =decodeTargetFor= gives the decode target to a =phx-change=
 or =phx-submit= handler on a =<form>=: the field named by the form's =for=
-attribute, =for={ bennu.For(lv, s.MyForm) }=, or else the handler's own form
+attribute, =for={ bennu.For(lv, &s.MyForm) }=, or else the handler's own form
 field. The handler's path, receiver and field, has the shape of a decode
 target, so =handlerRefOf= passes it as one. A handler on the page's state
 without a =for= fills nothing. A =for= that names another field than the
@@ -10525,8 +10525,8 @@ inputs as absent, so only a =<form>='s handlers decode.
 #+begin_src go :tangle internal/generator/handler.go
 // decodeTargetFor is the field for a form event's inputs, nil for other events.
 //
-//	<form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>    target, from for: s.MyForm
-//	 ^^^^                                    ^^^^^^
+//	<form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>   target, from for: s.MyForm
+//	 ^^^^                                      ^^^^^^
 //	<form phx-change={ bennu.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
 //	 ^^^^     ^^^^^^               ^^^^^^^^
 //	<button phx-click={ bennu.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
@@ -10555,7 +10555,7 @@ generation time, and =Decode='s runtime error stays for structs outside
 the bennu CLI's scan. The generated file imports the =form= package for the fill,
 even when the template has no import of it.
 
-DRAFT: A form can sit in a loop's row. The sugar records the row's form field under the row's id and the field's name, as it records any other field of the row, so the form's own methods get entries in the form type's table, and those entries decode into the receiver itself, the fillReceiver of recordedFill. A row's method bound on the row's form, through the form's for attribute, gets an entry in the row type's table that decodes into the form's field below the row. formSteps finds the form's type through the loop's element, and bennu.For accepts a field path, as in bennu.For(lv, b.Query.Editor), for a form one field down. collectHandlerBindings compares entries table by table, since a recorded receiver's entries go into its type's table, apart from the page's.
+DRAFT: A form can sit in a loop's row. The sugar records the row's form field under the row's id and the field's name, as it records any other field of the row, so the form's own methods get entries in the form type's table, and those entries decode into the receiver itself, the fillReceiver of recordedFill. A row's method bound on the row's form, through the form's for attribute, gets an entry in the row type's table that decodes into the form's field below the row. formSteps finds the form's type through the loop's element, and bennu.For accepts a field path, as in bennu.For(lv, &b.Query.Editor), for a form one field down. collectHandlerBindings compares entries table by table, since a recorded receiver's entries go into its type's table, apart from the page's.
 
 #+name: livegen-check-fill
 #+begin_src go :tangle internal/generator/bindings.go
@@ -10567,11 +10567,11 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	}
 	steps, err := ref.formSteps(state)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
 	_, formType, err := formTypeOf(state, pkg, steps)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
 	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {
@@ -10592,7 +10592,7 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 		readsSlice[name] = slice
 	}
 	if err := checkGroupInputs(inputs, formType); err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)
 	}
 	return nil
 }
@@ -10997,7 +10997,7 @@ package fixture
 import "github.com/bilus/bennu"
 
 templ p(lv bennu.Ctx, s *S) {
-	<form for={ bennu.For(lv, s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
 		<input name="name"/>
 		<input name="age"/>
 	</form>
@@ -11040,21 +11040,21 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | an entry under the form's type fills the form and calls the method on the field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
-| a page handler fills the form for names                                         | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                              | <<forms-a-page-handler-fills-the-form-for-names-want>> |
+| a page handler fills the form for names                                         | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                              | <<forms-a-page-handler-fills-the-form-for-names-want>> |
 | a page handler without for fills nothing                                        | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                             | <<forms-a-page-handler-without-for-fills-nothing-want>> |
 | the generated file imports form for the fill                                    | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/bennu/form"~                                                                                                                                                                                                    |
 | a for that is not bennu.For is a text slot                                       | ~templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~var pTreeStatics = [][]string{\n\t{"<label for=\"", "\">x</label>"},~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing                                 | ~templ p(lv bennu.Ctx, s *S) { <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
 | a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
-| a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
-| a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | two forms of one type with their ids get entries of their own | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~"Other/Profile:Validate"~ |
 | the second form with its id decodes into its own field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~form.Decode(&s.Other, e_qd1)~ |
-| one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }~ | ~"Other/S:Save"~ |
+| one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }~ | ~"Other/S:Save"~ |
 | one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~ | ~"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
-| a form on a field path decodes into it | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | ~form.Decode(&s.Query.Editor, e_qd1)~ |
-| a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
-| the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
+| a form on a field path decodes into it | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | ~form.Decode(&s.Query.Editor, e_qd1)~ |
+| a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
+| the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
 | named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
 | a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
 | a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
@@ -11134,16 +11134,16 @@ with a message that contains =rejects=.
 | a slice of slices | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | has type [][]string |
 | a value: tag on a string | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
 | one name for a slice and a bool | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
-| a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
-| a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
-| a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
-| for naming a field that is not a form       | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
-| for naming another form than the handler's  | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
-| for on another receiver                     | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
-| for without lv                              | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                    | want a bennu.For(lv, field) call        |
-| one method bound on two forms               | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | bound on two forms                     |
+| a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
+| a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
+| a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
+| for naming a field that is not a form       | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
+| for naming another form than the handler's  | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
+| for on another receiver                     | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
+| for without lv                              | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                    | want a bennu.For(lv, &field) call        |
+| one method bound on two forms               | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | bound on two forms                     |
 | one method bound on a form and on a button  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
-| one element method on a form and on a button in two templates | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | the event Row:Save has another handler in p |
+| one element method on a form and on a button in two templates | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | the event Row:Save has another handler in p |
 
 #+name: TestFormHandlersRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
