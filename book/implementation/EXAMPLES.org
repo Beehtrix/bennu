@@ -1381,3 +1381,281 @@ test('groups: unchecking the last color empties the list', async ({ page }) => {
 });
 #+end_src
 
+** Chores: a form in each row
+:PROPERTIES:
+:CUSTOM_ID: chores-example
+:END:
+
+DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder.
+
+#+name: source-e2e-support-chores-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+name: chores-state
+#+caption: e2e/support/chores.go
+#+begin_src go :tangle no
+// chores is the page state: a form for a new chore, and the rows.
+type chores struct {
+	New   choreForm
+	Items []*chore
+	next  int
+}
+
+// chore is a row with its title and an edit form.
+type chore struct {
+	ID    string
+	Title string
+	Edit  choreForm
+}
+
+// choreForm is the form of a title, for a new chore and for an edit.
+type choreForm struct {
+	form.Form
+	Title string `form:"title" validate:"required"`
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (f *choreForm) Changed(lv bennu.Ctx) {}
+
+// Add appends a valid new chore and starts a new form.
+func (s *chores) Add(lv bennu.Ctx) {
+	if s.New.HasErrors() {
+		return
+	}
+	s.next++
+	s.Items = append(s.Items, newChore(strconv.Itoa(s.next), s.New.Title))
+	s.New = choreForm{}
+}
+
+// Delete removes the chore with the id.
+func (s *chores) Delete(lv bennu.Ctx, id string) {
+	s.Items = slices.DeleteFunc(s.Items, func(t *chore) bool { return t.ID == id })
+}
+
+// Reverse puts the rows in reverse order.
+func (s *chores) Reverse(lv bennu.Ctx) { slices.Reverse(s.Items) }
+
+// Save keeps a valid edit as the row's title.
+func (t *chore) Save(lv bennu.Ctx) {
+	if t.Edit.HasErrors() {
+		return
+	}
+	t.Title = t.Edit.Title
+}
+
+// newChore returns a row whose edit form starts with its title.
+func newChore(id, title string) *chore {
+	return &chore{ID: id, Title: title, Edit: form.New(choreForm{Title: title})}
+}
+
+// mountChores starts with two chores.
+func mountChores(bennu.Ctx) (*chores, error) {
+	return &chores{Items: []*chore{newChore("1", "milk"), newChore("2", "eggs")}, next: 2}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-chores-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: chores-templ
+#+caption: e2e/support/chores.templ
+#+begin_src go :tangle no
+templ choresPage(lv bennu.Ctx, s *chores) {
+	<form id="new" for={ bennu.For(lv, s.New) } phx-change={ bennu.On(lv, s.New.Changed) } phx-submit={ bennu.On(lv, s.Add) }>
+		<input name="title" value={ s.New.Text("title") }/>
+		<p class="error">{ s.New.Error("title") }</p>
+	</form>
+	<button id="reverse" phx-click={ s.Reverse }>Reverse</button>
+	<ul id="chores">
+		for _, t := range s.Items {
+			<li key={ t.ID } id={ "chore-" + t.ID }>
+				<span class="title">{ t.Title }</span>
+				<form for={ bennu.For(lv, t.Edit) } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+					<input name="title" value={ t.Edit.Text("title") }/>
+					<p class="error">{ t.Edit.Error("title") }</p>
+				</form>
+				<button class="delete" phx-click={ s.Delete(t.ID) }>x</button>
+			</li>
+		}
+	</ul>
+}
+#+end_src
+
+DRAFT: TestChoresTreeMatchesRender checks that the tree stitches to templ's render for the page as it mounts and after a decode of the new chore form.
+
+#+name: source-e2e-support-chores-test-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/interpreter"
+)
+#+end_src
+
+#+name: TestChoresTreeMatchesRender
+#+caption: e2e/support/chores_test.go
+#+begin_src go :tangle no
+// TestChoresTreeMatchesRender checks that stitching the tree gives templ's render, mounted and filled.
+func TestChoresTreeMatchesRender(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/chores", &url.URL{Path: "/chores"}, nil, false)
+	mounted, err := mountChores(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled, err := mountChores(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Decode(&filled.New, groupsEvent{"title": {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&filled.New); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*chores{mounted, filled} {
+		var w strings.Builder
+		if err := choresPage(lv, s).Render(lv, &w); err != nil {
+			t.Fatal(err)
+		}
+		tr, err := choresPageTree(lv, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(tr.MarshalHTML()); got != w.String() {
+			t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+		}
+	}
+}
+#+end_src
+
+#+name: source-e2e-tests-chores-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+const row = (id) => `#chore-${id}`;
+const title = (id) => `${row(id)} input[name=title]`;
+const message = (id) => `${row(id)} .error`;
+const newTitle = '#new input[name=title]';
+
+// Feature: A form in each row
+//   Each chore row has an edit form of its own, beside a form for a new chore of the same type.
+
+test.beforeEach(async ({ page }) => {
+  // Given the chores page is open with milk and eggs
+  const resp = await page.goto('/chores');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+DRAFT: The specs type in one row and check the other row, save a row's edit, append a chore while a row holds a draft, delete a row with a message, reverse the rows and save a draft after the move, and empty the new chore form beside the rows.
+
+#+name: chores-spec
+#+caption: e2e/tests/chores.spec.js
+#+begin_src js :tangle no
+test('chores: typing in one row leaves the other rows alone', async ({ page }) => {
+  // When the user empties the milk row's title
+  await page.fill(title(1), '');
+  await syncLV(page);
+  // Then the milk row's message is "is required"
+  await expect(page.locator(message(1))).toHaveText('is required');
+  // And the eggs row keeps its title and has no message
+  await expect(page.locator(title(2))).toHaveValue('eggs');
+  await expect(page.locator(message(2))).toHaveText('');
+});
+
+test('chores: a row saves its own edit', async ({ page }) => {
+  // When the user changes the eggs row's title to "bread" and presses Enter
+  await page.fill(title(2), 'bread');
+  await syncLV(page);
+  await page.press(title(2), 'Enter');
+  await syncLV(page);
+  // Then the eggs row reads "bread", and the milk row still reads "milk"
+  await expect(page.locator(`${row(2)} .title`)).toHaveText('bread');
+  await expect(page.locator(`${row(1)} .title`)).toHaveText('milk');
+});
+
+test('chores: an append keeps each row\'s draft', async ({ page }) => {
+  // Given the milk row's draft is "oat milk"
+  await page.fill(title(1), 'oat milk');
+  await syncLV(page);
+  // When the user adds "tea"
+  await page.fill(newTitle, 'tea');
+  await syncLV(page);
+  await page.press(newTitle, 'Enter');
+  await syncLV(page);
+  // Then a third row reads "tea"
+  await expect(page.locator(`${row(3)} .title`)).toHaveText('tea');
+  // And the milk row keeps its draft, and the new chore form is empty
+  await expect(page.locator(title(1))).toHaveValue('oat milk');
+  await expect(page.locator(newTitle)).toHaveValue('');
+});
+
+test('chores: a delete takes the row\'s state with it', async ({ page }) => {
+  // Given the milk row shows "is required"
+  await page.fill(title(1), '');
+  await syncLV(page);
+  await expect(page.locator(message(1))).toHaveText('is required');
+  // When the user deletes the milk row
+  await page.click(`${row(1)} .delete`);
+  await syncLV(page);
+  // Then the milk row is gone, and the eggs row keeps its title without a message
+  await expect(page.locator(row(1))).toHaveCount(0);
+  await expect(page.locator(title(2))).toHaveValue('eggs');
+  await expect(page.locator(message(2))).toHaveText('');
+});
+
+test('chores: a reorder keeps each row\'s draft and its routing', async ({ page }) => {
+  // Given the milk row's draft is "oat milk"
+  await page.fill(title(1), 'oat milk');
+  await syncLV(page);
+  // When the user reverses the rows
+  await page.click('#reverse');
+  await syncLV(page);
+  // Then the rows read eggs, then milk
+  await expect(page.locator('#chores li .title')).toHaveText(['eggs', 'milk']);
+  // And the milk row keeps its draft, and Enter saves it to the milk row
+  await expect(page.locator(title(1))).toHaveValue('oat milk');
+  await page.press(title(1), 'Enter');
+  await syncLV(page);
+  await expect(page.locator(`${row(1)} .title`)).toHaveText('oat milk');
+  await expect(page.locator(`${row(2)} .title`)).toHaveText('eggs');
+});
+
+test('chores: the new chore form and the rows\' forms keep separate state', async ({ page }) => {
+  // When the user types "x" into the new chore form and empties it
+  await page.fill(newTitle, 'x');
+  await syncLV(page);
+  await page.fill(newTitle, '');
+  await syncLV(page);
+  // Then the new chore form's message is "is required", and no row has one
+  await expect(page.locator('#new .error')).toHaveText('is required');
+  await expect(page.locator(message(1))).toHaveText('');
+  // When the user changes the milk row's title
+  await page.fill(title(1), 'oat milk');
+  await syncLV(page);
+  // Then the new chore form keeps its message
+  await expect(page.locator('#new .error')).toHaveText('is required');
+});
+#+end_src
+

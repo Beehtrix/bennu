@@ -334,3 +334,6 @@
 * 2026-10-07
 - Removed names exported only for tests from form and livegen, and two dead functions.
 - Unexported internal names that only tests used; their tests go through the public entry points.
+- *Support for forms in loop rows, and for two forms of one type on a page.*
+* 2026-10-08
+- Fixed a duplicate entry in an element type's table, for one method bound in two templates.

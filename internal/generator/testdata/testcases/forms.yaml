@@ -77,6 +77,56 @@
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
+    two forms of one type with their ids get entries of their own
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }
+  want: |-
+    "Other/Profile:Validate"
+- name: |-
+    the second form with its id decodes into its own field
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }
+  want: |-
+    form.Decode(&s.Other, e_qd1)
+- name: |-
+    one method on two forms with their ids
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }
+  want: |-
+    "Other/S:Save"
+- name: |-
+    one method on a form with its id and on a button
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }
+  want: |-
+    "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
+- name: |-
+    a form on a field path decodes into it
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  want: |-
+    form.Decode(&s.Query.Editor, e_qd1)
+- name: |-
+    a row's method on the row's form decodes into the row's field
+  template: |-
+    templ p(lv bennu.Ctx, s *S) {
+    	for _, r := range s.Items {
+    		<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
+    	}
+    }
+  want: |-
+    form.Decode(&r.Edit, e_qd1)
+- name: |-
+    the form's own method in a row decodes into the form
+  template: |-
+    templ p(lv bennu.Ctx, s *S) {
+    	for _, r := range s.Items {
+    		<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
+    	}
+    }
+  want: |-
+    form.Decode(p, e_qd1)
+- name: |-
     named types of the package fill
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }

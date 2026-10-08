@@ -78,15 +78,16 @@ type handlerRef struct {
 	target                         *decodeTarget
 	recorded                       bool     // receiver recorded by the sugar under its id
 	typePath                       []string // fields from the state, with [] for element steps
+	ids                            []string // the literal WithID segments on lv, which prefix the event
 }
 
-func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids}
 }
 
-// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path.
-func newRecordedHandlerRef(event, receiver, path, method string) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: path, method: method, recorded: true}
+// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path and form.
+func newRecordedHandlerRef(event, receiver, path, method string, target *decodeTarget) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, target: target, recorded: true}
 }
 
 // typed returns a handler reference with its receiver's type path from the state.
@@ -133,28 +134,44 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a bennu.On(%s, method) call", expr, lv)
 	}
-	if first != lv && !transform.IsReceiverVar(first) {
+	first, ids := literalIDs(first)
+	if first != lv && (len(ids) > 0 || !transform.IsReceiverVar(first)) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if first != lv {
-		if err != nil || sel.Ptr {
-			return handlerRef{}, fmt.Errorf("%s: want a method of a field of the template's state, or of a loop's element", expr)
-		}
-		return newRecordedHandlerRef(event, sel.Path[0], strings.Join(sel.Path[1:], "."), sel.Sel), nil
+	if err != nil || sel.Ptr {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", expr)
 	}
-	if err != nil || sel.Ptr || len(sel.Path) > 2 {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
-	}
-	field := ""
-	if len(sel.Path) == 2 {
-		field = sel.Path[1]
-	}
-	decodeInto, err := decodeTargetFor(element, event, newDecodeTarget(sel.Path[0], field), target)
+	own := newDecodeTarget(sel.Path[0], strings.Join(sel.Path[1:], "."))
+	decodeInto, err := decodeTargetFor(element, event, own, target)
 	if err != nil {
 		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
 	}
-	return newHandlerRef(event, sel.Path[0], field, sel.Sel, decodeInto), nil
+	if first != lv {
+		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto), nil
+	}
+	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids), nil
+}
+
+// literalIDs separates the WithID calls with a literal id from the lv they extend.
+//
+//	lv.WithID("Billing")          lv, ids Billing
+//	lv.WithID(livegen.RowID(…))   the call itself, no ids: an id from an expression
+func literalIDs(first string) (string, []string) {
+	var ids []string
+	for {
+		call, err := gosrc.ParseCall(first)
+		if err != nil || len(call.Args) != 1 {
+			return first, ids
+		}
+		base, isWithID := strings.CutSuffix(call.Fun, ".WithID")
+		id, err := gosrc.ParseStringLiteral(call.Args[0])
+		if !isWithID || err != nil {
+			return first, ids
+		}
+		ids = append([]string{id}, ids...)
+		first = base
+	}
 }
 
 // decodeTarget is the state field for a form event's decoded inputs.
@@ -177,10 +194,10 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
-	if err != nil || len(sel.Path) != 1 {
-		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state", expr)
+	if err != nil || sel.Ptr || len(sel.Path) == 0 {
+		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state, or of a loop's element", expr)
 	}
-	return newDecodeTarget(sel.Path[0], sel.Sel), nil
+	return newDecodeTarget(sel.Path[0], strings.Join(append(sel.Path[1:], sel.Sel), ".")), nil
 }
 
 // isFormCall reports whether the expression is a bennu.For call.

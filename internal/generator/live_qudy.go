@@ -107,9 +107,9 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	var names []string
-	for _, e := range entries {
-		if !slices.Contains(names, e.template) {
-			names = append(names, e.template)
+	for _, h := range entries {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 	subject := "the template's event names"
@@ -120,8 +120,8 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	//`// bind their values and call their methods.
 	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, e := range entries {
-		g.generateDispatchEntry(e.recv, e.h)
+	for _, h := range entries {
+		g.generateDispatchEntry(state.Name, h)
 	}
 	//`	}
 	//`}
@@ -130,20 +130,20 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 }
 
 // generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
-func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBinding) {
+func (g *liveGenerator) generateReceiverTable(typeName string, list []handlerBinding) {
 	recv := strings.ToLower(typeName[:1])
 	var names []string
-	for _, r := range list {
-		if !slices.Contains(names, r.template) {
-			names = append(names, r.template)
+	for _, h := range list {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
 	//`// functions that bind their values and call their methods.
 	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, r := range list {
-		g.generateDispatchEntry(recv, r.h)
+	for _, h := range list {
+		g.generateDispatchEntry(recv, h)
 	}
 	//`	}
 	//`}
@@ -178,22 +178,21 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 		//`	}
 		args = append(args, local)
 	}
-	formField := ""
-	if h.fill != "" {
-		formField = recv + "." + h.fill
+	formPtr := h.formPtr(recv)
+	if formPtr != "" {
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
-		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
+		//`	if ~decodeErr := form.Decode(~formPtr, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
-		//`	if ~ruleErr := form.Validate(&~formField); ~ruleErr != nil {
+		//`	if ~ruleErr := form.Validate(~formPtr); ~ruleErr != nil {
 		//`		return ~ruleErr
 		//`	}
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	if formField != "" {
-		//`	return form.Update(&~formField, func() {
+	if formPtr != "" {
+		//`	return form.Update(~formPtr, func() {
 		//`		~recv.~h.method(~@args)
 		//`	})
 	} else {

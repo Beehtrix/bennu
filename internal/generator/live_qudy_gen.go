@@ -172,9 +172,9 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	var names []string
-	for _, e := range entries {
-		if !slices.Contains(names, e.template) {
-			names = append(names, e.template)
+	for _, h := range entries {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 	subject := "the template's event names"
@@ -188,8 +188,8 @@ func (%v %v) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 `, /*line live_qudy.go:119*/ subject /*line live_qudy.go:121*/, state.Name, state.Type.Text)
 //line live_qudy.go:123
-	for _, e := range entries {
-		g.generateDispatchEntry(e.recv, e.h)
+	for _, h := range entries {
+		g.generateDispatchEntry(state.Name, h)
 	}
 //line live_qudy.go:126
 	qudyOut(`	}
@@ -201,14 +201,14 @@ func (%v %v) DispatchTable() livegen.DispatchTable {
 }
 
 // generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
-func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBinding) {
+func (g *liveGenerator) generateReceiverTable(typeName string, list []handlerBinding) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line live_qudy.go:134
 	recv := strings.ToLower(typeName[:1])
 	var names []string
-	for _, r := range list {
-		if !slices.Contains(names, r.template) {
-			names = append(names, r.template)
+	for _, h := range list {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 //line live_qudy.go:141
@@ -218,8 +218,8 @@ func (%v *%v) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 `, /*line live_qudy.go:141*/ andList(names), typeName /*line live_qudy.go:143*/, recv, typeName)
 //line live_qudy.go:145
-	for _, r := range list {
-		g.generateDispatchEntry(recv, r.h)
+	for _, h := range list {
+		g.generateDispatchEntry(recv, h)
 	}
 //line live_qudy.go:148
 	qudyOut(`	}
@@ -266,57 +266,56 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 //line live_qudy.go:179
 		args = append(args, local)
 	}
-	formField := ""
-	if h.fill != "" {
-		formField = recv + "." + h.fill
+	formPtr := h.formPtr(recv)
+	if formPtr != "" {
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
-//line live_qudy.go:185
-		qudyOut(`	if %v := form.Decode(&%v, %v); %v != nil {
+//line live_qudy.go:184
+		qudyOut(`	if %v := form.Decode(%v, %v); %v != nil {
 		return %v
 	}
-	if %v := form.Validate(&%v); %v != nil {
+	if %v := form.Validate(%v); %v != nil {
 		return %v
 	}
-`, /*line live_qudy.go:185*/ decodeErr, formField, event, decodeErr /*line live_qudy.go:186*/, decodeErr /*line live_qudy.go:188*/, ruleErr, formField, ruleErr /*line live_qudy.go:189*/, ruleErr)
-//line live_qudy.go:191
+`, /*line live_qudy.go:184*/ decodeErr, formPtr, event, decodeErr /*line live_qudy.go:185*/, decodeErr /*line live_qudy.go:187*/, ruleErr, formPtr, ruleErr /*line live_qudy.go:188*/, ruleErr)
+//line live_qudy.go:190
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	if formField != "" {
+	if formPtr != "" {
+//line live_qudy.go:195
+		qudyOut(`	return form.Update(%v, func() {
+		%v.%v(`, /*line live_qudy.go:195*/ formPtr /*line live_qudy.go:196*/, recv, h.method)
 //line live_qudy.go:196
-		qudyOut(`	return form.Update(&%v, func() {
-		%v.%v(`, /*line live_qudy.go:196*/ formField /*line live_qudy.go:197*/, recv, h.method)
-//line live_qudy.go:197
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:197
+//line live_qudy.go:196
 		qudyOut(`)
 	})
 `)
-//line live_qudy.go:199
+//line live_qudy.go:198
 	} else {
-//line live_qudy.go:200
+//line live_qudy.go:199
 		qudyOut(`	%v.%v(`, recv, h.method)
-//line live_qudy.go:200
+//line live_qudy.go:199
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:200
+//line live_qudy.go:199
 		qudyOut(`)
 	return nil
 `)
-//line live_qudy.go:202
+//line live_qudy.go:201
 	}
-//line live_qudy.go:202
+//line live_qudy.go:201
 	qudyOut(`},
 `)
-//line live_qudy.go:204
+//line live_qudy.go:203
 }

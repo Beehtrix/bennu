@@ -30,6 +30,8 @@ type S struct {
 	Finish    Finish
 	Mixed     Mixed
 	Misvalued Misvalued
+	Query     Query
+	Items     []*Row
 }
 
 func (s *S) Save(lv bennu.Ctx) {}
@@ -194,3 +196,14 @@ type Misvalued struct {
 }
 
 func (m *Misvalued) Validate(lv bennu.Ctx) {}
+
+// Query holds a form one field down.
+type Query struct{ Editor Profile }
+
+// Row is a loop's element with a form of its own.
+type Row struct {
+	ID   string
+	Edit Profile
+}
+
+func (r *Row) Save(lv bennu.Ctx) {}

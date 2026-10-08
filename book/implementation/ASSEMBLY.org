@@ -952,6 +952,30 @@ package tree
 <<groups-spec>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/chores.go :noweb yes :exports none
+<<source-e2e-support-chores-go>>
+
+<<chores-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/chores.templ :noweb yes :exports none
+<<source-e2e-support-chores-templ>>
+
+<<chores-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/chores_test.go :noweb yes :exports none
+<<source-e2e-support-chores-test-go>>
+
+<<TestChoresTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/chores.spec.js :noweb yes :exports none
+<<source-e2e-tests-chores-spec-js>>
+
+<<chores-spec>>
+#+end_src
+
 #+begin_src go :tangle internal/read/read.go :noweb yes :exports none
 <<source-read-read-go-1>>
 

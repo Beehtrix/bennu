@@ -19,6 +19,7 @@ import (
 
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
+	template         string // the binding's template, such as cell
 	key              string // the table's key, the receiver's type and the method, such as cell:Inc
 	typ              string // the receiver's base type name
 	method           string // the method's name
@@ -29,13 +30,27 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
-	return handlerBinding{key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
+func newHandlerBinding(template, key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{template: template, key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
-// newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) handlerBinding {
-	return handlerBinding{key: key, typ: typ, method: method, sig: sig, lv: lv, receiverRecorded: true}
+// newRecordedHandlerBinding creates a binding for the recorded receiver's dispatch table.
+func newRecordedHandlerBinding(template, key, typ, method string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{template: template, key: key, typ: typ, method: method, sig: sig, lv: lv, fill: fill, receiverRecorded: true}
+}
+
+// fillReceiver is the fill of an entry whose receiver is the form it decodes.
+const fillReceiver = "*"
+
+// formPtr returns a pointer to the form the entry on recv decodes, or empty without one.
+func (h handlerBinding) formPtr(recv string) string {
+	switch h.fill {
+	case "":
+		return ""
+	case fillReceiver:
+		return recv
+	}
+	return "&" + recv + "." + h.fill
 }
 
 // event returns the binding's event name, without a component id.
@@ -45,34 +60,60 @@ func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) h
 //	 type    method   the receiver's type, not the field's name Profile
 func (h handlerBinding) event() string { return h.key }
 
-// handlerBindings lists the element's handlers with their signatures and fills.
-func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
+// handlerBindings lists the handlers of the template's element with their signatures and fills.
+func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
 		base, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref.target, at.inputs); err != nil {
+		if err := checkFill(state, pkg, ref, at.inputs); err != nil {
 			return nil, err
 		}
-		fill := ""
-		if ref.target != nil {
-			fill = ref.target.field
-		}
 		sig, found := typ.Method(ref.method)
-		key, err := livegen.EntryKey(base, ref.method)
+		key, err := ref.entryKey(base)
 		if err != nil {
 			return nil, fmt.Errorf("bennu.On(lv, %s): %w", ref, err)
 		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
 		if ref.recorded {
-			list = append(list, newRecordedBinding(key, base, ref.method, sig, passLv))
+			list = append(list, newRecordedHandlerBinding(template, key, base, ref.method, sig, passLv, ref.recordedFill()))
 			continue
 		}
-		list = append(list, newHandlerBinding(key, base, ref.method, ref.field, sig, passLv, fill))
+		fill := ""
+		if ref.target != nil {
+			fill = ref.target.field
+		}
+		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
+}
+
+// entryKey is the handler's table key: the WithID segments, then the receiver's type and the method.
+func (r handlerRef) entryKey(base string) (string, error) {
+	key, err := livegen.EntryKey(base, r.method)
+	if err != nil {
+		return "", err
+	}
+	for i := len(r.ids) - 1; i >= 0; i-- {
+		if _, err := livegen.NewComponentID(r.ids[i]); err != nil {
+			return "", err
+		}
+		key = r.ids[i] + "/" + key
+	}
+	return key, nil
+}
+
+// recordedFill is the form a recorded receiver's entry decodes: the receiver itself, a field of it, or none.
+func (r handlerRef) recordedFill() string {
+	switch {
+	case r.target == nil:
+		return ""
+	case r.target.field == r.field:
+		return fillReceiver
+	}
+	return r.target.field // decodeTargetFor allows only the receiver's own form or one on a method of the receiver
 }
 
 // collectHandlerBindings lists the template's handlers, each once,
@@ -88,25 +129,29 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		bindings, err := at.handlerBindings(state, pkg)
+		bindings, err := at.handlerBindings(t.Name, state, pkg)
 		if err != nil {
 			return nil, err
 		}
 		for _, h := range bindings {
-			prev, ok := seen[h.event()]
+			table := h.event()
+			if h.receiverRecorded {
+				table = h.typ + " " + table // a recorded receiver's entry goes into its type's table
+			}
+			prev, ok := seen[table]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typ)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so write lv.WithID(%q) in one form's bennu.On calls", state.Name, prev.field, state.Name, h.field, h.typ, h.field)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
-				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
+				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so write lv.WithID(%q) in one of them", h.event(), prev.fill, h.fill, h.fill)
 			}
 			if ok && prev.fill != h.fill {
-				return nil, fmt.Errorf("%s is bound on a form and on another element", h.event())
+				return nil, fmt.Errorf("%s is bound on a form and on another element, so write lv.WithID with the form's field in the form's bennu.On call", h.event())
 			}
 			if ok {
 				continue
 			}
-			seen[h.event()] = h
+			seen[table] = h
 			list = append(list, h)
 		}
 	}
@@ -283,7 +328,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		}
 		selected = ref
 	} else if r.field != "" {
-		field, _, err := formTypeOf(state, pkg, r.field)
+		field, _, err := formTypeOf(state, pkg, fieldPath(r.field))
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): %w, or write %s without bennu.On for a handler on another field", r, err, r)
 		}
@@ -320,27 +365,50 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	return cur, nil
 }
 
-// formTypeOf returns the state's field type, which must embed form.Form, and its declarations.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRef, gosrc.Type, error) {
-	field, declared := pkg.FieldType(state.Type, name)
+// formTypeOf returns the type at a path of fields from the state, which must embed form.Form, and its declarations.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.TypeRef, gosrc.Type, error) {
+	field, err := walkTypePath(state.Type, path, pkg)
 	formType, found := pkg.Type(field)
-	if !declared || !found || !formType.Embeds(formPath, "Form") {
+	if err != nil || !found || !formType.Embeds(formPath, "Form") {
 		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 	}
 	return field, formType, nil
 }
 
-// checkFill checks that Decode can fill the target form and that its inputs match its tags.
-func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget, inputs []groupInput) error {
+// fieldPath splits a dotted field path, and returns none for the empty one.
+func fieldPath(dotted string) []string {
+	if dotted == "" {
+		return nil
+	}
+	return strings.Split(dotted, ".")
+}
+
+// formSteps is the path from the state to the handler's form: a path of the state's fields, or one below a loop's element.
+func (r handlerRef) formSteps(state gosrc.Param) ([]string, error) {
+	fields := fieldPath(r.target.field)
+	switch {
+	case r.target.receiver == state.Name:
+		return fields, nil
+	case r.recorded:
+		elem := r.typePath[:len(r.typePath)-len(fieldPath(r.field))]
+		return append(slices.Clone(elem), fields...), nil
+	}
+	return nil, fmt.Errorf("want a field of %s, the state parameter", state.Name)
+}
+
+// checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
+func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
+	target := ref.target
 	if target == nil {
 		return nil
 	}
-	if target.receiver != state.Name {
-		return fmt.Errorf("bennu.For(lv, %s.%s): want a field of %s, the state parameter", target.receiver, target.field, state.Name)
-	}
-	_, formType, err := formTypeOf(state, pkg, target.field)
+	steps, err := ref.formSteps(state)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+	}
+	_, formType, err := formTypeOf(state, pkg, steps)
+	if err != nil {
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
 	}
 	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {

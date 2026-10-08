@@ -272,3 +272,27 @@
     		},
     	}
     }
+- name: |-
+    one handler on an element type in two templates gives one entry
+  state: |-
+    type B struct{ Items []*C }; type D struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, b *B) {
+    	for _, it := range b.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+    templ q(lv bennu.Ctx, d *D) {
+    	for _, it := range d.Items {
+    		<li key={ it.ID } phx-click={ it.Bump }>x</li>
+    	}
+    }
+  want: |-
+    func (c *C) DispatchTable() livegen.DispatchTable {
+    	return livegen.DispatchTable{
+    		"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {
+    			c.Bump(lv)
+    			return nil
+    		},
+    	}
+    }

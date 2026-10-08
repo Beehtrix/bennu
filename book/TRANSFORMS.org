@@ -1724,8 +1724,8 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 		return newReceiver(loops[k], base, "", root), true, nil
 	}
 	ref, ok := pkg.FieldType(elem, path...)
-	if !ok || !t.recordable(ref, pkg) {
-		return receiver{}, false, nil
+	if _, declared := pkg.Type(ref); !ok || !declared {
+		return receiver{}, false, nil // a row's form is recorded too, since only its row id routes its events
 	}
 	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }

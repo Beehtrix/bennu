@@ -507,9 +507,9 @@ type liveGenerator struct {
 	names     *gosrc.Names     // import names shared across the run
 	templates templsrc.Package // the package's live templates, as the transforms leave them
 	buf       bytes.Buffer
-	err       error                        // the first error of an emitter
-	statics   staticsTable                 // statics slices for the current tree function
-	recorded  map[string][]recordedBinding // cached recorded handlers grouped by receiver type
+	err       error                       // the first error of an emitter
+	statics   staticsTable                // statics slices for the current tree function
+	recorded  map[string][]handlerBinding // cached recorded handlers grouped by receiver type
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
@@ -3252,6 +3252,8 @@ static, because the component's id is a render-time value.
 =parseHandlerCallArgs= reads the two arguments by position, so no other code
 counts them.
 
+DRAFT: A handler's lv may carry WithID calls with literal ids, as in bennu.On(lv.WithID("Billing"), s.Save). literalIDs separates them from lv, and entryKey puts them before the receiver's type and the method, so the entry's key matches the event name that bennu.On writes at run time. Two forms of one type, or one method bound on two forms, then get entries of their own when the template gives each form's handlers the form's field as their id. Without the ids, the bennu CLI rejects such a template and names the WithID call to write. The sugar for a form's for attribute will write these calls itself.
+
 #+name: livegen-handler-ref
 #+begin_src go :tangle internal/generator/handler.go
 // handlerRef is a bennu.On call's method, with the path to its receiver.
@@ -3260,15 +3262,16 @@ type handlerRef struct {
 	target                         *decodeTarget
 	recorded                       bool     // receiver recorded by the sugar under its id
 	typePath                       []string // fields from the state, with [] for element steps
+	ids                            []string // the literal WithID segments on lv, which prefix the event
 }
 
-func newHandlerRef(event, receiver, field, method string, target *decodeTarget) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids}
 }
 
-// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path.
-func newRecordedHandlerRef(event, receiver, path, method string) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: path, method: method, recorded: true}
+// newRecordedHandlerRef creates a handler reference with a recorded receiver's field path and form.
+func newRecordedHandlerRef(event, receiver, path, method string, target *decodeTarget) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, target: target, recorded: true}
 }
 
 // typed returns a handler reference with its receiver's type path from the state.
@@ -3315,28 +3318,44 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
 		return handlerRef{}, fmt.Errorf("%s: want a bennu.On(%s, method) call", expr, lv)
 	}
-	if first != lv && !transform.IsReceiverVar(first) {
+	first, ids := literalIDs(first)
+	if first != lv && (len(ids) > 0 || !transform.IsReceiverVar(first)) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(method)
-	if first != lv {
-		if err != nil || sel.Ptr {
-			return handlerRef{}, fmt.Errorf("%s: want a method of a field of the template's state, or of a loop's element", expr)
-		}
-		return newRecordedHandlerRef(event, sel.Path[0], strings.Join(sel.Path[1:], "."), sel.Sel), nil
+	if err != nil || sel.Ptr {
+		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, of a form field in it, or of a loop's element", expr)
 	}
-	if err != nil || sel.Ptr || len(sel.Path) > 2 {
-		return handlerRef{}, fmt.Errorf("%s: want a method of the template's state, or of a form field in it", expr)
-	}
-	field := ""
-	if len(sel.Path) == 2 {
-		field = sel.Path[1]
-	}
-	decodeInto, err := decodeTargetFor(element, event, newDecodeTarget(sel.Path[0], field), target)
+	own := newDecodeTarget(sel.Path[0], strings.Join(sel.Path[1:], "."))
+	decodeInto, err := decodeTargetFor(element, event, own, target)
 	if err != nil {
 		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
 	}
-	return newHandlerRef(event, sel.Path[0], field, sel.Sel, decodeInto), nil
+	if first != lv {
+		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto), nil
+	}
+	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids), nil
+}
+
+// literalIDs separates the WithID calls with a literal id from the lv they extend.
+//
+//	lv.WithID("Billing")          lv, ids Billing
+//	lv.WithID(livegen.RowID(…))   the call itself, no ids: an id from an expression
+func literalIDs(first string) (string, []string) {
+	var ids []string
+	for {
+		call, err := gosrc.ParseCall(first)
+		if err != nil || len(call.Args) != 1 {
+			return first, ids
+		}
+		base, isWithID := strings.CutSuffix(call.Fun, ".WithID")
+		id, err := gosrc.ParseStringLiteral(call.Args[0])
+		if !isWithID || err != nil {
+			return first, ids
+		}
+		ids = append([]string{id}, ids...)
+		first = base
+	}
 }
 #+end_src
 
@@ -3367,10 +3386,10 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
-	if err != nil || len(sel.Path) != 1 {
-		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state", expr)
+	if err != nil || sel.Ptr || len(sel.Path) == 0 {
+		return decodeTarget{}, fmt.Errorf("%s: want a field of the template's state, or of a loop's element", expr)
 	}
-	return newDecodeTarget(sel.Path[0], sel.Sel), nil
+	return newDecodeTarget(sel.Path[0], strings.Join(append(sel.Path[1:], sel.Sel), ".")), nil
 }
 
 // isFormCall reports whether the expression is a bennu.For call.
@@ -3458,6 +3477,7 @@ func EntryKey(typeName, method string) (string, error) {
 #+begin_src go :tangle internal/generator/bindings.go
 // handlerBinding is an event's binding to a handler method.
 type handlerBinding struct {
+	template         string // the binding's template, such as cell
 	key              string // the table's key, the receiver's type and the method, such as cell:Inc
 	typ              string // the receiver's base type name
 	method           string // the method's name
@@ -3468,13 +3488,27 @@ type handlerBinding struct {
 	receiverRecorded bool // binding belongs to the recorded receiver's table
 }
 
-func newHandlerBinding(key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
-	return handlerBinding{key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
+func newHandlerBinding(template, key, typ, method, field string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{template: template, key: key, typ: typ, method: method, field: field, sig: sig, lv: lv, fill: fill}
 }
 
-// newRecordedBinding creates a binding for the recorded receiver's dispatch table.
-func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) handlerBinding {
-	return handlerBinding{key: key, typ: typ, method: method, sig: sig, lv: lv, receiverRecorded: true}
+// newRecordedHandlerBinding creates a binding for the recorded receiver's dispatch table.
+func newRecordedHandlerBinding(template, key, typ, method string, sig gosrc.Signature, lv bool, fill string) handlerBinding {
+	return handlerBinding{template: template, key: key, typ: typ, method: method, sig: sig, lv: lv, fill: fill, receiverRecorded: true}
+}
+
+// fillReceiver is the fill of an entry whose receiver is the form it decodes.
+const fillReceiver = "*"
+
+// formPtr returns a pointer to the form the entry on recv decodes, or empty without one.
+func (h handlerBinding) formPtr(recv string) string {
+	switch h.fill {
+	case "":
+		return ""
+	case fillReceiver:
+		return recv
+	}
+	return "&" + recv + "." + h.fill
 }
 
 // event returns the binding's event name, without a component id.
@@ -3484,32 +3518,32 @@ func newRecordedBinding(key, typ, method string, sig gosrc.Signature, lv bool) h
 //	 type    method   the receiver's type, not the field's name Profile
 func (h handlerBinding) event() string { return h.key }
 
-// handlerBindings lists the element's handlers with their signatures and fills.
-func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
+// handlerBindings lists the handlers of the template's element with their signatures and fills.
+func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
 		base, typ, err := ref.receiverType(state, pkg)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref.target, at.inputs); err != nil {
+		if err := checkFill(state, pkg, ref, at.inputs); err != nil {
 			return nil, err
 		}
-		fill := ""
-		if ref.target != nil {
-			fill = ref.target.field
-		}
 		sig, found := typ.Method(ref.method)
-		key, err := livegen.EntryKey(base, ref.method)
+		key, err := ref.entryKey(base)
 		if err != nil {
 			return nil, fmt.Errorf("bennu.On(lv, %s): %w", ref, err)
 		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
 		if ref.recorded {
-			list = append(list, newRecordedBinding(key, base, ref.method, sig, passLv))
+			list = append(list, newRecordedHandlerBinding(template, key, base, ref.method, sig, passLv, ref.recordedFill()))
 			continue
 		}
-		list = append(list, newHandlerBinding(key, base, ref.method, ref.field, sig, passLv, fill))
+		fill := ""
+		if ref.target != nil {
+			fill = ref.target.field
+		}
+		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
 }
@@ -3517,6 +3551,32 @@ func (at sourceElement) handlerBindings(state gosrc.Param, pkg gosrc.Package) ([
 
 #+name: livegen-handler-bindings
 #+begin_src go :tangle internal/generator/bindings.go
+// entryKey is the handler's table key: the WithID segments, then the receiver's type and the method.
+func (r handlerRef) entryKey(base string) (string, error) {
+	key, err := livegen.EntryKey(base, r.method)
+	if err != nil {
+		return "", err
+	}
+	for i := len(r.ids) - 1; i >= 0; i-- {
+		if _, err := livegen.NewComponentID(r.ids[i]); err != nil {
+			return "", err
+		}
+		key = r.ids[i] + "/" + key
+	}
+	return key, nil
+}
+
+// recordedFill is the form a recorded receiver's entry decodes: the receiver itself, a field of it, or none.
+func (r handlerRef) recordedFill() string {
+	switch {
+	case r.target == nil:
+		return ""
+	case r.target.field == r.field:
+		return fillReceiver
+	}
+	return r.target.field // decodeTargetFor allows only the receiver's own form or one on a method of the receiver
+}
+
 // collectHandlerBindings lists the template's handlers, each once,
 // sorted by event name.
 func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, error) {
@@ -3530,25 +3590,29 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		bindings, err := at.handlerBindings(state, pkg)
+		bindings, err := at.handlerBindings(t.Name, state, pkg)
 		if err != nil {
 			return nil, err
 		}
 		for _, h := range bindings {
-			prev, ok := seen[h.event()]
+			table := h.event()
+			if h.receiverRecorded {
+				table = h.typ + " " + table // a recorded receiver's entry goes into its type's table
+			}
+			prev, ok := seen[table]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s are not supported yet", state.Name, prev.field, state.Name, h.field, h.typ)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so write lv.WithID(%q) in one form's bennu.On calls", state.Name, prev.field, state.Name, h.field, h.typ, h.field)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
-				return nil, fmt.Errorf("%s is bound on two forms, %s and %s", h.event(), prev.fill, h.fill)
+				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so write lv.WithID(%q) in one of them", h.event(), prev.fill, h.fill, h.fill)
 			}
 			if ok && prev.fill != h.fill {
-				return nil, fmt.Errorf("%s is bound on a form and on another element", h.event())
+				return nil, fmt.Errorf("%s is bound on a form and on another element, so write lv.WithID with the form's field in the form's bennu.On call", h.event())
 			}
 			if ok {
 				continue
 			}
-			seen[h.event()] = h
+			seen[table] = h
 			list = append(list, h)
 		}
 	}
@@ -3580,9 +3644,9 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 		return fmt.Errorf("template %s: %w", group[0].Name, err)
 	}
 	var names []string
-	for _, e := range entries {
-		if !slices.Contains(names, e.template) {
-			names = append(names, e.template)
+	for _, h := range entries {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 	subject := "the template's event names"
@@ -3593,8 +3657,8 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	//`// bind their values and call their methods.
 	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, e := range entries {
-		g.generateDispatchEntry(e.recv, e.h)
+	for _, h := range entries {
+		g.generateDispatchEntry(state.Name, h)
 	}
 	//`	}
 	//`}
@@ -3603,20 +3667,20 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 }
 
 // generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
-func (g *liveGenerator) generateReceiverTable(typeName string, list []recordedBinding) {
+func (g *liveGenerator) generateReceiverTable(typeName string, list []handlerBinding) {
 	recv := strings.ToLower(typeName[:1])
 	var names []string
-	for _, r := range list {
-		if !slices.Contains(names, r.template) {
-			names = append(names, r.template)
+	for _, h := range list {
+		if !slices.Contains(names, h.template) {
+			names = append(names, h.template)
 		}
 	}
 	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
 	//`// functions that bind their values and call their methods.
 	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, r := range list {
-		g.generateDispatchEntry(recv, r.h)
+	for _, h := range list {
+		g.generateDispatchEntry(recv, h)
 	}
 	//`	}
 	//`}
@@ -3676,22 +3740,21 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 		//`	}
 		args = append(args, local)
 	}
-	formField := ""
-	if h.fill != "" {
-		formField = recv + "." + h.fill
+	formPtr := h.formPtr(recv)
+	if formPtr != "" {
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
-		//`	if ~decodeErr := form.Decode(&~formField, ~event); ~decodeErr != nil {
+		//`	if ~decodeErr := form.Decode(~formPtr, ~event); ~decodeErr != nil {
 		//`		return ~decodeErr
 		//`	}
-		//`	if ~ruleErr := form.Validate(&~formField); ~ruleErr != nil {
+		//`	if ~ruleErr := form.Validate(~formPtr); ~ruleErr != nil {
 		//`		return ~ruleErr
 		//`	}
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
-	if formField != "" {
-		//`	return form.Update(&~formField, func() {
+	if formPtr != "" {
+		//`	return form.Update(~formPtr, func() {
 		//`		~recv.~h.method(~@args)
 		//`	})
 	} else {
@@ -5079,47 +5142,15 @@ func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
 #+end_src
 
 
-A =tableEntry= keeps an entry's template for error messages. Two entries are
-copies when they answer one event name with one handler on one state. A page
-entry has no state expression and calls its handler on the receiver, so its
-state is the receiver's name, the same state as a nested component on the
-page's own state.
+DRAFT: The entries of a table are handler bindings. A binding keeps the name of its template, for the doc comment of the table and for error messages. Every entry of one table calls its handler on the receiver of the table, so two bindings of one event name are copies when they agree on the field and on the fill. =addEntry= keeps the first binding of a copy and rejects a binding of the same event name with another field or another fill.
 
-#+caption: internal/generator/live.go
-#+begin_src go :tangle internal/generator/live.go
-// tableEntry is one entry of a state type's dispatch table, from one template.
-type tableEntry struct {
-	template string // the template the entry comes from: cell
-	recv     string // the name of the state in the entry: c
-	h        handlerBinding
-}
-
-func newTableEntry(template, recv string, h handlerBinding) tableEntry {
-	return tableEntry{template: template, recv: recv, h: h}
-}
-
-// key returns the event name the entry answers.
-func (e tableEntry) key() string { return e.h.key }
-
-// sameHandler reports whether two entries call one handler on one state.
-func (e tableEntry) sameHandler(o tableEntry) bool {
-	return e.recv == o.recv && e.h.field == o.h.field && e.h.fill == o.h.fill
-}
-#+end_src
-
-=tableEntries= visits the group's templates in order, collecting each
-template's handlers on the state and binding them to the table's receiver.
-It then adds the package's handlers on recorded receivers of that type.
+DRAFT: =tableEntries= visits the templates of the group in order and collects the handlers of each template on the state. It then adds the handlers of the package on recorded receivers of that type. =generateDispatchTable= calls the handler of every entry on the state, by the name of the state parameter.
 
 #+caption: internal/generator/live.go
 #+begin_src go :tangle internal/generator/live.go
 // tableEntries lists a state type's table entries from each template on the type.
-func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
-	owner := ""
-	if state, err := group[0].State(); err == nil {
-		owner = state.Name
-	}
-	var list []tableEntry
+func (g *liveGenerator) tableEntries(group []liveTempl) ([]handlerBinding, error) {
+	var list []handlerBinding
 	for _, t := range group {
 		if len(t.sources) == 0 {
 			continue
@@ -5132,20 +5163,20 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 			if h.receiverRecorded {
 				continue
 			}
-			if list, err = addEntry(list, newTableEntry(t.Name, owner, h)); err != nil {
+			if list, err = addEntry(list, h); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if owner == "" {
+	if _, err := group[0].State(); err != nil {
 		return list, nil
 	}
 	recorded, err := g.recordedBindings()
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range recorded[group[0].stateTypeName()] {
-		if list, err = addEntry(list, newTableEntry(r.template, owner, r.h)); err != nil {
+	for _, h := range recorded[group[0].stateTypeName()] {
+		if list, err = addEntry(list, h); err != nil {
 			return nil, err
 		}
 	}
@@ -5192,34 +5223,23 @@ func (g *liveGenerator) checkComponentIDs(group []liveTempl) error {
 }
 
 // addEntry adds an entry, skips a copy, and rejects another handler for its name.
-func addEntry(list []tableEntry, e tableEntry) ([]tableEntry, error) {
-	i := slices.IndexFunc(list, func(o tableEntry) bool { return o.key() == e.key() })
+func addEntry(list []handlerBinding, h handlerBinding) ([]handlerBinding, error) {
+	i := slices.IndexFunc(list, func(o handlerBinding) bool { return o.key == h.key })
 	if i < 0 {
-		return append(list, e), nil
+		return append(list, h), nil
 	}
-	if !list[i].sameHandler(e) {
-		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", e.template, e.key(), list[i].template)
+	if o := list[i]; o.field != h.field || o.fill != h.fill {
+		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", h.template, h.key, o.template)
 	}
 	return list, nil
 }
 
-// recordedBinding pairs a handler on a recorded receiver with its source template.
-type recordedBinding struct {
-	template string
-	h        handlerBinding
-}
-
-// newRecordedBindingOf pairs a recorded handler binding with its source template.
-func newRecordedBindingOf(template string, h handlerBinding) recordedBinding {
-	return recordedBinding{template: template, h: h}
-}
-
 // recordedBindings collects and caches the package's recorded handlers by receiver type.
-func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error) {
+func (g *liveGenerator) recordedBindings() (map[string][]handlerBinding, error) {
 	if g.recorded != nil {
 		return g.recorded, nil
 	}
-	g.recorded = map[string][]recordedBinding{}
+	recorded := map[string][]handlerBinding{}
 	for _, u := range g.templates.Templates() {
 		t, err := parseLiveTemplate(u)
 		if err != nil {
@@ -5230,12 +5250,16 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		for _, h := range bindings {
-			if h.receiverRecorded {
-				g.recorded[h.typ] = append(g.recorded[h.typ], newRecordedBindingOf(t.Name, h))
+			if !h.receiverRecorded {
+				continue
+			}
+			if recorded[h.typ], err = addEntry(recorded[h.typ], h); err != nil {
+				return nil, err
 			}
 		}
 	}
-	return g.recorded, nil
+	g.recorded = recorded
+	return recorded, nil
 }
 
 // receiverTables lists receiver types without templates whose tables this template must write.
@@ -7033,6 +7057,7 @@ nested loop, a guard and a stale row.
 | a handler on a field of the state gets its type's table | ~type B struct{ Stats S }; type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) { <button phx-click={ b.Stats.Hit }>x</button> }~ | ~func (s *S) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"S:Hit": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\ts.Hit(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 | a recorded receiver's handler joins its template's table | ~type B struct{ Left C }; type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}; func (c *C) Dec(lv bennu.Ctx) {}~ | ~templ cell(lv bennu.Ctx, c *C) { <button phx-click={ c.Inc }>x</button> }\ntempl p(lv bennu.Ctx, b *B) { @cell(lv, &b.Left) <button phx-click={ b.Left.Dec }>d</button> }~ | ~"C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Dec(lv)\n\t\t\treturn nil\n\t\t},~ |
 | the page's table keeps the page's own handlers | ~type B struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; func (b *B) Clear(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t<button phx-click={ b.Clear }>c</button>\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (b *B) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"B:Clear": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tb.Clear(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
+| one handler on an element type in two templates gives one entry | ~type B struct{ Items []*C }; type D struct{ Items []*C }; type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}\ntempl q(lv bennu.Ctx, d *D) {\n\tfor _, it := range d.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | ~func (c *C) DispatchTable() livegen.DispatchTable {\n\treturn livegen.DispatchTable{\n\t\t"C:Bump": func(lv bennu.Ctx, _ livegen.Event) error {\n\t\t\tc.Bump(lv)\n\t\t\treturn nil\n\t\t},\n\t}\n}~ |
 
 #+name: loop-rejects
 #+header: :tangle internal/generator/testdata/testcases/loop-rejects.yaml
@@ -10534,6 +10559,8 @@ the type's first letter. A hand-written =bennu.On(lv, b.Stats.Hit)= is
 rejected because it bypasses the sugar's receiver recording, and the error
 instructs the author to write the method without =bennu.On=.
 
+DRAFT: =recordedBindings= adds each recorded binding to the list of its type through =addEntry=, the same as =tableEntries= does for the table of a state. Two templates that bind one method on one element type, such as =it.Bump= in a loop of each, give one entry, where the table had two entries under one key before, and the package did not compile. A method that one template binds on a form and another on a button stops the generator with an error that names both templates. =recordedBindings= caches the map only when every template's bindings fit, so a later call after an error does not return part of the map.
+
 #+name: livegen-receiver-type
 #+begin_src go :tangle internal/generator/bindings.go
 // formPath is the import path of the form package.
@@ -10552,7 +10579,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		}
 		selected = ref
 	} else if r.field != "" {
-		field, _, err := formTypeOf(state, pkg, r.field)
+		field, _, err := formTypeOf(state, pkg, fieldPath(r.field))
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): %w, or write %s without bennu.On for a handler on another field", r, err, r)
 		}
@@ -10589,14 +10616,35 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	return cur, nil
 }
 
-// formTypeOf returns the state's field type, which must embed form.Form, and its declarations.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, name string) (gosrc.TypeRef, gosrc.Type, error) {
-	field, declared := pkg.FieldType(state.Type, name)
+// formTypeOf returns the type at a path of fields from the state, which must embed form.Form, and its declarations.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.TypeRef, gosrc.Type, error) {
+	field, err := walkTypePath(state.Type, path, pkg)
 	formType, found := pkg.Type(field)
-	if !declared || !found || !formType.Embeds(formPath, "Form") {
+	if err != nil || !found || !formType.Embeds(formPath, "Form") {
 		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 	}
 	return field, formType, nil
+}
+
+// fieldPath splits a dotted field path, and returns none for the empty one.
+func fieldPath(dotted string) []string {
+	if dotted == "" {
+		return nil
+	}
+	return strings.Split(dotted, ".")
+}
+
+// formSteps is the path from the state to the handler's form: a path of the state's fields, or one below a loop's element.
+func (r handlerRef) formSteps(state gosrc.Param) ([]string, error) {
+	fields := fieldPath(r.target.field)
+	switch {
+	case r.target.receiver == state.Name:
+		return fields, nil
+	case r.recorded:
+		elem := r.typePath[:len(r.typePath)-len(fieldPath(r.field))]
+		return append(slices.Clone(elem), fields...), nil
+	}
+	return nil, fmt.Errorf("want a field of %s, the state parameter", state.Name)
 }
 #+end_src
 
@@ -10671,19 +10719,23 @@ generation time, and =Decode='s runtime error stays for structs outside
 the bennu CLI's scan. The generated file imports the =form= package for the fill,
 even when the template has no import of it.
 
+DRAFT: A form can sit in a loop's row. The sugar records the row's form field under the row's id and the field's name, as it records any other field of the row, so the form's own methods get entries in the form type's table, and those entries decode into the receiver itself, the fillReceiver of recordedFill. A row's method bound on the row's form, through the form's for attribute, gets an entry in the row type's table that decodes into the form's field below the row. formSteps finds the form's type through the loop's element, and bennu.For accepts a field path, as in bennu.For(lv, b.Query.Editor), for a form one field down. collectHandlerBindings compares entries table by table, since a recorded receiver's entries go into its type's table, apart from the page's.
+
 #+name: livegen-check-fill
 #+begin_src go :tangle internal/generator/bindings.go
-// checkFill checks that Decode can fill the target form and that its inputs match its tags.
-func checkFill(state gosrc.Param, pkg gosrc.Package, target *decodeTarget, inputs []groupInput) error {
+// checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
+func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
+	target := ref.target
 	if target == nil {
 		return nil
 	}
-	if target.receiver != state.Name {
-		return fmt.Errorf("bennu.For(lv, %s.%s): want a field of %s, the state parameter", target.receiver, target.field, state.Name)
-	}
-	_, formType, err := formTypeOf(state, pkg, target.field)
+	steps, err := ref.formSteps(state)
 	if err != nil {
-		return fmt.Errorf("bennu.For(lv, %s.%s): %w", state.Name, target.field, err)
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
+	}
+	_, formType, err := formTypeOf(state, pkg, steps)
+	if err != nil {
+		return fmt.Errorf("bennu.For(lv, %s.%s): %w", target.receiver, target.field, err)
 	}
 	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
 	for _, f := range formType.Fields() {
@@ -10899,6 +10951,8 @@ type S struct {
 	Finish    Finish
 	Mixed     Mixed
 	Misvalued Misvalued
+	Query     Query
+	Items     []*Row
 }
 
 func (s *S) Save(lv bennu.Ctx) {}
@@ -11063,6 +11117,17 @@ type Misvalued struct {
 }
 
 func (m *Misvalued) Validate(lv bennu.Ctx) {}
+
+// Query holds a form one field down.
+type Query struct{ Editor Profile }
+
+// Row is a loop's element with a form of its own.
+type Row struct {
+	ID   string
+	Edit Profile
+}
+
+func (r *Row) Save(lv bennu.Ctx) {}
 #+end_src
 
 The fixture's =model= package supplies the forms with types from another
@@ -11147,6 +11212,13 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 | a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| two forms of one type with their ids get entries of their own | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~"Other/Profile:Validate"~ |
+| the second form with its id decodes into its own field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~form.Decode(&s.Other, e_qd1)~ |
+| one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }~ | ~"Other/S:Save"~ |
+| one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~ | ~"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| a form on a field path decodes into it | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | ~form.Decode(&s.Query.Editor, e_qd1)~ |
+| a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
+| the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
 | named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
 | a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
 | a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
@@ -11213,7 +11285,7 @@ with a message that contains =rejects=.
 |---------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------|
 | a field whose type does not embed form.Form | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Notes.Add) }></form> }~                                                                                                          | embeds form.Form                       |
 | a field missing from the state              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
-| a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | or of a form field                     |
+| a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | whose type embeds form.Form |
 | two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
 | a form field bennu cannot fill              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | cannot fill                            |
 | a slice without [] in its name | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
@@ -11233,6 +11305,7 @@ with a message that contains =rejects=.
 | for without lv                              | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                    | want a bennu.For(lv, field) call        |
 | one method bound on two forms               | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | bound on two forms                     |
 | one method bound on a form and on a button  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
+| one element method on a form and on a button in two templates | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, r.Edit) } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | the event Row:Save has another handler in p |
 
 #+name: TestFormHandlersRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none

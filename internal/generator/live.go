@@ -26,9 +26,9 @@ type liveGenerator struct {
 	names     *gosrc.Names     // import names shared across the run
 	templates templsrc.Package // the package's live templates, as the transforms leave them
 	buf       bytes.Buffer
-	err       error                        // the first error of an emitter
-	statics   staticsTable                 // statics slices for the current tree function
-	recorded  map[string][]recordedBinding // cached recorded handlers grouped by receiver type
+	err       error                       // the first error of an emitter
+	statics   staticsTable                // statics slices for the current tree function
+	recorded  map[string][]handlerBinding // cached recorded handlers grouped by receiver type
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
@@ -248,32 +248,9 @@ func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
 	return group
 }
 
-// tableEntry is one entry of a state type's dispatch table, from one template.
-type tableEntry struct {
-	template string // the template the entry comes from: cell
-	recv     string // the name of the state in the entry: c
-	h        handlerBinding
-}
-
-func newTableEntry(template, recv string, h handlerBinding) tableEntry {
-	return tableEntry{template: template, recv: recv, h: h}
-}
-
-// key returns the event name the entry answers.
-func (e tableEntry) key() string { return e.h.key }
-
-// sameHandler reports whether two entries call one handler on one state.
-func (e tableEntry) sameHandler(o tableEntry) bool {
-	return e.recv == o.recv && e.h.field == o.h.field && e.h.fill == o.h.fill
-}
-
 // tableEntries lists a state type's table entries from each template on the type.
-func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
-	owner := ""
-	if state, err := group[0].State(); err == nil {
-		owner = state.Name
-	}
-	var list []tableEntry
+func (g *liveGenerator) tableEntries(group []liveTempl) ([]handlerBinding, error) {
+	var list []handlerBinding
 	for _, t := range group {
 		if len(t.sources) == 0 {
 			continue
@@ -286,20 +263,20 @@ func (g *liveGenerator) tableEntries(group []liveTempl) ([]tableEntry, error) {
 			if h.receiverRecorded {
 				continue
 			}
-			if list, err = addEntry(list, newTableEntry(t.Name, owner, h)); err != nil {
+			if list, err = addEntry(list, h); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if owner == "" {
+	if _, err := group[0].State(); err != nil {
 		return list, nil
 	}
 	recorded, err := g.recordedBindings()
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range recorded[group[0].stateTypeName()] {
-		if list, err = addEntry(list, newTableEntry(r.template, owner, r.h)); err != nil {
+	for _, h := range recorded[group[0].stateTypeName()] {
+		if list, err = addEntry(list, h); err != nil {
 			return nil, err
 		}
 	}
@@ -346,34 +323,23 @@ func (g *liveGenerator) checkComponentIDs(group []liveTempl) error {
 }
 
 // addEntry adds an entry, skips a copy, and rejects another handler for its name.
-func addEntry(list []tableEntry, e tableEntry) ([]tableEntry, error) {
-	i := slices.IndexFunc(list, func(o tableEntry) bool { return o.key() == e.key() })
+func addEntry(list []handlerBinding, h handlerBinding) ([]handlerBinding, error) {
+	i := slices.IndexFunc(list, func(o handlerBinding) bool { return o.key == h.key })
 	if i < 0 {
-		return append(list, e), nil
+		return append(list, h), nil
 	}
-	if !list[i].sameHandler(e) {
-		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", e.template, e.key(), list[i].template)
+	if o := list[i]; o.field != h.field || o.fill != h.fill {
+		return nil, fmt.Errorf("template %s: the event %s has another handler in %s", h.template, h.key, o.template)
 	}
 	return list, nil
 }
 
-// recordedBinding pairs a handler on a recorded receiver with its source template.
-type recordedBinding struct {
-	template string
-	h        handlerBinding
-}
-
-// newRecordedBindingOf pairs a recorded handler binding with its source template.
-func newRecordedBindingOf(template string, h handlerBinding) recordedBinding {
-	return recordedBinding{template: template, h: h}
-}
-
 // recordedBindings collects and caches the package's recorded handlers by receiver type.
-func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error) {
+func (g *liveGenerator) recordedBindings() (map[string][]handlerBinding, error) {
 	if g.recorded != nil {
 		return g.recorded, nil
 	}
-	g.recorded = map[string][]recordedBinding{}
+	recorded := map[string][]handlerBinding{}
 	for _, u := range g.templates.Templates() {
 		t, err := parseLiveTemplate(u)
 		if err != nil {
@@ -384,12 +350,16 @@ func (g *liveGenerator) recordedBindings() (map[string][]recordedBinding, error)
 			return nil, fmt.Errorf("template %s: %w", t.Name, err)
 		}
 		for _, h := range bindings {
-			if h.receiverRecorded {
-				g.recorded[h.typ] = append(g.recorded[h.typ], newRecordedBindingOf(t.Name, h))
+			if !h.receiverRecorded {
+				continue
+			}
+			if recorded[h.typ], err = addEntry(recorded[h.typ], h); err != nil {
+				return nil, err
 			}
 		}
 	}
-	return g.recorded, nil
+	g.recorded = recorded
+	return recorded, nil
 }
 
 // receiverTables lists receiver types without templates whose tables this template must write.
