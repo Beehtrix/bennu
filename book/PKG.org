@@ -2890,6 +2890,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -2989,6 +2990,12 @@ func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(func
 // LivegenPkgName is that package's name, as the generated code writes it.
 var LivegenPkgName = path.Base(LivegenPkgPath)
 
+// livegenName matches a use of the livegen package's name.
+var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(LivegenPkgName) + `\.`)
+
+// NamesLivegen reports whether Go or templ text names the livegen package.
+func NamesLivegen(text string) bool { return livegenName.MatchString(text) }
+
 var ctxTypeName = reflect.TypeOf(bennu.Ctx{}).Name()
 
 // IsCtx reports whether a parameter has the type bennu.Ctx, by value.
@@ -3080,16 +3087,10 @@ func TestParseTemplate(t *testing.T) {
 A page's dispatch table inlines the handlers of the components it calls, and
 two templates on one state type write that type's methods once, so the
 generator needs the live templates of the whole package, not of one file.
-=Package= is the live templates of one directory's =.templ= files, and =Load=
-builds it. It lists the files in name order, parses each through the
-function it is given, and keeps the live templates in the order of the files
-and of the positions in each file. The caller supplies the parse, since the
-generator reads templates the transforms have rewritten, and =transform=
-imports this package. A file the parse rejects fails the load, and the error
-names the file, so a page's generation reports a broken sibling rather than
-writing a table without its handlers. A template whose signature does not
-parse is left out, and the generator reports it from that template's own
-file.
+
+DRAFT: =Package= is the templ files of one directory, and =Load= builds it. =Load= lists the files in name order, parses each with templ's parser, and applies the rewrite it is given to the tree. The generator gives the transforms as the rewrite. =transform= imports this package, so =Load= cannot call the transforms itself. A =File= keeps its path, its tree as the rewrite leaves it, and its live templates in position order. The generator writes both Go files of a templ file from that tree, so each file is parsed once per run. A file that does not parse, a rewrite that fails and a template whose signature does not parse each fail the load, and the error names the file. A page's generation therefore reports a broken sibling rather than writing a table without its handlers.
+
+DRAFT: =Imports= reads the imports of the Go blocks of a file. The transforms use it to add the =livegen= import, and the generator uses it to choose the imports of the =_live.go= file. =NamesLivegen= reports whether a text names the =livegen= package.
 
 Template names are Go function names, unique in a package, so =Lookup= by
 name finds one template. A callee written with a package name, =other.Card=,
@@ -3114,39 +3115,74 @@ import (
 
 #+name: templsrc-package-type
 #+begin_src go :tangle internal/templsrc/package.go
-// Package is the live templates of one directory's templ files.
+// Package is the templ files of one directory, as a rewrite leaves them.
 type Package struct {
 	// Path is the directory the package was loaded from.
-	Path string
-	list []Template
+	Path  string
+	files []File
+	list  []Template // the live templates of every file
 }
 
-func newPackage(path string, list []Template) Package {
-	return Package{Path: path, list: list}
+func newPackage(path string, files []File) Package {
+	var list []Template
+	for _, f := range files {
+		list = append(list, f.Templates...)
+	}
+	return Package{Path: path, files: files, list: list}
 }
 
-// ParseFn parses a templ file at a path, as the caller reads it.
-type ParseFn func(path string) (*parser.TemplateFile, error)
+// File is a templ file of a package, with its live templates.
+type File struct {
+	Path      string
+	Tree      *parser.TemplateFile // the tree as the rewrite leaves it
+	Templates []Template           // the live templates, in position order
+}
 
-// Load reads the directory's live templates through parse, or fails on a broken file.
-func Load(dir string, parse ParseFn) (Package, error) {
+func newFile(path string, tree *parser.TemplateFile, templates []Template) File {
+	return File{Path: path, Tree: tree, Templates: templates}
+}
+
+// RewriteFn rewrites a parsed templ file in place.
+type RewriteFn func(tf *parser.TemplateFile) error
+
+// Load parses the directory's templ files, and applies rewriteFn to each unless it is nil.
+// It fails on a file that does not parse, and names the file.
+func Load(dir string, rewriteFn RewriteFn) (Package, error) {
 	paths, err := files(dir)
 	if err != nil {
 		return Package{}, err
 	}
-	var list []Template
+	var list []File
 	for _, path := range paths {
-		tf, err := parse(path)
+		f, err := loadFile(path, rewriteFn)
 		if err != nil {
 			return Package{}, fmt.Errorf("%s: %w", path, err)
 		}
-		list = append(list, liveTemplates(tf)...)
+		list = append(list, f)
 	}
 	return newPackage(dir, list), nil
 }
 
-// liveTemplates lists the file's live templates, in position order.
-func liveTemplates(tf *parser.TemplateFile) []Template {
+// loadFile parses a templ file, rewrites it, and reads its live templates.
+func loadFile(path string, rewriteFn RewriteFn) (File, error) {
+	tree, err := parser.Parse(path)
+	if err != nil {
+		return File{}, err
+	}
+	if rewriteFn != nil {
+		if err := rewriteFn(tree); err != nil {
+			return File{}, err
+		}
+	}
+	templates, err := liveTemplates(tree)
+	if err != nil {
+		return File{}, err
+	}
+	return newFile(path, tree, templates), nil
+}
+
+// liveTemplates lists the file's live templates in position order, or fails on a signature.
+func liveTemplates(tf *parser.TemplateFile) ([]Template, error) {
 	var list []Template
 	for _, n := range tf.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
@@ -3155,13 +3191,30 @@ func liveTemplates(tf *parser.TemplateFile) []Template {
 		}
 		t, err := ParseTemplate(node)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		if _, live := t.Lv(); live {
 			list = append(list, t)
 		}
 	}
-	return list
+	return list, nil
+}
+
+// Imports returns the imports of the file's Go blocks.
+func Imports(tf *parser.TemplateFile) ([]gosrc.Import, error) {
+	var imports []gosrc.Import
+	for _, n := range tf.Nodes {
+		g, ok := n.(*parser.TemplateFileGoExpression)
+		if !ok {
+			continue
+		}
+		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
+		if err != nil {
+			return nil, err
+		}
+		imports = append(imports, found...)
+	}
+	return imports, nil
 }
 
 // files lists the .templ files of a directory, in name order.
@@ -3181,6 +3234,18 @@ func files(dir string) ([]string, error) {
 
 // Templates returns the package's live templates ordered by file and source position.
 func (p Package) Templates() []Template { return slices.Clone(p.list) }
+
+// Files returns the package's templ files, in name order.
+func (p Package) Files() []File { return slices.Clone(p.files) }
+
+// File returns the package's templ file at the path, as Load joined it.
+func (p Package) File(path string) (File, bool) {
+	i := slices.IndexFunc(p.files, func(f File) bool { return f.Path == path })
+	if i < 0 {
+		return File{}, false
+	}
+	return p.files[i], true
+}
 
 // Lookup returns the package's template with the name, and nothing for a qualified name.
 func (p Package) Lookup(name string) (Template, bool) {
@@ -3205,10 +3270,12 @@ func (p Package) FindByStateParam(state gosrc.Param) []Template {
 
 =TestLoadKeepsTheLiveTemplates= loads two files and looks the templates up:
 the live ones are there, the plain one and a qualified name are not.
-=TestLoadReadsTheTemplFilesInNameOrder= records which files the parse sees,
-so a Go file beside them stays out and the names order the files.
+=TestLoadReadsTheTemplFilesInNameOrder= lists the package's files and counts
+the rewrites, so a Go file beside them stays out, the names order the files,
+and each file is rewritten once.
 =TestLoadRejectsABrokenFile= puts a broken file beside a good one, and gets
-an error naming the broken file.
+an error naming the broken file. =TestLoadRejectsABrokenSignature= does the
+same with a method template, whose signature =ParseTemplate= cannot read.
 =TestFindByStateParamKeepsThePackageOrder= checks the group of a shared state
 type in the order of the files, and a state type with one template.
 
@@ -3246,7 +3313,7 @@ func twoFiles(t *testing.T) templsrc.Package {
 		"a.templ": "templ cell(lv bennu.Ctx, c *C) {\n}\n\ntempl card(x int) {\n}\n\ntempl panel(lv bennu.Ctx, b *B) {\n}\n",
 		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
-	pkg, err := templsrc.Load(dir, parser.Parse)
+	pkg, err := templsrc.Load(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3277,20 +3344,24 @@ func TestLoadKeepsTheLiveTemplates(t *testing.T) {
 	}
 }
 
-// TestLoadReadsTheTemplFilesInNameOrder records the paths parse sees.
+// TestLoadReadsTheTemplFilesInNameOrder lists the files Load read, and counts the rewrites.
 func TestLoadReadsTheTemplFilesInNameOrder(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"b.templ": "", "a.templ": "", "c.go": ""})
-	var seen []string
-	parse := func(path string) (*parser.TemplateFile, error) {
-		seen = append(seen, filepath.Base(path))
-		return parser.Parse(path)
+	rewrites := 0
+	rewriteFn := func(*parser.TemplateFile) error {
+		rewrites++
+		return nil
 	}
-	pkg, err := templsrc.Load(dir, parse)
+	pkg, err := templsrc.Load(dir, rewriteFn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"a.templ", "b.templ"}; !slices.Equal(seen, want) {
-		t.Errorf("Load parsed %v, want %v", seen, want)
+	var seen []string
+	for _, f := range pkg.Files() {
+		seen = append(seen, filepath.Base(f.Path))
+	}
+	if want := []string{"a.templ", "b.templ"}; !slices.Equal(seen, want) || rewrites != len(want) {
+		t.Errorf("Load read %v with %d rewrites, want %v with one rewrite each", seen, rewrites, want)
 	}
 	if pkg.Path != dir {
 		t.Errorf("Path = %s, want %s", pkg.Path, dir)
@@ -3303,7 +3374,18 @@ func TestLoadRejectsABrokenFile(t *testing.T) {
 		"a.templ": "templ broken(lv bennu.Ctx) {\n\t<div>\n}\n",
 		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
-	if _, err := templsrc.Load(dir, parser.Parse); err == nil || !strings.Contains(err.Error(), "a.templ") {
+	if _, err := templsrc.Load(dir, nil); err == nil || !strings.Contains(err.Error(), "a.templ") {
+		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)
+	}
+}
+
+// TestLoadRejectsABrokenSignature loads a package with a method template.
+func TestLoadRejectsABrokenSignature(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"a.templ": "templ (c C) view(lv bennu.Ctx) {\n}\n",
+		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
+	})
+	if _, err := templsrc.Load(dir, nil); err == nil || !strings.Contains(err.Error(), "a.templ") {
 		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)
 	}
 }

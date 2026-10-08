@@ -4,7 +4,6 @@ package generator
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"go/format"
 	"path/filepath"
@@ -32,9 +31,9 @@ type liveGenerator struct {
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
-// It uses the parsed package and the run's shared import names.
-func newLiveGenerator(templPath, livePath string, pkg gosrc.Package, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, names: names}
+// It uses the loaded package and the run's shared import names.
+func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: lp.pkg, names: names, templates: lp.templates}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -60,23 +59,9 @@ func (g *liveGenerator) generate(format string, args ...any) {
 	fmt.Fprintf(&g.buf, format, args...)
 }
 
-// run generates the file for a parsed template file that has live
-// templates.
-func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	templates, err := packageTemplates(g.pkg)
-	if err != nil {
-		return nil, err
-	}
-	g.templates = templates
-	for _, n := range tf.Nodes {
-		node, ok := n.(*parser.HTMLTemplate)
-		if !ok {
-			continue
-		}
-		t, err := templsrc.ParseTemplate(node)
-		if err != nil {
-			return nil, err
-		}
+// run generates the _live.go source of a template file, or nothing without a live template.
+func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
+	for _, t := range f.Templates {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
@@ -88,12 +73,12 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	imports, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
+	imports, err := usedImports(g.names, filepath.Dir(g.templPath), f.Tree, body)
 	if err != nil {
 		return nil, err
 	}
 	g.buf.Reset()
-	g.generateHeader(tf.Package.Expression.Value, imports)
+	g.generateHeader(f.Tree.Package.Expression.Value, imports)
 	g.buf.WriteString(body)
 	src, err := format.Source(g.buf.Bytes())
 	if err != nil {
@@ -105,17 +90,9 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 // usedImports returns imports with their aliases, using names loaded for dir.
 // It keeps imports used by body and adds runtime imports by path and name.
 func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
-	var imports []gosrc.Import
-	for _, n := range tf.Nodes {
-		g, ok := n.(*parser.TemplateFileGoExpression)
-		if !ok {
-			continue
-		}
-		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
-		if err != nil {
-			return nil, err
-		}
-		imports = append(imports, found...)
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return nil, err
 	}
 	if err := names.Load(dir, imports); err != nil {
 		return nil, err
@@ -140,14 +117,11 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
 	}
-	if livegenName.MatchString(body) {
+	if templsrc.NamesLivegen(body) {
 		add(gosrc.NewImport(templsrc.LivegenPkgPath, ""))
 	}
 	return used, nil
 }
-
-// livegenName matches a use of the livegen package's name.
-var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(templsrc.LivegenPkgName) + `\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -158,9 +132,6 @@ var templName = regexp.MustCompile(`\btempl\.`)
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	templ, err := parseLiveTemplate(t)
-	if errors.Is(err, errPlainTemplate) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}

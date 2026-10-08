@@ -23,10 +23,13 @@ depends on a Go declaration.
 package transform
 
 import (
+	"bytes"
 	"fmt"
+	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 #+end_src
 
@@ -62,6 +65,8 @@ and gives every loop the check of its rows' keys.
 
 DRAFT: The checkbox transform and the radio transform run last. They add hidden inputs, which no earlier transform needs to see.
 
+DRAFT: The transforms insert calls to =livegen.NewKeys= and =livegen.RowID=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so =ApplyAll= ends with =importLivegen=, which adds the =livegen= import to a file that needs it. =importLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =importLivegen= puts the import before the file's other Go blocks.
+
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
 // pipeline returns every transform, in the order ApplyAll applies them.
@@ -69,13 +74,34 @@ func pipeline() []Transform {
 	return []Transform{sugar(), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
-// ApplyAll applies every transform in the pipeline to the file.
+// ApplyAll applies every transform in the pipeline to the file, then imports livegen if needed.
 func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
 	for _, t := range pipeline() {
 		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
 	}
+	return importLivegen(tf)
+}
+
+// importLivegen imports the livegen package into a transformed file that names it.
+func importLivegen(tf *parser.TemplateFile) error {
+	var b bytes.Buffer
+	if err := tf.Write(&b); err != nil {
+		return fmt.Errorf("write the transformed template: %w", err)
+	}
+	if !templsrc.NamesLivegen(b.String()) {
+		return nil
+	}
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(imports, func(imp gosrc.Import) bool { return imp.Path == templsrc.LivegenPkgPath }) {
+		return nil
+	}
+	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %q", templsrc.LivegenPkgPath)}}
+	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
 	return nil
 }
 #+end_src
@@ -711,7 +737,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a call of a template without lv stays as written    |                                                                  | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                           | ~templ plain(n int) { <b>x</b> } templ p(lv bennu.Ctx) { <div>@plain(1)</div> }~                                    |
 | a call of a template in another file gets the field's id |                                                           | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv, &b.Left)</div> }~                                        | ~templ p(lv bennu.Ctx, b *B) { <div>@other(lv.WithID("Left"), &b.Left)</div> }~                        |
 | a call with lv alone is the method                |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }~                                         | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~                                       |
-| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
+| a call in a loop gets a row id | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)), it)</li>\n\t}\n}~ |
 | a second loop over the collection | | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, it)</li>\n\t}\n}~ | <<sugar-a-second-loop-over-the-collection-want>> |
 | a handler on a field of the state records it | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }~ | <<sugar-a-handler-on-a-field-of-the-state-records-it-want>> |
 | a second handler on the field reuses its lv | ~type S struct{}; func (s *S) Hit(lv bennu.Ctx) {}; func (s *S) Reset(lv bennu.Ctx) {}; type B struct{ Stats S }~ | ~templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }~ | <<sugar-a-second-handler-on-the-field-reuses-its-lv-want>> |
@@ -720,7 +746,7 @@ when the transform needs a method's parameters, and the transformed template.
 | a handler on a loop's element | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-loops-element-want>> |
 | a handler on a field of the element | ~type O struct{}; func (o *O) Promote(lv bennu.Ctx) {}; type C struct{ ID int; Owner *O }; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Owner.Promote }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-a-field-of-the-element-want>> |
 | a handler on the element takes a value | ~type C struct{ ID int }; func (c *C) Add(lv bennu.Ctx, n int) {}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID } phx-click={ it.Add(2) }>x</li>\n\t}\n}~ | <<sugar-a-handler-on-the-element-takes-a-value-want>> |
-| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
+| a call with a field of the element gets the field's id | ~type C struct{ ID int; Counter D }; type D struct{}; type B struct{ Items []*C }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<li key={ it.ID }>@cell(lv, &it.Counter)</li>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>@cell(lv.WithID(livegen.RowID("Items", _key3_5)).WithID("Counter"), &it.Counter)</li>\n\t}\n}~ |
 | a call without arguments is the method            |                                                                  | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }~                                           | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }~                                       |
 | an argument becomes a phx-value attribute         | ~type C struct{}; func (c *C) Set(lv bennu.Ctx, n int) {}~        | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }~                                    | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | an argument may be an expression                  | ~type C struct{ By int }; func (c *C) Inc(lv bennu.Ctx, by int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }~                                   | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }~                 |
@@ -1318,6 +1344,8 @@ import (
 
 #+name: sugar-a-second-loop-over-the-collection-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
 templ p(lv bennu.Ctx, b *B) {
 	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
@@ -1363,6 +1391,8 @@ templ p(lv bennu.Ctx, b *B) {
 
 #+name: sugar-a-handler-on-a-loops-element-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
 templ p(lv bennu.Ctx, b *B) {
 	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
@@ -1376,6 +1406,8 @@ templ p(lv bennu.Ctx, b *B) {
 
 #+name: sugar-a-handler-on-a-field-of-the-element-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
 templ p(lv bennu.Ctx, b *B) {
 	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
@@ -1390,6 +1422,8 @@ templ p(lv bennu.Ctx, b *B) {
 
 #+name: sugar-a-handler-on-the-element-takes-a-value-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
 templ p(lv bennu.Ctx, b *B) {
 	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, it := range b.Items {
@@ -2271,10 +2305,10 @@ the package clause.
 #+caption: =TestKeys=
 | name                                       | template                                                                                                                                                                    | want                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 |--------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| a loop keys its rows                       | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~                                                                         | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, s := range b.Items {\n\t\t{{ _key3_5 := s }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                           |
-| a key from a code block's variable         | ~templ p(lv bennu.Ctx, b *B) {\n\t<ul>\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t<li key={ k }>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                  | ~templ p(lv bennu.Ctx, b *B) {\n\t<ul>\n\t\t{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t{{ _key4_6 := k }}\n\t\t\t{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}\n\t\t\t<li>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                                                                                                                                                                                              |
-| a nested loop has a set of its own per row | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor i, r := range b.Grid {\n\t\t{{ _key3_5 := i }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<tr>\n\t\t\t{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}\n\t\t\tfor _, c := range r {\n\t\t\t\t{{ _key5_7 := c }}\n\t\t\t\t{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ |
-| a row of two elements                      | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<dt key={ it.ID }>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                   | ~templ p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<dt>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                                                                                                                                                                                                     |
+| a loop keys its rows                       | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, s := range b.Items {\n\t\t<li key={ s }>{ s }</li>\n\t}\n}~                                                                         | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, s := range b.Items {\n\t\t{{ _key3_5 := s }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                           |
+| a key from a code block's variable         | ~templ p(lv bennu.Ctx, b *B) {\n\t<ul>\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t<li key={ k }>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                  | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t<ul>\n\t\t{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}\n\t\tfor _, it := range b.Items {\n\t\t\t{{ k := it.ID }}\n\t\t\t{{ _key4_6 := k }}\n\t\t\t{{ /* dead render only */ if err := _keys4_6.Add(_key4_6); err != nil { return err } }}\n\t\t\t<li>{ it.Title }</li>\n\t\t}\n\t</ul>\n}~                                                                                                                                                                                              |
+| a nested loop has a set of its own per row | ~templ p(lv bennu.Ctx, b *B) {\n\tfor i, r := range b.Grid {\n\t\t<tr key={ i }>\n\t\t\tfor _, c := range r {\n\t\t\t\t<td key={ c }>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor i, r := range b.Grid {\n\t\t{{ _key3_5 := i }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<tr>\n\t\t\t{{ /* dead render only */ _keys5_7 := livegen.NewKeys() }}\n\t\t\tfor _, c := range r {\n\t\t\t\t{{ _key5_7 := c }}\n\t\t\t\t{{ /* dead render only */ if err := _keys5_7.Add(_key5_7); err != nil { return err } }}\n\t\t\t\t<td>{ c }</td>\n\t\t\t}\n\t\t</tr>\n\t}\n}~ |
+| a row of two elements                      | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Items {\n\t\t<dt key={ it.ID }>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                   | ~import "github.com/bilus/bennu/livegen"\n\ntempl p(lv bennu.Ctx, b *B) {\n\t{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}\n\tfor _, it := range b.Items {\n\t\t{{ _key3_5 := it.ID }}\n\t\t{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}\n\t\t<dt>{ it.Title }</dt>\n\t\t<dd>{ it.Note }</dd>\n\t}\n}~                                                                                                                                                                                                                     |
 | a stream loop | <<keys-a-stream-loop-template>> | <<keys-a-stream-loop-want>> |
 | a plain template stays as it is            | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                | ~templ p(b *B) {\n\tfor _, s := range b.Items {\n\t\t<li>{ s }</li>\n\t}\n}~                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -2291,6 +2325,8 @@ templ p(lv bennu.Ctx, t *T) {
 
 #+name: keys-a-stream-loop-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
 templ p(lv bennu.Ctx, t *T) {
 	<tbody id="users" phx-update="stream">
 		{{ /* stream */ _ = t.Users }}

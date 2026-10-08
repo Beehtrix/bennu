@@ -40,7 +40,7 @@ func (t liveTempl) stateTypeName() string {
 func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	lv, live := t.Lv()
 	if !live {
-		return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, errPlainTemplate)
+		return liveTempl{}, fmt.Errorf("template %s: the first parameter is not bennu.Ctx", t.Name)
 	}
 	m := newMarkupParser(lv, stateName(t.Params), outsideParams(t.Params))
 	if err := m.parse(t.Node.Children, nil); err != nil {
@@ -49,9 +49,6 @@ func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	statics, slots, sources, codes := m.done()
 	return newLiveTempl(t, statics, slots, sources, codes), nil
 }
-
-// errPlainTemplate marks a template without bennu.Ctx first, a plain templ template.
-var errPlainTemplate = errors.New("the first parameter is not bennu.Ctx")
 
 // markupParser parses template markup into statics, slots and source
 // elements.

@@ -33,7 +33,7 @@ func twoFiles(t *testing.T) templsrc.Package {
 		"a.templ": "templ cell(lv bennu.Ctx, c *C) {\n}\n\ntempl card(x int) {\n}\n\ntempl panel(lv bennu.Ctx, b *B) {\n}\n",
 		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
-	pkg, err := templsrc.Load(dir, parser.Parse)
+	pkg, err := templsrc.Load(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,20 +64,24 @@ func TestLoadKeepsTheLiveTemplates(t *testing.T) {
 	}
 }
 
-// TestLoadReadsTheTemplFilesInNameOrder records the paths parse sees.
+// TestLoadReadsTheTemplFilesInNameOrder lists the files Load read, and counts the rewrites.
 func TestLoadReadsTheTemplFilesInNameOrder(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"b.templ": "", "a.templ": "", "c.go": ""})
-	var seen []string
-	parse := func(path string) (*parser.TemplateFile, error) {
-		seen = append(seen, filepath.Base(path))
-		return parser.Parse(path)
+	rewrites := 0
+	rewriteFn := func(*parser.TemplateFile) error {
+		rewrites++
+		return nil
 	}
-	pkg, err := templsrc.Load(dir, parse)
+	pkg, err := templsrc.Load(dir, rewriteFn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"a.templ", "b.templ"}; !slices.Equal(seen, want) {
-		t.Errorf("Load parsed %v, want %v", seen, want)
+	var seen []string
+	for _, f := range pkg.Files() {
+		seen = append(seen, filepath.Base(f.Path))
+	}
+	if want := []string{"a.templ", "b.templ"}; !slices.Equal(seen, want) || rewrites != len(want) {
+		t.Errorf("Load read %v with %d rewrites, want %v with one rewrite each", seen, rewrites, want)
 	}
 	if pkg.Path != dir {
 		t.Errorf("Path = %s, want %s", pkg.Path, dir)
@@ -90,7 +94,18 @@ func TestLoadRejectsABrokenFile(t *testing.T) {
 		"a.templ": "templ broken(lv bennu.Ctx) {\n\t<div>\n}\n",
 		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
 	})
-	if _, err := templsrc.Load(dir, parser.Parse); err == nil || !strings.Contains(err.Error(), "a.templ") {
+	if _, err := templsrc.Load(dir, nil); err == nil || !strings.Contains(err.Error(), "a.templ") {
+		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)
+	}
+}
+
+// TestLoadRejectsABrokenSignature loads a package with a method template.
+func TestLoadRejectsABrokenSignature(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"a.templ": "templ (c C) view(lv bennu.Ctx) {\n}\n",
+		"b.templ": "templ page(lv bennu.Ctx, b *B) {\n}\n",
+	})
+	if _, err := templsrc.Load(dir, nil); err == nil || !strings.Contains(err.Error(), "a.templ") {
 		t.Fatalf("Load answered %v, want a rejection naming a.templ", err)
 	}
 }

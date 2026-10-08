@@ -184,10 +184,7 @@ the directory.
 :CUSTOM_ID: generating-code
 :END:
 
-=generateFile= does the work for one template file. It parses the file once,
-applies the transforms from [[#transforms][Template transforms]], and hands
-the AST to both generators. templ's goes first: if templ rejects a template,
-the bennu CLI has no business walking it. An error names the file.
+DRAFT: =generateFile= does the work for one template file. It takes the file from the =livePackage= of its directory, with the tree that the transforms from [[#transforms][Template transforms]] rewrote, and hands that tree to both generators. templ's generator goes first: if templ rejects a template, the bennu CLI has no business walking it. An error names the file.
 
 #+name: generator-imports
 #+begin_src go :tangle internal/generator/generator.go :exports none
@@ -201,6 +198,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -209,7 +207,6 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/internal/transform"
 )
 #+end_src
 
@@ -231,31 +228,23 @@ example.
 
 #+name: livegen-generate
 #+begin_src go :tangle internal/generator/generator.go
-// generateFile writes the Go files beside one template, and names it in an error.
-func generateFile(templatePath string, names *gosrc.Names) (err error) {
+// generateFile writes the Go files beside one template file of the package, and names it in an error.
+func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err error) {
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("%s: %w", templatePath, err)
+			err = fmt.Errorf("%s: %w", f.Path, err)
 		}
 	}()
-	pkg, err := gosrc.Parse(filepath.Dir(templatePath), names)
+	templSrc, err := runTemplGenerator(f.Tree, f.Path)
 	if err != nil {
 		return err
 	}
-	tf, err := parseTemplate(templatePath, pkg)
-	if err != nil {
-		return err
-	}
-	templSrc, err := runTemplGenerator(tf, templatePath)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(outputName(templatePath, "_templ.go"), templSrc, 0o644); err != nil {
+	if err := os.WriteFile(outputName(f.Path, "_templ.go"), templSrc, 0o644); err != nil {
 		return err
 	}
 
-	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg, names).run(tf)
+	livePath := outputName(f.Path, "_live.go")
+	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
 	if err != nil {
 		return err
 	}
@@ -266,67 +255,44 @@ func generateFile(templatePath string, names *gosrc.Names) (err error) {
 }
 #+end_src
 
-=generateFile= scans the package first, since a transform may need a Go
-declaration: the sugar transform reads a handler's parameter names from the
-scan. =parseTemplate= parses a template and applies every transform to it
-with that scan. =generateFile= calls =parseTemplate=, and so does
-=packageTemplates=, the parse of the package's templates for the groups on
-a state type and the handlers on recorded receivers, so both read the
-transformed tree. The transforms insert calls to =livegen.NewKeys= and
-=livegen.RowID= into the template, and =templ='s generator copies those
-calls into the dead render's file. A template imports =bennu= alone, so
-=parseTemplate= adds the =livegen= import to the transformed file when
-needed. To detect that need, =importLivegen= writes the transformed template
-as =templ='s formatter would and looks for the package name followed by a
-dot. If the name occurs and the file does not already import the package,
-it prepends the import to the file's Go declarations. =usedImports= sees
-that import too and keeps it for the tree function's file when the body
-names =livegen=.
+DRAFT: =Generate= loads each directory once, into a =livePackage=. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
 
-#+name: parse-template
-#+begin_src go :tangle internal/generator/generator.go
-// parseTemplate parses a template file and applies every transform to it.
-func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error) {
-	tf, err := parser.Parse(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := transform.ApplyAll(tf, pkg); err != nil {
-		return nil, err
-	}
-	if err := importLivegen(tf); err != nil {
-		return nil, err
-	}
-	return tf, nil
+#+begin_src go :tangle internal/generator/live_package.go :exports none
+package generator
+
+import (
+	"fmt"
+
+	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
+	"github.com/bilus/bennu/internal/transform"
+)
+#+end_src
+
+#+name: live-package-type
+#+begin_src go :tangle internal/generator/live_package.go
+// livePackage is a directory's Go package and its templ files, as the transforms leave them.
+type livePackage struct {
+	pkg       gosrc.Package
+	templates templsrc.Package
 }
 
-// importLivegen imports the livegen package into a transformed file that names it.
-func importLivegen(tf *parser.TemplateFile) error {
-	var b bytes.Buffer
-	if err := tf.Write(&b); err != nil {
-		return fmt.Errorf("write the transformed template: %w", err)
+func newLivePackage(pkg gosrc.Package, templates templsrc.Package) livePackage {
+	return livePackage{pkg: pkg, templates: templates}
+}
+
+// loadLivePackage scans dir's Go package, then loads its templ files with the transforms applied.
+func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
+	pkg, err := gosrc.Parse(dir, names)
+	if err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	if !livegenName.MatchString(b.String()) {
-		return nil
+	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg) })
+	if err != nil {
+		return livePackage{}, err
 	}
-	for _, n := range tf.Nodes {
-		g, ok := n.(*parser.TemplateFileGoExpression)
-		if !ok {
-			continue
-		}
-		imports, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
-		if err != nil {
-			return err
-		}
-		for _, imp := range imports {
-			if imp.Path == templsrc.LivegenPkgPath {
-				return nil
-			}
-		}
-	}
-	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %q", templsrc.LivegenPkgPath)}}
-	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
-	return nil
+	return newLivePackage(pkg, templates), nil
 }
 #+end_src
 
@@ -340,12 +306,7 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-=Generate= is the entry point for the CLI and the tests. Given a file, it
-calls =generateFile= once. Given a directory, it processes every =.templ=
-file below it, except in the directories listed in [[#cli][The CLI]]. It creates
-one =gosrc.Names= for the run and passes it to every file's generator.
-=Parse= and =usedImports= share that instance, so templates in the same
-directory ask =go list= about each import only once.
+DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once and generates each of its files. =Generate= creates one =gosrc.Names= for the run and passes it to every load and to every file's generator. =Parse= and =usedImports= share that instance, so templates in the same directory ask =go list= about each import only once.
 
 #+name: generate-path
 #+begin_src go :tangle internal/generator/generator.go
@@ -357,20 +318,51 @@ func Generate(path string) error {
 	}
 	names := gosrc.NewNames()
 	if !info.IsDir() {
-		return generateFile(path, names)
-	}
-	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		path = filepath.Clean(path)
+		lp, err := loadLivePackage(filepath.Dir(path), names)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && p != path && skipped(d.Name()) {
+		f, ok := lp.templates.File(path)
+		if !ok {
+			return fmt.Errorf("%s: not a .templ file", path)
+		}
+		return generateFile(f, lp, names)
+	}
+	dirs, err := templDirs(path)
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		lp, err := loadLivePackage(dir, names)
+		if err != nil {
+			return err
+		}
+		for _, f := range lp.templates.Files() {
+			if err := generateFile(f, lp, names); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// templDirs lists the directories under root that hold .templ files, except the skipped ones.
+func templDirs(root string) ([]string, error) {
+	var dirs []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != root && skipped(d.Name()) {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
-			return nil
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".templ") && !slices.Contains(dirs, filepath.Dir(p)) {
+			dirs = append(dirs, filepath.Dir(p))
 		}
-		return generateFile(p, names)
+		return nil
 	})
+	return dirs, err
 }
 
 // skipped reports whether the walk leaves the directory out.
@@ -482,7 +474,6 @@ package generator
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"go/format"
 	"path/filepath"
@@ -513,9 +504,9 @@ type liveGenerator struct {
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
-// It uses the parsed package and the run's shared import names.
-func newLiveGenerator(templPath, livePath string, pkg gosrc.Package, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: pkg, names: names}
+// It uses the loaded package and the run's shared import names.
+func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: lp.pkg, names: names, templates: lp.templates}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -602,10 +593,7 @@ import (
 )
 #+end_src
 
-=run= builds the dispatch inliner from the scan of the package, which fails
-when a file of the package does not parse, generates the source code,
-formats it, and places the line directives (see
-[[file:PKG.org::#gosrc-directives][Line directives]]).
+DRAFT: =run= generates the code of the live templates of the file, formats it, and places the line directives (see [[file:PKG.org::#gosrc-directives][Line directives]]). The package arrives loaded, so =run= parses no file.
 
 #+caption: A line directive
 #+begin_example
@@ -617,23 +605,9 @@ change line numbers, so =run= writes the line directives after formatting.
 
 #+name: livegen-run-bennu
 #+begin_src go :tangle internal/generator/live.go
-// run generates the file for a parsed template file that has live
-// templates.
-func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
-	templates, err := packageTemplates(g.pkg)
-	if err != nil {
-		return nil, err
-	}
-	g.templates = templates
-	for _, n := range tf.Nodes {
-		node, ok := n.(*parser.HTMLTemplate)
-		if !ok {
-			continue
-		}
-		t, err := templsrc.ParseTemplate(node)
-		if err != nil {
-			return nil, err
-		}
+// run generates the _live.go source of a template file, or nothing without a live template.
+func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
+	for _, t := range f.Templates {
 		if err := g.generateTemplateCode(t); err != nil {
 			return nil, err
 		}
@@ -645,12 +619,12 @@ func (g *liveGenerator) run(tf *parser.TemplateFile) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	imports, err := usedImports(g.names, filepath.Dir(g.templPath), tf, body)
+	imports, err := usedImports(g.names, filepath.Dir(g.templPath), f.Tree, body)
 	if err != nil {
 		return nil, err
 	}
 	g.buf.Reset()
-	g.generateHeader(tf.Package.Expression.Value, imports)
+	g.generateHeader(f.Tree.Package.Expression.Value, imports)
 	g.buf.WriteString(body)
 	src, err := format.Source(g.buf.Bytes())
 	if err != nil {
@@ -691,8 +665,8 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 }
 #+end_src
 
-=usedImports= parses the template file's import blocks and loads their
-package names through the run's shared =gosrc.Names=. It keeps an import
+=usedImports= reads the template file's imports with =templsrc.Imports=
+and loads their package names through the run's shared =gosrc.Names=. It keeps an import
 when the generated body contains its alias, or its package's declared name
 if it has no alias, followed by a dot. It returns =gosrc.Import= values,
 each with its path and alias. The imports always include =tree= because
@@ -716,17 +690,9 @@ one file to import a package under two names.
 // usedImports returns imports with their aliases, using names loaded for dir.
 // It keeps imports used by body and adds runtime imports by path and name.
 func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
-	var imports []gosrc.Import
-	for _, n := range tf.Nodes {
-		g, ok := n.(*parser.TemplateFileGoExpression)
-		if !ok {
-			continue
-		}
-		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
-		if err != nil {
-			return nil, err
-		}
-		imports = append(imports, found...)
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return nil, err
 	}
 	if err := names.Load(dir, imports); err != nil {
 		return nil, err
@@ -751,14 +717,11 @@ func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body s
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
 	}
-	if livegenName.MatchString(body) {
+	if templsrc.NamesLivegen(body) {
 		add(gosrc.NewImport(templsrc.LivegenPkgPath, ""))
 	}
 	return used, nil
 }
-
-// livegenName matches a use of the livegen package's name.
-var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(templsrc.LivegenPkgName) + `\.`)
 
 // templPath is the import path of templ's runtime.
 const templPath = "github.com/a-h/templ"
@@ -777,9 +740,6 @@ other templates may share, so only the type's first template writes them (see
 // generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
 func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 	templ, err := parseLiveTemplate(t)
-	if errors.Is(err, errPlainTemplate) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -1326,22 +1286,16 @@ The template arrives with its signature read: a =templsrc.Template= holds
 the name, the parameter list parsed once by =gosrc=, and the node (see
 [[file:PKG.org::#templsrc-signature][A template's signature]]). The tree
 rendering function, the checks and the state parameter all read those
-parameters. A template whose first parameter isn't =bennu.Ctx= is a plain
-template, so =parseLiveTemplate= reports =errPlainTemplate=, and the bennu CLI
-leaves the template to templ (see [[#plain-calls][Plain calls]]).
+parameters.
+
+DRAFT: A template whose first parameter is not =bennu.Ctx= is a plain template. =templsrc.Load= leaves it out of the live templates of its file, so =run= never passes it here, and the bennu CLI leaves it to templ (see [[#plain-calls][Plain calls]]). =parseLiveTemplate= still rejects a plain template given to it, so it writes no tree function for one.
 
 #+name: generate-tree-templ
 #+begin_src go :tangle no
 lv, live := t.Lv()
 if !live {
-	return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, errPlainTemplate)
+	return liveTempl{}, fmt.Errorf("template %s: the first parameter is not bennu.Ctx", t.Name)
 }
-#+end_src
-
-#+name: livegen-plain-template
-#+begin_src go :tangle internal/generator/templ.go
-// errPlainTemplate marks a template without bennu.Ctx first, a plain templ template.
-var errPlainTemplate = errors.New("the first parameter is not bennu.Ctx")
 #+end_src
 
 Then it parses the body of the template, splitting it into statics and slots,
@@ -4861,8 +4815,8 @@ test('board: a click reaches the component it names', async ({ page }) => {
 :CUSTOM_ID: dispatch-inlining
 :END:
 
-=packageTemplates= loads the package's templates once per run for three
-uses: grouping templates by state type (see [[#one-table][One table per state type]]),
+=Generate= loads the package's templates once per directory, into the
+=livePackage=, for three uses: grouping templates by state type (see [[#one-table][One table per state type]]),
 finding callees with children, and collecting handlers on recorded receivers
 across the package. For the id check across a type's templates, =renameState=
 rewrites each state expression to use the same parameter name. A callee in
@@ -4872,34 +4826,12 @@ same lookup as any other component.
 
 *** The package's templates
 
-=packageTemplates= loads the package's live templates through
-=templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live
-templates]]), using =parseTemplate= to parse and transform each template.
-The collection therefore holds the transformed templates. Their names are
-Go function names, so each name identifies one template in the package.
-=run= loads the package once, before generating any template. If templ's
-parser or a transform rejects a file, =Load= fails and prevents generation
-of every file in the package, and the error names the broken file's path.
-Callees absent from the directory's files are absent from the collection,
-as are plain templates: the collection contains live templates only.
+DRAFT: The =livePackage= holds the live templates of the package as the transforms leave them (see [[file:PKG.org::#templsrc-package][A package's live templates]]). Their names are Go function names, so each name identifies one template in the package. =Generate= loads the package before it generates any file of it. If templ's parser, a transform or the signature of a template rejects a file, the load fails and prevents generation of every file in the package, and the error names the broken file's path. Callees absent from the files of the directory are absent from the collection, and so are plain templates: the collection contains live templates only.
 
 #+begin_src go :tangle internal/generator/inline.go :exports none
 package generator
 
-import (
-	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/templsrc"
-)
-#+end_src
-
-#+name: livegen-package-templates
-#+begin_src go :tangle internal/generator/inline.go
-// packageTemplates loads the package's live templates, as the transforms leave them.
-func packageTemplates(pkg gosrc.Package) (templsrc.Package, error) {
-	parse := func(path string) (*parser.TemplateFile, error) { return parseTemplate(path, pkg) }
-	return templsrc.Load(pkg.Path, parse)
-}
+import "github.com/bilus/bennu/internal/gosrc"
 #+end_src
 
 #+begin_src go :tangle internal/generator/inline.go
@@ -4935,7 +4867,7 @@ func TestABrokenSiblingFailsThePage(t *testing.T) {
 #+end_src
 
 The walk page tests dispatch to a component in another package.
-=packageTemplates= reads only the page's package, so the bennu CLI knows
+=loadLivePackage= reads only the page's package, so the bennu CLI knows
 =remote.Panel= only through its call. The page holds the hand's state in
 =w.Hand=, and the sugar transform adds =Hand= to the call's =lv= argument.
 The generated file in package =remote= records that state under =Hand=

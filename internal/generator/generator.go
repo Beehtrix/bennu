@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -18,34 +19,25 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
-	"github.com/bilus/bennu/internal/transform"
 )
 
-// generateFile writes the Go files beside one template, and names it in an error.
-func generateFile(templatePath string, names *gosrc.Names) (err error) {
+// generateFile writes the Go files beside one template file of the package, and names it in an error.
+func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err error) {
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("%s: %w", templatePath, err)
+			err = fmt.Errorf("%s: %w", f.Path, err)
 		}
 	}()
-	pkg, err := gosrc.Parse(filepath.Dir(templatePath), names)
+	templSrc, err := runTemplGenerator(f.Tree, f.Path)
 	if err != nil {
 		return err
 	}
-	tf, err := parseTemplate(templatePath, pkg)
-	if err != nil {
-		return err
-	}
-	templSrc, err := runTemplGenerator(tf, templatePath)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(outputName(templatePath, "_templ.go"), templSrc, 0o644); err != nil {
+	if err := os.WriteFile(outputName(f.Path, "_templ.go"), templSrc, 0o644); err != nil {
 		return err
 	}
 
-	livePath := outputName(templatePath, "_live.go")
-	liveSrc, err := newLiveGenerator(templatePath, livePath, pkg, names).run(tf)
+	livePath := outputName(f.Path, "_live.go")
+	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
 	if err != nil {
 		return err
 	}
@@ -53,50 +45,6 @@ func generateFile(templatePath string, names *gosrc.Names) (err error) {
 		return nil
 	}
 	return os.WriteFile(livePath, liveSrc, 0o644)
-}
-
-// parseTemplate parses a template file and applies every transform to it.
-func parseTemplate(path string, pkg gosrc.Package) (*parser.TemplateFile, error) {
-	tf, err := parser.Parse(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := transform.ApplyAll(tf, pkg); err != nil {
-		return nil, err
-	}
-	if err := importLivegen(tf); err != nil {
-		return nil, err
-	}
-	return tf, nil
-}
-
-// importLivegen imports the livegen package into a transformed file that names it.
-func importLivegen(tf *parser.TemplateFile) error {
-	var b bytes.Buffer
-	if err := tf.Write(&b); err != nil {
-		return fmt.Errorf("write the transformed template: %w", err)
-	}
-	if !livegenName.MatchString(b.String()) {
-		return nil
-	}
-	for _, n := range tf.Nodes {
-		g, ok := n.(*parser.TemplateFileGoExpression)
-		if !ok {
-			continue
-		}
-		imports, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
-		if err != nil {
-			return err
-		}
-		for _, imp := range imports {
-			if imp.Path == templsrc.LivegenPkgPath {
-				return nil
-			}
-		}
-	}
-	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %q", templsrc.LivegenPkgPath)}}
-	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
-	return nil
 }
 
 // outputName is the name of a generated file in the template's directory.
@@ -112,20 +60,51 @@ func Generate(path string) error {
 	}
 	names := gosrc.NewNames()
 	if !info.IsDir() {
-		return generateFile(path, names)
-	}
-	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		path = filepath.Clean(path)
+		lp, err := loadLivePackage(filepath.Dir(path), names)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && p != path && skipped(d.Name()) {
+		f, ok := lp.templates.File(path)
+		if !ok {
+			return fmt.Errorf("%s: not a .templ file", path)
+		}
+		return generateFile(f, lp, names)
+	}
+	dirs, err := templDirs(path)
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		lp, err := loadLivePackage(dir, names)
+		if err != nil {
+			return err
+		}
+		for _, f := range lp.templates.Files() {
+			if err := generateFile(f, lp, names); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// templDirs lists the directories under root that hold .templ files, except the skipped ones.
+func templDirs(root string) ([]string, error) {
+	var dirs []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != root && skipped(d.Name()) {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".templ") {
-			return nil
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".templ") && !slices.Contains(dirs, filepath.Dir(p)) {
+			dirs = append(dirs, filepath.Dir(p))
 		}
-		return generateFile(p, names)
+		return nil
 	})
+	return dirs, err
 }
 
 // skipped reports whether the walk leaves the directory out.

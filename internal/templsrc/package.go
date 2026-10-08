@@ -13,39 +13,74 @@ import (
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
-// Package is the live templates of one directory's templ files.
+// Package is the templ files of one directory, as a rewrite leaves them.
 type Package struct {
 	// Path is the directory the package was loaded from.
-	Path string
-	list []Template
+	Path  string
+	files []File
+	list  []Template // the live templates of every file
 }
 
-func newPackage(path string, list []Template) Package {
-	return Package{Path: path, list: list}
+func newPackage(path string, files []File) Package {
+	var list []Template
+	for _, f := range files {
+		list = append(list, f.Templates...)
+	}
+	return Package{Path: path, files: files, list: list}
 }
 
-// ParseFn parses a templ file at a path, as the caller reads it.
-type ParseFn func(path string) (*parser.TemplateFile, error)
+// File is a templ file of a package, with its live templates.
+type File struct {
+	Path      string
+	Tree      *parser.TemplateFile // the tree as the rewrite leaves it
+	Templates []Template           // the live templates, in position order
+}
 
-// Load reads the directory's live templates through parse, or fails on a broken file.
-func Load(dir string, parse ParseFn) (Package, error) {
+func newFile(path string, tree *parser.TemplateFile, templates []Template) File {
+	return File{Path: path, Tree: tree, Templates: templates}
+}
+
+// RewriteFn rewrites a parsed templ file in place.
+type RewriteFn func(tf *parser.TemplateFile) error
+
+// Load parses the directory's templ files, and applies rewriteFn to each unless it is nil.
+// It fails on a file that does not parse, and names the file.
+func Load(dir string, rewriteFn RewriteFn) (Package, error) {
 	paths, err := files(dir)
 	if err != nil {
 		return Package{}, err
 	}
-	var list []Template
+	var list []File
 	for _, path := range paths {
-		tf, err := parse(path)
+		f, err := loadFile(path, rewriteFn)
 		if err != nil {
 			return Package{}, fmt.Errorf("%s: %w", path, err)
 		}
-		list = append(list, liveTemplates(tf)...)
+		list = append(list, f)
 	}
 	return newPackage(dir, list), nil
 }
 
-// liveTemplates lists the file's live templates, in position order.
-func liveTemplates(tf *parser.TemplateFile) []Template {
+// loadFile parses a templ file, rewrites it, and reads its live templates.
+func loadFile(path string, rewriteFn RewriteFn) (File, error) {
+	tree, err := parser.Parse(path)
+	if err != nil {
+		return File{}, err
+	}
+	if rewriteFn != nil {
+		if err := rewriteFn(tree); err != nil {
+			return File{}, err
+		}
+	}
+	templates, err := liveTemplates(tree)
+	if err != nil {
+		return File{}, err
+	}
+	return newFile(path, tree, templates), nil
+}
+
+// liveTemplates lists the file's live templates in position order, or fails on a signature.
+func liveTemplates(tf *parser.TemplateFile) ([]Template, error) {
 	var list []Template
 	for _, n := range tf.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
@@ -54,13 +89,30 @@ func liveTemplates(tf *parser.TemplateFile) []Template {
 		}
 		t, err := ParseTemplate(node)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		if _, live := t.Lv(); live {
 			list = append(list, t)
 		}
 	}
-	return list
+	return list, nil
+}
+
+// Imports returns the imports of the file's Go blocks.
+func Imports(tf *parser.TemplateFile) ([]gosrc.Import, error) {
+	var imports []gosrc.Import
+	for _, n := range tf.Nodes {
+		g, ok := n.(*parser.TemplateFileGoExpression)
+		if !ok {
+			continue
+		}
+		found, err := gosrc.ParseImports("package p\n" + g.Expression.Value)
+		if err != nil {
+			return nil, err
+		}
+		imports = append(imports, found...)
+	}
+	return imports, nil
 }
 
 // files lists the .templ files of a directory, in name order.
@@ -80,6 +132,18 @@ func files(dir string) ([]string, error) {
 
 // Templates returns the package's live templates ordered by file and source position.
 func (p Package) Templates() []Template { return slices.Clone(p.list) }
+
+// Files returns the package's templ files, in name order.
+func (p Package) Files() []File { return slices.Clone(p.files) }
+
+// File returns the package's templ file at the path, as Load joined it.
+func (p Package) File(path string) (File, bool) {
+	i := slices.IndexFunc(p.files, func(f File) bool { return f.Path == path })
+	if i < 0 {
+		return File{}, false
+	}
+	return p.files[i], true
+}
 
 // Lookup returns the package's template with the name, and nothing for a qualified name.
 func (p Package) Lookup(name string) (Template, bool) {

@@ -9,6 +9,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, s := range b.Items {
@@ -29,6 +31,8 @@
     	</ul>
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	<ul>
     		{{ /* dead render only */ _keys4_6 := livegen.NewKeys() }}
@@ -53,6 +57,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for i, r := range b.Grid {
@@ -78,6 +84,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
@@ -98,6 +106,8 @@
     	</tbody>
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, t *T) {
     	<tbody id="users" phx-update="stream">
     		{{ /* stream */ _ = t.Users }}

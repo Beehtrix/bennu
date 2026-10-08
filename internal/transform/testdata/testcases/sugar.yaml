@@ -219,6 +219,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
@@ -241,6 +243,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	{{ /* dead render only */ _keys6_5 := livegen.NewKeys() }}
@@ -318,6 +322,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
@@ -338,6 +344,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
@@ -359,6 +367,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {
@@ -379,6 +389,8 @@
     	}
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
     	for _, it := range b.Items {

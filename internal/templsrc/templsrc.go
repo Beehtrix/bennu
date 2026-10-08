@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -53,6 +54,12 @@ func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(func
 
 // LivegenPkgName is that package's name, as the generated code writes it.
 var LivegenPkgName = path.Base(LivegenPkgPath)
+
+// livegenName matches a use of the livegen package's name.
+var livegenName = regexp.MustCompile(`\b` + regexp.QuoteMeta(LivegenPkgName) + `\.`)
+
+// NamesLivegen reports whether Go or templ text names the livegen package.
+func NamesLivegen(text string) bool { return livegenName.MatchString(text) }
 
 var ctxTypeName = reflect.TypeOf(bennu.Ctx{}).Name()
 
