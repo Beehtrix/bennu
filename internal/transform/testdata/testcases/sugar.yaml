@@ -455,3 +455,67 @@
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }
   want: |-
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }
+- name: |-
+    a form's for gets its field's id, and so do its handlers
+  state: |-
+    type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }
+  want: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv.WithID("Profile"), s.Profile) } phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }></form> }
+- name: |-
+    an input's value reads the form's text
+  state: |-
+    type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="age" value={ s.Profile.Age }/></form> }
+  want: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv.WithID("Profile"), s.Profile) }><input name="age" value={ s.Profile.Text("age") }/></form> }
+- name: |-
+    a radio's value stays as written
+  state: |-
+    type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input type="radio" name="age" value={ s.Profile.Age }/></form> }
+  want: |-
+    templ p(lv bennu.Ctx, s *S) {
+    	<form for={ bennu.For(lv.WithID("Profile"), s.Profile) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
+    }
+- name: |-
+    an explicit for keeps its lv, and its input reads the text
+  state: |-
+    type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Profile) } phx-submit={ s.Save }><input name="age" value={ s.Profile.Age }/></form> }
+  want: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, s.Profile) } phx-submit={ bennu.On(lv, s.Save) }><input name="age" value={ s.Profile.Text("age") }/></form> }
+- name: |-
+    a row's form keeps the template's lv
+  state: |-
+    type F struct{ form.Form; Title string `form:"title"` }; type R struct{ ID string; Edit F }; func (r *R) Save(lv bennu.Ctx) {}; type S struct{ Items []*R }
+  template: |-
+    templ p(lv bennu.Ctx, s *S) {
+    	for _, r := range s.Items {
+    		<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }><input name="title" value={ r.Edit.Title }/></form>
+    	}
+    }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, s *S) {
+    	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
+    	for _, r := range s.Items {
+    		{{ _key3_5 := r.ID }}
+    		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
+    		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
+    		<form for={ bennu.For(lv, r.Edit) } phx-submit={ bennu.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+    	}
+    }
+- name: |-
+    a labels for stays as written
+  state: |-
+    type S struct{ Name string }
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }
+  want: |-
+    templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }

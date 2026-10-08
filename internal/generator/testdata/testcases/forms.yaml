@@ -144,3 +144,17 @@
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }
   want: |-
     form.Decode(&s.Groups, e_qd1)
+- name: |-
+    the sugar of a form names its events with the field
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }><input name="age" value={ s.MyForm.Age }/></form> }
+  want: |-
+    "MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+    			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+- name: |-
+    the sugar of two forms of one type keeps their events apart
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form for={ s.Other } phx-change={ s.Other.Validate }></form> }
+  want: |-
+    "Other/Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+    			if err_qd2 := form.Decode(&s.Other, e_qd1); err_qd2 != nil {

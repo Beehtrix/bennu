@@ -17,7 +17,7 @@ type livePackage struct {
 	pkg       gosrc.Package
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
-	tables    []dispatchTable      // every table: the state types', then the recorded types'
+	tables    []dispatchTable      // state types' tables first
 }
 
 func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
@@ -75,9 +75,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
 type dispatchTable struct {
-	owner    string // the template whose _live.go file holds the table
+	owner    string // the template whose file writes it
 	recv     string // the receiver's name in the entries
-	recvType string // the receiver's type, as the method declares it
+	recvType string // the receiver's type in the method
 	entries  []handlerBinding
 }
 

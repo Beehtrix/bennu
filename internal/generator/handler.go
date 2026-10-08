@@ -183,14 +183,15 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 
 // decodeTargetOf reads the form field out of a bennu.For call with the template's lv.
 //
-//	bennu.For(lv, s.Profile)    receiver s, field Profile
+//	bennu.For(lv, s.Profile)                     receiver s, field Profile
 //	         ^^  ^ ^^^^^^^
+//	bennu.For(lv.WithID("Profile"), s.Profile)   the same, with an id on lv
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
 		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, field) call", expr, lv)
 	}
-	if call.Args[0] != lv {
+	if base, _ := literalIDs(call.Args[0]); base != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])

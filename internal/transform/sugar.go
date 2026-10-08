@@ -59,12 +59,28 @@ func sugar() Transform {
 			}
 			return declareRowLvs(n, current, recv, loops)
 		}
+		var forms []formScope // the enclosing forms, innermost last
 		walkElement := v.Element
 		v.Element = func(n *parser.Element) error {
-			if current.lv != "" {
-				if err := desugarHandlers(n, current, pkg, recv, loops); err != nil {
+			if current.lv == "" {
+				return walkElement(n)
+			}
+			lv := current.lv
+			form, isForm := desugarForm(n, current, pkg, loops)
+			if isForm {
+				lv = form.lv
+			}
+			if err := desugarHandlers(n, lv, current, pkg, recv, loops); err != nil {
+				return err
+			}
+			if len(forms) > 0 {
+				if err := desugarValue(n, forms[len(forms)-1]); err != nil {
 					return err
 				}
+			}
+			if isForm {
+				forms = append(forms, form)
+				defer func() { forms = forms[:len(forms)-1] }()
 			}
 			return walkElement(n)
 		}
@@ -170,9 +186,10 @@ func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
 	return newLiveTemplate(lv, t.Params)
 }
 
-// desugarHandlers rewrites the element's handler attributes to bennu.On calls.
-func desugarHandlers(e *parser.Element, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
-	attrs, err := desugarAttrs(e.Attributes, t, pkg, recv, loops)
+// desugarHandlers rewrites the element's handler attributes to bennu.On calls with lv,
+// or with a recorded receiver's lv.
+func desugarHandlers(e *parser.Element, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
+	attrs, err := desugarAttrs(e.Attributes, lv, t, pkg, recv, loops)
 	if err != nil {
 		return err
 	}
@@ -193,16 +210,16 @@ func inScope(recv *receivers, nodes []parser.Node, v *visitor.Visitor) error {
 }
 
 // desugarAttrs rewrites the handler attributes of a list and of its conditional attributes.
-func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	var attrs []parser.Attribute
 	for _, a := range list {
 		attrs = append(attrs, a)
 		if c, ok := a.(*parser.ConditionalAttribute); ok {
-			then, err := desugarAttrsInScope(c.Then, t, pkg, recv, loops)
+			then, err := desugarAttrsInScope(c.Then, lv, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
-			orElse, err := desugarAttrsInScope(c.Else, t, pkg, recv, loops)
+			orElse, err := desugarAttrsInScope(c.Else, lv, t, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
@@ -215,11 +232,11 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, re
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
 		if err != nil || !t.usesTemplateParam(call.Fun) && !t.usesLoopVar(call.Fun, loops) {
-			lv, err := t.handlerLv(x.Expression.Value, pkg, recv, loops)
+			on, err := t.handlerLv(x.Expression.Value, lv, pkg, recv, loops)
 			if err != nil {
 				return nil, err
 			}
-			x.Expression.Value = desugarOnCall(lv, x.Expression.Value)
+			x.Expression.Value = desugarOnCall(on, x.Expression.Value)
 			continue
 		}
 		args := call.Args
@@ -235,11 +252,11 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, re
 				return nil, fmt.Errorf("%s: the element and the call both give %s", x.Expression.Value, v.Key.String())
 			}
 		}
-		lv, err := t.handlerLv(call.Fun, pkg, recv, loops)
+		on, err := t.handlerLv(call.Fun, lv, pkg, recv, loops)
 		if err != nil {
 			return nil, err
 		}
-		x.Expression.Value = desugarOnCall(lv, call.Fun)
+		x.Expression.Value = desugarOnCall(on, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -248,14 +265,14 @@ func desugarAttrs(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, re
 }
 
 // desugarAttrsInScope rewrites an attribute branch in a separate receiver-recording scope.
-func desugarAttrsInScope(list []parser.Attribute, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
+func desugarAttrsInScope(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) ([]parser.Attribute, error) {
 	recv.push()
 	defer recv.pop()
-	return desugarAttrs(list, t, pkg, recv, loops)
+	return desugarAttrs(list, lv, t, pkg, recv, loops)
 }
 
-// handlerLv selects the template or recorded receiver context for a handler's bennu.On call.
-func (t liveTemplate) handlerLv(method string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
+// handlerLv selects a recorded receiver's context for a handler's bennu.On call, or lv.
+func (t liveTemplate) handlerLv(method, lv string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
 	rec, ok, err := t.recordedReceiver(method, pkg, loops)
 	if err != nil {
 		return "", err
@@ -263,7 +280,7 @@ func (t liveTemplate) handlerLv(method string, pkg gosrc.Package, recv *receiver
 	if ok {
 		return recv.site(rec), nil
 	}
-	return t.lv, nil
+	return lv, nil
 }
 
 // usesLoopVar reports whether a selector starts at an enclosing loop's element variable.
@@ -347,22 +364,9 @@ func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops 
 	if err != nil || sel.Ptr {
 		return nil, false
 	}
-	var root gosrc.TypeRef
-	if i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == sel.Path[0] }); i >= 0 {
-		root = t.params[i].Type
-	} else {
-		k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
-			loop, err := gosrc.ParseFor(f.Expression.Value)
-			return err == nil && loop.Value == sel.Path[0]
-		})
-		if k < 0 {
-			return nil, false
-		}
-		elem, err := t.elementType(k, loops, pkg)
-		if err != nil {
-			return nil, false
-		}
-		root = elem
+	root, ok := t.rootType(sel.Path[0], pkg, loops)
+	if !ok {
+		return nil, false
 	}
 	ref, ok := pkg.FieldType(root, sel.Path[1:]...)
 	if !ok {
@@ -382,6 +386,25 @@ func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops 
 	return sig.Params, true
 }
 
+// rootType resolves a selector's first name: a template parameter, or a loop's element.
+func (t liveTemplate) rootType(name string, pkg gosrc.Package, loops []*parser.ForExpression) (gosrc.TypeRef, bool) {
+	if i := slices.IndexFunc(t.params, func(p gosrc.Param) bool { return p.Name == name }); i >= 0 {
+		return t.params[i].Type, true
+	}
+	k := slices.IndexFunc(loops, func(f *parser.ForExpression) bool {
+		loop, err := gosrc.ParseFor(f.Expression.Value)
+		return err == nil && loop.Value == name
+	})
+	if k < 0 {
+		return gosrc.TypeRef{}, false
+	}
+	elem, err := t.elementType(k, loops, pkg)
+	if err != nil {
+		return gosrc.TypeRef{}, false
+	}
+	return elem, true
+}
+
 // isHandlerKey reports whether an attribute with this key holds a handler.
 func isHandlerKey(key string) bool {
 	return strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-")
@@ -391,4 +414,157 @@ func isHandlerKey(key string) bool {
 func isOnCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
+}
+
+// formScope is a form element's field, with the field's type and the lv of the form's handlers.
+type formScope struct {
+	field string     // the form's field, as a selector: s.Profile
+	typ   gosrc.Type // the field's type, which embeds form.Form
+	lv    string     // lv of the form's own handlers
+}
+
+func newFormScope(field string, typ gosrc.Type, lv string) formScope {
+	return formScope{field: field, typ: typ, lv: lv}
+}
+
+// desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
+//
+//	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), s.Profile): a field of the state
+//	<form for={ t.Edit }>                     bennu.For(lv, t.Edit): a field of a loop's element
+//	<form for={ bennu.For(lv, s.Profile) }>   as written, still a scope for its inputs
+func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) (formScope, bool) {
+	x := forAttribute(e)
+	if x == nil {
+		return formScope{}, false
+	}
+	expr, written := x.Expression.Value, false
+	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
+		expr, written = call.Args[1], true
+	}
+	field, typ, ok := t.formField(expr, pkg, loops)
+	if !ok {
+		return formScope{}, false
+	}
+	if written {
+		return newFormScope(field, typ, t.lv), true
+	}
+	lv := t.lv
+	if id, ok := t.stateFieldID(field); ok {
+		lv = formWithID(t.lv, id)
+	}
+	x.Expression.Value = desugarForCall(lv, field)
+	return newFormScope(field, typ, lv), true
+}
+
+// forAttribute returns a form element's for={ ... } attribute, or nil for another element.
+func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
+	if e.Name != "form" {
+		return nil
+	}
+	for _, a := range e.Attributes {
+		if x, ok := a.(*parser.ExpressionAttribute); ok && x.Key.String() == "for" {
+			return x
+		}
+	}
+	return nil
+}
+
+// formField resolves a selector of the state or of a loop's element to a field whose type embeds form.Form.
+// It returns the selector as Go prints it, with the field's type.
+func (t liveTemplate) formField(expr string, pkg gosrc.Package, loops []*parser.ForExpression) (string, gosrc.Type, bool) {
+	sel, err := gosrc.ParseSelector(expr)
+	if err != nil || sel.Ptr || len(sel.Path) == 0 {
+		return "", gosrc.Type{}, false
+	}
+	root, ok := t.rootType(sel.Path[0], pkg, loops)
+	if !ok {
+		return "", gosrc.Type{}, false
+	}
+	ref, ok := pkg.FieldType(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	if !ok {
+		return "", gosrc.Type{}, false
+	}
+	typ, found := pkg.Type(ref)
+	if !found || !typ.Embeds(formPath, "Form") {
+		return "", gosrc.Type{}, false
+	}
+	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), typ, true
+}
+
+// stateFieldID returns the id of a field of the state: its path after the state parameter.
+func (t liveTemplate) stateFieldID(field string) (string, bool) {
+	root, path, ok := strings.Cut(field, ".")
+	if !ok || len(t.params) < 2 || root != t.params[1].Name {
+		return "", false
+	}
+	return path, true
+}
+
+// desugarValue rewrites the value attributes of a text input in a form to the form's texts.
+//
+//	<input name="age" value={ s.Profile.Age }/>      value={ s.Profile.Text("age") }, from form:"age"
+//	<input type="radio" value={ s.Profile.Size }/>   as written: a radio's value is its option
+func desugarValue(e *parser.Element, form formScope) error {
+	if e.Name != "input" || !textInput(e) {
+		return nil
+	}
+	return form.desugarValues(e.Attributes)
+}
+
+// textInput reports whether an input's value is its text: a type written as text, other than checkbox or radio.
+func textInput(e *parser.Element) bool {
+	for _, a := range e.Attributes {
+		if x, ok := a.(*parser.ExpressionAttribute); ok && x.Key.String() == "type" {
+			return false
+		}
+	}
+	typ := constantAttribute(e, "type")
+	return typ != "checkbox" && typ != "radio"
+}
+
+// desugarValues rewrites the value attributes of a list and of its conditional attributes.
+func (f formScope) desugarValues(list []parser.Attribute) error {
+	for _, a := range list {
+		switch a := a.(type) {
+		case *parser.ConditionalAttribute:
+			if err := f.desugarValues(a.Then); err != nil {
+				return err
+			}
+			if err := f.desugarValues(a.Else); err != nil {
+				return err
+			}
+		case *parser.ExpressionAttribute:
+			if a.Key.String() != "value" {
+				continue
+			}
+			text, ok, err := f.text(a.Expression.Value)
+			if err != nil {
+				return err
+			}
+			if ok {
+				a.Expression.Value = text
+			}
+		}
+	}
+	return nil
+}
+
+// text returns the form's Text call for a selector of one of its tagged fields.
+func (f formScope) text(expr string) (string, bool, error) {
+	sel, err := gosrc.ParseSelector(expr)
+	if err != nil || sel.Ptr || strings.Join(sel.Path, ".") != f.field {
+		return "", false, nil
+	}
+	i := slices.IndexFunc(f.typ.Fields(), func(field gosrc.Field) bool { return field.Name == sel.Sel })
+	if i < 0 {
+		return "", false, nil
+	}
+	name := f.typ.Fields()[i].Tag("form")
+	switch {
+	case name == "":
+		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
+	case strings.HasSuffix(name, "[]"):
+		return "", false, nil // a list's boxes read the field
+	}
+	return desugarTextCall(f.field, name), true, nil
 }

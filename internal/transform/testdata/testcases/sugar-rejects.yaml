@@ -82,3 +82,11 @@
     }
   expectedError: |-
     a stream row cannot hold a handler on its element
+- name: |-
+    a value from a field without a form tag
+  state: |-
+    type F struct{ form.Form; Note string }; type S struct{ Profile F }
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="note" value={ s.Profile.Note }/></form> }
+  expectedError: |-
+    has no form tag

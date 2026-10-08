@@ -15,9 +15,9 @@ var _ = bennu_chores
 func choresPageTree(lv bennu.Ctx, s *chores) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(choresPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line chores.templ:8:23*/bennu.For(lv, s.New)/*line chores_live.go:18:104*/))
-	t_qd1.Set(1, livegen.Text(/*line chores.templ:8:59*/bennu.On(lv, s.New.Changed)/*line chores_live.go:19:111*/))
-	t_qd1.Set(2, livegen.Text(/*line chores.templ:8:102*/bennu.On(lv, s.Add)/*line chores_live.go:20:104*/))
+	t_qd1.Set(0, livegen.Text(/*line chores.templ:8:23*/bennu.For(lv.WithID("New"), s.New)/*line chores_live.go:18:118*/))
+	t_qd1.Set(1, livegen.Text(/*line chores.templ:8:44*/bennu.On(lv.WithID("New"), s.New.Changed)/*line chores_live.go:19:125*/))
+	t_qd1.Set(2, livegen.Text(/*line chores.templ:8:73*/bennu.On(lv.WithID("New"), s.Add)/*line chores_live.go:20:117*/))
 	t_qd1.Set(3, livegen.Text(/*line chores.templ:9:31*/s.New.Text("title")/*line chores_live.go:21:103*/))
 	t_qd1.Set(4, livegen.Text(/*line chores.templ:10:22*/s.New.Error("title")/*line chores_live.go:22:105*/))
 	t_qd1.Set(5, livegen.Text(/*line chores.templ:12:35*/bennu.On(lv, s.Reverse)/*line chores_live.go:23:108*/))
@@ -31,8 +31,8 @@ func choresPageTree(lv bennu.Ctx, s *chores) (*livegen.Tree, error) {
 		root_qd4.Set(0, livegen.Text(/*line chores.templ:15:26*/"chore-"+t.ID/*line chores_live.go:31:102*/))
 		root_qd4.Set(1, livegen.Text(/*line chores.templ:16:27*/t.Title/*line chores_live.go:32:95*/))
 		root_qd4.Set(2, livegen.Text(/*line chores.templ:17:17*/bennu.For(lv, t.Edit)/*line chores_live.go:33:110*/))
-		root_qd4.Set(3, livegen.Text(/*line chores.templ:17:54*/bennu.On(_lv_Items_Edit.Target(&t.Edit), t.Edit.Changed)/*line chores_live.go:34:145*/))
-		root_qd4.Set(4, livegen.Text(/*line chores.templ:17:84*/bennu.On(_lv_Items.Target(t), t.Save)/*line chores_live.go:35:126*/))
+		root_qd4.Set(3, livegen.Text(/*line chores.templ:17:39*/bennu.On(_lv_Items_Edit.Target(&t.Edit), t.Edit.Changed)/*line chores_live.go:34:145*/))
+		root_qd4.Set(4, livegen.Text(/*line chores.templ:17:69*/bennu.On(_lv_Items.Target(t), t.Save)/*line chores_live.go:35:126*/))
 		root_qd4.Set(5, livegen.Text(/*line chores.templ:18:34*/t.Edit.Text("title")/*line chores_live.go:36:109*/))
 		root_qd4.Set(6, livegen.Text(/*line chores.templ:19:25*/t.Edit.Error("title")/*line chores_live.go:37:110*/))
 		root_qd4.Set(7, livegen.Text(/*line chores.templ:21:40*/bennu.On(lv, s.Delete)/*line chores_live.go:38:111*/))
@@ -58,7 +58,7 @@ var choresPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (s *chores) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"choreForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"New/choreForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.New, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -69,7 +69,7 @@ func (s *chores) DispatchTable() livegen.DispatchTable {
 				s.New.Changed(lv)
 			})
 		},
-		"chores:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"New/chores:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&s.New, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}

@@ -78,3 +78,24 @@ func desugarExplicitID(expr, lv string) string {
 		})
 	})
 }
+
+// desugarForCall returns the bennu.For call of a form's field.
+func desugarForCall(lv, field string) string {
+	return qudyCapture(func() {
+		//`~{templsrc.BennuPkgName}.For(~lv, ~field)\
+	})
+}
+
+// formWithID returns lv with the id of a form's field.
+func formWithID(lv, id string) string {
+	return qudyCapture(func() {
+		//`~{lv}.WithID(~"id)\
+	})
+}
+
+// desugarTextCall returns the form's Text call for an input name.
+func desugarTextCall(field, name string) string {
+	return qudyCapture(func() {
+		//`~{field}.Text(~"name)\
+	})
+}

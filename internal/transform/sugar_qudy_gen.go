@@ -102,3 +102,36 @@ func desugarExplicitID(expr, lv string) string {
 		})
 	})
 }
+
+// desugarForCall returns the bennu.For call of a form's field.
+func desugarForCall(lv, field string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar_qudy.go:84
+	return qudyCapture(func() {
+//line sugar_qudy.go:85
+		qudyOut(`%v.For(%v, %v)`, templsrc.BennuPkgName, lv, field)
+//line sugar_qudy.go:86
+	})
+}
+
+// formWithID returns lv with the id of a form's field.
+func formWithID(lv, id string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar_qudy.go:91
+	return qudyCapture(func() {
+//line sugar_qudy.go:92
+		qudyOut(`%v.WithID(%q)`, lv, fmt.Sprint(id))
+//line sugar_qudy.go:93
+	})
+}
+
+// desugarTextCall returns the form's Text call for an input name.
+func desugarTextCall(field, name string) string {
+	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
+//line sugar_qudy.go:98
+	return qudyCapture(func() {
+//line sugar_qudy.go:99
+		qudyOut(`%v.Text(%q)`, field, fmt.Sprint(name))
+//line sugar_qudy.go:100
+	})
+}

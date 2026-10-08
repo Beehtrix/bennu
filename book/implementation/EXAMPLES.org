@@ -1386,7 +1386,7 @@ test('groups: unchecking the last color empties the list', async ({ page }) => {
 :CUSTOM_ID: chores-example
 :END:
 
-DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder.
+DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. The template writes both forms with the form sugar: for={ s.New } gives the new chore form's events the id New, as in New/choreForm:Changed and New/chores:Add, and value={ s.New.Title } shows the text of the form's title input. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder.
 
 #+name: source-e2e-support-chores-go
 #+begin_src go :tangle no :exports none
@@ -1475,8 +1475,8 @@ import "github.com/bilus/bennu"
 #+caption: e2e/support/chores.templ
 #+begin_src go :tangle no
 templ choresPage(lv bennu.Ctx, s *chores) {
-	<form id="new" for={ bennu.For(lv, s.New) } phx-change={ bennu.On(lv, s.New.Changed) } phx-submit={ bennu.On(lv, s.Add) }>
-		<input name="title" value={ s.New.Text("title") }/>
+	<form id="new" for={ s.New } phx-change={ s.New.Changed } phx-submit={ s.Add }>
+		<input name="title" value={ s.New.Title }/>
 		<p class="error">{ s.New.Error("title") }</p>
 	</form>
 	<button id="reverse" phx-click={ s.Reverse }>Reverse</button>
@@ -1484,8 +1484,8 @@ templ choresPage(lv bennu.Ctx, s *chores) {
 		for _, t := range s.Items {
 			<li key={ t.ID } id={ "chore-" + t.ID }>
 				<span class="title">{ t.Title }</span>
-				<form for={ bennu.For(lv, t.Edit) } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
-					<input name="title" value={ t.Edit.Text("title") }/>
+				<form for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+					<input name="title" value={ t.Edit.Title }/>
 					<p class="error">{ t.Edit.Error("title") }</p>
 				</form>
 				<button class="delete" phx-click={ s.Delete(t.ID) }>x</button>

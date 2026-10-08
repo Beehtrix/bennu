@@ -5,8 +5,8 @@ package main
 import "github.com/bilus/bennu"
 
 templ choresPage(lv bennu.Ctx, s *chores) {
-	<form id="new" for={ bennu.For(lv, s.New) } phx-change={ bennu.On(lv, s.New.Changed) } phx-submit={ bennu.On(lv, s.Add) }>
-		<input name="title" value={ s.New.Text("title") }/>
+	<form id="new" for={ s.New } phx-change={ s.New.Changed } phx-submit={ s.Add }>
+		<input name="title" value={ s.New.Title }/>
 		<p class="error">{ s.New.Error("title") }</p>
 	</form>
 	<button id="reverse" phx-click={ s.Reverse }>Reverse</button>
@@ -14,8 +14,8 @@ templ choresPage(lv bennu.Ctx, s *chores) {
 		for _, t := range s.Items {
 			<li key={ t.ID } id={ "chore-" + t.ID }>
 				<span class="title">{ t.Title }</span>
-				<form for={ bennu.For(lv, t.Edit) } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
-					<input name="title" value={ t.Edit.Text("title") }/>
+				<form for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+					<input name="title" value={ t.Edit.Title }/>
 					<p class="error">{ t.Edit.Error("title") }</p>
 				</form>
 				<button class="delete" phx-click={ s.Delete(t.ID) }>x</button>

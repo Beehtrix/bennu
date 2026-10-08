@@ -340,3 +340,4 @@
 - Analyze each template once.
 - Unify dispatch table generation.
 - Fixed a panic on a row handler in a template without a state.
+- Support for the form sugar: for={ s.Profile } and value={ s.Profile.Age }.

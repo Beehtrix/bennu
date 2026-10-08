@@ -278,7 +278,7 @@ type livePackage struct {
 	pkg       gosrc.Package
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
-	tables    []dispatchTable      // every table: the state types', then the recorded types'
+	tables    []dispatchTable      // state types' tables first
 }
 
 func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
@@ -336,9 +336,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
 type dispatchTable struct {
-	owner    string // the template whose _live.go file holds the table
+	owner    string // the template whose file writes it
 	recv     string // the receiver's name in the entries
-	recvType string // the receiver's type, as the method declares it
+	recvType string // the receiver's type in the method
 	entries  []handlerBinding
 }
 
@@ -3319,6 +3319,8 @@ the form's page handlers (see [[#forms-generation][Forms]]). =decodeTargetOf=
 reads the state parameter and the field out of the call and rejects any other
 shape, while =isFormCall= tells such a =for= from an ordinary one, on a label.
 
+DRAFT: The call's =lv= may carry literal ids, as =bennu.On='s does: the sugar of a form's =for= writes =bennu.For(lv.WithID("Profile"), s.Profile)= for a field of the state (see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). The ids name the form's events, through its handlers' =lv=, and play no part in the decode target.
+
 #+name: livegen-decode-target
 #+begin_src go :tangle internal/generator/handler.go
 // decodeTarget is the state field for a form event's decoded inputs.
@@ -3330,14 +3332,15 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 
 // decodeTargetOf reads the form field out of a bennu.For call with the template's lv.
 //
-//	bennu.For(lv, s.Profile)    receiver s, field Profile
+//	bennu.For(lv, s.Profile)                     receiver s, field Profile
 //	         ^^  ^ ^^^^^^^
+//	bennu.For(lv.WithID("Profile"), s.Profile)   the same, with an id on lv
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
 	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
 		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, field) call", expr, lv)
 	}
-	if call.Args[0] != lv {
+	if base, _ := literalIDs(call.Args[0]); base != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
 	}
 	sel, err := gosrc.ParseSelector(call.Args[1])
@@ -11055,6 +11058,8 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 | named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
 | a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
 | a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
+| the sugar of a form names its events with the field | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }><input name="age" value={ s.MyForm.Age }/></form> }~ | ~"MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {~ |
+| the sugar of two forms of one type keeps their events apart | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form for={ s.Other } phx-change={ s.Other.Validate }></form> }~ | ~"Other/Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.Other, e_qd1); err_qd2 != nil {~ |
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none
