@@ -110,22 +110,13 @@ func TestLoadRejectsABrokenSignature(t *testing.T) {
 	}
 }
 
-// TestFindByStateParamKeepsThePackageOrder lists the templates on a shared state type.
-func TestFindByStateParamKeepsThePackageOrder(t *testing.T) {
-	pkg := twoFiles(t)
-	page, _ := pkg.Lookup("page")
-	state, err := page.State()
-	if err != nil {
-		t.Fatal(err)
+// TestStateGroupsKeepThePackageOrder lists the templates on each state type.
+func TestStateGroupsKeepThePackageOrder(t *testing.T) {
+	var got []string
+	for _, group := range twoFiles(t).StateGroups() {
+		got = append(got, names(group))
 	}
-	if got := names(pkg.FindByStateParam(state)); got != "panel, page" {
-		t.Errorf("FindByStateParam(b *B) = %s, want panel, page", got)
-	}
-	cell, _ := pkg.Lookup("cell")
-	if state, err = cell.State(); err != nil {
-		t.Fatal(err)
-	}
-	if got := names(pkg.FindByStateParam(state)); got != "cell" {
-		t.Errorf("FindByStateParam(c *C) = %s, want cell", got)
+	if want := []string{"cell", "panel, page"}; !slices.Equal(got, want) {
+		t.Errorf("StateGroups() = %q, want %q", got, want)
 	}
 }

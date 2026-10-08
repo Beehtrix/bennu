@@ -154,13 +154,20 @@ func (p Package) Lookup(name string) (Template, bool) {
 	return p.list[i], true
 }
 
-// FindByStateParam lists the templates whose state parameter has state's type, in order.
-func (p Package) FindByStateParam(state gosrc.Param) []Template {
-	var list []Template
+// StateGroups lists the live templates on each state type, the types in the order of their first templates.
+func (p Package) StateGroups() [][]Template {
+	var groups [][]Template
 	for _, t := range p.list {
-		if s, err := t.State(); err == nil && s.Type.Name == state.Type.Name {
-			list = append(list, t)
+		name := t.StateTypeName()
+		if name == "" {
+			continue
 		}
+		i := slices.IndexFunc(groups, func(g []Template) bool { return g[0].StateTypeName() == name })
+		if i < 0 {
+			groups = append(groups, []Template{t})
+			continue
+		}
+		groups[i] = append(groups[i], t)
 	}
-	return list
+	return groups
 }

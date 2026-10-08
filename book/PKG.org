@@ -2951,6 +2951,8 @@ state, a pointer to a type of this package, and =State= returns it or the
 reason there is none. The package and type names come from the =bennu=
 package itself, so a rename there reaches this check.
 
+DRAFT: =StateName= returns the name of the parameter after =lv=, and =OutsideNames= returns the names of =lv= and of the parameters after the state. Neither checks the state's type, since the markup parser needs the names alone. =StateTypeName= returns the name of the state's type, or nothing when =State= rejects the parameter.
+
 #+name: templsrc-template
 #+begin_src go :tangle internal/templsrc/templsrc.go
 // Template is a template of a file, with its signature read.
@@ -3030,6 +3032,38 @@ func (t Template) State() (gosrc.Param, error) {
 	}
 	return state, nil
 }
+
+// StateName returns the name of the parameter after lv, or nothing without one.
+func (t Template) StateName() string {
+	if len(t.Params) < 2 {
+		return ""
+	}
+	return t.Params[1].Name
+}
+
+// OutsideNames returns the names of lv and of the parameters after the state.
+//
+//	templ p(lv bennu.Ctx, b *B, extra *C)
+//	        ^^                 ^^^^^  outside: lv, extra
+//	                     ^            the state, left out
+func (t Template) OutsideNames() []string {
+	var names []string
+	for i, p := range t.Params {
+		if i != 1 {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+// StateTypeName returns the state type's name, or nothing without a state parameter.
+func (t Template) StateTypeName() string {
+	state, err := t.State()
+	if err != nil {
+		return ""
+	}
+	return state.Type.Name
+}
 #+end_src
 
 Each test case of =TestParseTemplate= reads a signature and checks the =lv=
@@ -3094,9 +3128,9 @@ DRAFT: =Imports= reads the imports of the Go blocks of a file. The transforms us
 
 Template names are Go function names, unique in a package, so =Lookup= by
 name finds one template. A callee written with a package name, =other.Card=,
-belongs to another package, and finds nothing. =FindByStateParam= lists the
-templates whose state parameter has the type of the parameter given, in the
-package's order.
+belongs to another package, and finds nothing. =StateGroups= lists the live
+templates on each state type, in the package's order, and orders the types
+by their first templates.
 
 #+begin_src go :tangle internal/templsrc/package.go :exports none
 package templsrc
@@ -3256,15 +3290,22 @@ func (p Package) Lookup(name string) (Template, bool) {
 	return p.list[i], true
 }
 
-// FindByStateParam lists the templates whose state parameter has state's type, in order.
-func (p Package) FindByStateParam(state gosrc.Param) []Template {
-	var list []Template
+// StateGroups lists the live templates on each state type, the types in the order of their first templates.
+func (p Package) StateGroups() [][]Template {
+	var groups [][]Template
 	for _, t := range p.list {
-		if s, err := t.State(); err == nil && s.Type.Name == state.Type.Name {
-			list = append(list, t)
+		name := t.StateTypeName()
+		if name == "" {
+			continue
 		}
+		i := slices.IndexFunc(groups, func(g []Template) bool { return g[0].StateTypeName() == name })
+		if i < 0 {
+			groups = append(groups, []Template{t})
+			continue
+		}
+		groups[i] = append(groups[i], t)
 	}
-	return list
+	return groups
 }
 #+end_src
 
@@ -3276,8 +3317,8 @@ and each file is rewritten once.
 =TestLoadRejectsABrokenFile= puts a broken file beside a good one, and gets
 an error naming the broken file. =TestLoadRejectsABrokenSignature= does the
 same with a method template, whose signature =ParseTemplate= cannot read.
-=TestFindByStateParamKeepsThePackageOrder= checks the group of a shared state
-type in the order of the files, and a state type with one template.
+=TestStateGroupsKeepThePackageOrder= checks the group of a shared state type
+in the order of the files, and a state type with one template.
 
 #+begin_src go :tangle internal/templsrc/package_test.go :exports none
 package templsrc_test
@@ -3390,23 +3431,14 @@ func TestLoadRejectsABrokenSignature(t *testing.T) {
 	}
 }
 
-// TestFindByStateParamKeepsThePackageOrder lists the templates on a shared state type.
-func TestFindByStateParamKeepsThePackageOrder(t *testing.T) {
-	pkg := twoFiles(t)
-	page, _ := pkg.Lookup("page")
-	state, err := page.State()
-	if err != nil {
-		t.Fatal(err)
+// TestStateGroupsKeepThePackageOrder lists the templates on each state type.
+func TestStateGroupsKeepThePackageOrder(t *testing.T) {
+	var got []string
+	for _, group := range twoFiles(t).StateGroups() {
+		got = append(got, names(group))
 	}
-	if got := names(pkg.FindByStateParam(state)); got != "panel, page" {
-		t.Errorf("FindByStateParam(b *B) = %s, want panel, page", got)
-	}
-	cell, _ := pkg.Lookup("cell")
-	if state, err = cell.State(); err != nil {
-		t.Fatal(err)
-	}
-	if got := names(pkg.FindByStateParam(state)); got != "cell" {
-		t.Errorf("FindByStateParam(c *C) = %s, want cell", got)
+	if want := []string{"cell", "panel, page"}; !slices.Equal(got, want) {
+		t.Errorf("StateGroups() = %q, want %q", got, want)
 	}
 }
 #+end_src

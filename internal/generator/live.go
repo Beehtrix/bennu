@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,21 +20,19 @@ import (
 
 // liveGenerator writes the _live.go file of a template file.
 type liveGenerator struct {
-	templPath string // the template, as the bennu CLI was given it
-	livePath  string // the file this generator writes
-	pkg       gosrc.Package
-	names     *gosrc.Names     // import names shared across the run
-	templates templsrc.Package // the package's live templates, as the transforms leave them
+	templPath string       // the template, as the bennu CLI was given it
+	livePath  string       // the file this generator writes
+	lp        livePackage  // the template's package, loaded and analysed
+	names     *gosrc.Names // import names shared across the run
 	buf       bytes.Buffer
-	err       error                       // the first error of an emitter
-	statics   staticsTable                // statics slices for the current tree function
-	recorded  map[string][]handlerBinding // cached recorded handlers grouped by receiver type
+	err       error        // the first error of an emitter
+	statics   staticsTable // statics slices for the current tree function
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
 // It uses the loaded package and the run's shared import names.
 func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: lp.pkg, names: names, templates: lp.templates}
+	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp, names: names}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -62,7 +61,11 @@ func (g *liveGenerator) generate(format string, args ...any) {
 // run generates the _live.go source of a template file, or nothing without a live template.
 func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 	for _, t := range f.Templates {
-		if err := g.generateTemplateCode(t); err != nil {
+		parsed, ok := g.lp.live[t.Name]
+		if !ok {
+			return nil, fmt.Errorf("template %s: internal error: the loaded package lacks it", t.Name)
+		}
+		if err := g.generateTemplateCode(parsed); err != nil {
 			return nil, err
 		}
 	}
@@ -129,34 +132,23 @@ const templPath = "github.com/a-h/templ"
 // templName matches a use of templ's package name.
 var templName = regexp.MustCompile(`\btempl\.`)
 
-// generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
-func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
-	templ, err := parseLiveTemplate(t)
-	if err != nil {
+// generateTemplateCode writes a template's tree function, and the dispatch tables it owns.
+func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
+	if err := g.checkChildren(t); err != nil {
 		return err
 	}
-	if err := g.checkChildren(templ); err != nil {
-		return err
+	if err := g.generateTreeFunc(t); err != nil {
+		return fmt.Errorf("template %s: %w", t.Name, err)
 	}
-	if err := g.generateTreeFunc(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.Name, err)
+	for _, tbl := range g.lp.stateTables {
+		if tbl.owner == t.Name {
+			g.generateDispatchTable(tbl)
+		}
 	}
-	group := g.liveGroup(templ)
-	if group[0].Name != templ.Name {
-		return nil
-	}
-	if err := g.generateDispatchTable(group); err != nil {
-		return err
-	}
-	if err := g.checkComponentIDs(group); err != nil {
-		return err
-	}
-	tables, err := g.receiverTables(templ)
-	if err != nil {
-		return err
-	}
-	for _, name := range tables {
-		g.generateReceiverTable(name, g.recorded[name])
+	for _, tbl := range g.lp.receiverTables {
+		if tbl.owner == t.Name {
+			g.generateReceiverTable(tbl)
+		}
 	}
 	return nil
 }
@@ -164,7 +156,7 @@ func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 // checkChildren rejects children for a callee without a template in the package.
 func (g *liveGenerator) checkChildren(t liveTempl) error {
 	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.templates.Lookup(c.callee); c.children && !ok {
+		if _, ok := g.lp.templates.Lookup(c.callee); c.children && !ok {
 			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
 		}
 	}
@@ -196,66 +188,43 @@ func (g *liveGenerator) marked(e excerpt) string {
 	return text
 }
 
-// liveGroup parses the templates on t's state type in package order, or t alone.
-func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
-	state, err := t.State()
-	if err != nil {
-		return []liveTempl{t}
-	}
-	found := g.templates.FindByStateParam(state)
-	if !slices.ContainsFunc(found, func(u templsrc.Template) bool { return u.Name == t.Name }) {
-		return []liveTempl{t}
-	}
-	var group []liveTempl
-	for _, u := range found {
-		if u.Name == t.Name {
-			group = append(group, t)
-			continue
-		}
-		if parsed, err := parseLiveTemplate(u); err == nil {
-			group = append(group, parsed)
-		}
-	}
-	return group
-}
-
-// tableEntries lists a state type's table entries from each template on the type.
-func (g *liveGenerator) tableEntries(group []liveTempl) ([]handlerBinding, error) {
-	var list []handlerBinding
-	for _, t := range group {
-		if len(t.sources) == 0 {
-			continue
-		}
-		bindings, err := collectHandlerBindings(t, g.pkg)
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
-		}
-		for _, h := range bindings {
-			if h.receiverRecorded {
-				continue
+// stateTables works out the table of each state type with entries, from the templates on the type.
+func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBinding) ([]dispatchTable, error) {
+	var tables []dispatchTable
+	for _, group := range groups {
+		var entries []handlerBinding
+		var err error
+		for _, t := range group {
+			for _, h := range bindings[t.Name] {
+				if h.receiverRecorded {
+					continue
+				}
+				if entries, err = addEntry(entries, h); err != nil {
+					return nil, err
+				}
 			}
-			if list, err = addEntry(list, h); err != nil {
+		}
+		state, err := group[0].State()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: internal error: %w", group[0].Name, err)
+		}
+		for _, h := range recorded[state.Type.Name] {
+			if entries, err = addEntry(entries, h); err != nil {
 				return nil, err
 			}
 		}
-	}
-	if _, err := group[0].State(); err != nil {
-		return list, nil
-	}
-	recorded, err := g.recordedBindings()
-	if err != nil {
-		return nil, err
-	}
-	for _, h := range recorded[group[0].stateTypeName()] {
-		if list, err = addEntry(list, h); err != nil {
+		if err := checkComponentIDs(group); err != nil {
 			return nil, err
 		}
+		if len(entries) > 0 {
+			tables = append(tables, newDispatchTable(group[0].Name, state.Type.Name, state.Name, state.Type.Text, entries))
+		}
 	}
-	return list, nil
+	return tables, nil
 }
 
 // checkComponentIDs rejects a repeated id in a template, or one id over two states.
-func (g *liveGenerator) checkComponentIDs(group []liveTempl) error {
+func checkComponentIDs(group []liveTempl) error {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
 		owner = state.Name
@@ -305,59 +274,34 @@ func addEntry(list []handlerBinding, h handlerBinding) ([]handlerBinding, error)
 	return list, nil
 }
 
-// recordedBindings collects and caches the package's recorded handlers by receiver type.
-func (g *liveGenerator) recordedBindings() (map[string][]handlerBinding, error) {
-	if g.recorded != nil {
-		return g.recorded, nil
-	}
+// recordedBindings groups the package's recorded bindings by receiver type, one entry per event name.
+func recordedBindings(list []templsrc.Template, bindings map[string][]handlerBinding) (map[string][]handlerBinding, error) {
 	recorded := map[string][]handlerBinding{}
-	for _, u := range g.templates.Templates() {
-		t, err := parseLiveTemplate(u)
-		if err != nil {
-			continue
-		}
-		bindings, err := collectHandlerBindings(t, g.pkg)
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
-		}
-		for _, h := range bindings {
+	for _, t := range list {
+		for _, h := range bindings[t.Name] {
 			if !h.receiverRecorded {
 				continue
 			}
+			var err error
 			if recorded[h.typ], err = addEntry(recorded[h.typ], h); err != nil {
 				return nil, err
 			}
 		}
 	}
-	g.recorded = recorded
 	return recorded, nil
 }
 
-// receiverTables lists receiver types without templates whose tables this template must write.
-func (g *liveGenerator) receiverTables(t liveTempl) ([]string, error) {
-	recorded, err := g.recordedBindings()
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for name, list := range recorded {
-		if list[0].template != t.Name || g.hasTemplates(name) {
-			continue
+// receiverTables works out the tables of recorded types without templates, sorted by type name.
+func receiverTables(groups [][]liveTempl, recorded map[string][]handlerBinding) []dispatchTable {
+	var tables []dispatchTable
+	for _, name := range slices.Sorted(maps.Keys(recorded)) {
+		if slices.ContainsFunc(groups, func(g []liveTempl) bool { return g[0].StateTypeName() == name }) {
+			continue // the state type's own table holds them
 		}
-		names = append(names, name)
+		list := recorded[name]
+		tables = append(tables, newDispatchTable(list[0].template, name, strings.ToLower(name[:1]), "*"+name, list))
 	}
-	slices.Sort(names)
-	return names, nil
-}
-
-// hasTemplates reports whether the package has a template with the given state type.
-func (g *liveGenerator) hasTemplates(typeName string) bool {
-	for _, u := range g.templates.Templates() {
-		if s, err := u.State(); err == nil && s.Type.Name == typeName {
-			return true
-		}
-	}
-	return false
+	return tables
 }
 
 // andList joins names with commas, and with and before the last name.

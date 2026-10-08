@@ -255,7 +255,7 @@ func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err erro
 }
 #+end_src
 
-DRAFT: =Generate= loads each directory once, into a =livePackage=. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
+DRAFT: =Generate= loads each directory once, into a =livePackage=, and the =livePackage= analyses the templates once: =analyse= parses the markup of each live template, collects its handler bindings, and works out every dispatch table of the package with the template that writes it (see [[#one-table][One table per state type]]). An error in any template of the directory therefore stops the run before the bennu CLI writes a file of the package. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
 
 #+begin_src go :tangle internal/generator/live_package.go :exports none
 package generator
@@ -272,17 +272,22 @@ import (
 
 #+name: live-package-type
 #+begin_src go :tangle internal/generator/live_package.go
-// livePackage is a directory's Go package and its templ files, as the transforms leave them.
+// livePackage is a directory's Go package and its templ files, as the transforms leave them,
+// with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
-	pkg       gosrc.Package
-	templates templsrc.Package
+	pkg            gosrc.Package
+	templates      templsrc.Package
+	live           map[string]liveTempl // the parsed live templates, by name
+	stateTables    []dispatchTable      // the tables of the state types, in package order
+	receiverTables []dispatchTable      // the tables of recorded types without templates, by type name
 }
 
-func newLivePackage(pkg gosrc.Package, templates templsrc.Package) livePackage {
-	return livePackage{pkg: pkg, templates: templates}
+func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, stateTables, receiverTables []dispatchTable) livePackage {
+	return livePackage{pkg: pkg, templates: templates, live: live, stateTables: stateTables, receiverTables: receiverTables}
 }
 
-// loadLivePackage scans dir's Go package, then loads its templ files with the transforms applied.
+// loadLivePackage scans dir's Go package, loads its templ files with the transforms applied,
+// and analyses the live templates.
 func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 	pkg, err := gosrc.Parse(dir, names)
 	if err != nil {
@@ -292,7 +297,55 @@ func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, err
 	}
-	return newLivePackage(pkg, templates), nil
+	return analyse(dir, pkg, templates)
+}
+
+// analyse parses each live template, collects its handlers, and works out the package's tables.
+func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
+	live := map[string]liveTempl{}
+	bindings := map[string][]handlerBinding{}
+	for _, f := range templates.Files() {
+		for _, t := range f.Templates {
+			parsed, err := parseLiveTemplate(t)
+			if err != nil {
+				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
+			}
+			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
+			live[t.Name] = parsed
+		}
+	}
+	var groups [][]liveTempl
+	for _, group := range templates.StateGroups() {
+		var parsed []liveTempl
+		for _, t := range group {
+			parsed = append(parsed, live[t.Name])
+		}
+		groups = append(groups, parsed)
+	}
+	recorded, err := recordedBindings(templates.Templates(), bindings)
+	if err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	states, err := stateTables(groups, bindings, recorded)
+	if err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	return newLivePackage(pkg, templates, live, states, receiverTables(groups, recorded)), nil
+}
+
+// dispatchTable is the dispatch table of one type, with the template whose file writes it.
+type dispatchTable struct {
+	owner    string // the template whose _live.go file holds the table
+	typeName string // the type with the DispatchTable method
+	recv     string // the receiver's name in the entries
+	recvType string // the receiver's type, as the method declares it
+	entries  []handlerBinding
+}
+
+func newDispatchTable(owner, typeName, recv, recvType string, entries []handlerBinding) dispatchTable {
+	return dispatchTable{owner: owner, typeName: typeName, recv: recv, recvType: recvType, entries: entries}
 }
 #+end_src
 
@@ -476,6 +529,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -492,21 +546,19 @@ import (
 #+begin_src go :tangle internal/generator/live.go
 // liveGenerator writes the _live.go file of a template file.
 type liveGenerator struct {
-	templPath string // the template, as the bennu CLI was given it
-	livePath  string // the file this generator writes
-	pkg       gosrc.Package
-	names     *gosrc.Names     // import names shared across the run
-	templates templsrc.Package // the package's live templates, as the transforms leave them
+	templPath string       // the template, as the bennu CLI was given it
+	livePath  string       // the file this generator writes
+	lp        livePackage  // the template's package, loaded and analysed
+	names     *gosrc.Names // import names shared across the run
 	buf       bytes.Buffer
-	err       error                       // the first error of an emitter
-	statics   staticsTable                // statics slices for the current tree function
-	recorded  map[string][]handlerBinding // cached recorded handlers grouped by receiver type
+	err       error        // the first error of an emitter
+	statics   staticsTable // statics slices for the current tree function
 }
 
 // newLiveGenerator creates a generator for a template's _live.go file.
 // It uses the loaded package and the run's shared import names.
 func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, pkg: lp.pkg, names: names, templates: lp.templates}
+	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp, names: names}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -587,7 +639,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/bilus/bennu/internal/gosrc"
 )
@@ -608,7 +659,11 @@ change line numbers, so =run= writes the line directives after formatting.
 // run generates the _live.go source of a template file, or nothing without a live template.
 func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 	for _, t := range f.Templates {
-		if err := g.generateTemplateCode(t); err != nil {
+		parsed, ok := g.lp.live[t.Name]
+		if !ok {
+			return nil, fmt.Errorf("template %s: internal error: the loaded package lacks it", t.Name)
+		}
+		if err := g.generateTemplateCode(parsed); err != nil {
 			return nil, err
 		}
 	}
@@ -730,41 +785,27 @@ const templPath = "github.com/a-h/templ"
 var templName = regexp.MustCompile(`\btempl\.`)
 #+end_src
 
-=generateTemplateCode= takes a template and generates its tree rendering
-function. The dispatch methods belong to the template's state type, which
-other templates may share, so only the type's first template writes them (see
-[[#one-table][One table per state type]]).
+DRAFT: =generateTemplateCode= takes a parsed template and generates its tree rendering function, then the dispatch tables that the template owns. The =livePackage= chose the owners when it loaded the package: the first template on a state type owns the type's table, and the first template with a handler on a recorded type without templates owns that type's table (see [[#one-table][One table per state type]]).
 
 #+name: generate-for-template
 #+begin_src go :tangle internal/generator/live.go
-// generateTemplateCode writes a template's tree function, and its type's dispatch methods once.
-func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
-	templ, err := parseLiveTemplate(t)
-	if err != nil {
+// generateTemplateCode writes a template's tree function, and the dispatch tables it owns.
+func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
+	if err := g.checkChildren(t); err != nil {
 		return err
 	}
-	if err := g.checkChildren(templ); err != nil {
-		return err
+	if err := g.generateTreeFunc(t); err != nil {
+		return fmt.Errorf("template %s: %w", t.Name, err)
 	}
-	if err := g.generateTreeFunc(templ); err != nil {
-		return fmt.Errorf("template %s: %w", templ.Name, err)
+	for _, tbl := range g.lp.stateTables {
+		if tbl.owner == t.Name {
+			g.generateDispatchTable(tbl)
+		}
 	}
-	group := g.liveGroup(templ)
-	if group[0].Name != templ.Name {
-		return nil
-	}
-	if err := g.generateDispatchTable(group); err != nil {
-		return err
-	}
-	if err := g.checkComponentIDs(group); err != nil {
-		return err
-	}
-	tables, err := g.receiverTables(templ)
-	if err != nil {
-		return err
-	}
-	for _, name := range tables {
-		g.generateReceiverTable(name, g.recorded[name])
+	for _, tbl := range g.lp.receiverTables {
+		if tbl.owner == t.Name {
+			g.generateReceiverTable(tbl)
+		}
 	}
 	return nil
 }
@@ -772,7 +813,7 @@ func (g *liveGenerator) generateTemplateCode(t templsrc.Template) error {
 // checkChildren rejects children for a callee without a template in the package.
 func (g *liveGenerator) checkChildren(t liveTempl) error {
 	for _, c := range componentSlots(t.slots) {
-		if _, ok := g.templates.Lookup(c.callee); c.children && !ok {
+		if _, ok := g.lp.templates.Lookup(c.callee); c.children && !ok {
 			return fmt.Errorf("template %s: @%s: children are not supported yet for a callee without a template in the package", t.Name, c.callee)
 		}
 	}
@@ -780,17 +821,14 @@ func (g *liveGenerator) checkChildren(t liveTempl) error {
 }
 #+end_src
 
-It first parses the template into a =liveTempl=. We will talk in detail about how
-that works later on.
+DRAFT: The =livePackage= parsed the template into a =liveTempl= when it loaded the package. We will talk in detail about how that works later on.
 
 #+caption: parseLiveTemplate turns one templ template into a liveTempl.
 #+begin_src go :tangle no :noweb yes inline
 <<livegen-parse-live-template>>
 #+end_src
 
-=generateTemplateCode= generates the tree rendering function before the dispatch
-table, since typing the slots checks the template against its state type, as
-[[#handler-parameters][Event handler parameters]] describes, and a failing template is rejected there.
+DRAFT: The =livePackage= collects the handlers of every template when it loads the package, so an error in a handler stops the run before the bennu CLI writes any file of the package. =generateTreeFunc= then types the slots, which checks the template against its state type, as [[#handler-parameters][Event handler parameters]] describes.
 
 =generateTreeFunc= starts a new =staticsTable= with =newStaticsTable= for
 each tree function. The tree function's emitter and the loop and root slot
@@ -834,11 +872,11 @@ the slots, through =marked= too.
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.pkg)
+	slots, err := typedArgSlots(t, g.lp.pkg)
 	if err != nil {
 		return err
 	}
-	if err := checkLoops(t, g.pkg); err != nil {
+	if err := checkLoops(t, g.lp.pkg); err != nil {
 		return err
 	}
 	defer qudyScope()()
@@ -941,15 +979,6 @@ type liveTempl struct {
 
 func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources []sourceElement, codes []codeBlock) liveTempl {
 	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
-}
-
-// stateTypeName returns the state type's name, or an empty string without a state parameter.
-func (t liveTempl) stateTypeName() string {
-	state, err := t.State()
-	if err != nil {
-		return ""
-	}
-	return state.Type.Name
 }
 
 // parseLiveTemplate parses a live template's markup, and reports a plain template.
@@ -1303,7 +1332,7 @@ and collecting the source elements (the elements with event handlers).
 
 #+name: parse-template-body
 #+begin_src go :tangle no
-m := newMarkupParser(lv, stateName(t.Params), outsideParams(t.Params))
+m := newMarkupParser(lv, t.StateName(), t.OutsideNames())
 if err := m.parse(t.Node.Children, nil); err != nil {
 	return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, err)
 }
@@ -1349,28 +1378,7 @@ func newMarkupParser(lv, state string, outside []string) markupParser {
 	return markupParser{lv: lv, state: state, outside: outside}
 }
 
-// stateName returns the name of the state parameter, the one after lv, or nothing.
-func stateName(params []gosrc.Param) string {
-	if len(params) < 2 {
-		return ""
-	}
-	return params[1].Name
-}
 
-// outsideParams returns the names of lv and of the parameters after the state.
-//
-//	templ p(lv bennu.Ctx, b *B, extra *C)
-//	        ^^                 ^^^^^  outside: lv, extra
-//	                     ^            the state, left out
-func outsideParams(params []gosrc.Param) []string {
-	var names []string
-	for i, p := range params {
-		if i != 1 {
-			names = append(names, p.Name)
-		}
-	}
-	return names
-}
 #+end_src
 
 To start parsing, you call the =parse= method. We will go through its code in a
@@ -3575,30 +3583,14 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 }
 #+end_src
 
-=generateDispatchTable= writes one table for a state type, from the entries of
-every template on the type, which =tableEntries= collects (see
-[[#one-table][One table per state type]]). It writes nothing when no template
-on the type has handlers of its own and no handler of the package has a
-receiver of the type.
-=collectHandlerBindings= rejects a template that binds one method on two form
-fields of one type. The generator writes the tree rendering function first.
-When the generator types that function's slots, it rejects a template that
-fails any other check.
+DRAFT: =generateDispatchTable= writes the table of a state type, with the entries of every template on the type, as =stateTables= collected them (see [[#one-table][One table per state type]]). A state type gets no table when no template on the type has handlers of its own and no handler of the package has a receiver of the type. =collectHandlerBindings= rejects a template that binds one method on two form fields of one type. =generateReceiverTable= writes the table of a recorded type without templates the same way, with a comment that names the type.
 
 #+name: generate-dispatch-table-func
 #+begin_src go :tangle internal/generator/live_qudy.go
 // generateDispatchTable writes a state type's event dispatch table.
-func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
-	entries, err := g.tableEntries(group)
-	if err != nil || len(entries) == 0 {
-		return err
-	}
-	state, err := group[0].State()
-	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].Name, err)
-	}
+func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	var names []string
-	for _, h := range entries {
+	for _, h := range tbl.entries {
 		if !slices.Contains(names, h.template) {
 			names = append(names, h.template)
 		}
@@ -3609,32 +3601,30 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	}
 	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
-	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
+	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, h := range entries {
-		g.generateDispatchEntry(state.Name, h)
+	for _, h := range tbl.entries {
+		g.generateDispatchEntry(tbl.recv, h)
 	}
 	//`	}
 	//`}
 	//`
-	return nil
 }
 
-// generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
-func (g *liveGenerator) generateReceiverTable(typeName string, list []handlerBinding) {
-	recv := strings.ToLower(typeName[:1])
+// generateReceiverTable writes the dispatch table of a recorded type without templates.
+func (g *liveGenerator) generateReceiverTable(tbl dispatchTable) {
 	var names []string
-	for _, h := range list {
+	for _, h := range tbl.entries {
 		if !slices.Contains(names, h.template) {
 			names = append(names, h.template)
 		}
 	}
-	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
+	//`// DispatchTable maps the event names of ~{andList(names)} on a ~tbl.typeName to the
 	//`// functions that bind their values and call their methods.
-	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
+	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, h := range list {
-		g.generateDispatchEntry(recv, h)
+	for _, h := range tbl.entries {
+		g.generateDispatchEntry(tbl.recv, h)
 	}
 	//`	}
 	//`}
@@ -5038,85 +5028,52 @@ A state type's first template may sit in another file, whose =_live.go= then
 holds the method. So that file depends on every template on the type, and
 the bennu CLI regenerates the package's files together.
 
-=liveGroup= asks the package for the templates whose state parameter has
-the template's state type, through =FindByStateParam=, in the package's
-order. A template without a state type of this package has no group, and
-gets the old treatment on its own. So does a template the package does not
-list, such as a file without the =.templ= suffix that the bennu CLI was given by
-name. =liveGroup= parses the markup of each template in the group, and
-leaves out a template whose markup the bennu CLI rejects, since that template's
-own file reports the error.
-
-#+caption: internal/generator/live.go
-#+begin_src go :tangle internal/generator/live.go
-// liveGroup parses the templates on t's state type in package order, or t alone.
-func (g *liveGenerator) liveGroup(t liveTempl) []liveTempl {
-	state, err := t.State()
-	if err != nil {
-		return []liveTempl{t}
-	}
-	found := g.templates.FindByStateParam(state)
-	if !slices.ContainsFunc(found, func(u templsrc.Template) bool { return u.Name == t.Name }) {
-		return []liveTempl{t}
-	}
-	var group []liveTempl
-	for _, u := range found {
-		if u.Name == t.Name {
-			group = append(group, t)
-			continue
-		}
-		if parsed, err := parseLiveTemplate(u); err == nil {
-			group = append(group, parsed)
-		}
-	}
-	return group
-}
-#+end_src
+DRAFT: The =livePackage= groups the parsed templates by state type when it loads the package. =templsrc.StateGroups= gives the groups in the package's order, so a group's first template is the first one in the files sorted by name. A template without a state type of this package belongs to no group, and its handlers need a state, so it has no table.
 
 
 DRAFT: The entries of a table are handler bindings. A binding keeps the name of its template, for the doc comment of the table and for error messages. Every entry of one table calls its handler on the receiver of the table, so two bindings of one event name are copies when they agree on the field and on the fill. =addEntry= keeps the first binding of a copy and rejects a binding of the same event name with another field or another fill.
 
-DRAFT: =tableEntries= visits the templates of the group in order and collects the handlers of each template on the state. It then adds the handlers of the package on recorded receivers of that type. =generateDispatchTable= calls the handler of every entry on the state, by the name of the state parameter.
+DRAFT: =stateTables= visits the templates of each group in order and adds the handlers of each template on the state. It then adds the handlers of the package on recorded receivers of that type, and checks the component ids of the group. A group whose entries stay empty gets no table. The table's receiver is the state parameter of the group's first template, and that template owns the table. =receiverTables= gives each recorded type without templates a table of its recorded handlers, owned by the template of the first one, with a receiver named after the type's first letter.
 
 #+caption: internal/generator/live.go
 #+begin_src go :tangle internal/generator/live.go
-// tableEntries lists a state type's table entries from each template on the type.
-func (g *liveGenerator) tableEntries(group []liveTempl) ([]handlerBinding, error) {
-	var list []handlerBinding
-	for _, t := range group {
-		if len(t.sources) == 0 {
-			continue
-		}
-		bindings, err := collectHandlerBindings(t, g.pkg)
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
-		}
-		for _, h := range bindings {
-			if h.receiverRecorded {
-				continue
+// stateTables works out the table of each state type with entries, from the templates on the type.
+func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBinding) ([]dispatchTable, error) {
+	var tables []dispatchTable
+	for _, group := range groups {
+		var entries []handlerBinding
+		var err error
+		for _, t := range group {
+			for _, h := range bindings[t.Name] {
+				if h.receiverRecorded {
+					continue
+				}
+				if entries, err = addEntry(entries, h); err != nil {
+					return nil, err
+				}
 			}
-			if list, err = addEntry(list, h); err != nil {
+		}
+		state, err := group[0].State()
+		if err != nil {
+			return nil, fmt.Errorf("template %s: internal error: %w", group[0].Name, err)
+		}
+		for _, h := range recorded[state.Type.Name] {
+			if entries, err = addEntry(entries, h); err != nil {
 				return nil, err
 			}
 		}
-	}
-	if _, err := group[0].State(); err != nil {
-		return list, nil
-	}
-	recorded, err := g.recordedBindings()
-	if err != nil {
-		return nil, err
-	}
-	for _, h := range recorded[group[0].stateTypeName()] {
-		if list, err = addEntry(list, h); err != nil {
+		if err := checkComponentIDs(group); err != nil {
 			return nil, err
 		}
+		if len(entries) > 0 {
+			tables = append(tables, newDispatchTable(group[0].Name, state.Type.Name, state.Name, state.Type.Text, entries))
+		}
 	}
-	return list, nil
+	return tables, nil
 }
 
 // checkComponentIDs rejects a repeated id in a template, or one id over two states.
-func (g *liveGenerator) checkComponentIDs(group []liveTempl) error {
+func checkComponentIDs(group []liveTempl) error {
 	owner := ""
 	if state, err := group[0].State(); err == nil {
 		owner = state.Name
@@ -5166,59 +5123,34 @@ func addEntry(list []handlerBinding, h handlerBinding) ([]handlerBinding, error)
 	return list, nil
 }
 
-// recordedBindings collects and caches the package's recorded handlers by receiver type.
-func (g *liveGenerator) recordedBindings() (map[string][]handlerBinding, error) {
-	if g.recorded != nil {
-		return g.recorded, nil
-	}
+// recordedBindings groups the package's recorded bindings by receiver type, one entry per event name.
+func recordedBindings(list []templsrc.Template, bindings map[string][]handlerBinding) (map[string][]handlerBinding, error) {
 	recorded := map[string][]handlerBinding{}
-	for _, u := range g.templates.Templates() {
-		t, err := parseLiveTemplate(u)
-		if err != nil {
-			continue
-		}
-		bindings, err := collectHandlerBindings(t, g.pkg)
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", t.Name, err)
-		}
-		for _, h := range bindings {
+	for _, t := range list {
+		for _, h := range bindings[t.Name] {
 			if !h.receiverRecorded {
 				continue
 			}
+			var err error
 			if recorded[h.typ], err = addEntry(recorded[h.typ], h); err != nil {
 				return nil, err
 			}
 		}
 	}
-	g.recorded = recorded
 	return recorded, nil
 }
 
-// receiverTables lists receiver types without templates whose tables this template must write.
-func (g *liveGenerator) receiverTables(t liveTempl) ([]string, error) {
-	recorded, err := g.recordedBindings()
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for name, list := range recorded {
-		if list[0].template != t.Name || g.hasTemplates(name) {
-			continue
+// receiverTables works out the tables of recorded types without templates, sorted by type name.
+func receiverTables(groups [][]liveTempl, recorded map[string][]handlerBinding) []dispatchTable {
+	var tables []dispatchTable
+	for _, name := range slices.Sorted(maps.Keys(recorded)) {
+		if slices.ContainsFunc(groups, func(g []liveTempl) bool { return g[0].StateTypeName() == name }) {
+			continue // the state type's own table holds them
 		}
-		names = append(names, name)
+		list := recorded[name]
+		tables = append(tables, newDispatchTable(list[0].template, name, strings.ToLower(name[:1]), "*"+name, list))
 	}
-	slices.Sort(names)
-	return names, nil
-}
-
-// hasTemplates reports whether the package has a template with the given state type.
-func (g *liveGenerator) hasTemplates(typeName string) bool {
-	for _, u := range g.templates.Templates() {
-		if s, err := u.State(); err == nil && s.Type.Name == typeName {
-			return true
-		}
-	}
-	return false
+	return tables
 }
 
 // andList joins names with commas, and with and before the last name.
@@ -10480,18 +10412,18 @@ appends =[]= for the element. =receiverType= resolves this path through
 =walkTypePath=, using =gosrc.FieldType= for fields and =gosrc.ElemType=
 for elements. An element must be a pointer, and the receiver's type must
 belong to the package. The binding is marked as recorded, so
-=tableEntries= omits it from the page's table: dispatch finds the
+=stateTables= omits it from the page's table: dispatch finds the
 receiver by id and uses that receiver's table. =recordedBindings= visits
 the package's =Templates= and collects recorded bindings by receiver
-type. If the type has templates, their group's =tableEntries= merges
-these bindings into its own table. Otherwise, =receiverTables= assigns
+type. If the type has templates, =stateTables= merges these bindings into
+the table of their group. Otherwise, =receiverTables= assigns
 the table to the first template with a handler on that type, and
 =generateReceiverTable= writes it with a receiver variable named after
 the type's first letter. A hand-written =bennu.On(lv, b.Stats.Hit)= is
 rejected because it bypasses the sugar's receiver recording, and the error
 instructs the author to write the method without =bennu.On=.
 
-DRAFT: =recordedBindings= adds each recorded binding to the list of its type through =addEntry=, the same as =tableEntries= does for the table of a state. Two templates that bind one method on one element type, such as =it.Bump= in a loop of each, give one entry, where the table had two entries under one key before, and the package did not compile. A method that one template binds on a form and another on a button stops the generator with an error that names both templates. =recordedBindings= caches the map only when every template's bindings fit, so a later call after an error does not return part of the map.
+DRAFT: =recordedBindings= adds each recorded binding to the list of its type through =addEntry=, the same as =stateTables= does for the table of a state. Two templates that bind one method on one element type, such as =it.Bump= in a loop of each, give one entry, where the table had two entries under one key before, and the package did not compile. A method that one template binds on a form and another on a button stops the generator with an error that names both templates.
 
 #+name: livegen-receiver-type
 #+begin_src go :tangle internal/generator/bindings.go

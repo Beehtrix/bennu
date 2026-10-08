@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/bilus/bennu/internal/gosrc"
 )
@@ -43,11 +42,11 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.pkg)
+	slots, err := typedArgSlots(t, g.lp.pkg)
 	if err != nil {
 		return err
 	}
-	if err := checkLoops(t, g.pkg); err != nil {
+	if err := checkLoops(t, g.lp.pkg); err != nil {
 		return err
 	}
 	defer qudyScope()()
@@ -97,17 +96,9 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 }
 
 // generateDispatchTable writes a state type's event dispatch table.
-func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
-	entries, err := g.tableEntries(group)
-	if err != nil || len(entries) == 0 {
-		return err
-	}
-	state, err := group[0].State()
-	if err != nil {
-		return fmt.Errorf("template %s: %w", group[0].Name, err)
-	}
+func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	var names []string
-	for _, h := range entries {
+	for _, h := range tbl.entries {
 		if !slices.Contains(names, h.template) {
 			names = append(names, h.template)
 		}
@@ -118,32 +109,30 @@ func (g *liveGenerator) generateDispatchTable(group []liveTempl) error {
 	}
 	//`// DispatchTable maps ~subject to the functions that
 	//`// bind their values and call their methods.
-	//`func (~state.Name ~state.Type.Text) DispatchTable() livegen.DispatchTable {
+	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, h := range entries {
-		g.generateDispatchEntry(state.Name, h)
+	for _, h := range tbl.entries {
+		g.generateDispatchEntry(tbl.recv, h)
 	}
 	//`	}
 	//`}
 	//`
-	return nil
 }
 
-// generateReceiverTable writes a receiver type's dispatch table from its recorded handlers.
-func (g *liveGenerator) generateReceiverTable(typeName string, list []handlerBinding) {
-	recv := strings.ToLower(typeName[:1])
+// generateReceiverTable writes the dispatch table of a recorded type without templates.
+func (g *liveGenerator) generateReceiverTable(tbl dispatchTable) {
 	var names []string
-	for _, h := range list {
+	for _, h := range tbl.entries {
 		if !slices.Contains(names, h.template) {
 			names = append(names, h.template)
 		}
 	}
-	//`// DispatchTable maps the event names of ~{andList(names)} on a ~typeName to the
+	//`// DispatchTable maps the event names of ~{andList(names)} on a ~tbl.typeName to the
 	//`// functions that bind their values and call their methods.
-	//`func (~recv *~typeName) DispatchTable() livegen.DispatchTable {
+	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
-	for _, h := range list {
-		g.generateDispatchEntry(recv, h)
+	for _, h := range tbl.entries {
+		g.generateDispatchEntry(tbl.recv, h)
 	}
 	//`	}
 	//`}

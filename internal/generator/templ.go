@@ -27,22 +27,13 @@ func newLiveTempl(t templsrc.Template, statics []string, slots []slot, sources [
 	return liveTempl{Template: t, statics: statics, slots: slots, sources: sources, codes: codes}
 }
 
-// stateTypeName returns the state type's name, or an empty string without a state parameter.
-func (t liveTempl) stateTypeName() string {
-	state, err := t.State()
-	if err != nil {
-		return ""
-	}
-	return state.Type.Name
-}
-
 // parseLiveTemplate parses a live template's markup, and reports a plain template.
 func parseLiveTemplate(t templsrc.Template) (liveTempl, error) {
 	lv, live := t.Lv()
 	if !live {
 		return liveTempl{}, fmt.Errorf("template %s: the first parameter is not bennu.Ctx", t.Name)
 	}
-	m := newMarkupParser(lv, stateName(t.Params), outsideParams(t.Params))
+	m := newMarkupParser(lv, t.StateName(), t.OutsideNames())
 	if err := m.parse(t.Node.Children, nil); err != nil {
 		return liveTempl{}, fmt.Errorf("template %s: %w", t.Name, err)
 	}
@@ -82,29 +73,6 @@ type markupParser struct {
 // newMarkupParser returns a parser for a template's lv, state and outside names.
 func newMarkupParser(lv, state string, outside []string) markupParser {
 	return markupParser{lv: lv, state: state, outside: outside}
-}
-
-// stateName returns the name of the state parameter, the one after lv, or nothing.
-func stateName(params []gosrc.Param) string {
-	if len(params) < 2 {
-		return ""
-	}
-	return params[1].Name
-}
-
-// outsideParams returns the names of lv and of the parameters after the state.
-//
-//	templ p(lv bennu.Ctx, b *B, extra *C)
-//	        ^^                 ^^^^^  outside: lv, extra
-//	                     ^            the state, left out
-func outsideParams(params []gosrc.Param) []string {
-	var names []string
-	for i, p := range params {
-		if i != 1 {
-			names = append(names, p.Name)
-		}
-	}
-	return names
 }
 
 func (mp *markupParser) append(s string) { mp.cur.WriteString(s) }

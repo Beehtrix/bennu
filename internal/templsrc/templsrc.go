@@ -95,3 +95,35 @@ func (t Template) State() (gosrc.Param, error) {
 	}
 	return state, nil
 }
+
+// StateName returns the name of the parameter after lv, or nothing without one.
+func (t Template) StateName() string {
+	if len(t.Params) < 2 {
+		return ""
+	}
+	return t.Params[1].Name
+}
+
+// OutsideNames returns the names of lv and of the parameters after the state.
+//
+//	templ p(lv bennu.Ctx, b *B, extra *C)
+//	        ^^                 ^^^^^  outside: lv, extra
+//	                     ^            the state, left out
+func (t Template) OutsideNames() []string {
+	var names []string
+	for i, p := range t.Params {
+		if i != 1 {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+// StateTypeName returns the state type's name, or nothing without a state parameter.
+func (t Template) StateTypeName() string {
+	state, err := t.State()
+	if err != nil {
+		return ""
+	}
+	return state.Type.Name
+}
