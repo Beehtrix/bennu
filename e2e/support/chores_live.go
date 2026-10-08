@@ -54,7 +54,7 @@ var choresPageTreeStatics = [][]string{
 	{"<li id=\"", "\"><span class=\"title\">", "</span><form for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><input name=\"title\" value=\"", "\"><p class=\"error\">", "</p></form><button class=\"delete\" phx-click=\"", "\" phx-value-id=\"", "\">x</button></li>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of choresPage to the functions that
 // bind their values and call their methods.
 func (s *chores) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -95,8 +95,8 @@ func (s *chores) DispatchTable() livegen.DispatchTable {
 	}
 }
 
-// DispatchTable maps the event names of choresPage on a chore to the
-// functions that bind their values and call their methods.
+// DispatchTable maps event names of choresPage to the functions that
+// bind their values and call their methods.
 func (c *chore) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"chore:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
@@ -113,8 +113,8 @@ func (c *chore) DispatchTable() livegen.DispatchTable {
 	}
 }
 
-// DispatchTable maps the event names of choresPage on a choreForm to the
-// functions that bind their values and call their methods.
+// DispatchTable maps event names of choresPage to the functions that
+// bind their values and call their methods.
 func (c *choreForm) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"choreForm:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {

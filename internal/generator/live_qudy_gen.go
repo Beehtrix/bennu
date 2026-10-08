@@ -158,7 +158,7 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 	}
 }
 
-// generateDispatchTable writes a state type's event dispatch table.
+// generateDispatchTable writes a type's event dispatch table.
 func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line live_qudy.go:100
@@ -168,54 +168,22 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 			names = append(names, h.template)
 		}
 	}
-	subject := "the template's event names"
-	if len(names) > 1 {
-		subject = "the event names of " + andList(names)
-	}
-//line live_qudy.go:110
-	qudyOut(`// DispatchTable maps %v to the functions that
+//line live_qudy.go:106
+	qudyOut(`// DispatchTable maps event names of %v to the functions that
 // bind their values and call their methods.
 func (%v %v) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-`, /*line live_qudy.go:110*/ subject /*line live_qudy.go:112*/, tbl.recv, tbl.recvType)
-//line live_qudy.go:114
+`, /*line live_qudy.go:106*/ andList(names) /*line live_qudy.go:108*/, tbl.recv, tbl.recvType)
+//line live_qudy.go:110
 	for _, h := range tbl.entries {
 		g.generateDispatchEntry(tbl.recv, h)
 	}
-//line live_qudy.go:117
+//line live_qudy.go:113
 	qudyOut(`	}
 }
 
 `)
-//line live_qudy.go:120
-}
-
-// generateReceiverTable writes the dispatch table of a recorded type without templates.
-func (g *liveGenerator) generateReceiverTable(tbl dispatchTable) {
-	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:124
-	var names []string
-	for _, h := range tbl.entries {
-		if !slices.Contains(names, h.template) {
-			names = append(names, h.template)
-		}
-	}
-//line live_qudy.go:130
-	qudyOut(`// DispatchTable maps the event names of %v on a %v to the
-// functions that bind their values and call their methods.
-func (%v %v) DispatchTable() livegen.DispatchTable {
-	return livegen.DispatchTable{
-`, /*line live_qudy.go:130*/ andList(names), tbl.typeName /*line live_qudy.go:132*/, tbl.recv, tbl.recvType)
-//line live_qudy.go:134
-	for _, h := range tbl.entries {
-		g.generateDispatchEntry(tbl.recv, h)
-	}
-//line live_qudy.go:137
-	qudyOut(`	}
-}
-
-`)
-//line live_qudy.go:140
+//line live_qudy.go:116
 }
 
 // generateDispatchEntry writes a table entry that calls the handler on recv.
@@ -227,7 +195,7 @@ func (%v %v) DispatchTable() livegen.DispatchTable {
 //		i.Add(lv, n_qd2)                                  recv.h.method(args)
 func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line live_qudy.go:150
+//line live_qudy.go:126
 	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
@@ -235,10 +203,10 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 		event = qudyGensym("e")
 	}
 	key := h.key
-//line live_qudy.go:156
+//line live_qudy.go:132
 	qudyOut(`%q: func(lv bennu.Ctx, %v livegen.Event) error {
 `, fmt.Sprint(key), event)
-//line live_qudy.go:158
+//line live_qudy.go:134
 	var args []string
 	if h.lv {
 		args = append(args, "lv")
@@ -246,65 +214,65 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 	for _, p := range params {
 		local := qudyGensym(p.Name)
 		err_qd := qudyGensym("err")
-//line live_qudy.go:164
+//line live_qudy.go:140
 		qudyOut(`	%v, %v := livegen.Param[%v](%v, %q)
 	if %v != nil {
 		return %v
 	}
-`, /*line live_qudy.go:164*/ local, err_qd, p.Type.Text, event, fmt.Sprint(p.Name) /*line live_qudy.go:165*/, err_qd /*line live_qudy.go:166*/, err_qd)
-//line live_qudy.go:168
+`, /*line live_qudy.go:140*/ local, err_qd, p.Type.Text, event, fmt.Sprint(p.Name) /*line live_qudy.go:141*/, err_qd /*line live_qudy.go:142*/, err_qd)
+//line live_qudy.go:144
 		args = append(args, local)
 	}
 	formPtr := h.formPtr(recv)
 	if formPtr != "" {
 		decodeErr, ruleErr := qudyGensym("err"), qudyGensym("err")
-//line live_qudy.go:173
+//line live_qudy.go:149
 		qudyOut(`	if %v := form.Decode(%v, %v); %v != nil {
 		return %v
 	}
 	if %v := form.Validate(%v); %v != nil {
 		return %v
 	}
-`, /*line live_qudy.go:173*/ decodeErr, formPtr, event, decodeErr /*line live_qudy.go:174*/, decodeErr /*line live_qudy.go:176*/, ruleErr, formPtr, ruleErr /*line live_qudy.go:177*/, ruleErr)
-//line live_qudy.go:179
+`, /*line live_qudy.go:149*/ decodeErr, formPtr, event, decodeErr /*line live_qudy.go:150*/, decodeErr /*line live_qudy.go:152*/, ruleErr, formPtr, ruleErr /*line live_qudy.go:153*/, ruleErr)
+//line live_qudy.go:155
 	}
 	if h.field != "" {
 		recv += "." + h.field
 	}
 	if formPtr != "" {
-//line live_qudy.go:184
+//line live_qudy.go:160
 		qudyOut(`	return form.Update(%v, func() {
-		%v.%v(`, /*line live_qudy.go:184*/ formPtr /*line live_qudy.go:185*/, recv, h.method)
-//line live_qudy.go:185
+		%v.%v(`, /*line live_qudy.go:160*/ formPtr /*line live_qudy.go:161*/, recv, h.method)
+//line live_qudy.go:161
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:185
+//line live_qudy.go:161
 		qudyOut(`)
 	})
 `)
-//line live_qudy.go:187
+//line live_qudy.go:163
 	} else {
-//line live_qudy.go:188
+//line live_qudy.go:164
 		qudyOut(`	%v.%v(`, recv, h.method)
-//line live_qudy.go:188
+//line live_qudy.go:164
 		for qudyI, qudyX := range args {
 			if qudyI > 0 {
 				qudyOut(", ")
 			}
 			qudyOut("%v", qudyX)
 		}
-//line live_qudy.go:188
+//line live_qudy.go:164
 		qudyOut(`)
 	return nil
 `)
-//line live_qudy.go:190
+//line live_qudy.go:166
 	}
-//line live_qudy.go:190
+//line live_qudy.go:166
 	qudyOut(`},
 `)
-//line live_qudy.go:192
+//line live_qudy.go:168
 }

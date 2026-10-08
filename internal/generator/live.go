@@ -140,14 +140,9 @@ func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
 	if err := g.generateTreeFunc(t); err != nil {
 		return fmt.Errorf("template %s: %w", t.Name, err)
 	}
-	for _, tbl := range g.lp.stateTables {
+	for _, tbl := range g.lp.tables {
 		if tbl.owner == t.Name {
 			g.generateDispatchTable(tbl)
-		}
-	}
-	for _, tbl := range g.lp.receiverTables {
-		if tbl.owner == t.Name {
-			g.generateReceiverTable(tbl)
 		}
 	}
 	return nil
@@ -217,7 +212,7 @@ func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBi
 			return nil, err
 		}
 		if len(entries) > 0 {
-			tables = append(tables, newDispatchTable(group[0].Name, state.Type.Name, state.Name, state.Type.Text, entries))
+			tables = append(tables, newDispatchTable(group[0].Name, state.Name, state.Type.Text, entries))
 		}
 	}
 	return tables, nil
@@ -299,7 +294,7 @@ func receiverTables(groups [][]liveTempl, recorded map[string][]handlerBinding) 
 			continue // the state type's own table holds them
 		}
 		list := recorded[name]
-		tables = append(tables, newDispatchTable(list[0].template, name, strings.ToLower(name[:1]), "*"+name, list))
+		tables = append(tables, newDispatchTable(list[0].template, strings.ToLower(name[:1]), "*"+name, list))
 	}
 	return tables
 }

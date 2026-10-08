@@ -338,3 +338,4 @@
 * 2026-10-08
 - Fixed a duplicate entry in an element type's table, for one method bound in two templates.
 - Analyze each template once.
+- Unify dispatch table generation.

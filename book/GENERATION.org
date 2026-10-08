@@ -275,15 +275,14 @@ import (
 // livePackage is a directory's Go package and its templ files, as the transforms leave them,
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
-	pkg            gosrc.Package
-	templates      templsrc.Package
-	live           map[string]liveTempl // the parsed live templates, by name
-	stateTables    []dispatchTable      // the tables of the state types, in package order
-	receiverTables []dispatchTable      // the tables of recorded types without templates, by type name
+	pkg       gosrc.Package
+	templates templsrc.Package
+	live      map[string]liveTempl // the parsed live templates, by name
+	tables    []dispatchTable      // every table: the state types', then the recorded types'
 }
 
-func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, stateTables, receiverTables []dispatchTable) livePackage {
-	return livePackage{pkg: pkg, templates: templates, live: live, stateTables: stateTables, receiverTables: receiverTables}
+func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{pkg: pkg, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage scans dir's Go package, loads its templ files with the transforms applied,
@@ -332,20 +331,19 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(pkg, templates, live, states, receiverTables(groups, recorded)), nil
+	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
 type dispatchTable struct {
 	owner    string // the template whose _live.go file holds the table
-	typeName string // the type with the DispatchTable method
 	recv     string // the receiver's name in the entries
 	recvType string // the receiver's type, as the method declares it
 	entries  []handlerBinding
 }
 
-func newDispatchTable(owner, typeName, recv, recvType string, entries []handlerBinding) dispatchTable {
-	return dispatchTable{owner: owner, typeName: typeName, recv: recv, recvType: recvType, entries: entries}
+func newDispatchTable(owner, recv, recvType string, entries []handlerBinding) dispatchTable {
+	return dispatchTable{owner: owner, recv: recv, recvType: recvType, entries: entries}
 }
 #+end_src
 
@@ -797,14 +795,9 @@ func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
 	if err := g.generateTreeFunc(t); err != nil {
 		return fmt.Errorf("template %s: %w", t.Name, err)
 	}
-	for _, tbl := range g.lp.stateTables {
+	for _, tbl := range g.lp.tables {
 		if tbl.owner == t.Name {
 			g.generateDispatchTable(tbl)
-		}
-	}
-	for _, tbl := range g.lp.receiverTables {
-		if tbl.owner == t.Name {
-			g.generateReceiverTable(tbl)
 		}
 	}
 	return nil
@@ -2965,7 +2958,7 @@ childTree(lv.WithID("Left~2"), &b.Left)
 
 #+name: generate-two-templates-on-one-state-type-share-one-table-want
 #+begin_src go -i :exports none
-// DispatchTable maps the event names of cell and view to the functions that
+// DispatchTable maps event names of cell and view to the functions that
 // bind their values and call their methods.
 func (c *C) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -3063,7 +3056,7 @@ two handlers, so its state gets this method beside the tree rendering function:
 #+name: counter-event-table-example
 #+caption: The counter's dispatch table, as the bennu CLI writes it into e2e/support/counter_live.go
 #+begin_src go :tangle no
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of counterPage to the functions that
 // bind their values and call their methods.
 func (c *counter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -3583,11 +3576,11 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 }
 #+end_src
 
-DRAFT: =generateDispatchTable= writes the table of a state type, with the entries of every template on the type, as =stateTables= collected them (see [[#one-table][One table per state type]]). A state type gets no table when no template on the type has handlers of its own and no handler of the package has a receiver of the type. =collectHandlerBindings= rejects a template that binds one method on two form fields of one type. =generateReceiverTable= writes the table of a recorded type without templates the same way, with a comment that names the type.
+DRAFT: =generateDispatchTable= writes every table of the package: the table of a state type, with the entries of every template on the type, and the table of a recorded type without templates (see [[#one-table][One table per state type]]). The table's comment names the templates whose handlers it holds. It says event names rather than the event names, since the handlers of one template on other types go into the tables of those types. A state type gets no table when no template on the type has handlers of its own and no handler of the package has a receiver of the type. =collectHandlerBindings= rejects a template that binds one method on two form fields of one type.
 
 #+name: generate-dispatch-table-func
 #+begin_src go :tangle internal/generator/live_qudy.go
-// generateDispatchTable writes a state type's event dispatch table.
+// generateDispatchTable writes a type's event dispatch table.
 func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	var names []string
 	for _, h := range tbl.entries {
@@ -3595,32 +3588,8 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 			names = append(names, h.template)
 		}
 	}
-	subject := "the template's event names"
-	if len(names) > 1 {
-		subject = "the event names of " + andList(names)
-	}
-	//`// DispatchTable maps ~subject to the functions that
+	//`// DispatchTable maps event names of ~{andList(names)} to the functions that
 	//`// bind their values and call their methods.
-	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
-	//`	return livegen.DispatchTable{
-	for _, h := range tbl.entries {
-		g.generateDispatchEntry(tbl.recv, h)
-	}
-	//`	}
-	//`}
-	//`
-}
-
-// generateReceiverTable writes the dispatch table of a recorded type without templates.
-func (g *liveGenerator) generateReceiverTable(tbl dispatchTable) {
-	var names []string
-	for _, h := range tbl.entries {
-		if !slices.Contains(names, h.template) {
-			names = append(names, h.template)
-		}
-	}
-	//`// DispatchTable maps the event names of ~{andList(names)} on a ~tbl.typeName to the
-	//`// functions that bind their values and call their methods.
 	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
 	for _, h := range tbl.entries {
@@ -5066,7 +5035,7 @@ func stateTables(groups [][]liveTempl, bindings, recorded map[string][]handlerBi
 			return nil, err
 		}
 		if len(entries) > 0 {
-			tables = append(tables, newDispatchTable(group[0].Name, state.Type.Name, state.Name, state.Type.Text, entries))
+			tables = append(tables, newDispatchTable(group[0].Name, state.Name, state.Type.Text, entries))
 		}
 	}
 	return tables, nil
@@ -5148,7 +5117,7 @@ func receiverTables(groups [][]liveTempl, recorded map[string][]handlerBinding) 
 			continue // the state type's own table holds them
 		}
 		list := recorded[name]
-		tables = append(tables, newDispatchTable(list[0].template, name, strings.ToLower(name[:1]), "*"+name, list))
+		tables = append(tables, newDispatchTable(list[0].template, strings.ToLower(name[:1]), "*"+name, list))
 	}
 	return tables
 }
@@ -10418,7 +10387,7 @@ the package's =Templates= and collects recorded bindings by receiver
 type. If the type has templates, =stateTables= merges these bindings into
 the table of their group. Otherwise, =receiverTables= assigns
 the table to the first template with a handler on that type, and
-=generateReceiverTable= writes it with a receiver variable named after
+=generateDispatchTable= writes it with a receiver variable named after
 the type's first letter. A hand-written =bennu.On(lv, b.Stats.Hit)= is
 rejected because it bypasses the sugar's receiver recording, and the error
 instructs the author to write the method without =bennu.On=.

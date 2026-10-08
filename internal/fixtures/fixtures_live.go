@@ -24,7 +24,7 @@ var probePageTreeStatics = [][]string{
 	{"<button phx-click=\"", "\">probe</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of probePage to the functions that
 // bind their values and call their methods.
 func (p *CtxProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -49,7 +49,7 @@ var setterPageTreeStatics = [][]string{
 	{"<button phx-click=\"", "\" phx-value-n=\"", "\">set</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of setterPage to the functions that
 // bind their values and call their methods.
 func (s *Setter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -78,7 +78,7 @@ var clickerPageTreeStatics = [][]string{
 	{"<button phx-click=\"", "\">", "</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of clickerPage to the functions that
 // bind their values and call their methods.
 func (c *Clicker) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -103,7 +103,7 @@ var devProbePageTreeStatics = [][]string{
 	{"<button phx-click=\"", "\">warn</button> <button phx-click=\"", "\">boom</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of devProbePage to the functions that
 // bind their values and call their methods.
 func (p *DevProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

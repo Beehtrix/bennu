@@ -146,7 +146,7 @@ var rowsPageTreeStatics = [][]string{
 	{"<li>", "</li>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of rowsPage to the functions that
 // bind their values and call their methods.
 func (r *rows) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -169,8 +169,8 @@ func (r *rows) DispatchTable() livegen.DispatchTable {
 	}
 }
 
-// DispatchTable maps the event names of rowsPage on a item to the
-// functions that bind their values and call their methods.
+// DispatchTable maps event names of rowsPage to the functions that
+// bind their values and call their methods.
 func (i *item) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"item:Add": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
@@ -188,8 +188,8 @@ func (i *item) DispatchTable() livegen.DispatchTable {
 	}
 }
 
-// DispatchTable maps the event names of rowsPage on a owner to the
-// functions that bind their values and call their methods.
+// DispatchTable maps event names of rowsPage to the functions that
+// bind their values and call their methods.
 func (o *owner) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"owner:Promote": func(lv bennu.Ctx, _ livegen.Event) error {
@@ -199,8 +199,8 @@ func (o *owner) DispatchTable() livegen.DispatchTable {
 	}
 }
 
-// DispatchTable maps the event names of rowsPage on a stats to the
-// functions that bind their values and call their methods.
+// DispatchTable maps event names of rowsPage to the functions that
+// bind their values and call their methods.
 func (s *stats) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
 		"stats:Hit": func(lv bennu.Ctx, _ livegen.Event) error {

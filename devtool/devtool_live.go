@@ -92,7 +92,7 @@ var devtoolsPageTreeStatics = [][]string{
 	{""},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of devtoolsPage to the functions that
 // bind their values and call their methods.
 func (d *devtools) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

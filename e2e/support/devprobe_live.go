@@ -25,7 +25,7 @@ var devProbePageTreeStatics = [][]string{
 	{"<button id=\"probe-warn\" phx-click=\"", "\">warn</button> <button id=\"probe-boom\" phx-click=\"", "\">boom</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of devProbePage to the functions that
 // bind their values and call their methods.
 func (p *devProbe) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

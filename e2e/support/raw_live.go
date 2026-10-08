@@ -30,7 +30,7 @@ var rawPageTreeStatics = [][]string{
 	{"<div id=\"raw\"><style media=\"", "\">#raw .styled { color: rgb(255, 0, 0); }</style><!-- data for scripts --><script type=\"application/json\" class=\"", "\" data-count=\"", "\">{\"static\": true}</script><p class=\"styled\">styled</p><p class=\"doubled\">", "</p><button phx-click=\"", "\">toggle</button></div>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of rawPage to the functions that
 // bind their values and call their methods.
 func (r *raw) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

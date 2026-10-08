@@ -26,7 +26,7 @@ var counterPageTreeStatics = [][]string{
 	{"<div id=\"counter\"><span class=\"count\">", "</span> <button phx-click=\"", "\">-</button> <button phx-click=\"", "\">+</button></div>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of counterPage to the functions that
 // bind their values and call their methods.
 func (c *counter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

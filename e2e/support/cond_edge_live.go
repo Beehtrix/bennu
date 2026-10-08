@@ -389,7 +389,7 @@ var condEdgePageTreeStatics = [][]string{
 	{""},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of condEdgePage to the functions that
 // bind their values and call their methods.
 func (c *condEdge) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

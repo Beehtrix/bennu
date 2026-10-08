@@ -14,15 +14,14 @@ import (
 // livePackage is a directory's Go package and its templ files, as the transforms leave them,
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
-	pkg            gosrc.Package
-	templates      templsrc.Package
-	live           map[string]liveTempl // the parsed live templates, by name
-	stateTables    []dispatchTable      // the tables of the state types, in package order
-	receiverTables []dispatchTable      // the tables of recorded types without templates, by type name
+	pkg       gosrc.Package
+	templates templsrc.Package
+	live      map[string]liveTempl // the parsed live templates, by name
+	tables    []dispatchTable      // every table: the state types', then the recorded types'
 }
 
-func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, stateTables, receiverTables []dispatchTable) livePackage {
-	return livePackage{pkg: pkg, templates: templates, live: live, stateTables: stateTables, receiverTables: receiverTables}
+func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{pkg: pkg, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage scans dir's Go package, loads its templ files with the transforms applied,
@@ -71,18 +70,17 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(pkg, templates, live, states, receiverTables(groups, recorded)), nil
+	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
 type dispatchTable struct {
 	owner    string // the template whose _live.go file holds the table
-	typeName string // the type with the DispatchTable method
 	recv     string // the receiver's name in the entries
 	recvType string // the receiver's type, as the method declares it
 	entries  []handlerBinding
 }
 
-func newDispatchTable(owner, typeName, recv, recvType string, entries []handlerBinding) dispatchTable {
-	return dispatchTable{owner: owner, typeName: typeName, recv: recv, recvType: recvType, entries: entries}
+func newDispatchTable(owner, recv, recvType string, entries []handlerBinding) dispatchTable {
+	return dispatchTable{owner: owner, recv: recv, recvType: recvType, entries: entries}
 }

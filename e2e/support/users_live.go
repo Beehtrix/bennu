@@ -55,7 +55,7 @@ var usersPageTreeStatics = [][]string{
 	{"<tr id=\"", "\"><td class=\"name\">", "</td><td class=\"status\">", "</td><td><button class=\"toggle\" phx-click=\"", "\" phx-value-id=\"", "\">toggle</button> <button class=\"remove\" phx-click=\"", "\" phx-value-id=\"", "\">remove</button></td></tr>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of usersPage to the functions that
 // bind their values and call their methods.
 func (u *users) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

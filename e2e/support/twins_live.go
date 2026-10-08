@@ -56,7 +56,7 @@ var twinsPageTreeStatics = [][]string{
 	{"<li id=\"", "\">", "</li>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of twinsPage to the functions that
 // bind their values and call their methods.
 func (t *twins) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

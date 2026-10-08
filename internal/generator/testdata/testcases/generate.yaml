@@ -357,7 +357,7 @@
   template: |-
     templ cell(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>+</b> } templ view(lv bennu.Ctx, v *C) { <i phx-click={ v.Dec }>-</i> }
   want: |-
-    // DispatchTable maps the event names of cell and view to the functions that
+    // DispatchTable maps event names of cell and view to the functions that
     // bind their values and call their methods.
     func (c *C) DispatchTable() livegen.DispatchTable {
     	return livegen.DispatchTable{

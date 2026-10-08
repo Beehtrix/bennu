@@ -47,7 +47,7 @@ var groupsPageTreeStatics = [][]string{
 	{"<input type=\"hidden\" name=\"colors[]\" value=\"\"><input type=\"checkbox\" name=\"colors[]\" value=\"", "\"", "> ", " "},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of groupsPage to the functions that
 // bind their values and call their methods.
 func (g *groups) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

@@ -34,7 +34,7 @@ var barPageTreeStatics = [][]string{
 	{"<div id=\"bar\">", "<div class=\"", "\">", "</div><span class=\"label\" style=\"", "\">wide</span> <button phx-click=\"", "\">+</button></div>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of barPage to the functions that
 // bind their values and call their methods.
 func (b *bar) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

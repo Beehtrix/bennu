@@ -134,7 +134,7 @@ var condPageTreeStatics = [][]string{
 	{"<i id=\"sw-other\">sw other</i>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of condPage to the functions that
 // bind their values and call their methods.
 func (c *cond) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

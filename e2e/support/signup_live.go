@@ -34,7 +34,7 @@ var signupPageTreeStatics = [][]string{
 	{"<form id=\"signup\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of signupPage to the functions that
 // bind their values and call their methods.
 func (s *signup) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -84,7 +84,7 @@ var signupOnSubmitPageTreeStatics = [][]string{
 	{"<form id=\"signup\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <span class=\"error\" data-for=\"email\" style=\"color: red\">", "</span> <label>Age <input name=\"age\" value=\"", "\"></label> <span class=\"error\" data-for=\"age\" style=\"color: red\">", "</span> <label><input type=\"hidden\" name=\"agree\" value=\"false\"><input type=\"checkbox\" name=\"agree\"", "> I agree</label> <span class=\"error\" data-for=\"agree\" style=\"color: red\">", "</span> <button type=\"submit\">Sign up</button></form><p id=\"saved\">", "</p>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of signupOnSubmitPage to the functions that
 // bind their values and call their methods.
 func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

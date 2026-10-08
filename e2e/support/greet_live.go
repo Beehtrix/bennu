@@ -38,7 +38,7 @@ var greetPageTreeStatics = [][]string{
 	{"<div id=\"greet\">", "<button id=\"hello\" onclick=\"", "\">hello</button> ", "<button id=\"other\" onclick=\"", "\" onmouseover=\"", "\">other</button><p id=\"out\"></p>", "<button id=\"rename\" phx-click=\"", "\">rename</button></div>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of greetPage to the functions that
 // bind their values and call their methods.
 func (g *greeter) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

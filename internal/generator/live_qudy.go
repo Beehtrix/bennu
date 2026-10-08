@@ -95,7 +95,7 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 	}
 }
 
-// generateDispatchTable writes a state type's event dispatch table.
+// generateDispatchTable writes a type's event dispatch table.
 func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	var names []string
 	for _, h := range tbl.entries {
@@ -103,32 +103,8 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 			names = append(names, h.template)
 		}
 	}
-	subject := "the template's event names"
-	if len(names) > 1 {
-		subject = "the event names of " + andList(names)
-	}
-	//`// DispatchTable maps ~subject to the functions that
+	//`// DispatchTable maps event names of ~{andList(names)} to the functions that
 	//`// bind their values and call their methods.
-	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
-	//`	return livegen.DispatchTable{
-	for _, h := range tbl.entries {
-		g.generateDispatchEntry(tbl.recv, h)
-	}
-	//`	}
-	//`}
-	//`
-}
-
-// generateReceiverTable writes the dispatch table of a recorded type without templates.
-func (g *liveGenerator) generateReceiverTable(tbl dispatchTable) {
-	var names []string
-	for _, h := range tbl.entries {
-		if !slices.Contains(names, h.template) {
-			names = append(names, h.template)
-		}
-	}
-	//`// DispatchTable maps the event names of ~{andList(names)} on a ~tbl.typeName to the
-	//`// functions that bind their values and call their methods.
 	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
 	for _, h := range tbl.entries {

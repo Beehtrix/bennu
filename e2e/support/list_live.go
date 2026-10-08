@@ -84,7 +84,7 @@ var listPageTreeStatics = [][]string{
 	{"<li>", "</li>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of listPage to the functions that
 // bind their values and call their methods.
 func (l *list) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

@@ -59,7 +59,7 @@ var gridPageTreeStatics = [][]string{
 	{"<td>", "</td>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of gridPage to the functions that
 // bind their values and call their methods.
 func (g *grid) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -96,7 +96,7 @@ var gridCellTreeStatics = [][]string{
 	{"<span class=\"n\">", "</span> <button class=\"inc\" phx-click=\"", "\">+</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of gridCell to the functions that
 // bind their values and call their methods.
 func (c *gcell) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

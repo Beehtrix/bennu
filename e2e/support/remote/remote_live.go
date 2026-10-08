@@ -25,7 +25,7 @@ var PanelTreeStatics = [][]string{
 	{"<span class=\"count\">", "</span> <button phx-click=\"", "\">+</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of Panel to the functions that
 // bind their values and call their methods.
 func (h *Hand) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

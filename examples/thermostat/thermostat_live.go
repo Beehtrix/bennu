@@ -27,7 +27,7 @@ var thermostatPageTreeStatics = [][]string{
 	{"Current temperature: ", "°F <button phx-click=\"", "\">+</button> <button phx-click=\"", "\" phx-value-degrees=\"68\">68</button> <button phx-click=\"", "\" phx-value-degrees=\"72\">72</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of thermostatPage to the functions that
 // bind their values and call their methods.
 func (t *Thermostat) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{

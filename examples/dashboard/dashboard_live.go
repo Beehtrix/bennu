@@ -180,7 +180,7 @@ var dashboardPageTreeStatics = [][]string{
 	{"", "<div class=\"", "\">", "<span class=\"", "\">", "</span> <span class=\"name\">", "</span> <span class=\"role\">", "</span></div>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of dashboardPage to the functions that
 // bind their values and call their methods.
 func (d *Dashboard) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -258,7 +258,7 @@ var issueRowTreeStatics = [][]string{
 	{"", "<span class=\"", "\">", "</span>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of issueRow to the functions that
 // bind their values and call their methods.
 func (it *issue) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
@@ -296,7 +296,7 @@ var activityItemTreeStatics = [][]string{
 	{"", "<span class=\"", "\">", "</span><p><b>", "</b> ", " <a href=\"", "\">", "</a></p><time>", "</time> <button class=\"react\" phx-click=\"", "\">", "</button>"},
 }
 
-// DispatchTable maps the template's event names to the functions that
+// DispatchTable maps event names of activityItem to the functions that
 // bind their values and call their methods.
 func (e *event) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
