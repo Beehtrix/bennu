@@ -131,11 +131,16 @@ The tag is the input's name, and Go code uses that same name, the methods below
 included: =Text("email")= reads the input that =form:"email"= binds to the =Email=
 field.
 
+DRAFT: An input keeps a list of errors in the order they were added: a parse error from Decode first, then the messages of its failing tag rules, then the messages the struct's own rules add with AddError. A message the input already has stays once, so a handler that calls Validate again adds no copy. Error returns the first, which a form shows under the input; Errors returns them all. A rule that reads a field whose text did not parse sees the field's last good value, and its message follows the parse error, so Error still shows the parse error. A rule over several fields can skip a form that has not parsed: if !p.Parsed() { return }. Update drops a changed field's errors from before the handler, and keeps the ones the handler added during the call, by the count of AddError calls that added each.
+
 #+name: source-form-form-go-8
 #+begin_src go :tangle no :exports none
 package form
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 #+end_src
 
 #+name: form-form
@@ -145,13 +150,20 @@ import "strings"
 type Form struct {
 	noCopy    noCopy // go vet reports a copied form
 	texts     map[string]string
-	errs      map[string]string
-	stamps    map[string]int // each error's count of AddError calls when it was added
-	adds      int            // the count of AddError calls
+	errs      map[string][]fieldError // each input's errors, in the order added
+	adds      int                     // the count of AddError calls
 	malformed map[string]bool
 	unused    map[string]bool
 	dirty     bool
 }
+
+// fieldError is an input's error, with the count of AddError calls that added it.
+type fieldError struct {
+	msg   string
+	stamp int // zero for a parse error
+}
+
+func newFieldError(msg string, stamp int) fieldError { return fieldError{msg: msg, stamp: stamp} }
 
 // noCopy makes go vet report a copy of a form, as it does for a sync.Mutex.
 type noCopy struct{}
@@ -173,18 +185,33 @@ func NewForm(texts map[string]string) Form {
 
 // newForm initializes a Form, marking inputs with errors as malformed.
 func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
-	malformed := map[string]bool{}
-	for name := range errs {
+	lists, malformed := map[string][]fieldError{}, map[string]bool{}
+	for name, msg := range errs {
+		lists[name] = []fieldError{newFieldError(msg, 0)}
 		malformed[name] = true
 	}
-	return Form{texts: texts, errs: errs, malformed: malformed, unused: unused, dirty: dirty}
+	return Form{texts: texts, errs: lists, malformed: malformed, unused: unused, dirty: dirty}
 }
 
 // Text is the input's text, for its value attribute.
 func (f *Form) Text(name string) string { return f.texts[name] }
 
-// Error is the message for the input, empty when it has none.
-func (f *Form) Error(name string) string { return f.errs[name] }
+// Error is the input's first error, its parse error when its text did not parse, or empty.
+func (f *Form) Error(name string) string {
+	if errs := f.errs[name]; len(errs) > 0 {
+		return errs[0].msg
+	}
+	return ""
+}
+
+// Errors returns every error of the input, in the order added.
+func (f *Form) Errors(name string) []string {
+	var msgs []string
+	for _, e := range f.errs[name] {
+		msgs = append(msgs, e.msg)
+	}
+	return msgs
+}
 
 // Blank reports whether the input was sent empty.
 func (f *Form) Blank(name string) bool {
@@ -204,17 +231,19 @@ func (f *Form) Malformed(name string) bool { return f.malformed[name] }
 // HasErrors reports whether the form has a validation error.
 func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
 
-// AddError records a message for the input.
+// AddError adds a message to the input's errors, after the ones it has.
+// A message the input already has stays once, counted as added now.
 func (f *Form) AddError(name, msg string) {
 	if f.errs == nil {
-		f.errs = map[string]string{}
-	}
-	if f.stamps == nil {
-		f.stamps = map[string]int{}
+		f.errs = map[string][]fieldError{}
 	}
 	f.adds++
-	f.errs[name] = msg
-	f.stamps[name] = f.adds
+	errs := f.errs[name]
+	if i := slices.IndexFunc(errs, func(e fieldError) bool { return e.msg == msg }); i >= 0 {
+		errs[i] = newFieldError(msg, f.adds)
+		return
+	}
+	f.errs[name] = append(errs, newFieldError(msg, f.adds))
 }
 
 // setText records the input's text.
@@ -228,9 +257,14 @@ func (f *Form) setText(name, text string) {
 // isList reports whether name ends in [], indicating that every value is retained.
 func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
-// clearError drops the input's validation error and its parse failure.
-func (f *Form) clearError(name string) {
-	delete(f.errs, name)
+// dropErrorsBefore drops the input's errors from before the count of AddError calls, and its parse failure.
+func (f *Form) dropErrorsBefore(name string, adds int) {
+	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), func(e fieldError) bool { return e.stamp <= adds })
+	if len(kept) == 0 {
+		delete(f.errs, name)
+	} else {
+		f.errs[name] = kept
+	}
 	delete(f.malformed, name)
 }
 #+end_src
@@ -240,6 +274,7 @@ func (f *Form) clearError(name string) {
 package form_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/form"
@@ -299,6 +334,25 @@ func TestADecodedFormKeepsWhatTheUserTyped(t *testing.T) {
 	}
 	if got := p.Error("age"); got != "must be a whole number" {
 		t.Fatalf("the message is %q", got)
+	}
+}
+#+end_src
+
+#+name: TestARulesErrorFollowsTheParseError
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestARulesErrorFollowsTheParseError checks a malformed input keeps its parse error first.
+func TestARulesErrorFollowsTheParseError(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "12a"}); err != nil {
+		t.Fatal(err)
+	}
+	p.AddError("age", "must be 18 or older")
+	if got := p.Error("age"); got != "must be a whole number" {
+		t.Fatalf("the first error is %q, want the parse error", got)
+	}
+	if got, want := p.Errors("age"), []string{"must be a whole number", "must be 18 or older"}; !slices.Equal(got, want) {
+		t.Fatalf("the errors are %q, want %q", got, want)
 	}
 }
 #+end_src
@@ -613,7 +667,7 @@ func (f *Form) carry(name string, texts, errs map[string]string) {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}
 	if f.malformed[name] {
-		errs[name] = f.errs[name]
+		errs[name] = f.Error(name) // the parse error comes first
 	}
 }
 
@@ -1305,9 +1359,9 @@ func Update(f Struct, fn func()) error {
 type snap struct {
 	values  map[string]string
 	lists   map[string][]string
-	members map[int]bool // members records each bool with a value: tag by its field index
-	errs    map[string]string
-	adds    int // the form's count of AddError calls before the handler
+	members map[int]bool    // members records each bool with a value: tag by its field index
+	errs    map[string]bool // the inputs with errors
+	adds    int             // the form's count of AddError calls before the handler
 	texts   uintptr
 }
 
@@ -1318,7 +1372,7 @@ func snapshot(f any) (snap, error) {
 		return snap{}, err
 	}
 	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
+	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]bool{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
@@ -1328,8 +1382,8 @@ func snapshot(f any) (snap, error) {
 		default:
 			s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
 		}
-		if msg := fm.errs[fp.name]; msg != "" {
-			s.errs[fp.name] = msg
+		if len(fm.errs[fp.name]) > 0 {
+			s.errs[fp.name] = true
 		}
 	}
 	return s, nil
@@ -1363,8 +1417,8 @@ func encode(f any, before snap) error {
 			}
 			fm.setText(fp.name, text)
 		}
-		if _, had := before.errs[fp.name]; had && fm.stamps[fp.name] <= before.adds {
-			fm.clearError(fp.name) // an error the handler added during the call stays
+		if before.errs[fp.name] {
+			fm.dropErrorsBefore(fp.name, before.adds) // an error the handler added during the call stays
 		}
 	}
 	return nil
@@ -1422,6 +1476,7 @@ func formatList(v reflect.Value, kind reflect.Kind) []string {
 package form_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/form"
@@ -1640,6 +1695,34 @@ func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
 }
 #+end_src
 
+#+name: TestUpdateKeepsOneCopyOfARepeatedRule
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsOneCopyOfARepeatedRule checks a handler that validates again leaves one copy of each message.
+func TestUpdateKeepsOneCopyOfARepeatedRule(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, lists{"name": {"ab"}, "email": {"bad"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&a, func() {
+		a.Name = "xy" // changed, and still too short
+		if err := form.Validate(&a); err != nil {
+			t.Fatal(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"name": "must have at least 3 characters", "email": "must be an email address"} {
+		if got := a.Errors(name); !slices.Equal(got, []string{want}) {
+			t.Errorf("the errors of %s are %q, want one %q", name, got, want)
+		}
+	}
+}
+#+end_src
+
 #+name: TestValidateRunsTheStructsRules
 #+caption: form/encode_test.go
 #+begin_src go :tangle no
@@ -1660,7 +1743,7 @@ func TestValidateRunsTheStructsRules(t *testing.T) {
 :CUSTOM_ID: form-tag-rules
 :END:
 
-DRAFT: A field's validate: tag holds rules for go-playground/validator, such as validate:"required,min=3". Validate runs them after the decode and before the struct's own Validate method, so a custom rule sees the tags' errors and can add its own. A rule runs only for an input the client counts as used, so typing into one input leaves the untouched ones without a message, and a submit checks every input. No rule runs on a malformed field: its parse error stays. The validator panics on a rule it does not know; runRules recovers and returns an error, so the generated entry fails with a message instead of a crash.
+DRAFT: A field's validate: tag holds rules for go-playground/validator, such as validate:"required,min=3". Validate runs them after the decode and before the struct's own Validate method, so a custom rule sees the tags' errors and can add its own. A rule runs only for an input the client counts as used, so typing into one input leaves the untouched ones without a message, and a submit checks every input. No rule runs on a malformed field: its parse error stays. Each failing rule adds its message, in the tag's order: runRules runs each rule of the tag alone, and a dive keeps the rules after it, since they check the list's elements. The validator panics on a rule it does not know; runRules recovers and returns an error, so the generated entry fails with a message instead of a crash.
 
 DRAFT: required reads the input's state, not the field's zero value. A text input is required when the client sent it empty, so 0 typed into an age passes, and an emptied age gets "is required" instead of "must be a whole number": Decode keeps the field of an empty required input and records no parse error. A list is required when nothing in it is checked, and a group of bools when none of them is true; either reads "must have at least one selected". A required checkbox must be checked, and an unchecked one reads "must be selected", decided 2026-10-06 over letting a box pass because its hidden input always sends false. A radio group is required like a text, and its hidden input, which the radio transform puts at the start of the form, sends the name empty when nothing is selected. The other rules check a value the client sent, so they skip a blank input, as validator's omitempty does.
 
@@ -1691,30 +1774,55 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 		if fp.rules == "" || !fm.Used(fp.name) || fm.Malformed(fp.name) {
 			continue
 		}
-		msg, err := pl.firstFailure(rv, fp, fm)
+		msgs, err := pl.failures(rv, fp, fm)
 		if err != nil {
 			return err
 		}
-		if msg != "" {
+		for _, msg := range msgs {
 			fm.AddError(fp.name, msg)
 		}
 	}
 	return nil
 }
 
-// firstFailure returns the message of the field's first failing rule, or empty.
-func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm *Form) (string, error) {
+// failures returns the messages of the field's failing rules, in the tag's order.
+func (pl plan) failures(rv reflect.Value, fp fieldPlan, fm *Form) ([]string, error) {
 	if pl.blank(rv, fp, fm) {
 		if fp.required() {
-			return fp.requiredMessage(), nil
+			return []string{fp.requiredMessage()}, nil
 		}
-		return "", nil // the other rules check a value the client sent
+		return nil, nil // the other rules check a value the client sent
 	}
-	rules := slices.DeleteFunc(strings.Split(fp.rules, ","), func(r string) bool { return r == "required" })
-	if len(rules) == 0 {
-		return "", nil
+	var msgs []string
+	for _, rule := range ruleUnits(fp.rules) {
+		msg, err := runRules(rv.Field(fp.index).Interface(), rule)
+		if err != nil {
+			return nil, err
+		}
+		if msg != "" {
+			msgs = append(msgs, msg)
+		}
 	}
-	return runRules(rv.Field(fp.index).Interface(), strings.Join(rules, ","))
+	return msgs, nil
+}
+
+// ruleUnits splits a tag into the rules that run alone, without required.
+// A dive keeps the rules after it, since they check the elements.
+//
+//	required,min=1,dive,email    min=1 | dive,email
+func ruleUnits(rules string) []string {
+	var units []string
+	parts := strings.Split(rules, ",")
+	for i, rule := range parts {
+		switch rule {
+		case "required":
+		case "dive", "keys":
+			return append(units, strings.Join(parts[i:], ","))
+		default:
+			units = append(units, rule)
+		}
+	}
+	return units
 }
 
 // blank reports whether the field holds nothing the client sent: an empty text, list or group.
@@ -1826,6 +1934,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1953,6 +2062,29 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 	}
 	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
+	}
+}
+#+end_src
+
+#+name: TestValidateRecordsEveryFailingRule
+#+caption: form/validate_test.go
+#+begin_src go :tangle no
+// TestValidateRecordsEveryFailingRule checks each failing rule of an input adds its message, in the tag's order.
+func TestValidateRecordsEveryFailingRule(t *testing.T) {
+	type contact struct {
+		form.Form
+		Email string `form:"email" validate:"min=6,email"`
+	}
+	var c contact
+	if err := form.Decode(&c, lists{"email": {"ab"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&c); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"must have at least 6 characters", "must be an email address"}
+	if got := c.Errors("email"); !slices.Equal(got, want) {
+		t.Fatalf("errors %q, want %q", got, want)
 	}
 }
 #+end_src

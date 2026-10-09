@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,6 +126,25 @@ func TestValidateTurnsARuleIntoAMessage(t *testing.T) {
 	}
 	if got := errorsOf(&a); !maps.Equal(got, want) {
 		t.Fatalf("errors %v, want %v", got, want)
+	}
+}
+
+// TestValidateRecordsEveryFailingRule checks each failing rule of an input adds its message, in the tag's order.
+func TestValidateRecordsEveryFailingRule(t *testing.T) {
+	type contact struct {
+		form.Form
+		Email string `form:"email" validate:"min=6,email"`
+	}
+	var c contact
+	if err := form.Decode(&c, lists{"email": {"ab"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&c); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"must have at least 6 characters", "must be an email address"}
+	if got := c.Errors("email"); !slices.Equal(got, want) {
+		t.Fatalf("errors %q, want %q", got, want)
 	}
 }
 

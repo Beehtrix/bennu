@@ -1,0 +1,13 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/bennu"
+
+templ startPage(lv bennu.Ctx, s *start) {
+	<form id="start" for={ s.Profile } phx-submit={ s.Save }>
+		<label>Name <input name="name" value={ s.Profile.Name }/></label>
+		<button type="submit">Save</button>
+	</form>
+	<p role="status">{ s.Saved }</p>
+}

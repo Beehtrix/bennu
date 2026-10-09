@@ -1,0 +1,66 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"slices"
+
+	"github.com/bilus/bennu"
+)
+
+templ signupPage(lv bennu.Ctx, s *signup) {
+	<main>
+		<h1>Sign up</h1>
+		<form id="signup" novalidate for={ s.Profile } phx-change={ s.Profile.Changed } phx-submit={ s.Save }>
+			<label>Name <input name="name" value={ s.Profile.Name } aria-describedby="name-error"/></label>
+			<p id="name-error" class="error">{ s.Profile.Error("name") }</p>
+			<label>Email <input name="email" type="email" value={ s.Profile.Email } aria-describedby="email-error"/></label>
+			<p id="email-error" class="error">{ s.Profile.Error("email") }</p>
+			<label>Age <input name="age" inputmode="numeric" value={ s.Profile.Age } aria-describedby="age-error"/></label>
+			<p id="age-error" class="error">{ s.Profile.Error("age") }</p>
+			<label>Nickname (optional) <input name="nickname" value={ s.Profile.Nickname }/></label>
+			<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree } aria-describedby="agree-error"/> I agree</label>
+			<p id="agree-error" class="error">{ s.Profile.Error("agree") }</p>
+			<button type="submit">Sign up</button>
+			<button type="button" phx-click={ s.Load }>Load sample</button>
+		</form>
+		<p id="saved" role="status">{ s.Saved }</p>
+		<h2>Preferences</h2>
+		<form id="preferences" for={ s.Choice } phx-change={ s.Choice.Changed } phx-submit={ s.Choose }>
+			<fieldset>
+				<legend>Colors</legend>
+				<label><input type="checkbox" name="colors[]" value="red" checked?={ slices.Contains(s.Choice.Colors, "red") }/> Red</label>
+				<label><input type="checkbox" name="colors[]" value="blue" checked?={ slices.Contains(s.Choice.Colors, "blue") }/> Blue</label>
+				<p id="colors-error" class="error">{ s.Choice.Error("colors[]") }</p>
+			</fieldset>
+			<fieldset>
+				<legend>Finish</legend>
+				<label><input type="checkbox" name="finish[]" value="gloss" checked?={ s.Choice.Gloss }/> Gloss</label>
+				<label><input type="checkbox" name="finish[]" value="matte" checked?={ s.Choice.Matte }/> Matte</label>
+				<p id="finish-error" class="error">{ s.Choice.Error("finish[]") }</p>
+			</fieldset>
+			<fieldset>
+				<legend>Shade</legend>
+				<label><input type="radio" name="shade" value="light" checked?={ s.Choice.Shade == light }/> Light</label>
+				<label><input type="radio" name="shade" value="dark" checked?={ s.Choice.Shade == dark }/> Dark</label>
+				<p id="shade-error" class="error">{ s.Choice.Error("shade") }</p>
+			</fieldset>
+			<button type="submit">Save preferences</button>
+		</form>
+		<p id="chosen" role="status">{ s.Chosen }</p>
+		<h2>Tasks</h2>
+		<ul id="tasks">
+			for _, t := range s.Items {
+				<li key={ t.ID } id={ "task-" + t.ID }>
+					<p class="title">{ t.Title }</p>
+					<form id={ "edit-" + t.ID } for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+						<label>Task <input name="title" value={ t.Edit.Title }/></label>
+						<p class="error">{ t.Edit.Error("title") }</p>
+						<button type="submit">Save task</button>
+						<button type="button" phx-click={ t.Undo }>Undo</button>
+					</form>
+				</li>
+			}
+		</ul>
+	</main>
+}

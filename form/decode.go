@@ -195,7 +195,7 @@ func (f *Form) carry(name string, texts, errs map[string]string) {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}
 	if f.malformed[name] {
-		errs[name] = f.errs[name]
+		errs[name] = f.Error(name) // the parse error comes first
 	}
 }
 

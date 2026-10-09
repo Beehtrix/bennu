@@ -1,0 +1,1293 @@
+** Forms
+:PROPERTIES:
+:CUSTOM_ID: forms-guide
+:END:
+
+Most forms have the same job: collect a few values, explain what needs
+fixing, and save the result without losing someone's work. We'll build a
+small signup page that does all three. Then we'll use the same ideas for
+loading an existing profile, collecting preferences, and editing tasks
+in a list.
+
+You should be comfortable with the page state, mount function, and event
+handlers from [[#welcome][Welcome]]. The complete example is in
+~examples/signup~. It keeps results in page state, so you can try it
+without setting up a database.
+
+There are two routes: ~/start~ has the smallest working form, and
+~/signup~ has the finished example. To run them from the repository root:
+
+#+caption: Run the forms example
+#+begin_src sh :tangle no
+go run ./cmd/bennu examples/signup
+cd examples/signup
+go run .
+#+end_src
+
+Open http://127.0.0.1:4002/start. As you work through the guide, the
+listings show successive versions of the signup page, not additions to
+paste into the finished example all at once. Regenerate the renderers
+and restart the server after changing Go or templ files.
+
+*** Read an input when the form is submitted
+
+Start with a profile containing just a name. A Bennu form is a Go struct
+that embeds ~form.Form~. Its exported fields hold the input values, and
+the ~form~ tags match those fields to HTML input names.
+
+In ~start.go~, declare ~package main~ and import these packages:
+
+- ~github.com/bilus/bennu~
+- ~github.com/bilus/bennu/form~
+
+Then add the draft, page state, and handler:
+
+#+name: forms-start-state
+#+caption: A profile draft and its save handler
+#+begin_src go :tangle no
+type profileDraft struct {
+	form.Form
+	Name string `form:"name"`
+}
+
+type start struct {
+	Profile profileDraft
+	Saved string
+}
+
+func (s *start) Save(lv bennu.Ctx) {
+	s.Saved = "Hello, " + s.Profile.Name
+}
+
+func mountStart(bennu.Ctx) (*start, error) {
+	return &start{}, nil
+}
+#+end_src
+
+~Profile~ is the draft; ~Saved~ is the result of the last submission.
+Keeping them separate means typing a new name won't change the saved
+result. This example displays a greeting where a real application might
+write a profile to its database.
+
+In ~start.templ~, connect the HTML form to the draft and its handler:
+
+#+name: forms-start-template
+#+caption: Bind inputs to the profile
+#+begin_src templ :tangle no
+package main
+
+import "github.com/bilus/bennu"
+
+templ startPage(lv bennu.Ctx, s *start) {
+	<form id="start" for={ s.Profile } phx-submit={ s.Save }>
+		<label>Name <input name="name" value={ s.Profile.Name }/></label>
+		<button type="submit">Save</button>
+	</form>
+	<p role="status">{ s.Saved }</p>
+}
+#+end_src
+
+Three names make this work: ~for={ s.Profile }~ selects the form struct,
+~name="name"~ matches its ~form:"name"~ tag, and ~phx-submit={ s.Save }~
+selects the method to call. Before calling ~Save~, Bennu reads the inputs
+into ~s.Profile~. The handler can use ~s.Profile.Name~ directly.
+
+Use pointer receivers on forms and on page state containing forms.
+A form includes input text and validation state as well as your fields;
+copying it is not a way to create an independent draft.
+
+Register the page with ~startPageTree~ and ~mountStart~. The example's
+~main.go~ registers both routes:
+
+#+caption: Register the example pages
+#+begin_src go :tangle no
+mux.Handle(app.Handler("/start", startPageTree, mountStart))
+mux.Handle(app.Handler("/signup", signupPageTree, mountSignup))
+#+end_src
+
+Try entering ~Ada~ and pressing Save. The greeting becomes "Hello, Ada"
+and the input keeps its value. Change the name to ~Grace~: the greeting
+stays the same until you submit again. There is no change handler yet,
+so typing does not send an update to this form's handler.
+
+*** Validate before saving
+
+Now build the signup page in ~signup.go~. Begin with a name and a simple
+rule: it must contain at least three characters. This is a demonstration
+rule, not a recommendation for validating people's names.
+
+Use the same package and imports as ~start.go~, and define the form and
+page state:
+
+#+caption: Add validation rules
+#+begin_src go :tangle no
+type profile struct {
+	form.Form
+	Name string `form:"name" validate:"required,min=3"`
+}
+
+type signup struct {
+	Profile profile
+	Saved   string
+}
+#+end_src
+
+The ~validate~ tag describes the checks. ~required~ rejects an empty
+input, and ~min=3~ checks the string's length. To display a failure, call
+~Error~ with the input name from the ~form~ tag, not the Go field name.
+It returns an empty string when there is no error.
+
+Start ~signup.templ~ with ~package main~, import
+~github.com/bilus/bennu~, and add this template:
+
+#+caption: Show a field error
+#+begin_src templ :tangle no
+templ signupPage(lv bennu.Ctx, s *signup) {
+	<form id="signup" novalidate for={ s.Profile } phx-submit={ s.Save }>
+		<label>Name <input name="name" value={ s.Profile.Name } aria-describedby="name-error"/></label>
+		<p id="name-error" class="error">{ s.Profile.Error("name") }</p>
+		<button type="submit">Sign up</button>
+	</form>
+	<p role="status">{ s.Saved }</p>
+}
+#+end_src
+
+~novalidate~ lets the submission reach Bennu even if the browser's own
+validation would stop it. That gives this tutorial one consistent set
+of messages. ~aria-describedby~ associates the message with its input.
+
+Bennu runs the form's validation before calling the submit handler, but
+it still calls the handler when inputs are invalid. Check ~HasErrors()~
+before saving anything:
+
+#+caption: Save only a valid form
+#+begin_src go :tangle no
+func (s *signup) Save(lv bennu.Ctx) {
+	if s.Profile.HasErrors() {
+		return
+	}
+	s.Saved = s.Profile.Name
+}
+
+func mountSignup(bennu.Ctx) (*signup, error) {
+	return &signup{}, nil
+}
+#+end_src
+
+An empty submission now shows "is required". Submitting ~Al~ shows
+"must have at least 3 characters". Neither changes ~Saved~. Submitting
+~Ada~ updates the confirmation.
+
+That is enough for a form that validates on submit. The next step makes
+corrections easier by showing feedback as the person fills it in.
+
+*** Give feedback while typing
+
+Add a change handler to ~profile~:
+
+#+name: signup-changed
+#+caption: Enable live validation
+#+begin_src go :tangle no
+func (p *profile) Changed(lv bennu.Ctx) {}
+#+end_src
+
+The empty body is intentional. Bennu reads and validates the form before
+calling the handler, so you only need a body if your application has
+additional work to do. Bind it alongside the submit handler:
+
+#+caption: Handle changes and submissions
+#+begin_src templ :tangle no
+<form id="signup" novalidate for={ s.Profile }
+	phx-change={ s.Profile.Changed } phx-submit={ s.Save }>
+#+end_src
+
+Keep the input, error message, and button inside this form. Typing ~Al~
+now shows the length error without a submission; completing ~Alice~
+clears it.
+
+To see how this behaves with more than one field, add Email to ~profile~:
+
+#+caption: Require an email address
+#+begin_src go :tangle no
+Email string `form:"email" validate:"required,email"`
+#+end_src
+
+Put its input and message after Name:
+
+#+caption: Display email feedback
+#+begin_src templ :tangle no
+<label>Email <input name="email" type="email"
+	value={ s.Profile.Email } aria-describedby="email-error"/></label>
+<p id="email-error" class="error">{ s.Profile.Error("email") }</p>
+#+end_src
+
+Start with a fresh page and type only in Name. Email should stay quiet.
+On change events, the form uses the client's record of which inputs have
+been used, so an untouched required field doesn't immediately complain.
+Submitting the form makes the required email error visible too.
+
+Enter ~wrong~ in Email to see "must be an email address", then replace
+it with ~ada@example.com~. The error disappears on correction; you don't
+need to clear it in ~Changed~.
+
+*** Handle numbers without losing the original text
+
+Suppose this signup is for an event open to adults. Add an integer age:
+
+#+caption: Require an age of at least 18
+#+begin_src go :tangle no
+Age int `form:"age" validate:"required,gte=18"`
+#+end_src
+
+Place the input after Email. ~inputmode="numeric"~ suggests a numeric
+keyboard, while a text input lets us demonstrate an invalid entry:
+
+#+caption: Keep the submitted age visible
+#+begin_src templ :tangle no
+<label>Age <input name="age" inputmode="numeric"
+	value={ s.Profile.Age } aria-describedby="age-error"/></label>
+<p id="age-error" class="error">{ s.Profile.Error("age") }</p>
+#+end_src
+
+Try ~30~, then replace it with ~thirty~. Bennu displays "must be a whole
+number" and leaves ~thirty~ in the input, even if you edit another field.
+
+A form keeps two versions of this value: the input text and the parsed
+Go value. ~Age~ is an ~int~, so it cannot contain ~thirty~. After a parse
+failure it retains the last successfully parsed value, while
+~Text("age")~ returns the submitted text. Inside a bound form,
+~value={ s.Profile.Age }~ uses that input text automatically.
+
+This distinction is why the ~HasErrors()~ check matters: without it, a
+handler could save the previous age after the person entered an invalid
+one. Correct the input to ~17~ and you'll get the age-limit message;
+~30~ clears it, and an empty input produces "is required".
+
+*** Make a field optional
+
+Not every field needs a value. Add an optional nickname to ~profile~:
+
+#+caption: An optional nickname
+#+begin_src go :tangle no
+Nickname *string `form:"nickname"`
+#+end_src
+
+Put its input after Age:
+
+#+caption: Render an optional value
+#+begin_src templ :tangle no
+<label>Nickname (optional)
+	<input name="nickname" value={ s.Profile.Nickname }/>
+</label>
+#+end_src
+
+There is no ~required~ rule, so a blank nickname won't prevent signup.
+The pointer lets your Go code distinguish an absent nickname (~nil~)
+from a provided one. Entering ~Countess~ gives you a pointer to that
+string; clearing the input gives you ~nil~ again.
+
+*** Read a checkbox
+
+A single checkbox maps naturally to a boolean. For this example, require
+agreement before signup by adding:
+
+#+caption: Require a checked box
+#+begin_src go :tangle no
+Agree bool `form:"agree" validate:"required"`
+#+end_src
+
+Put the checkbox and its message before the submit button:
+
+#+caption: Bind a checkbox
+#+begin_src templ :tangle no
+<label><input type="checkbox" name="agree"
+	checked?={ s.Profile.Agree } aria-describedby="agree-error"/> I agree</label>
+<p id="agree-error" class="error">{ s.Profile.Error("agree") }</p>
+#+end_src
+
+Use ~checked?~ for the selected state, rather than a text input's
+~value~. Bennu reads a checked box as ~true~ and an unchecked box as
+~false~. You don't need to add a hidden input for the unchecked case.
+
+Submit without checking I agree to see "must be selected". Checking it
+clears the error. For an optional checkbox, such as a newsletter opt-in,
+leave off ~validate:"required"~; ~false~ is then a valid choice.
+
+*** Save, then reset the form
+
+The signup now has all its fields. Before saving, we'll also trim spaces
+from the name. Validation has already run on the submitted value, so a
+handler that changes that value must validate it again. Otherwise the
+spaces in ~  Al  ~ could satisfy the length rule.
+
+Add ~log~ and ~strings~ to the imports in ~signup.go~, and replace ~Save~:
+
+#+name: signup-save
+#+caption: Normalize, validate, and save
+#+begin_src go :tangle no
+func (s *signup) Save(lv bennu.Ctx) {
+	s.Profile.Name = strings.TrimSpace(s.Profile.Name)
+	if err := form.Validate(&s.Profile); err != nil {
+		log.Printf("validate signup: %v", err)
+		s.Profile.AddError("name", "could not validate form")
+		return
+	}
+	if s.Profile.HasErrors() {
+		return
+	}
+	s.Saved = s.Profile.Name + " <" + s.Profile.Email + ">"
+	s.Profile = profile{}
+}
+#+end_src
+
+There are two kinds of failure here. A non-nil error from ~form.Validate~
+means the validation could not run, for example because a rule is
+invalid. Ordinary input failures are recorded on the form and checked
+with ~HasErrors()~. Both paths must stop the save.
+
+Keep ~<p id="saved" role="status">{ s.Saved }</p>~ below the form.
+Try ~  Al  ~ with a valid email, age, and agreement. On submit the name
+becomes ~Al~ and its length error appears. Change it to ~  Ada  ~ and
+submit: the confirmation becomes "Ada <ada@example.com>".
+
+Assigning ~profile{}~ starts a fresh, empty form, clearing the input text,
+errors, and checkbox. In an application with storage, write the profile
+after the error check and reset only after the write succeeds. Leaving
+the draft in place on failure gives the person a chance to retry.
+
+*** Load an existing profile
+
+An edit form should start with the saved values. Use ~form.New~ to
+prepare the input text as well as the Go fields:
+
+#+name: signup-load
+#+caption: Populate the form
+#+begin_src go :tangle no
+func (s *signup) Load(lv bennu.Ctx) {
+	s.Profile = form.New(profile{
+		Name: "Ada Lovelace", Email: "ada@example.com", Age: 30,
+	})
+}
+#+end_src
+
+For a real edit page, you would load the record in the mount function and
+construct the form there. To try the same operation in this example,
+add a button beside Sign up:
+
+#+caption: Load a sample profile
+#+begin_src templ :tangle no
+<button type="button" phx-click={ s.Load }>Load sample</button>
+#+end_src
+
+~type="button"~ is essential here: a button inside a form otherwise
+submits by default. Clicking Load sample should populate Name, Email,
+and Age with "Ada Lovelace", "ada@example.com", and "30".
+
+Use ~form.New(profile{...})~ when starting from values, and ~profile{}~
+when starting empty. Both replace the previous draft and its errors.
+Neither operation saves a record by itself.
+
+*** Add an application-specific validation rule
+
+Tags handle common checks such as required values and email syntax.
+For an application rule, give the form a ~Validate~ method. As a small
+stand-in for an address restriction, reject ~banned@example.com~:
+
+#+name: signup-custom-rule
+#+caption: Attach a custom error to Email
+#+begin_src go :tangle no
+func (p *profile) Validate() {
+	if !p.Parsed() {
+		return
+	}
+	if p.Used("email") && p.Email == "banned@example.com" {
+		p.AddError("email", "is not allowed")
+	}
+}
+#+end_src
+
+Bennu calls this method as part of form validation. ~AddError~ attaches
+the message to the existing email error element, so the template needs
+no changes.
+
+The guards answer different questions. ~Parsed()~ says whether all
+inputs could be converted to their Go types; it does not mean that all
+validation rules passed. It prevents this method from relying on old
+values after a parse failure. ~Used("email")~ says whether Email is
+ready for feedback, so the custom rule follows the same timing as the
+tag rules.
+
+This example deliberately skips the custom rule if /any/ input failed
+to parse. With a valid age, try the banned address and then correct it.
+The message should appear and disappear as you edit. If a rule only
+depends on one field, ~Malformed("email")~ is available to check that
+field's parse state instead.
+
+*** Collect several choices with checkboxes
+
+The remaining examples are separate from signup. Imagine a sample pack
+with color and finish preferences: someone can request more than one
+color, choose a light or dark shade, and request finish samples. Give
+these preferences their own form and save button so they can be edited
+without submitting the profile.
+
+Add ~Choice preferences~ and ~Chosen string~ to ~signup~, then start
+with the colors:
+
+#+caption: Store multiple selections in a slice
+#+begin_src go :tangle no
+type preferences struct {
+	form.Form
+	Colors []string `form:"colors[]" validate:"required"`
+}
+
+func (p *preferences) Changed(lv bennu.Ctx) {}
+
+func (s *signup) Choose(lv bennu.Ctx) {
+	if s.Choice.HasErrors() {
+		return
+	}
+	s.Chosen = strings.Join(s.Choice.Colors, ", ")
+}
+#+end_src
+
+The ~[]~ suffix is part of the input name, including in ~form~ tags and
+calls to ~Error~. It tells Bennu to collect several values. Each checkbox
+uses that shared name and a distinct ~value~.
+
+Import ~slices~ in ~signup.templ~ and add this form below the signup
+confirmation:
+
+#+caption: Render a checkbox group
+#+begin_src templ :tangle no
+<form id="preferences" for={ s.Choice }
+	phx-change={ s.Choice.Changed } phx-submit={ s.Choose }>
+	<fieldset>
+		<legend>Colors</legend>
+		<label><input type="checkbox" name="colors[]" value="red"
+			checked?={ slices.Contains(s.Choice.Colors, "red") }/> Red</label>
+		<label><input type="checkbox" name="colors[]" value="blue"
+			checked?={ slices.Contains(s.Choice.Colors, "blue") }/> Blue</label>
+		<p id="colors-error">{ s.Choice.Error("colors[]") }</p>
+	</fieldset>
+	<button type="submit">Save preferences</button>
+</form>
+<p id="chosen" role="status">{ s.Chosen }</p>
+#+end_src
+
+Select Red and Blue, then save. The confirmation reads "red, blue".
+Uncheck both and the group reports "must have at least one selected".
+The ~required~ rule applies to the collection, not to each color.
+
+~slices.Contains~ renders the selection from the typed slice. The
+profile's values and errors stay separate because this form is bound
+to ~s.Choice~.
+
+*** Offer a single choice with radio buttons
+
+For the shade, only one value makes sense. Define a named string type
+and two constants in ~signup.go~:
+
+#+caption: Name the available shades
+#+begin_src go :tangle no
+type shade string
+
+const (
+	light shade = "light"
+	dark  shade = "dark"
+)
+#+end_src
+
+Add this field to ~preferences~:
+
+#+caption: Validate a single choice
+#+begin_src go :tangle no
+Shade shade `form:"shade" validate:"required,oneof=light dark"`
+#+end_src
+
+The input name has no ~[]~ because the field holds one value. The
+~oneof~ rule restricts the accepted values on the server; a Go string
+type alone doesn't enforce the list of constants.
+
+Place the radio group after Colors inside the preferences form:
+
+#+name: signup-radios
+#+caption: Render the shade choices
+#+begin_src templ :tangle no
+<fieldset>
+	<legend>Shade</legend>
+	<label><input type="radio" name="shade" value="light" checked?={ s.Choice.Shade == light }/> Light</label>
+	<label><input type="radio" name="shade" value="dark" checked?={ s.Choice.Shade == dark }/> Dark</label>
+	<p id="shade-error" class="error">{ s.Choice.Error("shade") }</p>
+</fieldset>
+#+end_src
+
+Each ~checked?~ expression compares the current field with that radio's
+value. Choosing Light deselects Dark, and vice versa.
+
+Replace ~Choose~ so the saved confirmation includes the shade:
+
+#+caption: Save colors and shade
+#+begin_src go :tangle no
+func (s *signup) Choose(lv bennu.Ctx) {
+	if s.Choice.HasErrors() {
+		return
+	}
+	s.Chosen = strings.Join(s.Choice.Colors, ", ") + "; " + string(s.Choice.Shade)
+}
+#+end_src
+
+Submit without a shade to see "is required". Select Red, Blue, and Dark,
+then save: the confirmation becomes "red, blue; dark".
+
+*** Represent a checkbox group with separate booleans
+
+A slice is convenient when your code processes a list of selections.
+For a small, fixed set of options, separate boolean fields can be easier
+to work with. Add these finish samples to ~preferences~:
+
+#+caption: Read selected values into booleans
+#+begin_src go :tangle no
+Gloss bool `form:"finish[]" value:"gloss" validate:"required"`
+Matte bool `form:"finish[]" value:"matte"`
+#+end_src
+
+Both fields read the same ~finish[]~ group. Their ~value~ tags identify
+which selection sets each boolean. The one ~required~ tag requires at
+least one selection in the group; it does not require Gloss specifically.
+
+Add this fieldset between Colors and Shade:
+
+#+caption: Render finish samples
+#+begin_src templ :tangle no
+<fieldset>
+	<legend>Finish</legend>
+	<label><input type="checkbox" name="finish[]" value="gloss" checked?={ s.Choice.Gloss }/> Gloss</label>
+	<label><input type="checkbox" name="finish[]" value="matte" checked?={ s.Choice.Matte }/> Matte</label>
+	<p id="finish-error" class="error">{ s.Choice.Error("finish[]") }</p>
+</fieldset>
+#+end_src
+
+Someone can request Gloss, Matte, or both. This is still a multiple-choice
+group; use radios if your application only permits one finish.
+
+Replace ~Choose~ once more to include the finish samples:
+
+#+caption: Save all preferences
+#+begin_src go :tangle no
+func (s *signup) Choose(lv bennu.Ctx) {
+	if s.Choice.HasErrors() {
+		return
+	}
+	s.Chosen = strings.Join(s.Choice.Colors, ", ") + "; " + string(s.Choice.Shade)
+	if s.Choice.Gloss {
+		s.Chosen += "; gloss"
+	}
+	if s.Choice.Matte {
+		s.Chosen += "; matte"
+	}
+}
+#+end_src
+
+Choose Red, Blue, Matte, and Dark, then save. The confirmation should
+read "red, blue; dark; matte". Uncheck Matte and the finish group becomes
+invalid. Checking Gloss instead satisfies the same rule.
+
+Choose either a slice or tagged booleans for a given group name. Bennu
+does not allow one group to populate both representations.
+
+*** Give each row its own edit form
+
+A task list introduces a different problem: several copies of the same
+form can be open at once. Editing one task should not replace another
+task's draft or clear its errors.
+
+Keep the saved title and the form together in each row. ~form.New~
+initializes the draft from that title:
+
+#+name: forms-task-state
+#+caption: Keep a draft on each task
+#+begin_src go :tangle no
+type taskForm struct {
+	form.Form
+	Title string `form:"title" validate:"required,min=3"`
+}
+
+type task struct {
+	ID    string
+	Title string
+	Edit  taskForm
+}
+
+func newTask(id, title string) *task {
+	return &task{ID: id, Title: title, Edit: form.New(taskForm{Title: title})}
+}
+
+func (f *taskForm) Changed(lv bennu.Ctx) {}
+
+func (t *task) Save(lv bennu.Ctx) {
+	if !t.Edit.HasErrors() {
+		t.Title = t.Edit.Title
+	}
+}
+#+end_src
+
+Add ~Items []*task~ to ~signup~. Use pointers in the slice so iteration
+refers to the original tasks instead of copying their forms. Replace
+~mountSignup~ with two sample tasks:
+
+#+name: signup-mount
+#+caption: Initialize the task list
+#+begin_src go :tangle no
+func mountSignup(lv bennu.Ctx) (*signup, error) {
+	return &signup{Items: []*task{
+		newTask("1", "Read the guide"),
+		newTask("2", "Try the example"),
+	}}, nil
+}
+#+end_src
+
+Put the list below the preferences confirmation. Each row gets a stable
+~key~, as in [[#lists-and-streams][Lists and streams]], and each HTML form
+gets a unique ~id~:
+
+#+caption: Bind each row to its own form
+#+begin_src templ :tangle no
+<ul id="tasks">
+	for _, t := range s.Items {
+		<li key={ t.ID } id={ "task-" + t.ID }>
+			<p class="title">{ t.Title }</p>
+			<form id={ "edit-" + t.ID } for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+				<label>Task <input name="title" value={ t.Edit.Title }/></label>
+				<p class="error">{ t.Edit.Error("title") }</p>
+				<button type="submit">Save task</button>
+			</form>
+		</li>
+	}
+</ul>
+#+end_src
+
+Every input can be named ~title~ because each form is bound to that row's
+~t.Edit~ and submits to that row's ~t.Save~. You don't need to encode the
+task ID into the input name.
+
+Try clearing the first title, then changing the second to "Ship the
+example" and saving it. Only the second saved title should change. The
+first draft stays empty with its required-field error.
+
+*** Cancel an edit without submitting it
+
+Undo should restore the saved title, not try to save an invalid draft.
+Replace the row's form with a fresh one initialized from ~t.Title~:
+
+#+name: forms-task-undo
+#+caption: Restore the saved task title
+#+begin_src go :tangle no
+func (t *task) Undo(lv bennu.Ctx) {
+	t.Edit = form.New(taskForm{Title: t.Title})
+}
+#+end_src
+
+Add this button beside Save task:
+
+#+caption: Discard the current draft
+#+begin_src templ :tangle no
+<button type="button" phx-click={ t.Undo }>Undo</button>
+#+end_src
+
+A ~phx-click~ handler doesn't read the form's inputs, and ~type="button"~
+prevents a submit. Undo can therefore replace the draft even when its
+current input is invalid. In the first row, click Undo: "Read the guide"
+returns and the error clears. The second row's draft is unchanged.
+
+The same separation between a saved value and a form draft works for
+settings pages, contact editors, and other records with Save and Cancel
+buttons. Each independently editable record needs its own form state.
+
+*** Current limits
+
+The example covers text inputs, numbers, optional values, checkboxes,
+radio buttons, and independent forms in lists. Select elements,
+textarea, file uploads, ~phx-debounce~, and ~phx-throttle~ are unsupported
+or untested in Bennu; they are not covered by this guide.
+
+#+name: signup-profile
+#+begin_src go :tangle no :exports none
+type profile struct {
+	form.Form
+	Name     string  `form:"name" validate:"required,min=3"`
+	Email    string  `form:"email" validate:"required,email"`
+	Age      int     `form:"age" validate:"required,gte=18"`
+	Nickname *string `form:"nickname"`
+	Agree    bool    `form:"agree" validate:"required"`
+}
+
+type signup struct {
+	Profile profile
+	Choice  preferences
+	Items   []*task
+	Saved   string
+	Chosen  string
+}
+#+end_src
+
+#+name: signup-profile-inputs
+#+begin_src templ :tangle no :exports none
+<form id="signup" novalidate for={ s.Profile } phx-change={ s.Profile.Changed } phx-submit={ s.Save }>
+	<label>Name <input name="name" value={ s.Profile.Name } aria-describedby="name-error"/></label>
+	<p id="name-error" class="error">{ s.Profile.Error("name") }</p>
+	<label>Email <input name="email" type="email" value={ s.Profile.Email } aria-describedby="email-error"/></label>
+	<p id="email-error" class="error">{ s.Profile.Error("email") }</p>
+	<label>Age <input name="age" inputmode="numeric" value={ s.Profile.Age } aria-describedby="age-error"/></label>
+	<p id="age-error" class="error">{ s.Profile.Error("age") }</p>
+	<label>Nickname (optional) <input name="nickname" value={ s.Profile.Nickname }/></label>
+	<label><input type="checkbox" name="agree" checked?={ s.Profile.Agree } aria-describedby="agree-error"/> I agree</label>
+	<p id="agree-error" class="error">{ s.Profile.Error("agree") }</p>
+	<button type="submit">Sign up</button>
+	<button type="button" phx-click={ s.Load }>Load sample</button>
+</form>
+<p id="saved" role="status">{ s.Saved }</p>
+#+end_src
+
+#+name: signup-preferences
+#+begin_src go :tangle no :exports none
+type shade string
+
+const (
+	light shade = "light"
+	dark  shade = "dark"
+)
+
+type preferences struct {
+	form.Form
+	Colors []string `form:"colors[]" validate:"required"`
+	Gloss  bool     `form:"finish[]" value:"gloss" validate:"required"`
+	Matte  bool     `form:"finish[]" value:"matte"`
+	Shade  shade    `form:"shade" validate:"required,oneof=light dark"`
+}
+
+func (p *preferences) Changed(lv bennu.Ctx) {}
+
+func (s *signup) Choose(lv bennu.Ctx) {
+	if s.Choice.HasErrors() {
+		return
+	}
+	s.Chosen = strings.Join(s.Choice.Colors, ", ") + "; " + string(s.Choice.Shade)
+	if s.Choice.Gloss {
+		s.Chosen += "; gloss"
+	}
+	if s.Choice.Matte {
+		s.Chosen += "; matte"
+	}
+}
+#+end_src
+
+#+name: signup-checkboxes
+#+begin_src templ :tangle no :exports none
+<fieldset>
+	<legend>Colors</legend>
+	<label><input type="checkbox" name="colors[]" value="red" checked?={ slices.Contains(s.Choice.Colors, "red") }/> Red</label>
+	<label><input type="checkbox" name="colors[]" value="blue" checked?={ slices.Contains(s.Choice.Colors, "blue") }/> Blue</label>
+	<p id="colors-error" class="error">{ s.Choice.Error("colors[]") }</p>
+</fieldset>
+<fieldset>
+	<legend>Finish</legend>
+	<label><input type="checkbox" name="finish[]" value="gloss" checked?={ s.Choice.Gloss }/> Gloss</label>
+	<label><input type="checkbox" name="finish[]" value="matte" checked?={ s.Choice.Matte }/> Matte</label>
+	<p id="finish-error" class="error">{ s.Choice.Error("finish[]") }</p>
+</fieldset>
+#+end_src
+
+#+name: signup-task-inputs
+#+begin_src templ :tangle no :exports none
+<ul id="tasks">
+	for _, t := range s.Items {
+		<li key={ t.ID } id={ "task-" + t.ID }>
+			<p class="title">{ t.Title }</p>
+			<form id={ "edit-" + t.ID } for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+				<label>Task <input name="title" value={ t.Edit.Title }/></label>
+				<p class="error">{ t.Edit.Error("title") }</p>
+				<button type="submit">Save task</button>
+				<button type="button" phx-click={ t.Undo }>Undo</button>
+			</form>
+		</li>
+	}
+</ul>
+#+end_src
+
+#+name: signup-main
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/bilus/bennu"
+)
+
+func main() {
+	app := bennu.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/start", startPageTree, mountStart))
+	mux.Handle(app.Handler("/signup", signupPageTree, mountSignup))
+	mux.Handle(app.Assets())
+	mux.Handle(app.Socket())
+	log.Println("serving http://127.0.0.1:4002/signup")
+	log.Fatal(http.ListenAndServe("127.0.0.1:4002", mux))
+}
+#+end_src
+
+#+name: signup-rule-test
+#+begin_src go :tangle no :exports none
+func TestCustomRule(t *testing.T) {
+	p := &profile{}
+	decode(t, p, values{"email": {"banned@example.com"}, "age": {"thirty"}})
+	if p.Parsed() || p.Text("age") != "thirty" || p.Error("age") != "must be a whole number" {
+		t.Fatal("malformed age lost its text or error")
+	}
+	if p.Error("email") != "" {
+		t.Fatal("custom rule ran before every input parsed")
+	}
+	decode(t, p, values{"email": {"banned@example.com"}, "age": {"30"}})
+	if p.Error("email") != "is not allowed" {
+		t.Fatalf("email error = %q", p.Error("email"))
+	}
+}
+#+end_src
+
+#+begin_src go :tangle examples/signup/signup.go :noweb yes :exports none
+package main
+
+import (
+	"log"
+	"strings"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+
+<<signup-profile>>
+
+<<signup-changed>>
+
+<<signup-custom-rule>>
+
+<<signup-save>>
+
+<<signup-load>>
+
+<<signup-preferences>>
+
+<<forms-task-state>>
+
+<<forms-task-undo>>
+
+<<signup-mount>>
+#+end_src
+
+#+begin_src go :tangle examples/signup/signup.templ :noweb yes :exports none
+package main
+
+import (
+	"slices"
+
+	"github.com/bilus/bennu"
+)
+
+templ signupPage(lv bennu.Ctx, s *signup) {
+	<main>
+		<h1>Sign up</h1>
+		<<signup-profile-inputs>>
+		<h2>Preferences</h2>
+		<form id="preferences" for={ s.Choice } phx-change={ s.Choice.Changed } phx-submit={ s.Choose }>
+			<<signup-checkboxes>>
+			<<signup-radios>>
+			<button type="submit">Save preferences</button>
+		</form>
+		<p id="chosen" role="status">{ s.Chosen }</p>
+		<h2>Tasks</h2>
+		<<signup-task-inputs>>
+	</main>
+}
+#+end_src
+
+#+begin_src go :tangle examples/signup/main.go :noweb yes :exports none
+<<signup-main>>
+#+end_src
+
+#+begin_src gomod :tangle examples/signup/go.mod :exports none
+module signup
+
+go 1.27
+
+replace github.com/bilus/bennu => ../..
+#+end_src
+
+#+begin_src go :tangle examples/signup/signup_test.go :noweb yes :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+	bennutest "github.com/bilus/bennu/test"
+)
+
+type values map[string][]string
+
+func (v values) Value(name string) (string, bool) {
+	xs, ok := v[name]
+	if len(xs) == 0 {
+		return "", ok
+	}
+	return xs[len(xs)-1], ok
+}
+
+func (v values) List(name string) ([]string, bool) {
+	xs, ok := v[name]
+	return xs, ok
+}
+
+func decode(t *testing.T, f form.Struct, v values) {
+	t.Helper()
+	if err := form.Decode(f, v); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+<<signup-rule-test>>
+
+func TestSave(t *testing.T) {
+	s := &signup{}
+	lv := bennu.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	v := values{"name": {"  Al  "}, "email": {"ada@example.com"}, "age": {"30"}, "nickname": {""}, "agree": {"false", "true"}}
+	decode(t, &s.Profile, v)
+	if err := form.Update(&s.Profile, func() { s.Save(lv) }); err != nil {
+		t.Fatal(err)
+	}
+	if s.Saved != "" || s.Profile.Text("name") != "Al" || s.Profile.Error("name") != "must have at least 3 characters" {
+		t.Fatal("trimmed short name was not rejected")
+	}
+	if s.Profile.Nickname != nil {
+		t.Fatal("empty optional input is not nil")
+	}
+	v["name"] = []string{"  Ada  "}
+	decode(t, &s.Profile, v)
+	if err := form.Update(&s.Profile, func() { s.Save(lv) }); err != nil {
+		t.Fatal(err)
+	}
+	if s.Saved != "Ada <ada@example.com>" || s.Profile.Text("name") != "" || s.Profile.HasErrors() {
+		t.Fatalf("save/reset failed: saved %q, name %q", s.Saved, s.Profile.Text("name"))
+	}
+}
+
+func TestUsedAndOptional(t *testing.T) {
+	p := &profile{}
+	decode(t, p, values{"name": {"Ada"}, "email": {""}, "_unused_email": {""}, "nickname": {"Countess"}})
+	if p.Used("email") || p.Error("email") != "" {
+		t.Fatal("untouched email has an error")
+	}
+	if p.Nickname == nil || *p.Nickname != "Countess" {
+		t.Fatal("optional input did not decode")
+	}
+	decode(t, p, values{"name": {""}, "email": {""}, "age": {""}, "agree": {"false"}})
+	if !p.Blank("age") || p.Error("age") != "is required" || p.Error("agree") != "must be selected" {
+		t.Fatal("required inputs accepted empty values")
+	}
+}
+
+func TestGroups(t *testing.T) {
+	p := &preferences{}
+	decode(t, p, values{"colors[]": {""}, "finish[]": {""}, "shade": {""}})
+	if p.Error("colors[]") != "must have at least one selected" || p.Error("finish[]") != "must have at least one selected" || p.Error("shade") != "is required" {
+		t.Fatal("empty groups were accepted")
+	}
+	decode(t, p, values{"colors[]": {"", "red", "", "blue"}, "finish[]": {"", "matte"}, "shade": {"", "dark"}})
+	if p.HasErrors() || len(p.Colors) != 2 || p.Gloss || !p.Matte || p.Shade != dark {
+		t.Fatal("group selections did not decode")
+	}
+}
+
+func TestRowsAndSeed(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	s, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Load(lv)
+	if s.Profile.Text("age") != "30" || s.Profile.Text("name") != "Ada Lovelace" {
+		t.Fatal("seeded inputs are empty")
+	}
+	first, second := s.Items[0], s.Items[1]
+	decode(t, &first.Edit, values{"title": {""}})
+	first.Save(lv)
+	if first.Title != "Read the guide" || second.Edit.Text("title") != "Try the example" {
+		t.Fatal("invalid edit changed a saved title or another row")
+	}
+	first.Undo(lv)
+	if first.Edit.HasErrors() || first.Edit.Text("title") != first.Title {
+		t.Fatal("undo did not restore the form")
+	}
+	decode(t, &second.Edit, values{"title": {"Ship the example"}})
+	second.Save(lv)
+	if second.Title != "Ship the example" || first.Title != "Read the guide" {
+		t.Fatal("row save did not stay in its row")
+	}
+}
+
+func TestRenderersAgree(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	s, err := mountSignup(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seeded := range []bool{false, true} {
+		if seeded {
+			s.Load(lv)
+		}
+		var html strings.Builder
+		if err := signupPage(lv, s).Render(lv, &html); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(bennutest.DeadRender(t, lv, signupPageTree, s)); got != html.String() {
+			t.Fatalf("renderers differ, seeded=%v", seeded)
+		}
+	}
+}
+#+end_src
+
+#+begin_src js :tangle examples/signup/tests/signup.spec.js :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/signup');
+  await syncLV(page);
+});
+
+test('changes preserve malformed text and defer untouched errors', async ({ page }) => {
+  await page.locator('#signup [name="name"]').fill('Ada');
+  await syncLV(page);
+  await expect(page.locator('#email-error')).toBeEmpty();
+  await page.locator('#signup [name="age"]').fill('thirty');
+  await syncLV(page);
+  await expect(page.locator('#age-error')).toHaveText('must be a whole number');
+  await page.locator('#signup [name="name"]').fill('Ada Lovelace');
+  await syncLV(page);
+  await expect(page.locator('#signup [name="age"]')).toHaveValue('thirty');
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+  await syncLV(page);
+  await expect(page.locator('#email-error')).toHaveText('is required');
+  await expect(page.locator('#agree-error')).toHaveText('must be selected');
+  await expect(page.locator('#saved')).toBeEmpty();
+});
+
+test('submit validates a trimmed name, saves, and clears the form', async ({ page }) => {
+  await page.locator('#signup [name="name"]').fill('  Al  ');
+  await page.locator('#signup [name="email"]').fill('ada@example.com');
+  await page.locator('#signup [name="age"]').fill('30');
+  await page.getByLabel('I agree').check();
+  await syncLV(page);
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+  await syncLV(page);
+  await expect(page.locator('#name-error')).toHaveText('must have at least 3 characters');
+  await expect(page.locator('#signup [name="name"]')).toHaveValue('Al');
+  await expect(page.locator('#saved')).toBeEmpty();
+  await page.locator('#signup [name="name"]').fill('  Ada  ');
+  await syncLV(page);
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+  await syncLV(page);
+  await expect(page.locator('#saved')).toHaveText('Ada <ada@example.com>');
+  for (const name of ['name', 'email', 'age', 'nickname']) {
+    await expect(page.locator(`#signup [name="${name}"]`)).toHaveValue('');
+  }
+  await expect(page.getByLabel('I agree')).not.toBeChecked();
+  await expect(page.locator('#signup .error')).toHaveText(['', '', '', '']);
+});
+
+test('load seeds input texts and custom validation clears on correction', async ({ page }) => {
+  await page.getByRole('button', { name: 'Load sample' }).click();
+  await syncLV(page);
+  await expect(page.locator('#signup [name="age"]')).toHaveValue('30');
+  await expect(page.locator('#signup [name="name"]')).toHaveValue('Ada Lovelace');
+  await page.locator('#signup [name="email"]').fill('banned@example.com');
+  await syncLV(page);
+  await expect(page.locator('#email-error')).toHaveText('is not allowed');
+  await page.locator('#signup [name="email"]').fill('ada@example.com');
+  await syncLV(page);
+  await expect(page.locator('#email-error')).toBeEmpty();
+});
+
+test('checkbox groups and radios send selections and empty groups', async ({ page }) => {
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await syncLV(page);
+  await expect(page.locator('#colors-error')).toHaveText('must have at least one selected');
+  await expect(page.locator('#finish-error')).toHaveText('must have at least one selected');
+  await expect(page.locator('#shade-error')).toHaveText('is required');
+  await page.getByLabel('Red', { exact: true }).check();
+  await page.getByLabel('Blue', { exact: true }).check();
+  await page.getByLabel('Matte', { exact: true }).check();
+  await page.getByLabel('Dark', { exact: true }).check();
+  await syncLV(page);
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await syncLV(page);
+  await expect(page.locator('#chosen')).toHaveText('red, blue; dark; matte');
+  await page.getByLabel('Red', { exact: true }).uncheck();
+  await page.getByLabel('Blue', { exact: true }).uncheck();
+  await page.getByLabel('Matte', { exact: true }).uncheck();
+  await syncLV(page);
+  await expect(page.locator('#colors-error')).toHaveText('must have at least one selected');
+  await expect(page.locator('#finish-error')).toHaveText('must have at least one selected');
+  await expect(page.locator('#signup .error')).toHaveText(['', '', '', '']);
+});
+
+test('row forms keep separate text, errors, and saved titles', async ({ page }) => {
+  const first = page.locator('#task-1');
+  const second = page.locator('#task-2');
+  await first.locator('input').fill('');
+  await syncLV(page);
+  await expect(first.locator('.error')).toHaveText('is required');
+  await second.locator('input').fill('Ship the example');
+  await second.getByRole('button', { name: 'Save task' }).click();
+  await syncLV(page);
+  await expect(second.locator('.title')).toHaveText('Ship the example');
+  await expect(first.locator('input')).toHaveValue('');
+  await expect(first.locator('.error')).toHaveText('is required');
+  await first.getByRole('button', { name: 'Undo' }).click();
+  await syncLV(page);
+  await expect(first.locator('input')).toHaveValue('Read the guide');
+  await expect(first.locator('.error')).toBeEmpty();
+  await expect(second.locator('input')).toHaveValue('Ship the example');
+});
+#+end_src
+
+#+begin_src go :tangle examples/signup/start.go :noweb yes :exports none
+package main
+
+import (
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+
+<<forms-start-state>>
+#+end_src
+
+#+begin_src go :tangle examples/signup/start.templ :noweb yes :exports none
+<<forms-start-template>>
+#+end_src
+
+#+begin_src js :tangle examples/signup/tests/start.spec.js :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+test('a name changes the greeting only when submitted', async ({ page }) => {
+  await page.goto('/start');
+  await syncLV(page);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await page.getByLabel('Name', { exact: true }).fill('Ada');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Hello, Ada');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ada');
+  await page.getByLabel('Name', { exact: true }).fill('Grace');
+  await expect(page.getByRole('status')).toHaveText('Hello, Ada');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Hello, Grace');
+});
+#+end_src
+
+#+begin_src js :tangle examples/signup/tests/signup.spec.js :exports none
+test('name, email, age, and consent give feedback on correction', async ({ page }) => {
+  await expect(page.locator('#signup .error')).toHaveText(['', '', '', '']);
+  await page.locator('#signup [name="name"]').fill('Al');
+  await expect(page.locator('#name-error')).toHaveText('must have at least 3 characters');
+  await page.locator('#signup [name="name"]').fill('Alice');
+  await expect(page.locator('#name-error')).toBeEmpty();
+  await expect(page.locator('#email-error')).toBeEmpty();
+  await page.locator('#signup [name="name"]').fill('');
+  await expect(page.locator('#name-error')).toHaveText('is required');
+  await page.locator('#signup [name="email"]').fill('wrong');
+  await expect(page.locator('#email-error')).toHaveText('must be an email address');
+  await page.locator('#signup [name="email"]').fill('ada@example.com');
+  await expect(page.locator('#email-error')).toBeEmpty();
+  await page.locator('#signup [name="age"]').fill('30');
+  await syncLV(page);
+  await page.locator('#signup [name="age"]').fill('thirty');
+  await expect(page.locator('#age-error')).toHaveText('must be a whole number');
+  await page.locator('#signup [name="name"]').fill('Ada');
+  await syncLV(page);
+  await expect(page.locator('#signup [name="age"]')).toHaveValue('thirty');
+  await page.locator('#signup [name="age"]').fill('17');
+  await expect(page.locator('#age-error')).toHaveText('must be at least 18');
+  await page.locator('#signup [name="age"]').fill('30');
+  await expect(page.locator('#age-error')).toBeEmpty();
+  await page.locator('#signup [name="age"]').fill('');
+  await expect(page.locator('#age-error')).toHaveText('is required');
+  await page.getByLabel('I agree').check();
+  await expect(page.locator('#agree-error')).toBeEmpty();
+  await page.getByLabel('I agree').uncheck();
+  await expect(page.locator('#agree-error')).toHaveText('must be selected');
+});
+
+test('both finishes and either shade remain selected after saving', async ({ page }) => {
+  await page.getByLabel('Red', { exact: true }).check();
+  await page.getByLabel('Gloss', { exact: true }).check();
+  await page.getByLabel('Matte', { exact: true }).check();
+  await page.getByLabel('Dark', { exact: true }).check();
+  await syncLV(page);
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.locator('#chosen')).toHaveText('red; dark; gloss; matte');
+  await page.getByLabel('Light', { exact: true }).check();
+  await syncLV(page);
+  await expect(page.getByLabel('Dark', { exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.locator('#chosen')).toHaveText('red; light; gloss; matte');
+  for (const label of ['Red', 'Gloss', 'Matte', 'Light']) {
+    await expect(page.getByLabel(label, { exact: true })).toBeChecked();
+  }
+});
+
+test('a nickname is optional and is cleared after saving', async ({ page }) => {
+  for (const nickname of ['', 'Countess']) {
+    await page.getByRole('button', { name: 'Load sample' }).click();
+    await expect(page.locator('#signup [name="email"]')).toHaveValue('ada@example.com');
+    await page.getByLabel('Nickname (optional)').fill(nickname);
+    await page.getByLabel('I agree').check();
+    await syncLV(page);
+    await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+    await expect(page.locator('#saved')).toHaveText('Ada Lovelace <ada@example.com>');
+    await expect(page.getByLabel('Nickname (optional)')).toHaveValue('');
+    await expect(page.locator('#signup [name="name"]')).toHaveValue('');
+  }
+});
+#+end_src
+
+#+begin_src go :tangle examples/signup/signup_test.go :exports none
+func TestStart(t *testing.T) {
+	lv := bennu.NewCtx(t.Context(), "/start", &url.URL{Path: "/start"}, nil, false)
+	s, err := mountStart(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode(t, &s.Profile, values{"name": {"Ada"}})
+	s.Save(lv)
+	if s.Saved != "Hello, Ada" || s.Profile.Text("name") != "Ada" {
+		t.Fatal("submit lost the name or greeting")
+	}
+	var html strings.Builder
+	if err := startPage(lv, s).Render(lv, &html); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(bennutest.DeadRender(t, lv, startPageTree, s)); got != html.String() {
+		t.Fatal("start renderers differ")
+	}
+}
+#+end_src

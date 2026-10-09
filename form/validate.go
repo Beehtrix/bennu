@@ -19,30 +19,55 @@ func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
 		if fp.rules == "" || !fm.Used(fp.name) || fm.Malformed(fp.name) {
 			continue
 		}
-		msg, err := pl.firstFailure(rv, fp, fm)
+		msgs, err := pl.failures(rv, fp, fm)
 		if err != nil {
 			return err
 		}
-		if msg != "" {
+		for _, msg := range msgs {
 			fm.AddError(fp.name, msg)
 		}
 	}
 	return nil
 }
 
-// firstFailure returns the message of the field's first failing rule, or empty.
-func (pl plan) firstFailure(rv reflect.Value, fp fieldPlan, fm *Form) (string, error) {
+// failures returns the messages of the field's failing rules, in the tag's order.
+func (pl plan) failures(rv reflect.Value, fp fieldPlan, fm *Form) ([]string, error) {
 	if pl.blank(rv, fp, fm) {
 		if fp.required() {
-			return fp.requiredMessage(), nil
+			return []string{fp.requiredMessage()}, nil
 		}
-		return "", nil // the other rules check a value the client sent
+		return nil, nil // the other rules check a value the client sent
 	}
-	rules := slices.DeleteFunc(strings.Split(fp.rules, ","), func(r string) bool { return r == "required" })
-	if len(rules) == 0 {
-		return "", nil
+	var msgs []string
+	for _, rule := range ruleUnits(fp.rules) {
+		msg, err := runRules(rv.Field(fp.index).Interface(), rule)
+		if err != nil {
+			return nil, err
+		}
+		if msg != "" {
+			msgs = append(msgs, msg)
+		}
 	}
-	return runRules(rv.Field(fp.index).Interface(), strings.Join(rules, ","))
+	return msgs, nil
+}
+
+// ruleUnits splits a tag into the rules that run alone, without required.
+// A dive keeps the rules after it, since they check the elements.
+//
+//	required,min=1,dive,email    min=1 | dive,email
+func ruleUnits(rules string) []string {
+	var units []string
+	parts := strings.Split(rules, ",")
+	for i, rule := range parts {
+		switch rule {
+		case "required":
+		case "dive", "keys":
+			return append(units, strings.Join(parts[i:], ","))
+		default:
+			units = append(units, rule)
+		}
+	}
+	return units
 }
 
 // blank reports whether the field holds nothing the client sent: an empty text, list or group.

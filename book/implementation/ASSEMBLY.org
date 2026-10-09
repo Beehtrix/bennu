@@ -785,6 +785,8 @@ package tree
 
 <<TestADecodedFormKeepsWhatTheUserTyped>>
 
+<<TestARulesErrorFollowsTheParseError>>
+
 <<TestAddedErrorsLeaveTheFormParsed>>
 
 <<TestBlankIsSubmittedAndEmpty>>
@@ -810,6 +812,8 @@ package tree
 <<TestValidateRequiresASentValue>>
 
 <<TestValidateTurnsARuleIntoAMessage>>
+
+<<TestValidateRecordsEveryFailingRule>>
 
 <<TestValidateSkipsAnUntouchedOrMalformedInput>>
 
@@ -852,6 +856,8 @@ package tree
 <<TestUpdateLeavesAReplacedFormAlone>>
 
 <<TestUpdateKeepsAnErrorTheHandlerAdded>>
+
+<<TestUpdateKeepsOneCopyOfARepeatedRule>>
 
 <<TestValidateRunsTheStructsRules>>
 #+end_src

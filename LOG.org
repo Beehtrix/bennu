@@ -342,3 +342,9 @@
 - Fixed a panic on a row handler in a template without a state.
 - Support for the form sugar: for={ s.Profile } and value={ s.Profile.Age }.
 - Fixed go vet report of a copied form.
+- A form keeps every error of an input; Error returns the first, Errors all.
+- Added a forms tutorial with a runnable signup example.
+
+* 2026-10-09
+- Rewrote the forms guide around building and editing a profile, with grouped choices and independent task forms later in the tutorial.
+- Explained draft versus saved values, parse failures, validation timing, and reset behavior alongside the relevant examples. The starter now uses =Profile.Name=.

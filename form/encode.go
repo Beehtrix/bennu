@@ -59,9 +59,9 @@ func Update(f Struct, fn func()) error {
 type snap struct {
 	values  map[string]string
 	lists   map[string][]string
-	members map[int]bool // members records each bool with a value: tag by its field index
-	errs    map[string]string
-	adds    int // the form's count of AddError calls before the handler
+	members map[int]bool    // members records each bool with a value: tag by its field index
+	errs    map[string]bool // the inputs with errors
+	adds    int             // the form's count of AddError calls before the handler
 	texts   uintptr
 }
 
@@ -72,7 +72,7 @@ func snapshot(f any) (snap, error) {
 		return snap{}, err
 	}
 	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]string{}, adds: fm.adds, texts: mapID(fm.texts)}
+	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]bool{}, adds: fm.adds, texts: mapID(fm.texts)}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
@@ -82,8 +82,8 @@ func snapshot(f any) (snap, error) {
 		default:
 			s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
 		}
-		if msg := fm.errs[fp.name]; msg != "" {
-			s.errs[fp.name] = msg
+		if len(fm.errs[fp.name]) > 0 {
+			s.errs[fp.name] = true
 		}
 	}
 	return s, nil
@@ -117,8 +117,8 @@ func encode(f any, before snap) error {
 			}
 			fm.setText(fp.name, text)
 		}
-		if _, had := before.errs[fp.name]; had && fm.stamps[fp.name] <= before.adds {
-			fm.clearError(fp.name) // an error the handler added during the call stays
+		if before.errs[fp.name] {
+			fm.dropErrorsBefore(fp.name, before.adds) // an error the handler added during the call stays
 		}
 	}
 	return nil

@@ -3,6 +3,7 @@
 package form_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/form"
@@ -173,6 +174,30 @@ func TestUpdateKeepsAnErrorTheHandlerAdded(t *testing.T) {
 	}
 	if got := p.Error("name"); got != "is taken" {
 		t.Fatalf("the error is %q, want is taken", got)
+	}
+}
+
+// TestUpdateKeepsOneCopyOfARepeatedRule checks a handler that validates again leaves one copy of each message.
+func TestUpdateKeepsOneCopyOfARepeatedRule(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, lists{"name": {"ab"}, "email": {"bad"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&a, func() {
+		a.Name = "xy" // changed, and still too short
+		if err := form.Validate(&a); err != nil {
+			t.Fatal(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"name": "must have at least 3 characters", "email": "must be an email address"} {
+		if got := a.Errors(name); !slices.Equal(got, []string{want}) {
+			t.Errorf("the errors of %s are %q, want one %q", name, got, want)
+		}
 	}
 }
 

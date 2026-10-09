@@ -5,6 +5,7 @@ const { defineConfig } = require('@playwright/test');
 // examples names each example whose specs run with the suite, with its port.
 const examples = [
   { name: 'thermostat', port: 4000 },
+  { name: 'signup', port: 4002 },
 ];
 
 const exampleProject = ({ name, port }) => ({

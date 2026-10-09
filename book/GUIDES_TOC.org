@@ -32,6 +32,6 @@ These guides focus on bindings and client-side integration:
 
 - [[TODO][Bindings]]
 - [[TODO][External uploads]]
-- [[TODO][Form bindings]]
+- [[#forms-guide][Forms]]
 - [[TODO][JavaScript interoperability]]
 - [[TODO][Syncing changes and optimistic UIs]]

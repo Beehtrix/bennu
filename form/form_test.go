@@ -3,6 +3,7 @@
 package form_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/bilus/bennu/form"
@@ -50,6 +51,21 @@ func TestADecodedFormKeepsWhatTheUserTyped(t *testing.T) {
 	}
 	if got := p.Error("age"); got != "must be a whole number" {
 		t.Fatalf("the message is %q", got)
+	}
+}
+
+// TestARulesErrorFollowsTheParseError checks a malformed input keeps its parse error first.
+func TestARulesErrorFollowsTheParseError(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "age": "12a"}); err != nil {
+		t.Fatal(err)
+	}
+	p.AddError("age", "must be 18 or older")
+	if got := p.Error("age"); got != "must be a whole number" {
+		t.Fatalf("the first error is %q, want the parse error", got)
+	}
+	if got, want := p.Errors("age"), []string{"must be a whole number", "must be 18 or older"}; !slices.Equal(got, want) {
+		t.Fatalf("the errors are %q, want %q", got, want)
 	}
 }
 
