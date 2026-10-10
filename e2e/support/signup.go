@@ -60,3 +60,39 @@ type signupOnSubmit struct {
 func (s *signupOnSubmit) Save(lv bennu.Ctx) { (*signup)(s).Save(lv) }
 
 func mountSignupOnSubmit(bennu.Ctx) (*signupOnSubmit, error) { return &signupOnSubmit{}, nil }
+
+// confirmation is the state of /confirmation, with the saved email.
+type confirmation struct {
+	Account account
+	Saved   string
+}
+
+// account is a form with an email and its confirmation.
+type account struct {
+	form.Form
+	Email   string `form:"email"`
+	Confirm string `form:"confirm"`
+}
+
+// Validate checks that the confirmation matches the email.
+func (a *account) Validate() {
+	if a.Used("confirm") && a.Confirm != a.Email {
+		a.AddError("confirm", "must match")
+	}
+}
+
+// Save lowercases both emails, validates them again and stores the email.
+func (c *confirmation) Save(lv bennu.Ctx) {
+	c.Account.Email = strings.ToLower(c.Account.Email)
+	c.Account.Confirm = strings.ToLower(c.Account.Confirm)
+	if err := form.Validate(&c.Account); err != nil {
+		c.Account.AddError("email", err.Error())
+		return
+	}
+	if c.Account.HasErrors() {
+		return
+	}
+	c.Saved = c.Account.Email
+}
+
+func mountConfirmation(bennu.Ctx) (*confirmation, error) { return &confirmation{}, nil }

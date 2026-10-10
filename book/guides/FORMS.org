@@ -1112,6 +1112,16 @@ test('submit validates a trimmed name, saves, and clears the form', async ({ pag
   await expect(page.locator('#signup .error')).toHaveText(['', '', '', '']);
 });
 
+test('submit checks the trimmed name, not the typed one', async ({ page }) => {
+  await page.locator('#signup [name="name"]').fill('   ');
+  await syncLV(page);
+  await expect(page.locator('#name-error')).toBeEmpty();
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click();
+  await syncLV(page);
+  await expect(page.locator('#name-error')).toHaveText('is required');
+  await expect(page.locator('#signup [name="name"]')).toHaveValue('');
+});
+
 test('load seeds input texts and custom validation clears on correction', async ({ page }) => {
   await page.getByRole('button', { name: 'Load sample' }).click();
   await syncLV(page);

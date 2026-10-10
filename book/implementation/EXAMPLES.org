@@ -1077,6 +1077,113 @@ test('signup on submit: messages change only on a submit', async ({ page }) => {
 });
 #+end_src
 
+DRAFT: =/confirmation= serves a form whose =Save= changes its fields and validates them again. The form's rule compares the two inputs and puts its error on the confirmation. =Save= lowercases both emails, so a confirmation typed in lowercase stays as it was while the email changes.
+
+#+caption: A rule over two inputs, and a save that lowercases them.
+#+name: confirmation-state
+#+begin_src go :tangle no
+// confirmation is the state of /confirmation, with the saved email.
+type confirmation struct {
+	Account account
+	Saved   string
+}
+
+// account is a form with an email and its confirmation.
+type account struct {
+	form.Form
+	Email   string `form:"email"`
+	Confirm string `form:"confirm"`
+}
+
+// Validate checks that the confirmation matches the email.
+func (a *account) Validate() {
+	if a.Used("confirm") && a.Confirm != a.Email {
+		a.AddError("confirm", "must match")
+	}
+}
+
+// Save lowercases both emails, validates them again and stores the email.
+func (c *confirmation) Save(lv bennu.Ctx) {
+	c.Account.Email = strings.ToLower(c.Account.Email)
+	c.Account.Confirm = strings.ToLower(c.Account.Confirm)
+	if err := form.Validate(&c.Account); err != nil {
+		c.Account.AddError("email", err.Error())
+		return
+	}
+	if c.Account.HasErrors() {
+		return
+	}
+	c.Saved = c.Account.Email
+}
+
+func mountConfirmation(bennu.Ctx) (*confirmation, error) { return &confirmation{}, nil }
+#+end_src
+
+#+name: source-e2e-support-signup-templ-confirmation
+#+begin_src go :tangle no :exports none
+templ confirmationPage(lv bennu.Ctx, s *confirmation) {
+	<form id="confirmation" for={ s.Account } phx-submit={ s.Save }>
+		<label>Email <input name="email" value={ s.Account.Email }/></label>
+		<label>Confirm <input name="confirm" value={ s.Account.Confirm }/></label>
+		<span class="error" data-for="confirm" style="color: red">{ s.Account.Error("confirm") }</span>
+		<button type="submit">Save</button>
+	</form>
+	<p id="saved">{ s.Saved }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-confirmation-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+const input = (name) => `#confirmation input[name=${name}]`;
+const message = (name) => `#confirmation .error[data-for=${name}]`;
+const submit = '#confirmation button[type=submit]';
+
+// Feature: A save that changes the fields and validates them again
+
+test.beforeEach(async ({ page }) => {
+  // Given the confirmation form is open
+  const resp = await page.goto('/confirmation');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+DRAFT: The validation in =Save= computes the confirmation's error from the lowercased emails, so the error from the submit's first validation goes, and an error of two different addresses stays.
+
+#+name: confirmation-spec
+#+caption: e2e/tests/confirmation.spec.js
+#+begin_src js :tangle no
+test('confirmation: a save validates the lowercased emails', async ({ page }) => {
+  // When the user types "ada@example.com" into the email input
+  await page.fill(input('email'), 'ada@example.com');
+  // And the user types "bob@example.com" into the confirm input
+  await page.fill(input('confirm'), 'bob@example.com');
+  // And the user clicks "Save"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the confirm message is "must match"
+  await expect(page.locator(message('confirm'))).toHaveText('must match');
+  // And the saved email is empty
+  await expect(page.locator('#saved')).toHaveText('');
+  // When the user types "Ada@example.com" into the email input
+  await page.fill(input('email'), 'Ada@example.com');
+  // And the user types "ada@example.com" into the confirm input
+  await page.fill(input('confirm'), 'ada@example.com');
+  // And the user clicks "Save"
+  await page.click(submit);
+  await syncLV(page);
+  // Then the confirm message is empty
+  await expect(page.locator(message('confirm'))).toHaveText('');
+  // And the saved email is "ada@example.com"
+  await expect(page.locator('#saved')).toHaveText('ada@example.com');
+  // And the email input shows "ada@example.com"
+  await expect(page.locator(input('email'))).toHaveValue('ada@example.com');
+});
+#+end_src
+
 ** Groups: checkbox and radio groups
 :PROPERTIES:
 :CUSTOM_ID: groups-example

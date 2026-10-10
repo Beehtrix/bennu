@@ -4,6 +4,7 @@ package form_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bilus/bennu/form"
@@ -18,6 +19,20 @@ type rules struct {
 }
 
 func (r *rules) Validate() { r.ran = true }
+
+// emails is a form whose rule compares two fields.
+type emails struct {
+	form.Form
+
+	Email   string `form:"email"`
+	Confirm string `form:"confirm"`
+}
+
+func (e *emails) Validate() {
+	if e.Confirm != e.Email {
+		e.AddError("confirm", "must match")
+	}
+}
 
 // TestNewFillsTheTextsFromTheFields checks every kind, a zero included.
 func TestNewFillsTheTextsFromTheFields(t *testing.T) {
@@ -209,5 +224,83 @@ func TestValidateRunsTheStructsRules(t *testing.T) {
 	}
 	if !r.ran {
 		t.Fatal("Validate skipped the struct's rules")
+	}
+}
+
+// TestValidateChecksTheTrimmedText checks required against a trimmed name.
+func TestValidateChecksTheTrimmedText(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, source{"name": "   "}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	a.Name = strings.TrimSpace(a.Name)
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Errors("name"); !slices.Equal(got, []string{"is required"}) {
+		t.Fatalf("the errors are %q, want is required", got)
+	}
+	if got := a.Text("name"); got != "" {
+		t.Fatalf("the text is %q, want it empty", got)
+	}
+}
+
+// TestValidateDropsTheErrorOfAFilledField checks a required name set by code.
+func TestValidateDropsTheErrorOfAFilledField(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, source{"name": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	a.Name = "Anonymous"
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Errors("name"); len(got) > 0 {
+		t.Fatalf("the filled name has the errors %q", got)
+	}
+}
+
+// TestValidateChecksAReplacedMalformedNumber checks gte against the new age.
+func TestValidateChecksAReplacedMalformedNumber(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	a.Age = 10
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Errors("age"); !slices.Equal(got, []string{"must be at least 18"}) {
+		t.Fatalf("the errors are %q, want must be at least 18", got)
+	}
+	if got := a.Text("age"); got != "10" {
+		t.Fatalf("the text is %q, want 10", got)
+	}
+}
+
+// TestValidateDropsAStaleErrorOfAnUnchangedField checks a rule over two fields.
+func TestValidateDropsAStaleErrorOfAnUnchangedField(t *testing.T) {
+	var e emails
+	if err := form.Decode(&e, source{"email": "Ada@example.com", "confirm": "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&e); err != nil {
+		t.Fatal(err)
+	}
+	e.Email = strings.ToLower(e.Email)
+	if err := form.Validate(&e); err != nil {
+		t.Fatal(err)
+	}
+	if e.HasErrors() {
+		t.Fatalf("the confirmation kept the errors %q", e.Errors("confirm"))
 	}
 }

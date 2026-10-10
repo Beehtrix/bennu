@@ -4,6 +4,7 @@ package form
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -20,112 +21,97 @@ func New[T any, P interface {
 	if err != nil {
 		return v
 	}
-	texts := map[string]string{}
-	for _, fp := range pl.fields {
-		if !isList(fp.name) {
-			texts[fp.name] = format(rv.Field(fp.index), fp.kind)
-		}
-	}
-	rv.Field(pl.form).Set(reflect.ValueOf(newForm(texts, map[string]string{}, nil, false)))
+	base := pl.baselineOf(rv)
+	rv.Field(pl.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, false, base)))
 	return v
 }
 
-// Validate runs the tag rules of the used fields, then the struct's own rules when it declares any.
+// Validate syncs the form, drops all but parse errors, then runs the rules.
 func Validate(f Struct) error {
 	rv, pl, err := formPlan(f)
 	if err != nil {
 		return err
 	}
-	if err := pl.checkTags(rv, rv.Field(pl.form).Addr().Interface().(*Form)); err != nil {
+	fm := rv.Field(pl.form).Addr().Interface().(*Form)
+	pl.sync(rv, fm)
+	fm.dropAddedErrors() // a parse error stays
+	if err := pl.checkTags(rv, fm); err != nil {
 		return err
 	}
 	if rules, ok := f.(interface{ Validate() }); ok {
 		rules.Validate()
 	}
+	fm.baseAdds = fm.adds // the new errors describe the synced fields
 	return nil
 }
 
-// Update calls fn and then updates the texts of scalar fields changed by fn.
+// Update calls fn, then syncs the fields fn changed.
 func Update(f Struct, fn func()) error {
-	before, err := snapshot(f)
+	rv, pl, err := formPlan(f)
 	if err != nil {
 		return err
 	}
+	fm := rv.Field(pl.form).Addr().Interface().(*Form)
+	pl.sync(rv, fm) // fn starts from a synced form
 	fn()
-	return encode(f, before)
+	pl.sync(rv, fm)
+	return nil
 }
 
-// snap stores a form's scalar values, lists and validation errors before a handler call.
-type snap struct {
-	values  map[string]string
-	lists   map[string][]string
-	members map[int]bool    // members records each bool with a value: tag by its field index
-	errs    map[string]bool // the inputs with errors
-	adds    int             // the form's count of AddError calls before the handler
-	texts   uintptr
+// baseline is the formatted field values behind a form's texts.
+type baseline struct {
+	values  map[string]string   // each scalar field, nil in a zero form
+	lists   map[string][]string // each list field
+	members map[int]bool        // each bool with a value: tag, by field index
 }
 
-// snapshot captures the form's scalar values, lists and validation errors.
-func snapshot(f any) (snap, error) {
-	rv, pl, err := formPlan(f)
-	if err != nil {
-		return snap{}, err
-	}
-	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	s := snap{values: map[string]string{}, lists: map[string][]string{}, members: map[int]bool{}, errs: map[string]bool{}, adds: fm.adds, texts: mapID(fm.texts)}
+func newBaseline(values map[string]string, lists map[string][]string, members map[int]bool) baseline {
+	return baseline{values: values, lists: lists, members: members}
+}
+
+// baselineOf formats every tagged field of the struct.
+func (pl plan) baselineOf(rv reflect.Value) baseline {
+	values, lists, members := map[string]string{}, map[string][]string{}, map[int]bool{}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
-			s.lists[fp.name] = formatList(rv.Field(fp.index), fp.kind)
+			lists[fp.name] = formatList(rv.Field(fp.index), fp.kind)
 		case fp.value != "":
-			s.members[fp.index] = rv.Field(fp.index).Bool()
+			members[fp.index] = rv.Field(fp.index).Bool()
 		default:
-			s.values[fp.name] = format(rv.Field(fp.index), fp.kind)
-		}
-		if len(fm.errs[fp.name]) > 0 {
-			s.errs[fp.name] = true
+			values[fp.name] = format(rv.Field(fp.index), fp.kind)
 		}
 	}
-	return s, nil
+	return newBaseline(values, lists, members)
 }
 
-// encode updates the texts of changed scalar fields and clears old errors
-// for all changed fields.
-func encode(f any, before snap) error {
-	rv, pl, err := formPlan(f)
-	if err != nil {
-		return err
-	}
-	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	if mapID(fm.texts) != before.texts {
-		return nil // the handler replaced the whole form, so its texts stand
+// sync rewrites each changed field's text, drops its older errors and resets the baseline.
+func (pl plan) sync(rv reflect.Value, fm *Form) {
+	if fm.base.values == nil {
+		fm.base, fm.baseAdds = pl.baselineOf(rv), fm.adds // a zero form keeps its empty texts
+		return
 	}
 	for _, fp := range pl.fields {
 		switch {
 		case fp.list:
-			if slices.Equal(formatList(rv.Field(fp.index), fp.kind), before.lists[fp.name]) {
+			if slices.Equal(formatList(rv.Field(fp.index), fp.kind), fm.base.lists[fp.name]) {
 				continue
 			}
 		case fp.value != "":
-			if rv.Field(fp.index).Bool() == before.members[fp.index] {
+			if rv.Field(fp.index).Bool() == fm.base.members[fp.index] {
 				continue
 			}
 		default:
 			text := format(rv.Field(fp.index), fp.kind)
-			if text == before.values[fp.name] {
+			if text == fm.base.values[fp.name] {
 				continue
 			}
 			fm.setText(fp.name, text)
 		}
-		if before.errs[fp.name] {
-			fm.dropErrorsBefore(fp.name, before.adds) // an error the handler added during the call stays
-		}
+		fm.dropErrorsBefore(fp.name, fm.baseAdds) // an error added since the baseline stays
 	}
-	return nil
+	fm.base, fm.baseAdds = pl.baselineOf(rv), fm.adds
 }
-
-// mapID tells one texts map from another, and nil from both.
-func mapID(m map[string]string) uintptr { return reflect.ValueOf(m).Pointer() }
 
 // formPlan is the struct behind the pointer, with its plan.
 func formPlan(f any) (reflect.Value, plan, error) {

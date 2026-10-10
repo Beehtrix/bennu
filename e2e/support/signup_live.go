@@ -101,3 +101,39 @@ func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
 		},
 	}
 }
+
+func confirmationPageTree(lv bennu.Ctx, s *confirmation) (*livegen.Tree, error) {
+	lv.Target(s)
+	t_qd1 := livegen.New(confirmationPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:34:32*/bennu.For(lv.WithID("Account"), &s.Account)/*line signup_live.go:108:129*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:34:57*/bennu.On(lv.WithID("Account"), s.Save)/*line signup_live.go:109:124*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:35:44*/s.Account.Text("email")/*line signup_live.go:110:109*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:36:48*/s.Account.Text("confirm")/*line signup_live.go:111:111*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:37:63*/s.Account.Error("confirm")/*line signup_live.go:112:112*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:40:18*/s.Saved/*line signup_live.go:113:92*/))
+	return t_qd1, nil
+}
+
+// confirmationPageTreeStatics holds the statics of the trees that confirmationPageTree builds. Every render
+// shares them, and none changes them.
+var confirmationPageTreeStatics = [][]string{
+	{"<form id=\"confirmation\" for=\"", "\" phx-submit=\"", "\"><label>Email <input name=\"email\" value=\"", "\"></label> <label>Confirm <input name=\"confirm\" value=\"", "\"></label> <span class=\"error\" data-for=\"confirm\" style=\"color: red\">", "</span> <button type=\"submit\">Save</button></form><p id=\"saved\">", "</p>"},
+}
+
+// DispatchTable maps event names of confirmationPage to the functions that
+// bind their values and call their methods.
+func (s *confirmation) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Account/confirmation:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(&s.Account, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&s.Account); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&s.Account, func() {
+				s.Save(lv)
+			})
+		},
+	}
+}

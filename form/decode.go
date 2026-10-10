@@ -185,7 +185,7 @@ func (pl plan) decode(v reflect.Value, src source) {
 			}
 		}
 	}
-	v.Field(pl.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true)))
+	v.Field(pl.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true, pl.baselineOf(v))))
 }
 
 // carry preserves a missing input's nonempty text and parse error from the previous form.

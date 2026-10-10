@@ -348,3 +348,5 @@
 * 2026-10-09
 - Rewrote the forms guide around building and editing a profile, with grouped choices and independent task forms later in the tutorial.
 - Explained draft versus saved values, parse failures, validation timing, and reset behavior alongside the relevant examples. The starter now uses =Profile.Name=.
+- Fixed Validate in a handler checking the sent text instead of the field's new value.
+- Validate computes the errors from the current values alone, keeping the parse errors.

@@ -16,6 +16,8 @@ type Form struct {
 	malformed map[string]bool
 	unused    map[string]bool
 	dirty     bool
+	base      baseline // the field values behind the texts
+	baseAdds  int      // errors up to this count describe base
 }
 
 // fieldError is an input's error, with the count of AddError calls that added it.
@@ -41,17 +43,17 @@ func (*Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
-	return newForm(texts, map[string]string{}, nil, false)
+	return newForm(texts, map[string]string{}, nil, false, baseline{})
 }
 
 // newForm initializes a Form, marking inputs with errors as malformed.
-func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool) Form {
+func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool, base baseline) Form {
 	lists, malformed := map[string][]fieldError{}, map[string]bool{}
 	for name, msg := range errs {
 		lists[name] = []fieldError{newFieldError(msg, 0)}
 		malformed[name] = true
 	}
-	return Form{texts: texts, errs: lists, malformed: malformed, unused: unused, dirty: dirty}
+	return Form{texts: texts, errs: lists, malformed: malformed, unused: unused, dirty: dirty, base: base}
 }
 
 // Text is the input's text, for its value attribute.
@@ -120,11 +122,23 @@ func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
 // dropErrorsBefore drops the input's errors from before the count of AddError calls, and its parse failure.
 func (f *Form) dropErrorsBefore(name string, adds int) {
-	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), func(e fieldError) bool { return e.stamp <= adds })
+	f.dropErrors(name, func(e fieldError) bool { return e.stamp <= adds })
+	delete(f.malformed, name)
+}
+
+// dropAddedErrors drops every error that AddError added.
+func (f *Form) dropAddedErrors() {
+	for name := range f.errs {
+		f.dropErrors(name, func(e fieldError) bool { return e.stamp > 0 })
+	}
+}
+
+// dropErrors drops the input's errors that match drop.
+func (f *Form) dropErrors(name string, drop func(fieldError) bool) {
+	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), drop)
 	if len(kept) == 0 {
 		delete(f.errs, name)
 	} else {
 		f.errs[name] = kept
 	}
-	delete(f.malformed, name)
 }
