@@ -1184,6 +1184,86 @@ test('confirmation: a save validates the lowercased emails', async ({ page }) =>
 });
 #+end_src
 
+DRAFT: =/assignment= serves a form whose field a click handler sets. The button sits outside the form, so its event decodes nothing, and the next render shows the field's new value in its input.
+
+#+caption: A form field that a click handler sets.
+#+name: assignment-state
+#+begin_src go :tangle no
+// assignment is the state of /assignment, with its form.
+type assignment struct {
+	Person person
+}
+
+// person is a form with a name and a note.
+type person struct {
+	form.Form
+	Name string `form:"name"`
+	Note string `form:"note"`
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (p *person) Changed(lv bennu.Ctx) {}
+
+// Fill sets the name outside the form's events.
+func (a *assignment) Fill(lv bennu.Ctx) { a.Person.Name = "Grace" }
+
+func mountAssignment(bennu.Ctx) (*assignment, error) {
+	return &assignment{Person: form.New(person{Name: "Ada"})}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-signup-templ-assignment
+#+begin_src go :tangle no :exports none
+templ assignmentPage(lv bennu.Ctx, s *assignment) {
+	<form id="assignment" for={ s.Person } phx-change={ s.Person.Changed }>
+		<label>Name <input name="name" value={ s.Person.Name }/></label>
+		<label>Note <input name="note" value={ s.Person.Note }/></label>
+	</form>
+	<button id="fill" phx-click={ s.Fill }>Fill</button>
+	<p id="name">{ s.Person.Name }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-assignment-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+const input = (name) => `#assignment input[name=${name}]`;
+
+// Feature: A form field set outside the form's events
+
+test.beforeEach(async ({ page }) => {
+  // Given the assignment form is open
+  const resp = await page.goto('/assignment');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+DRAFT: The click on Fill shows the new name in its input. A change in another input then sends that name, so the field keeps it.
+
+#+name: assignment-spec
+#+caption: e2e/tests/assignment.spec.js
+#+begin_src js :tangle no
+test('assignment: a click handler sets a form field, and its input shows it', async ({ page }) => {
+  // Then the name input shows "Ada"
+  await expect(page.locator(input('name'))).toHaveValue('Ada');
+  // When the user clicks "Fill"
+  await page.click('#fill');
+  await syncLV(page);
+  // Then the name input shows "Grace"
+  await expect(page.locator(input('name'))).toHaveValue('Grace');
+  // When the user types "hello" into the note input
+  await page.fill(input('note'), 'hello');
+  await syncLV(page);
+  // Then the name field holds "Grace"
+  await expect(page.locator('#name')).toHaveText('Grace');
+  // And the name input shows "Grace"
+  await expect(page.locator(input('name'))).toHaveValue('Grace');
+});
+#+end_src
+
 ** Groups: checkbox and radio groups
 :PROPERTIES:
 :CUSTOM_ID: groups-example

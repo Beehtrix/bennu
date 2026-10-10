@@ -1358,6 +1358,8 @@ DRAFT: =Validate= computes the errors from the current values alone. It syncs fi
 
 DRAFT: *Phoenix vs Bennu:* An Ecto changeset never removes an error: =put_change= keeps the errors, and every validator only adds them (Ecto 3.14.2, =lib/ecto/changeset.ex=). Phoenix code therefore never validates a changeset twice. Each event builds a new changeset from the struct and the submitted params, and the =validate= and =save= handlers of =phx.gen.live= do the same (Phoenix 1.8.15, =priv/templates/phx.gen.live/form.ex.eex=). Bennu validates before the handler, so =Validate= rebuilds the errors itself: the parse errors stay, as cast errors stay in a new changeset, and the rules run again. =Update= syncs, calls the handler, and syncs again. The first sync makes the errors from before the call part of the baseline, so the second drops them from each changed field and keeps the ones the handler added.
 
+DRAFT: =SyncWith= syncs a form from outside its own events. It takes the struct that embeds the form and returns an error for any other. =bennu.For= calls it each time a template renders a form's =for= attribute, which both renderers do before the form's inputs, so a field that a click handler, another form's handler or a server event sets shows its new text at the next render. A sync writes the changed values into the baseline's maps instead of building new ones, so a render of an unchanged form allocates nothing for a field that is not a list.
+
 #+name: form-update
 #+caption: form/encode.go
 #+begin_src go :tangle no
@@ -1401,32 +1403,51 @@ func (sf structFields) baselineOf(rv reflect.Value) baseline {
 	return newBaseline(values, lists, members)
 }
 
-// sync rewrites each changed field's text, drops its older errors and resets the baseline.
+// sync rewrites each changed field's text, drops its older errors and updates the baseline.
 func (sf structFields) sync(rv reflect.Value, fm *Form) {
 	if fm.base.values == nil {
 		fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds // a zero form keeps its empty texts
 		return
 	}
 	for _, fd := range sf.fields {
+		fv := rv.Field(fd.index)
 		switch {
 		case fd.list:
-			if slices.Equal(formatList(rv.Field(fd.index), fd.kind), fm.base.lists[fd.input]) {
+			list := formatList(fv, fd.kind)
+			if slices.Equal(list, fm.base.lists[fd.input]) {
 				continue
 			}
+			fm.base.lists[fd.input] = list
 		case fd.value != "":
-			if rv.Field(fd.index).Bool() == fm.base.members[fd.index] {
+			on := fv.Bool()
+			if on == fm.base.members[fd.index] {
 				continue
 			}
+			fm.base.members[fd.index] = on
 		default:
-			text := format(rv.Field(fd.index), fd.kind)
+			text := format(fv, fd.kind)
 			if text == fm.base.values[fd.input] {
 				continue
 			}
+			fm.base.values[fd.input] = text
 			fm.setText(fd.input, text)
 		}
 		fm.dropErrorsBefore(fd.input, fm.baseAdds) // an error added since the baseline stays
 	}
-	fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds
+	fm.baseAdds = fm.adds
+}
+
+// SyncWith rewrites the texts of the changed fields of owner, which embeds f.
+func (f *Form) SyncWith(owner any) error {
+	rv, sf, err := formStructFields(owner)
+	if err != nil {
+		return err
+	}
+	if rv.Field(sf.form).Addr().Interface().(*Form) != f {
+		return fmt.Errorf("form: the %T does not embed this form", owner)
+	}
+	sf.sync(rv, f)
+	return nil
 }
 
 // formStructFields returns the struct behind the pointer, with its fields.
@@ -1867,6 +1888,46 @@ func TestValidateKeepsARepeatedParseError(t *testing.T) {
 	}
 	if got := a.Errors("age"); !slices.Equal(got, []string{"must be a whole number"}) {
 		t.Fatalf("the errors are %q, want the parse error", got)
+	}
+}
+#+end_src
+
+#+name: TestSyncWithWritesAChangedField
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestSyncWithWritesAChangedField checks a field set outside the form's events.
+func TestSyncWithWritesAChangedField(t *testing.T) {
+	p := form.New(profile{Name: "Ada"})
+	p.Name = "Grace"
+	if err := p.SyncWith(&p); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Text("name"); got != "Grace" {
+		t.Fatalf("the text is %q, want Grace", got)
+	}
+}
+#+end_src
+
+#+name: TestSyncWithRejectsAnotherStruct
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestSyncWithRejectsAnotherStruct checks a struct that embeds another form.
+func TestSyncWithRejectsAnotherStruct(t *testing.T) {
+	var a, b profile
+	if err := a.SyncWith(&b); err == nil {
+		t.Fatal("SyncWith accepted a struct that embeds another form")
+	}
+}
+#+end_src
+
+#+name: TestSyncWithAllocatesNothingForAnUnchangedForm
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestSyncWithAllocatesNothingForAnUnchangedForm checks a form of text inputs.
+func TestSyncWithAllocatesNothingForAnUnchangedForm(t *testing.T) {
+	e := form.New(emails{Email: "ada@example.com", Confirm: "ada@example.com"})
+	if n := testing.AllocsPerRun(100, func() { _ = e.SyncWith(&e) }); n != 0 {
+		t.Fatalf("an unchanged sync allocates %v times", n)
 	}
 }
 #+end_src

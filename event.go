@@ -23,8 +23,13 @@ func On(lv Ctx, f any) string {
 	return m.String()
 }
 
-// For returns a form field's identity, for a form's for attribute.
+// For returns a form field's identity for its for attribute, and syncs the form.
 func For[T any](lv Ctx, v *T) string {
+	if f, ok := any(v).(interface{ SyncWith(any) error }); ok {
+		if err := f.SyncWith(v); err != nil {
+			lv.Warn("bennu.For cannot sync the form", "err", err)
+		}
+	}
 	base, err := target.NewBaseType(reflect.TypeFor[T]().Name())
 	if err != nil {
 		panic(fmt.Sprintf("live: For: %v", err))

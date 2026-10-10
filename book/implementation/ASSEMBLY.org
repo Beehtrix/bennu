@@ -528,6 +528,12 @@ package tree
 <<TestForNamesTheFieldType>>
 #+end_src
 
+#+begin_src go :tangle for_test.go :noweb yes :exports none
+<<source-live-for-test-go>>
+
+<<TestForSyncsTheForm>>
+#+end_src
+
 #+begin_src go :tangle internal/interpreter/interpreter.go :noweb yes :exports none
 <<interp-page>>
 
@@ -756,6 +762,8 @@ package tree
 <<source-e2e-support-signup-go-52>>
 
 <<confirmation-state>>
+
+<<assignment-state>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/signup.templ :noweb yes :exports none
@@ -766,6 +774,8 @@ package tree
 <<source-e2e-support-signup-templ-53>>
 
 <<source-e2e-support-signup-templ-confirmation>>
+
+<<source-e2e-support-signup-templ-assignment>>
 #+end_src
 
 #+begin_src go :tangle form/values.go :noweb yes :exports none
@@ -874,6 +884,12 @@ package tree
 <<TestValidateDropsAStaleErrorOfAnUnchangedField>>
 
 <<TestValidateKeepsARepeatedParseError>>
+
+<<TestSyncWithWritesAChangedField>>
+
+<<TestSyncWithRejectsAnotherStruct>>
+
+<<TestSyncWithAllocatesNothingForAnUnchangedForm>>
 #+end_src
 
 #+begin_src go :tangle form/decode.go :noweb yes :exports none
@@ -952,6 +968,12 @@ package tree
 <<source-e2e-tests-confirmation-spec-js>>
 
 <<confirmation-spec>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/assignment.spec.js :noweb yes :exports none
+<<source-e2e-tests-assignment-spec-js>>
+
+<<assignment-spec>>
 #+end_src
 
 #+begin_src go :tangle e2e/support/groups.go :noweb yes :exports none

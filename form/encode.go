@@ -85,32 +85,51 @@ func (sf structFields) baselineOf(rv reflect.Value) baseline {
 	return newBaseline(values, lists, members)
 }
 
-// sync rewrites each changed field's text, drops its older errors and resets the baseline.
+// sync rewrites each changed field's text, drops its older errors and updates the baseline.
 func (sf structFields) sync(rv reflect.Value, fm *Form) {
 	if fm.base.values == nil {
 		fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds // a zero form keeps its empty texts
 		return
 	}
 	for _, fd := range sf.fields {
+		fv := rv.Field(fd.index)
 		switch {
 		case fd.list:
-			if slices.Equal(formatList(rv.Field(fd.index), fd.kind), fm.base.lists[fd.input]) {
+			list := formatList(fv, fd.kind)
+			if slices.Equal(list, fm.base.lists[fd.input]) {
 				continue
 			}
+			fm.base.lists[fd.input] = list
 		case fd.value != "":
-			if rv.Field(fd.index).Bool() == fm.base.members[fd.index] {
+			on := fv.Bool()
+			if on == fm.base.members[fd.index] {
 				continue
 			}
+			fm.base.members[fd.index] = on
 		default:
-			text := format(rv.Field(fd.index), fd.kind)
+			text := format(fv, fd.kind)
 			if text == fm.base.values[fd.input] {
 				continue
 			}
+			fm.base.values[fd.input] = text
 			fm.setText(fd.input, text)
 		}
 		fm.dropErrorsBefore(fd.input, fm.baseAdds) // an error added since the baseline stays
 	}
-	fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds
+	fm.baseAdds = fm.adds
+}
+
+// SyncWith rewrites the texts of the changed fields of owner, which embeds f.
+func (f *Form) SyncWith(owner any) error {
+	rv, sf, err := formStructFields(owner)
+	if err != nil {
+		return err
+	}
+	if rv.Field(sf.form).Addr().Interface().(*Form) != f {
+		return fmt.Errorf("form: the %T does not embed this form", owner)
+	}
+	sf.sync(rv, f)
+	return nil
 }
 
 // formStructFields returns the struct behind the pointer, with its fields.

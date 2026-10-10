@@ -137,3 +137,43 @@ func (s *confirmation) DispatchTable() livegen.DispatchTable {
 		},
 	}
 }
+
+func assignmentPageTree(lv bennu.Ctx, s *assignment) (*livegen.Tree, error) {
+	lv.Target(s)
+	t_qd1 := livegen.New(assignmentPageTreeStatics[0])
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:44:30*/bennu.For(lv.WithID("Person"), &s.Person)/*line signup_live.go:144:127*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:44:54*/bennu.On(lv.WithID("Person"), s.Person.Changed)/*line signup_live.go:145:133*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:45:42*/s.Person.Text("name")/*line signup_live.go:146:107*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:46:42*/s.Person.Text("note")/*line signup_live.go:147:107*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:48:32*/bennu.On(lv, s.Fill)/*line signup_live.go:148:106*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:49:17*/s.Person.Name/*line signup_live.go:149:98*/))
+	return t_qd1, nil
+}
+
+// assignmentPageTreeStatics holds the statics of the trees that assignmentPageTree builds. Every render
+// shares them, and none changes them.
+var assignmentPageTreeStatics = [][]string{
+	{"<form id=\"assignment\" for=\"", "\" phx-change=\"", "\"><label>Name <input name=\"name\" value=\"", "\"></label> <label>Note <input name=\"note\" value=\"", "\"></label></form><button id=\"fill\" phx-click=\"", "\">Fill</button><p id=\"name\">", "</p>"},
+}
+
+// DispatchTable maps event names of assignmentPage to the functions that
+// bind their values and call their methods.
+func (s *assignment) DispatchTable() livegen.DispatchTable {
+	return livegen.DispatchTable{
+		"Person/person:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+			if err_qd2 := form.Decode(&s.Person, e_qd1); err_qd2 != nil {
+				return err_qd2
+			}
+			if err_qd3 := form.Validate(&s.Person); err_qd3 != nil {
+				return err_qd3
+			}
+			return form.Update(&s.Person, func() {
+				s.Person.Changed(lv)
+			})
+		},
+		"assignment:Fill": func(lv bennu.Ctx, _ livegen.Event) error {
+			s.Fill(lv)
+			return nil
+		},
+	}
+}

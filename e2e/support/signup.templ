@@ -39,3 +39,12 @@ templ confirmationPage(lv bennu.Ctx, s *confirmation) {
 	</form>
 	<p id="saved">{ s.Saved }</p>
 }
+
+templ assignmentPage(lv bennu.Ctx, s *assignment) {
+	<form id="assignment" for={ s.Person } phx-change={ s.Person.Changed }>
+		<label>Name <input name="name" value={ s.Person.Name }/></label>
+		<label>Note <input name="note" value={ s.Person.Note }/></label>
+	</form>
+	<button id="fill" phx-click={ s.Fill }>Fill</button>
+	<p id="name">{ s.Person.Name }</p>
+}

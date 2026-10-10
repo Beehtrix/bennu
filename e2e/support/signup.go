@@ -96,3 +96,25 @@ func (c *confirmation) Save(lv bennu.Ctx) {
 }
 
 func mountConfirmation(bennu.Ctx) (*confirmation, error) { return &confirmation{}, nil }
+
+// assignment is the state of /assignment, with its form.
+type assignment struct {
+	Person person
+}
+
+// person is a form with a name and a note.
+type person struct {
+	form.Form
+	Name string `form:"name"`
+	Note string `form:"note"`
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (p *person) Changed(lv bennu.Ctx) {}
+
+// Fill sets the name outside the form's events.
+func (a *assignment) Fill(lv bennu.Ctx) { a.Person.Name = "Grace" }
+
+func mountAssignment(bennu.Ctx) (*assignment, error) {
+	return &assignment{Person: form.New(person{Name: "Ada"})}, nil
+}
