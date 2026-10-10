@@ -359,3 +359,4 @@
 - Fixed bennu.For panicking on a form of an unnamed or a generic type.
 - Walk template elements and slots through shared helpers.
 - Removed a panic from the generator's typing of handler arguments.
+- Fixed the bennu CLI accepting a form held by pointer, whose generated code did not compile.

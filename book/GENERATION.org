@@ -10470,6 +10470,9 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.Type
 	if err != nil || !found || !formType.Embeds(formPath, "Form") {
 		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
 	}
+	if field.Pointer && len(path) > 0 {
+		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
+	}
 	return field, formType, nil
 }
 
@@ -11186,7 +11189,7 @@ func TestFormHandlersRejects(t *testing.T) {
 }
 #+end_src
 
-DRAFT: The bennu CLI checks the target of every form's =for= outside a loop, with handlers or without: the field must be a named, non-generic struct type of the package that embeds =form.Form=. Each test case of =TestFormTargetsRejects= brings its own state.
+DRAFT: The bennu CLI checks the target of every form's =for= outside a loop, with handlers or without: the field must be a named, non-generic struct type of the package that embeds =form.Form=, held by value. A form held by pointer would give the generated entries a pointer to a pointer, which =form.Validate= does not accept, so =formTypeOf= rejects it, for a =for= target and for a form bound through its own method alike. Each test case of =TestFormTargetsRejects= brings its own state.
 
 #+name: form-targets-rejects
 #+header: :tangle internal/generator/testdata/testcases/form-targets-rejects.yaml
@@ -11196,6 +11199,9 @@ DRAFT: The bennu CLI checks the target of every form's =for= outside a loop, wit
 | a form of a generic type | ~import "github.com/bilus/bennu/form"\n\ntype box[T any] struct{ form.Form }; type S struct{ Box box[int] }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Box) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | has the generic type box[int] |
 | a form of an unnamed struct type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Anon struct{ form.Form } }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Anon) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | has an unnamed struct type |
 | a form without handlers on a field that is not a form | ~type S struct{ Notes string }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) }></form> }~ | embeds form.Form |
+| a form held by pointer, with for | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | holds a pointer to a form |
+| a form held by pointer, bound through its own method | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }~ | holds a pointer to a form |
+| a form held by pointer, without handlers | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) }></form> }~ | holds a pointer to a form |
 
 #+name: TestFormTargetsRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none

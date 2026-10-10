@@ -372,6 +372,9 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.Type
 	if err != nil || !found || !formType.Embeds(formPath, "Form") {
 		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
 	}
+	if field.Pointer && len(path) > 0 {
+		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
+	}
 	return field, formType, nil
 }
 

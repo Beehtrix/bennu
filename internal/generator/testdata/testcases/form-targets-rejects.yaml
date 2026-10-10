@@ -28,3 +28,33 @@
     templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) }></form> }
   rejects: |-
     embeds form.Form
+- name: |-
+    a form held by pointer, with for
+  state: |-
+    import "github.com/bilus/bennu/form"
+
+    type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+  rejects: |-
+    holds a pointer to a form
+- name: |-
+    a form held by pointer, bound through its own method
+  state: |-
+    import "github.com/bilus/bennu/form"
+
+    type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }
+  rejects: |-
+    holds a pointer to a form
+- name: |-
+    a form held by pointer, without handlers
+  state: |-
+    import "github.com/bilus/bennu/form"
+
+    type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) }></form> }
+  rejects: |-
+    holds a pointer to a form
