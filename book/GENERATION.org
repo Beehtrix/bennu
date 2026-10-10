@@ -3907,12 +3907,9 @@ compile-time type safety.
 
 #+name: livegen-type-slots
 #+begin_src go :tangle internal/generator/slots.go
-// typedArgSlots is the template's slots, in tree order, with an argument slot
-// in the place of each that a handler takes as an argument. A slot fed to
-// parameters of two types is rejected. A slot at a bound position that is
-// not that phx-value expression is a generator bug, and a panic.
+// typedArgSlots returns the template's slots, typing each slot a handler takes as an argument.
 func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
-	arguments := map[position]valueBinding{}
+	arguments := map[excerpt]valueBinding{}
 	if len(t.sources) > 0 {
 		bindings, err := collectValueBindings(t, pkg)
 		if err != nil {
@@ -3922,17 +3919,17 @@ func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
 			if !b.value.dynamic {
 				continue
 			}
-			if prev, ok := arguments[b.value.expr.at]; ok && prev.param.Type != b.param.Type {
+			if prev, ok := arguments[b.value.expr]; ok && prev.param.Type != b.param.Type {
 				return nil, fmt.Errorf("<%s phx-value-%s={ %s }>: %s wants %s, %s wants %s", b.element, b.param.Name, b.value.expr.text, prev.method, prev.param.Type.Text, b.method, b.param.Type.Text)
 			}
-			arguments[b.value.expr.at] = b
+			arguments[b.value.expr] = b
 		}
 	}
 	return typeSlots(t.slots, arguments), nil
 }
 
 // typeSlots replaces each phx-value slot with an argument slot, inside loops too.
-func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
+func typeSlots(slots []slot, arguments map[excerpt]valueBinding) []slot {
 	typed := make([]slot, len(slots))
 	for i, s := range slots {
 		typed[i] = s
@@ -3949,14 +3946,9 @@ func typeSlots(slots []slot, arguments map[position]valueBinding) []slot {
 			typed[i] = nested.typed(arguments)
 			continue
 		}
-		b, ok := arguments[s.source().at]
-		if !ok {
-			continue
+		if b, ok := arguments[s.source()]; ok {
+			typed[i] = newArgSlot(b.value.expr, b.param.Type)
 		}
-		if b.value.expr != s.source() {
-			panic(fmt.Sprintf("bennu: the slot at %v is not the phx-value expression bound there", s.source().at))
-		}
-		typed[i] = newArgSlot(b.value.expr, b.param.Type)
 	}
 	return typed
 }
@@ -9283,7 +9275,7 @@ func (s condSlot) source() excerpt { return excerpt{} }
 func (s condSlot) all() []condBranch { return append(slices.Clone(s.branches), s.orElse) }
 
 // typed returns a cond slot with types assigned to every branch's phx-value slots.
-func (s condSlot) typed(arguments map[position]valueBinding) condSlot {
+func (s condSlot) typed(arguments map[excerpt]valueBinding) condSlot {
 	branches := make([]condBranch, len(s.branches))
 	for k, b := range s.branches {
 		branches[k] = newCondBranch(b.excerpt, b.statics, typeSlots(b.slots, arguments), b.codes)

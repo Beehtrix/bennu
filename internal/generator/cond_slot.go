@@ -40,7 +40,7 @@ func (s condSlot) source() excerpt { return excerpt{} }
 func (s condSlot) all() []condBranch { return append(slices.Clone(s.branches), s.orElse) }
 
 // typed returns a cond slot with types assigned to every branch's phx-value slots.
-func (s condSlot) typed(arguments map[position]valueBinding) condSlot {
+func (s condSlot) typed(arguments map[excerpt]valueBinding) condSlot {
 	branches := make([]condBranch, len(s.branches))
 	for k, b := range s.branches {
 		branches[k] = newCondBranch(b.excerpt, b.statics, typeSlots(b.slots, arguments), b.codes)
