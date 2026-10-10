@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/livegen"
@@ -126,4 +127,30 @@ func (t Template) StateTypeName() string {
 		return ""
 	}
 	return state.Type.Name
+}
+
+// Elements calls fn on every element within the nodes, loop bodies included if loops.
+func Elements(nodes []parser.Node, loops bool, fn func(*parser.Element)) {
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(e *parser.Element) error {
+		fn(e)
+		return walkElement(e)
+	}
+	if !loops {
+		v.ForExpression = func(*parser.ForExpression) error { return nil }
+	}
+	for _, n := range nodes {
+		_ = n.Visit(v) // the visitor's functions return no error
+	}
+}
+
+// ConstantAttribute returns the element's constant attribute value, or empty without one.
+func ConstantAttribute(e *parser.Element, key string) string {
+	for _, a := range e.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
+			return c.Value
+		}
+	}
+	return ""
 }

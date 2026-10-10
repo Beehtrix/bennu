@@ -64,35 +64,20 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
-		if r, ok := s.(rootSlot); ok {
-			if err := checkLoopSlots(r.slots, state, pkg); err != nil {
-				return err
-			}
-			continue
-		}
-		if c, ok := s.(condSlot); ok {
-			for _, b := range c.all() {
-				if err := checkLoopSlots(b.slots, state, pkg); err != nil {
-					return err
-				}
-			}
-			continue
-		}
 		if c, ok := s.(componentSlot); ok && c.rowName != "" {
 			if err := checkRowElement(c, state, pkg); err != nil {
 				return err
 			}
-			continue
 		}
-		l, ok := s.(loopSlot)
-		if !ok {
-			continue
+		if l, ok := s.(loopSlot); ok {
+			if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && strings.HasPrefix(typ.Text, "map[") {
+				return fmt.Errorf("for %s: a range over a map visits it in a fresh order on every render, so range slices.Sorted(maps.Keys(%s)) instead", l.text, l.rangeOf)
+			}
 		}
-		if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && strings.HasPrefix(typ.Text, "map[") {
-			return fmt.Errorf("for %s: a range over a map visits it in a fresh order on every render, so range slices.Sorted(maps.Keys(%s)) instead", l.text, l.rangeOf)
-		}
-		if err := checkLoopSlots(l.slots, state, pkg); err != nil {
-			return err
+		for _, nested := range nestedSlots(s) {
+			if err := checkLoopSlots(nested, state, pkg); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

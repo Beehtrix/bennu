@@ -8,6 +8,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // radioHiddenInput puts a hidden empty input before each radio name's first radio.
@@ -30,8 +31,8 @@ func withRadioInputs(nodes []parser.Node) []parser.Node {
 	var names []string
 	hidden := map[string]bool{}
 	eachInput(nodes, func(e *parser.Element) {
-		name := constantAttribute(e, "name")
-		switch constantAttribute(e, "type") {
+		name := templsrc.ConstantAttribute(e, "name")
+		switch templsrc.ConstantAttribute(e, "type") {
 		case "radio":
 			if name != "" && !slices.Contains(names, name) {
 				names = append(names, name)
@@ -105,7 +106,7 @@ func holdsRadio(n parser.Node, name string) bool {
 
 // isRadio reports whether e is a radio with the name.
 func isRadio(e *parser.Element, name string) bool {
-	return constantAttribute(e, "type") == "radio" && constantAttribute(e, "name") == name
+	return templsrc.ConstantAttribute(e, "type") == "radio" && templsrc.ConstantAttribute(e, "name") == name
 }
 
 // sharedDisabled returns the disabled attribute common to every radio of the name, or none.
@@ -134,27 +135,13 @@ func sharedDisabled(nodes []parser.Node, name string) []parser.Attribute {
 	return []parser.Attribute{shared}
 }
 
-// eachInput calls fn for each input among the nodes, through elements and the bodies of for, if and switch.
+// eachInput calls fn for each input among the nodes, loop bodies included.
 func eachInput(nodes []parser.Node, fn func(*parser.Element)) {
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			if n.Name == "input" {
-				fn(n)
-			}
-			eachInput(n.Children, fn)
-		case *parser.ForExpression:
-			eachInput(n.Children, fn)
-		case *parser.IfExpression:
-			for _, branch := range branchesOf(n) {
-				eachInput(*branch, fn)
-			}
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				eachInput(c.Children, fn)
-			}
+	templsrc.Elements(nodes, true, func(e *parser.Element) {
+		if e.Name == "input" {
+			fn(e)
 		}
-	}
+	})
 }
 
 // emptyInput returns a hidden input sending an empty value, with the extra attributes.

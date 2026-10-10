@@ -357,3 +357,4 @@
 - Fixed a checkbox's hidden input ignoring a conditional disabled and the box's form attribute.
 - Keep parse errors apart from added errors, track used inputs in one map, and date added errors by epoch.
 - Fixed bennu.For panicking on a form of an unnamed or a generic type.
+- Walk template elements and slots through shared helpers.

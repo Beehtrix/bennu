@@ -32,18 +32,29 @@ func newRowComponentSlot(callee, rowName string, loops []loopScope, state string
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot
 	for _, s := range slots {
-		switch s := s.(type) {
-		case componentSlot:
-			calls = append(calls, s)
-		case loopSlot:
-			calls = append(calls, componentSlots(s.slots)...)
-		case rootSlot:
-			calls = append(calls, componentSlots(s.slots)...)
-		case condSlot:
-			for _, b := range s.all() {
-				calls = append(calls, componentSlots(b.slots)...)
-			}
+		if c, ok := s.(componentSlot); ok {
+			calls = append(calls, c)
+		}
+		for _, nested := range nestedSlots(s) {
+			calls = append(calls, componentSlots(nested)...)
 		}
 	}
 	return calls
+}
+
+// nestedSlots returns the slot lists inside a loop, a root or a conditional slot.
+func nestedSlots(s slot) [][]slot {
+	switch s := s.(type) {
+	case loopSlot:
+		return [][]slot{s.slots}
+	case rootSlot:
+		return [][]slot{s.slots}
+	case condSlot:
+		var lists [][]slot
+		for _, b := range s.all() {
+			lists = append(lists, b.slots)
+		}
+		return lists
+	}
+	return nil
 }

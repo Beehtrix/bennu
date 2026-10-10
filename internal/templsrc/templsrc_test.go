@@ -58,3 +58,23 @@ func TestParseTemplate(t *testing.T) {
 		})
 	}
 }
+
+// TestElementsEntersLoopsWhenAsked checks the elements a walk reaches, in order.
+func TestElementsEntersLoopsWhenAsked(t *testing.T) {
+	var tmpl *parser.HTMLTemplate
+	for _, n := range parseFile(t, "templ p(xs []string, ok bool) {\n\t<a></a>\n\tif ok {\n\t\t<b></b>\n\t}\n\tfor _, x := range xs {\n\t\t<i>{ x }</i>\n\t}\n}\n").Nodes {
+		if node, ok := n.(*parser.HTMLTemplate); ok {
+			tmpl = node
+		}
+	}
+	for _, c := range []struct {
+		loops bool
+		want  string
+	}{{true, "a b i"}, {false, "a b"}} {
+		var names []string
+		templsrc.Elements(tmpl.Children, c.loops, func(e *parser.Element) { names = append(names, e.Name) })
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("loops %v reached %q, want %q", c.loops, got, c.want)
+		}
+	}
+}

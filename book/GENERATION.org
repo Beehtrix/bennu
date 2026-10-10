@@ -362,25 +362,11 @@ func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
 // formTargets returns the for expression of each form outside a loop.
 func formTargets(nodes []parser.Node) []string {
 	var exprs []string
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			if expr, ok := formFor(n); ok {
-				exprs = append(exprs, expr)
-			}
-			exprs = append(exprs, formTargets(n.Children)...)
-		case *parser.IfExpression:
-			exprs = append(exprs, formTargets(n.Then)...)
-			for _, e := range n.ElseIfs {
-				exprs = append(exprs, formTargets(e.Then)...)
-			}
-			exprs = append(exprs, formTargets(n.Else)...)
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				exprs = append(exprs, formTargets(c.Children)...)
-			}
+	templsrc.Elements(nodes, false, func(e *parser.Element) {
+		if expr, ok := formFor(e); ok {
+			exprs = append(exprs, expr)
 		}
-	}
+	})
 	return exprs
 }
 
@@ -2607,39 +2593,13 @@ type groupInput struct {
 // groupInputs collects checkboxes and radios with literal names from the nodes.
 func groupInputs(nodes []parser.Node) []groupInput {
 	var inputs []groupInput
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			typ, name := literalAttr(n, "type"), literalAttr(n, "name")
-			if n.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
-				inputs = append(inputs, groupInput{typ: typ, name: name, value: literalAttr(n, "value")})
-			}
-			inputs = append(inputs, groupInputs(n.Children)...)
-		case *parser.ForExpression:
-			inputs = append(inputs, groupInputs(n.Children)...)
-		case *parser.IfExpression:
-			inputs = append(inputs, groupInputs(n.Then)...)
-			for _, b := range n.ElseIfs {
-				inputs = append(inputs, groupInputs(b.Then)...)
-			}
-			inputs = append(inputs, groupInputs(n.Else)...)
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				inputs = append(inputs, groupInputs(c.Children)...)
-			}
+	templsrc.Elements(nodes, true, func(e *parser.Element) {
+		typ, name := templsrc.ConstantAttribute(e, "type"), templsrc.ConstantAttribute(e, "name")
+		if e.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
+			inputs = append(inputs, groupInput{typ: typ, name: name, value: templsrc.ConstantAttribute(e, "value")})
 		}
-	}
+	})
 	return inputs
-}
-
-// literalAttr returns a literal attribute value, or an empty string when none is present.
-func literalAttr(e *parser.Element, key string) string {
-	for _, a := range e.Attributes {
-		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
-			return c.Value
-		}
-	}
-	return ""
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.
@@ -4236,20 +4196,31 @@ func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 func componentSlots(slots []slot) []componentSlot {
 	var calls []componentSlot
 	for _, s := range slots {
-		switch s := s.(type) {
-		case componentSlot:
-			calls = append(calls, s)
-		case loopSlot:
-			calls = append(calls, componentSlots(s.slots)...)
-		case rootSlot:
-			calls = append(calls, componentSlots(s.slots)...)
-		case condSlot:
-			for _, b := range s.all() {
-				calls = append(calls, componentSlots(b.slots)...)
-			}
+		if c, ok := s.(componentSlot); ok {
+			calls = append(calls, c)
+		}
+		for _, nested := range nestedSlots(s) {
+			calls = append(calls, componentSlots(nested)...)
 		}
 	}
 	return calls
+}
+
+// nestedSlots returns the slot lists inside a loop, a root or a conditional slot.
+func nestedSlots(s slot) [][]slot {
+	switch s := s.(type) {
+	case loopSlot:
+		return [][]slot{s.slots}
+	case rootSlot:
+		return [][]slot{s.slots}
+	case condSlot:
+		var lists [][]slot
+		for _, b := range s.all() {
+			lists = append(lists, b.slots)
+		}
+		return lists
+	}
+	return nil
 }
 #+end_src
 
@@ -6749,35 +6720,20 @@ func checkLoops(t liveTempl, pkg gosrc.Package) error {
 // checkLoopSlots checks the loops among the slots, and the loops inside them.
 func checkLoopSlots(slots []slot, state gosrc.Param, pkg gosrc.Package) error {
 	for _, s := range slots {
-		if r, ok := s.(rootSlot); ok {
-			if err := checkLoopSlots(r.slots, state, pkg); err != nil {
-				return err
-			}
-			continue
-		}
-		if c, ok := s.(condSlot); ok {
-			for _, b := range c.all() {
-				if err := checkLoopSlots(b.slots, state, pkg); err != nil {
-					return err
-				}
-			}
-			continue
-		}
 		if c, ok := s.(componentSlot); ok && c.rowName != "" {
 			if err := checkRowElement(c, state, pkg); err != nil {
 				return err
 			}
-			continue
 		}
-		l, ok := s.(loopSlot)
-		if !ok {
-			continue
+		if l, ok := s.(loopSlot); ok {
+			if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && strings.HasPrefix(typ.Text, "map[") {
+				return fmt.Errorf("for %s: a range over a map visits it in a fresh order on every render, so range slices.Sorted(maps.Keys(%s)) instead", l.text, l.rangeOf)
+			}
 		}
-		if typ, ok := fieldTypeOf(pkg, state, l.rangeOf); ok && strings.HasPrefix(typ.Text, "map[") {
-			return fmt.Errorf("for %s: a range over a map visits it in a fresh order on every render, so range slices.Sorted(maps.Keys(%s)) instead", l.text, l.rangeOf)
-		}
-		if err := checkLoopSlots(l.slots, state, pkg); err != nil {
-			return err
+		for _, nested := range nestedSlots(s) {
+			if err := checkLoopSlots(nested, state, pkg); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -9247,7 +9203,7 @@ checks that change.
 =componentSlots= descends into every branch so the id checks and
 component ids include calls inside branches. =checkLoopSlots= descends
 too, so its checks of map ranges and row elements apply there as well.
-Both use =condSlot.all=, which lists every branch with the =else= last.
+Both descend through =nestedSlots=, which lists the slots inside a loop, a root, and each branch of a conditional through =condSlot.all=, with the =else= last.
 A call on =Left= in one branch and another on =Left= in a different branch
 get the ids =Left= and =Left~2=, just as two calls outside an =if= do.
 Both route to =Left=.

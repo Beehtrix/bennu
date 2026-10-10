@@ -417,39 +417,13 @@ type groupInput struct {
 // groupInputs collects checkboxes and radios with literal names from the nodes.
 func groupInputs(nodes []parser.Node) []groupInput {
 	var inputs []groupInput
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			typ, name := literalAttr(n, "type"), literalAttr(n, "name")
-			if n.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
-				inputs = append(inputs, groupInput{typ: typ, name: name, value: literalAttr(n, "value")})
-			}
-			inputs = append(inputs, groupInputs(n.Children)...)
-		case *parser.ForExpression:
-			inputs = append(inputs, groupInputs(n.Children)...)
-		case *parser.IfExpression:
-			inputs = append(inputs, groupInputs(n.Then)...)
-			for _, b := range n.ElseIfs {
-				inputs = append(inputs, groupInputs(b.Then)...)
-			}
-			inputs = append(inputs, groupInputs(n.Else)...)
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				inputs = append(inputs, groupInputs(c.Children)...)
-			}
+	templsrc.Elements(nodes, true, func(e *parser.Element) {
+		typ, name := templsrc.ConstantAttribute(e, "type"), templsrc.ConstantAttribute(e, "name")
+		if e.Name == "input" && (typ == "checkbox" || typ == "radio") && name != "" {
+			inputs = append(inputs, groupInput{typ: typ, name: name, value: templsrc.ConstantAttribute(e, "value")})
 		}
-	}
+	})
 	return inputs
-}
-
-// literalAttr returns a literal attribute value, or an empty string when none is present.
-func literalAttr(e *parser.Element, key string) string {
-	for _, a := range e.Attributes {
-		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
-			return c.Value
-		}
-	}
-	return ""
 }
 
 // openAttrSlot writes an attribute whose value is a slot, inside its quotes.

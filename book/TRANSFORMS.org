@@ -287,6 +287,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 #+end_src
 
@@ -354,7 +355,7 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 // checkboxName is the name attribute of an input with the constant type checkbox.
 func checkboxName(n parser.Node) (parser.Attribute, bool) {
 	e, ok := n.(*parser.Element)
-	if !ok || e.Name != "input" || constantAttribute(e, "type") != "checkbox" {
+	if !ok || e.Name != "input" || templsrc.ConstantAttribute(e, "type") != "checkbox" {
 		return nil, false
 	}
 	return nameAttribute(e)
@@ -397,23 +398,13 @@ func followsHiddenInput(nodes []parser.Node, name parser.Attribute, box *parser.
 			continue
 		}
 		e, ok := nodes[i].(*parser.Element)
-		if !ok || e.Name != "input" || constantAttribute(e, "type") != "hidden" {
+		if !ok || e.Name != "input" || templsrc.ConstantAttribute(e, "type") != "hidden" {
 			return false
 		}
 		other, ok := nameAttribute(e)
 		return ok && sameName(name, other) && attributeText(e, "form") == attributeText(box, "form")
 	}
 	return false
-}
-
-// constantAttribute is the element's constant attribute value, or empty without one.
-func constantAttribute(e *parser.Element, key string) string {
-	for _, a := range e.Attributes {
-		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
-			return c.Value
-		}
-	}
-	return ""
 }
 
 // hiddenInput creates the box's hidden input, with its disabled and form attributes.
@@ -536,7 +527,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 
 DRAFT: A radio group with nothing selected sends nothing, so its input is missing from the event and counts as unused, and a required rule never runs on it, even after a submit. The radio transform puts a hidden input with the group's name and an empty value right before the group's first radio, in the innermost element, branch or switch case that holds all the group's radios. A for counts as one node, so the hidden input stays outside a loop and appears once. The name then always arrives with a rendered group: the client marks it unused until the user picks a radio, and a submit sends it empty, so a required group reads "is required". A checked radio comes later in the form data than the hidden input, so its value wins, since a plain name keeps its last value. A group inside a branch the page does not render, or inside a disabled fieldset, sends nothing, so its field keeps its value. The hidden input also takes the disabled attribute that every radio of its group has.
 
-DRAFT: The transform finds radios with a constant type="radio" and a constant name among a form's nodes, through nested elements and the bodies of for, if and switch. It skips a name for which the form already has a hidden input, and it leaves a radio outside a form as written.
+DRAFT: The transform finds radios with a constant type="radio" and a constant name among a form's nodes with =templsrc.Elements=, through nested elements, the bodies of for, if and switch, and the children of a component call. It skips a name for which the form already has a hidden input, and it leaves a radio outside a form as written.
 
 #+begin_aside
 DRAFT: *Phoenix vs Bennu:* Phoenix renders no hidden input for radios, so an unanswered radio group is missing from the params, and a Phoenix template that needs an answer adds the hidden input itself. Bennu adds it in this transform, a deviation the maintainer chose on 2026-10-06 so that a required radio group works without extra markup.
@@ -551,6 +542,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 #+end_src
 
@@ -576,8 +568,8 @@ func withRadioInputs(nodes []parser.Node) []parser.Node {
 	var names []string
 	hidden := map[string]bool{}
 	eachInput(nodes, func(e *parser.Element) {
-		name := constantAttribute(e, "name")
-		switch constantAttribute(e, "type") {
+		name := templsrc.ConstantAttribute(e, "name")
+		switch templsrc.ConstantAttribute(e, "type") {
 		case "radio":
 			if name != "" && !slices.Contains(names, name) {
 				names = append(names, name)
@@ -651,7 +643,7 @@ func holdsRadio(n parser.Node, name string) bool {
 
 // isRadio reports whether e is a radio with the name.
 func isRadio(e *parser.Element, name string) bool {
-	return constantAttribute(e, "type") == "radio" && constantAttribute(e, "name") == name
+	return templsrc.ConstantAttribute(e, "type") == "radio" && templsrc.ConstantAttribute(e, "name") == name
 }
 
 // sharedDisabled returns the disabled attribute common to every radio of the name, or none.
@@ -680,27 +672,13 @@ func sharedDisabled(nodes []parser.Node, name string) []parser.Attribute {
 	return []parser.Attribute{shared}
 }
 
-// eachInput calls fn for each input among the nodes, through elements and the bodies of for, if and switch.
+// eachInput calls fn for each input among the nodes, loop bodies included.
 func eachInput(nodes []parser.Node, fn func(*parser.Element)) {
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			if n.Name == "input" {
-				fn(n)
-			}
-			eachInput(n.Children, fn)
-		case *parser.ForExpression:
-			eachInput(n.Children, fn)
-		case *parser.IfExpression:
-			for _, branch := range branchesOf(n) {
-				eachInput(*branch, fn)
-			}
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				eachInput(c.Children, fn)
-			}
+	templsrc.Elements(nodes, true, func(e *parser.Element) {
+		if e.Name == "input" {
+			fn(e)
 		}
-	}
+	})
 }
 
 // emptyInput returns a hidden input sending an empty value, with the extra attributes.
@@ -1855,7 +1833,7 @@ func textInput(e *parser.Element) bool {
 			return false
 		}
 	}
-	typ := constantAttribute(e, "type")
+	typ := templsrc.ConstantAttribute(e, "type")
 	return typ != "checkbox" && typ != "radio"
 }
 

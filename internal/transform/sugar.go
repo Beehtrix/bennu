@@ -518,7 +518,7 @@ func textInput(e *parser.Element) bool {
 			return false
 		}
 	}
-	typ := constantAttribute(e, "type")
+	typ := templsrc.ConstantAttribute(e, "type")
 	return typ != "checkbox" && typ != "radio"
 }
 

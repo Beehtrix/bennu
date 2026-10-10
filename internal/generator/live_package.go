@@ -101,25 +101,11 @@ func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
 // formTargets returns the for expression of each form outside a loop.
 func formTargets(nodes []parser.Node) []string {
 	var exprs []string
-	for _, n := range nodes {
-		switch n := n.(type) {
-		case *parser.Element:
-			if expr, ok := formFor(n); ok {
-				exprs = append(exprs, expr)
-			}
-			exprs = append(exprs, formTargets(n.Children)...)
-		case *parser.IfExpression:
-			exprs = append(exprs, formTargets(n.Then)...)
-			for _, e := range n.ElseIfs {
-				exprs = append(exprs, formTargets(e.Then)...)
-			}
-			exprs = append(exprs, formTargets(n.Else)...)
-		case *parser.SwitchExpression:
-			for _, c := range n.Cases {
-				exprs = append(exprs, formTargets(c.Children)...)
-			}
+	templsrc.Elements(nodes, false, func(e *parser.Element) {
+		if expr, ok := formFor(e); ok {
+			exprs = append(exprs, expr)
 		}
-	}
+	})
 	return exprs
 }
 

@@ -2895,6 +2895,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/livegen"
@@ -3109,6 +3110,65 @@ func TestParseTemplate(t *testing.T) {
 				t.Fatalf("templsrc answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
 		})
+	}
+}
+#+end_src
+
+*** Elements and their constant attributes
+:PROPERTIES:
+:CUSTOM_ID: templsrc-elements
+:END:
+
+DRAFT: The generator and the transforms both look for elements among a template's nodes: inputs of a form, forms with a =for= attribute, radios of a group. =Elements= walks the nodes with templ's own visitor, so it reaches every node templ knows: an element's children, each branch of an =if=, each case of a =switch=, and the children of a component call. It enters a loop's body only when asked, since a form in a loop's row needs the loop's analysis. =ConstantAttribute= reads an attribute written as text.
+
+#+name: templsrc-elements
+#+begin_src go :tangle internal/templsrc/templsrc.go
+// Elements calls fn on every element within the nodes, loop bodies included if loops.
+func Elements(nodes []parser.Node, loops bool, fn func(*parser.Element)) {
+	v := visitor.New()
+	walkElement := v.Element
+	v.Element = func(e *parser.Element) error {
+		fn(e)
+		return walkElement(e)
+	}
+	if !loops {
+		v.ForExpression = func(*parser.ForExpression) error { return nil }
+	}
+	for _, n := range nodes {
+		_ = n.Visit(v) // the visitor's functions return no error
+	}
+}
+
+// ConstantAttribute returns the element's constant attribute value, or empty without one.
+func ConstantAttribute(e *parser.Element, key string) string {
+	for _, a := range e.Attributes {
+		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
+			return c.Value
+		}
+	}
+	return ""
+}
+#+end_src
+
+#+name: TestElementsEntersLoopsWhenAsked
+#+begin_src go :tangle internal/templsrc/templsrc_test.go
+// TestElementsEntersLoopsWhenAsked checks the elements a walk reaches, in order.
+func TestElementsEntersLoopsWhenAsked(t *testing.T) {
+	var tmpl *parser.HTMLTemplate
+	for _, n := range parseFile(t, "templ p(xs []string, ok bool) {\n\t<a></a>\n\tif ok {\n\t\t<b></b>\n\t}\n\tfor _, x := range xs {\n\t\t<i>{ x }</i>\n\t}\n}\n").Nodes {
+		if node, ok := n.(*parser.HTMLTemplate); ok {
+			tmpl = node
+		}
+	}
+	for _, c := range []struct {
+		loops bool
+		want  string
+	}{{true, "a b i"}, {false, "a b"}} {
+		var names []string
+		templsrc.Elements(tmpl.Children, c.loops, func(e *parser.Element) { names = append(names, e.Name) })
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("loops %v reached %q, want %q", c.loops, got, c.want)
+		}
 	}
 }
 #+end_src

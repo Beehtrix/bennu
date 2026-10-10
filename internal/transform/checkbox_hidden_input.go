@@ -9,6 +9,7 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // checkboxHiddenInput inserts a hidden input before each named checkbox lacking one.
@@ -67,7 +68,7 @@ func withHiddenInputs(nodes []parser.Node) []parser.Node {
 // checkboxName is the name attribute of an input with the constant type checkbox.
 func checkboxName(n parser.Node) (parser.Attribute, bool) {
 	e, ok := n.(*parser.Element)
-	if !ok || e.Name != "input" || constantAttribute(e, "type") != "checkbox" {
+	if !ok || e.Name != "input" || templsrc.ConstantAttribute(e, "type") != "checkbox" {
 		return nil, false
 	}
 	return nameAttribute(e)
@@ -110,23 +111,13 @@ func followsHiddenInput(nodes []parser.Node, name parser.Attribute, box *parser.
 			continue
 		}
 		e, ok := nodes[i].(*parser.Element)
-		if !ok || e.Name != "input" || constantAttribute(e, "type") != "hidden" {
+		if !ok || e.Name != "input" || templsrc.ConstantAttribute(e, "type") != "hidden" {
 			return false
 		}
 		other, ok := nameAttribute(e)
 		return ok && sameName(name, other) && attributeText(e, "form") == attributeText(box, "form")
 	}
 	return false
-}
-
-// constantAttribute is the element's constant attribute value, or empty without one.
-func constantAttribute(e *parser.Element, key string) string {
-	for _, a := range e.Attributes {
-		if c, ok := a.(*parser.ConstantAttribute); ok && c.Key.String() == key {
-			return c.Value
-		}
-	}
-	return ""
 }
 
 // hiddenInput creates the box's hidden input, with its disabled and form attributes.
