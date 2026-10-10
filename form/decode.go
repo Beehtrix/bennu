@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+
+	"github.com/bilus/bennu/internal/forminfo"
 )
 
 // source provides an event's submitted values by input name.
@@ -77,59 +79,48 @@ func structFieldsOf(t reflect.Type) (structFields, error) {
 // readStructFields reads the type's tagged fields, with an error for an unusable field.
 func readStructFields(t reflect.Type) (structFields, error) {
 	form := -1
-	var fields []field
+	infos := make([]forminfo.Field, t.NumField())
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if f.Anonymous && f.Type == formType {
 			form = i
-			continue
 		}
-		name := f.Tag.Get("form")
-		if name == "" {
-			continue
-		}
-		if !f.IsExported() {
-			return structFields{}, fmt.Errorf("form: %s.%s is unexported, and Decode sets only exported fields", t.Name(), f.Name)
-		}
-		if value := f.Tag.Get("value"); value != "" {
-			if f.Type.Kind() != reflect.Bool || !isList(name) {
-				return structFields{}, fmt.Errorf("form: %s.%s has the tag value:%q, which needs a bool field and a name ending in []", t.Name(), f.Name, value)
-			}
-			fields = append(fields, newField(i, name, reflect.Bool, false, false, value, f.Tag.Get("validate")))
-			continue
-		}
-		ft, pointer, list := f.Type, false, f.Type.Kind() == reflect.Slice
-		switch {
-		case list && !isList(name):
-			return structFields{}, fmt.Errorf("form: %s.%s is a slice, so its input's name ends in [], not %q", t.Name(), f.Name, name)
-		case !list && isList(name):
-			return structFields{}, fmt.Errorf("form: %s.%s reads %q, whose values need a slice or bools with value: tags", t.Name(), f.Name, name)
-		case list:
-			ft = ft.Elem()
-		case ft.Kind() == reflect.Pointer:
-			ft, pointer = ft.Elem(), true
-		}
-		switch k := ft.Kind(); {
-		case k == reflect.String, k == reflect.Int, k == reflect.Int64, k == reflect.Float64, k == reflect.Bool && !list:
-			fields = append(fields, newField(i, name, k, pointer, list, "", f.Tag.Get("validate")))
-		default:
-			return structFields{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
-		}
+		infos[i] = forminfo.NewField(f.Name, f.IsExported(), f.Type.String(), shapeOf(f.Type), f.Tag.Get("form"), f.Tag.Get("value"))
 	}
-	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
-	for _, fd := range fields {
-		if !isList(fd.input) {
-			continue
-		}
-		if slice, ok := readsSlice[fd.input]; ok && slice != fd.list {
-			return structFields{}, fmt.Errorf("form: %s reads %q both into a slice and into bools with value: tags", t.Name(), fd.input)
-		}
-		readsSlice[fd.input] = fd.list
+	if err := forminfo.Check("form: "+t.Name(), infos); err != nil {
+		return structFields{}, err
 	}
 	if form < 0 {
 		return structFields{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
 	}
+	var fields []field
+	for i, info := range infos {
+		if info.Input != "" {
+			f := t.Field(i)
+			fields = append(fields, newField(i, info.Input, elemKind(f.Type), info.Shape.Pointer, info.Shape.Slice, info.Value, f.Tag.Get("validate")))
+		}
+	}
 	return newStructFields(form, fields), nil
+}
+
+// shapeOf returns the type's shape: a kind, behind a pointer or in a slice.
+func shapeOf(t reflect.Type) forminfo.Shape {
+	pointer, slice := t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice
+	if pointer || slice {
+		t = t.Elem()
+	}
+	if k := t.Kind(); k == reflect.Pointer || k == reflect.Slice {
+		return forminfo.NewShape("", pointer, slice) // a second pointer or slice
+	}
+	return forminfo.NewShape(t.Kind().String(), pointer, slice)
+}
+
+// elemKind returns the kind Decode parses: the element's, for a pointer or a slice.
+func elemKind(t reflect.Type) reflect.Kind {
+	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
+		return t.Elem().Kind()
+	}
+	return t.Kind()
 }
 
 // decode reads every tagged field and replaces the embedded Form.

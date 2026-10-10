@@ -1,0 +1,158 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a text
+  field: |-
+    Name
+  type: |-
+    string
+  input: |-
+    name
+  value: |-
+
+  rejects: |-
+
+- name: |-
+    an optional number
+  field: |-
+    Age
+  type: |-
+    *int
+  input: |-
+    age
+  value: |-
+
+  rejects: |-
+
+- name: |-
+    a list of texts
+  field: |-
+    Colors
+  type: |-
+    []string
+  input: |-
+    colors[]
+  value: |-
+
+  rejects: |-
+
+- name: |-
+    a bool for a value
+  field: |-
+    Gloss
+  type: |-
+    bool
+  input: |-
+    finish[]
+  value: |-
+    gloss
+  rejects: |-
+
+- name: |-
+    a field without a form tag
+  field: |-
+    Other
+  type: |-
+    map[string]int
+  input: |-
+
+  value: |-
+
+  rejects: |-
+
+- name: |-
+    an unexported field
+  field: |-
+    name
+  type: |-
+    string
+  input: |-
+    name
+  value: |-
+
+  rejects: |-
+    profile.name is unexported
+- name: |-
+    a value tag on a text
+  field: |-
+    Gloss
+  type: |-
+    string
+  input: |-
+    finish[]
+  value: |-
+    gloss
+  rejects: |-
+    has the tag value:"gloss"
+- name: |-
+    a value tag without []
+  field: |-
+    Gloss
+  type: |-
+    bool
+  input: |-
+    finish
+  value: |-
+    gloss
+  rejects: |-
+    has the tag value:"gloss"
+- name: |-
+    a slice without []
+  field: |-
+    Colors
+  type: |-
+    []string
+  input: |-
+    colors
+  value: |-
+
+  rejects: |-
+    is a slice
+- name: |-
+    a [] name on a text
+  field: |-
+    Color
+  type: |-
+    string
+  input: |-
+    colors[]
+  value: |-
+
+  rejects: |-
+    reads "colors[]"
+- name: |-
+    an unsupported type
+  field: |-
+    Count
+  type: |-
+    uint
+  input: |-
+    count
+  value: |-
+
+  rejects: |-
+    has type uint, which cannot be filled
+- name: |-
+    a list of bools
+  field: |-
+    Flags
+  type: |-
+    []bool
+  input: |-
+    flags[]
+  value: |-
+
+  rejects: |-
+    has type []bool, which cannot be filled
+- name: |-
+    a list of pointers
+  field: |-
+    Names
+  type: |-
+    []*string
+  input: |-
+    names[]
+  value: |-
+
+  rejects: |-
+    has type []*string, which cannot be filled

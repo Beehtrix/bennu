@@ -459,6 +459,8 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+
+	"github.com/bilus/bennu/internal/forminfo"
 )
 #+end_src
 
@@ -546,59 +548,48 @@ func structFieldsOf(t reflect.Type) (structFields, error) {
 // readStructFields reads the type's tagged fields, with an error for an unusable field.
 func readStructFields(t reflect.Type) (structFields, error) {
 	form := -1
-	var fields []field
+	infos := make([]forminfo.Field, t.NumField())
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if f.Anonymous && f.Type == formType {
 			form = i
-			continue
 		}
-		name := f.Tag.Get("form")
-		if name == "" {
-			continue
-		}
-		if !f.IsExported() {
-			return structFields{}, fmt.Errorf("form: %s.%s is unexported, and Decode sets only exported fields", t.Name(), f.Name)
-		}
-		if value := f.Tag.Get("value"); value != "" {
-			if f.Type.Kind() != reflect.Bool || !isList(name) {
-				return structFields{}, fmt.Errorf("form: %s.%s has the tag value:%q, which needs a bool field and a name ending in []", t.Name(), f.Name, value)
-			}
-			fields = append(fields, newField(i, name, reflect.Bool, false, false, value, f.Tag.Get("validate")))
-			continue
-		}
-		ft, pointer, list := f.Type, false, f.Type.Kind() == reflect.Slice
-		switch {
-		case list && !isList(name):
-			return structFields{}, fmt.Errorf("form: %s.%s is a slice, so its input's name ends in [], not %q", t.Name(), f.Name, name)
-		case !list && isList(name):
-			return structFields{}, fmt.Errorf("form: %s.%s reads %q, whose values need a slice or bools with value: tags", t.Name(), f.Name, name)
-		case list:
-			ft = ft.Elem()
-		case ft.Kind() == reflect.Pointer:
-			ft, pointer = ft.Elem(), true
-		}
-		switch k := ft.Kind(); {
-		case k == reflect.String, k == reflect.Int, k == reflect.Int64, k == reflect.Float64, k == reflect.Bool && !list:
-			fields = append(fields, newField(i, name, k, pointer, list, "", f.Tag.Get("validate")))
-		default:
-			return structFields{}, fmt.Errorf("form: %s.%s has type %s, which Decode cannot read", t.Name(), f.Name, f.Type)
-		}
+		infos[i] = forminfo.NewField(f.Name, f.IsExported(), f.Type.String(), shapeOf(f.Type), f.Tag.Get("form"), f.Tag.Get("value"))
 	}
-	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
-	for _, fd := range fields {
-		if !isList(fd.input) {
-			continue
-		}
-		if slice, ok := readsSlice[fd.input]; ok && slice != fd.list {
-			return structFields{}, fmt.Errorf("form: %s reads %q both into a slice and into bools with value: tags", t.Name(), fd.input)
-		}
-		readsSlice[fd.input] = fd.list
+	if err := forminfo.Check("form: "+t.Name(), infos); err != nil {
+		return structFields{}, err
 	}
 	if form < 0 {
 		return structFields{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
 	}
+	var fields []field
+	for i, info := range infos {
+		if info.Input != "" {
+			f := t.Field(i)
+			fields = append(fields, newField(i, info.Input, elemKind(f.Type), info.Shape.Pointer, info.Shape.Slice, info.Value, f.Tag.Get("validate")))
+		}
+	}
 	return newStructFields(form, fields), nil
+}
+
+// shapeOf returns the type's shape: a kind, behind a pointer or in a slice.
+func shapeOf(t reflect.Type) forminfo.Shape {
+	pointer, slice := t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice
+	if pointer || slice {
+		t = t.Elem()
+	}
+	if k := t.Kind(); k == reflect.Pointer || k == reflect.Slice {
+		return forminfo.NewShape("", pointer, slice) // a second pointer or slice
+	}
+	return forminfo.NewShape(t.Kind().String(), pointer, slice)
+}
+
+// elemKind returns the kind Decode parses: the element's, for a pointer or a slice.
+func elemKind(t reflect.Type) reflect.Kind {
+	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
+		return t.Elem().Kind()
+	}
+	return t.Kind()
 }
 #+end_src
 
@@ -988,6 +979,189 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 				t.Errorf("message %q, want %q", got, c.Message)
 			}
 		})
+	}
+}
+#+end_src
+
+*** The rules of a form's fields
+:PROPERTIES:
+:CUSTOM_ID: form-field-rules
+:END:
+
+DRAFT: The rules for a form struct's tagged fields live in the internal package =forminfo=, which the =form= package and the bennu CLI share, so a struct that the CLI accepts is one that =Decode= reads. Each side describes a struct field as a =forminfo.Field=: its name, whether it is exported, its type as written, its shape, and its =form= and =value= tags. =readStructFields= builds the fields with =reflect=, and the bennu CLI builds them from the package's source (see [[file:../GENERATION.org::#forms-generation][the forms section of the generation chapter]]). =Check= skips a field without a =form= tag, and returns an error for the first rule that a tagged field breaks:
+
+- a tagged field is exported;
+- a =value:= tag sits on a =bool= field whose name ends in =[]=;
+- a slice reads a name that ends in =[]=, and a =[]= name reads a slice, or bools with =value:= tags;
+- the type is =string=, =int=, =int64=, =float64= or =bool=, by value or behind a pointer, or a slice of one of them other than =bool=;
+- a =[]= name reads a slice or bools with =value:= tags, not both.
+
+DRAFT: Each side names its struct in the messages: =form: profile.Count= at run time, and =s.Profile.Count= in the bennu CLI.
+
+#+begin_src go :tangle internal/forminfo/forminfo.go :exports none
+// Package forminfo holds the rules for a form struct's tagged fields.
+package forminfo
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/bilus/bennu/internal/read"
+)
+#+end_src
+
+#+name: forminfo-check
+#+caption: internal/forminfo/forminfo.go
+#+begin_src go :tangle internal/forminfo/forminfo.go
+// Shape is a field's type as Decode reads it.
+type Shape struct {
+	Basic   string // the basic type, or empty for a type of another kind
+	Pointer bool
+	Slice   bool
+}
+
+// NewShape returns a basic type's shape, maybe behind a pointer or in a slice.
+func NewShape(basic string, pointer, slice bool) Shape {
+	return Shape{Basic: basic, Pointer: pointer, Slice: slice}
+}
+
+// Field is a struct field with its tags, from reflect or the source.
+type Field struct {
+	Name     string
+	Exported bool
+	Type     string // as written, for messages
+	Shape    Shape
+	Input    string // the form tag
+	Value    string // the value tag
+}
+
+// NewField returns a field with its type's shape and its form and value tags.
+func NewField(name string, exported bool, typ string, shape Shape, input, value string) Field {
+	return Field{Name: name, Exported: exported, Type: typ, Shape: shape, Input: input, Value: value}
+}
+
+// Check returns an error naming the first broken rule of a tagged field.
+func Check(owner string, fields []Field) error {
+	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
+	for _, f := range fields {
+		if f.Input == "" {
+			continue
+		}
+		if broken := f.broken(); broken != "" {
+			return fmt.Errorf("%s.%s %s", owner, f.Name, broken)
+		}
+		if !isList(f.Input) {
+			continue
+		}
+		slice := f.Value == ""
+		if was, ok := readsSlice[f.Input]; ok && was != slice {
+			return fmt.Errorf("%s reads %q both into a slice and into bools with value: tags", owner, f.Input)
+		}
+		readsSlice[f.Input] = slice
+	}
+	return nil
+}
+
+// broken names the field's broken rule, or returns empty.
+func (f Field) broken() string {
+	list := isList(f.Input)
+	switch {
+	case !f.Exported:
+		return "is unexported, and Decode sets only exported fields"
+	case f.Value != "" && (f.Shape != NewShape("bool", false, false) || !list):
+		return fmt.Sprintf("has the tag value:%q, which needs a bool field and a name ending in []", f.Value)
+	case f.Value != "":
+		return ""
+	case f.Shape.Slice && !list:
+		return fmt.Sprintf("is a slice, so its input's name ends in [], not %q", f.Input)
+	case !f.Shape.Slice && list:
+		return fmt.Sprintf("reads %q, whose values need a slice or bools with value: tags", f.Input)
+	case !read.Reads(f.Shape.Basic) || f.Shape.Slice && f.Shape.Basic == "bool":
+		return fmt.Sprintf("has type %s, which cannot be filled", f.Type)
+	}
+	return ""
+}
+
+// isList reports whether the input's name ends in [].
+func isList(input string) bool { return strings.HasSuffix(input, "[]") }
+#+end_src
+
+Each test case of =TestCheckField= gives a field alone, its type as written, its tags, and the part of the message that =Check= returns, or nothing for a field that follows the rules.
+
+#+name: forminfo-check-field-cases
+#+header: :tangle internal/forminfo/testdata/testcases/check-field.yaml
+#+caption: =TestCheckField=
+| name | field | type | input | value | rejects |
+|---+---+---+---+---+---|
+| a text | Name | ~string~ | ~name~ | | |
+| an optional number | Age | ~*int~ | ~age~ | | |
+| a list of texts | Colors | ~[]string~ | ~colors[]~ | | |
+| a bool for a value | Gloss | ~bool~ | ~finish[]~ | ~gloss~ | |
+| a field without a form tag | Other | ~map[string]int~ | | | |
+| an unexported field | name | ~string~ | ~name~ | | ~profile.name is unexported~ |
+| a value tag on a text | Gloss | ~string~ | ~finish[]~ | ~gloss~ | ~has the tag value:"gloss"~ |
+| a value tag without [] | Gloss | ~bool~ | ~finish~ | ~gloss~ | ~has the tag value:"gloss"~ |
+| a slice without [] | Colors | ~[]string~ | ~colors~ | | ~is a slice~ |
+| a [] name on a text | Color | ~string~ | ~colors[]~ | | ~reads "colors[]"~ |
+| an unsupported type | Count | ~uint~ | ~count~ | | ~has type uint, which cannot be filled~ |
+| a list of bools | Flags | ~[]bool~ | ~flags[]~ | | ~has type []bool, which cannot be filled~ |
+| a list of pointers | Names | ~[]*string~ | ~names[]~ | | ~has type []*string, which cannot be filled~ |
+
+#+begin_src go :tangle internal/forminfo/forminfo_test.go :exports none
+package forminfo_test
+
+import (
+	"go/token"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/forminfo"
+	"github.com/bilus/bennu/internal/testcases"
+)
+
+// TestCheckField checks each test case's field alone against the rules.
+func TestCheckField(t *testing.T) {
+	type fieldCase struct {
+		Name    string
+		Field   string
+		Type    string
+		Input   string
+		Value   string
+		Rejects string
+	}
+	for _, c := range testcases.Read[fieldCase](t, "testdata/testcases/check-field.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			f := forminfo.NewField(c.Field, token.IsExported(c.Field), c.Type, shapeOf(c.Type), c.Input, c.Value)
+			err := forminfo.Check("profile", []forminfo.Field{f})
+			switch {
+			case c.Rejects == "" && err != nil:
+				t.Fatalf("Check rejected the field: %v", err)
+			case c.Rejects != "" && (err == nil || !strings.Contains(err.Error(), c.Rejects)):
+				t.Fatalf("Check answered %v, want a rejection naming %q", err, c.Rejects)
+			}
+		})
+	}
+}
+
+// shapeOf reads a test case's type as written: a type name, maybe after * or [].
+func shapeOf(typ string) forminfo.Shape {
+	if rest, ok := strings.CutPrefix(typ, "*"); ok {
+		return forminfo.NewShape(rest, true, false)
+	}
+	if rest, ok := strings.CutPrefix(typ, "[]"); ok {
+		return forminfo.NewShape(rest, false, true)
+	}
+	return forminfo.NewShape(typ, false, false)
+}
+
+// TestCheckRejectsANameReadTwoWays checks a [] name read into a slice and into bools.
+func TestCheckRejectsANameReadTwoWays(t *testing.T) {
+	fields := []forminfo.Field{
+		forminfo.NewField("Colors", true, "[]string", forminfo.NewShape("string", false, true), "finish[]", ""),
+		forminfo.NewField("Gloss", true, "bool", forminfo.NewShape("bool", false, false), "finish[]", "gloss"),
+	}
+	if err := forminfo.Check("profile", fields); err == nil || !strings.Contains(err.Error(), "both into a slice and into bools") {
+		t.Fatalf("Check answered %v, want a rejection of finish[]", err)
 	}
 }
 #+end_src

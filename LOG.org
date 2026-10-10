@@ -360,3 +360,4 @@
 - Walk template elements and slots through shared helpers.
 - Removed a panic from the generator's typing of handler arguments.
 - Fixed the bennu CLI accepting a form held by pointer, whose generated code did not compile.
+- Moved the form-field rules into internal/forminfo, shared by the form package and the bennu CLI.

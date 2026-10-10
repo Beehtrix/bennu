@@ -23,19 +23,19 @@ type Dispatcher interface{ DispatchTable() DispatchTable }
 // Dispatch runs the entry the event's name has in the page's table, or
 // the handler of the nested component the name leads to.
 func Dispatch(lv Ctx, state any, e message.Event) error {
-	traceMark(eventLabel(e))
+	traceBookmark(eventLabel(e))
 	if handler, ok := entry(state, e.Method.String()); ok {
 		return handler(lv, e)
 	}
 	return dispatchNested(lv, state, e)
 }
 
-// traceMark labels a tracedebug step. A tracedebug build gives it a body.
+// traceBookmark adds a drille bookmark. A drille build gives it a body.
 //
-//tracedebug:mark
-func traceMark(label string) {}
+//drille:bookmark
+func traceBookmark(label string) {}
 
-// eventLabel names an event for a trace step, with its form input.
+// eventLabel names an event for a drille bookmark, with its form input.
 func eventLabel(e message.Event) string {
 	if target, ok := e.Value("_target"); ok && target != "" {
 		return e.Method.String() + " " + target
