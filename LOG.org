@@ -353,3 +353,4 @@
 - Fixed a repeated parse error, which AddError turned into an error the next Validate dropped.
 - Renamed the form package's plan to structFields.
 - Fixed a form field set outside its form's events keeping its old text in the input.
+- Fixed a radio group's hidden input erasing the choice of a group left out of the render or disabled.

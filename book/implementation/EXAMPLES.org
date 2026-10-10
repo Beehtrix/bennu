@@ -1568,6 +1568,110 @@ test('groups: unchecking the last color empties the list', async ({ page }) => {
 });
 #+end_src
 
+*** Radio groups the page leaves out or disables
+:PROPERTIES:
+:CUSTOM_ID: radio-places
+:END:
+
+DRAFT: =/radio-places= has three optional radio groups, each with a stored choice: one inside an =if= that the page leaves false, one in a disabled fieldset, and one whose radios are each disabled. A change in the note input sends none of them, so each field keeps its choice.
+
+#+name: source-e2e-support-places-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+caption: A form with radio groups the page leaves out or disables.
+#+name: places-state
+#+begin_src go :tangle no
+// radioPlaces is the state of /radio-places, with a group the page can hide.
+type radioPlaces struct {
+	Choice places
+	Show   bool
+}
+
+// places is a form with an optional radio group in each place.
+type places struct {
+	form.Form
+	Note  string `form:"note"`
+	Shade string `form:"shade"`
+	Size  string `form:"size"`
+	Fit   string `form:"fit"`
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (p *places) Changed(lv bennu.Ctx) {}
+
+func mountRadioPlaces(bennu.Ctx) (*radioPlaces, error) {
+	return &radioPlaces{Choice: form.New(places{Shade: "dark", Size: "l", Fit: "slim"})}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-places-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: places-templ
+#+begin_src go :tangle no :exports none
+templ radioPlacesPage(lv bennu.Ctx, s *radioPlaces) {
+	<form id="places" for={ s.Choice } phx-change={ s.Choice.Changed }>
+		<label>Note <input name="note" value={ s.Choice.Note }/></label>
+		if s.Show {
+			<label><input type="radio" name="shade" value="light" checked?={ s.Choice.Shade == "light" }/> Light</label>
+			<label><input type="radio" name="shade" value="dark" checked?={ s.Choice.Shade == "dark" }/> Dark</label>
+		}
+		<fieldset disabled>
+			<legend>Size</legend>
+			<label><input type="radio" name="size" value="s" checked?={ s.Choice.Size == "s" }/> S</label>
+			<label><input type="radio" name="size" value="l" checked?={ s.Choice.Size == "l" }/> L</label>
+		</fieldset>
+		<label><input type="radio" name="fit" value="slim" disabled checked?={ s.Choice.Fit == "slim" }/> Slim</label>
+		<label><input type="radio" name="fit" value="loose" disabled checked?={ s.Choice.Fit == "loose" }/> Loose</label>
+	</form>
+	<p id="shade">{ s.Choice.Shade }</p>
+	<p id="size">{ s.Choice.Size }</p>
+	<p id="fit">{ s.Choice.Fit }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-places-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+// Feature: Radio groups the page leaves out or disables
+
+test.beforeEach(async ({ page }) => {
+  // Given the radio places form is open
+  const resp = await page.goto('/radio-places');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+#+name: places-spec
+#+caption: e2e/tests/places.spec.js
+#+begin_src js :tangle no
+test('radio places: a change keeps the choices of left out and disabled groups', async ({ page }) => {
+  // When the user types "x" into the note input
+  await page.fill('#places input[name=note]', 'x');
+  await syncLV(page);
+  // Then the shade field holds "dark"
+  await expect(page.locator('#shade')).toHaveText('dark');
+  // And the size field holds "l"
+  await expect(page.locator('#size')).toHaveText('l');
+  // And the fit field holds "slim"
+  await expect(page.locator('#fit')).toHaveText('slim');
+});
+#+end_src
+
 ** Chores: a form in each row
 :PROPERTIES:
 :CUSTOM_ID: chores-example

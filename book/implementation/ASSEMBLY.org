@@ -1000,6 +1000,24 @@ package tree
 <<groups-spec>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/places.go :noweb yes :exports none
+<<source-e2e-support-places-go>>
+
+<<places-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/places.templ :noweb yes :exports none
+<<source-e2e-support-places-templ>>
+
+<<places-templ>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/places.spec.js :noweb yes :exports none
+<<source-e2e-tests-places-spec-js>>
+
+<<places-spec>>
+#+end_src
+
 #+begin_src go :tangle e2e/support/chores.go :noweb yes :exports none
 <<source-e2e-support-chores-go>>
 

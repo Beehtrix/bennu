@@ -1,0 +1,25 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/bennu"
+
+templ radioPlacesPage(lv bennu.Ctx, s *radioPlaces) {
+	<form id="places" for={ s.Choice } phx-change={ s.Choice.Changed }>
+		<label>Note <input name="note" value={ s.Choice.Note }/></label>
+		if s.Show {
+			<label><input type="radio" name="shade" value="light" checked?={ s.Choice.Shade == "light" }/> Light</label>
+			<label><input type="radio" name="shade" value="dark" checked?={ s.Choice.Shade == "dark" }/> Dark</label>
+		}
+		<fieldset disabled>
+			<legend>Size</legend>
+			<label><input type="radio" name="size" value="s" checked?={ s.Choice.Size == "s" }/> S</label>
+			<label><input type="radio" name="size" value="l" checked?={ s.Choice.Size == "l" }/> L</label>
+		</fieldset>
+		<label><input type="radio" name="fit" value="slim" disabled checked?={ s.Choice.Fit == "slim" }/> Slim</label>
+		<label><input type="radio" name="fit" value="loose" disabled checked?={ s.Choice.Fit == "loose" }/> Loose</label>
+	</form>
+	<p id="shade">{ s.Choice.Shade }</p>
+	<p id="size">{ s.Choice.Size }</p>
+	<p id="fit">{ s.Choice.Fit }</p>
+}

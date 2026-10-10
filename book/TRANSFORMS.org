@@ -226,7 +226,7 @@ therefore still sends its name, and the client marks it unused until the
 user touches a box. The =form= package drops the empty values from the
 group's list (see [[file:implementation/FORMS.org::#form-groups][Checkbox and radio groups]]).
 
-DRAFT: This transform leaves radios alone. It works box by box, so a hidden input before a later radio would follow the checked radio in the form data, and since a plain name keeps its last value, that hidden input would override the choice. The radio transform gives each radio group one hidden input at the start of its form instead.
+DRAFT: This transform leaves radios alone. It works box by box, so a hidden input before a later radio would follow the checked radio in the form data, and since a plain name keeps its last value, that hidden input would override the choice. The radio transform gives each radio group one hidden input, before the group's first radio, instead.
 
 DRAFT: The transform matches <input> elements with a constant type="checkbox" and a name, written as text or as an expression, among the nodes of templates, elements and for bodies, every if branch and every switch case, so a loop over a group's options gets a hidden input for each box. A box whose name is an expression gets a hidden input with the same expression and an empty value, since the transform cannot tell whether the name ends in []: an empty value reads as unchecked for a plain name and drops out of a list. A checkbox stays as written if a hidden input with the same name, the same text or the same expression, immediately precedes it.
 
@@ -476,7 +476,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 :CUSTOM_ID: radio-hidden-input
 :END:
 
-DRAFT: A radio group with nothing selected sends nothing, so its input is missing from the event and counts as unused, and a required rule never runs on it, even after a submit. The radio transform puts a hidden input with the group's name and an empty value at the start of each form, one per radio name, in the order the names first appear. The name then always arrives: the client marks it unused until the user picks a radio, and a submit sends it empty, so a required group reads "is required". A checked radio comes later in the form data than the hidden input, so its value wins, since a plain name keeps its last value. One hidden input at the start of the form also serves radios rendered by a loop or inside conditionals, which a hidden input before each radio could not.
+DRAFT: A radio group with nothing selected sends nothing, so its input is missing from the event and counts as unused, and a required rule never runs on it, even after a submit. The radio transform puts a hidden input with the group's name and an empty value right before the group's first radio, in the innermost element, branch or switch case that holds all the group's radios. A for counts as one node, so the hidden input stays outside a loop and appears once. The name then always arrives with a rendered group: the client marks it unused until the user picks a radio, and a submit sends it empty, so a required group reads "is required". A checked radio comes later in the form data than the hidden input, so its value wins, since a plain name keeps its last value. A group inside a branch the page does not render, or inside a disabled fieldset, sends nothing, so its field keeps its value. The hidden input also takes the disabled attribute that every radio of its group has.
 
 DRAFT: The transform finds radios with a constant type="radio" and a constant name among a form's nodes, through nested elements and the bodies of for, if and switch. It skips a name for which the form already has a hidden input, and it leaves a radio outside a form as written.
 
@@ -489,6 +489,7 @@ package transform
 
 import (
 	"slices"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
@@ -498,7 +499,7 @@ import (
 
 #+name: radio-hidden-input
 #+begin_src go :tangle internal/transform/radio_hidden_input.go
-// radioHiddenInput puts a hidden empty input for each radio name at the start of its form.
+// radioHiddenInput puts a hidden empty input before each radio name's first radio.
 func radioHiddenInput() Transform {
 	return newTransform("radio-hidden-input", func(tf *parser.TemplateFile, _ gosrc.Package) error {
 		v := visitor.New()
@@ -513,7 +514,7 @@ func radioHiddenInput() Transform {
 	})
 }
 
-// withRadioInputs is a form's nodes, led by a hidden empty input for each radio name lacking one.
+// withRadioInputs adds a hidden empty input for each radio name lacking one.
 func withRadioInputs(nodes []parser.Node) []parser.Node {
 	var names []string
 	hidden := map[string]bool{}
@@ -528,13 +529,100 @@ func withRadioInputs(nodes []parser.Node) []parser.Node {
 			hidden[name] = true
 		}
 	})
-	var lead []parser.Node
 	for _, name := range names {
 		if !hidden[name] {
-			lead = append(lead, emptyInput(name))
+			nodes = insertRadioInput(nodes, name, emptyInput(name, sharedDisabled(nodes, name)...))
 		}
 	}
-	return append(lead, nodes...)
+	return nodes
+}
+
+// insertRadioInput inserts in before the first radio, inside the innermost common container.
+func insertRadioInput(nodes []parser.Node, name string, in *parser.Element) []parser.Node {
+	holds := func(n parser.Node) bool { return holdsRadio(n, name) }
+	at := slices.IndexFunc(nodes, holds)
+	if at < 0 {
+		return nodes
+	}
+	if !slices.ContainsFunc(nodes[at+1:], holds) {
+		if inner, ok := innerNodes(nodes[at], holds); ok {
+			*inner = insertRadioInput(*inner, name, in)
+			return nodes
+		}
+	}
+	return slices.Insert(nodes, at, parser.Node(in))
+}
+
+// innerNodes returns n's child nodes, or false for a radio and a for.
+func innerNodes(n parser.Node, holds func(parser.Node) bool) (*[]parser.Node, bool) {
+	switch n := n.(type) {
+	case *parser.Element:
+		return &n.Children, n.Name != "input"
+	case *parser.IfExpression:
+		return onlyHolder(branchesOf(n), holds)
+	case *parser.SwitchExpression:
+		var cases []*[]parser.Node
+		for i := range n.Cases {
+			cases = append(cases, &n.Cases[i].Children)
+		}
+		return onlyHolder(cases, holds)
+	}
+	return nil, false
+}
+
+// onlyHolder returns the only list holding radios, or false for none or several.
+func onlyHolder(lists []*[]parser.Node, holds func(parser.Node) bool) (*[]parser.Node, bool) {
+	var found *[]parser.Node
+	for _, l := range lists {
+		if !slices.ContainsFunc(*l, holds) {
+			continue
+		}
+		if found != nil {
+			return nil, false
+		}
+		found = l
+	}
+	return found, found != nil
+}
+
+// holdsRadio reports whether n is or contains a radio with the name.
+func holdsRadio(n parser.Node, name string) bool {
+	found := false
+	eachInput([]parser.Node{n}, func(e *parser.Element) { found = found || isRadio(e, name) })
+	return found
+}
+
+// isRadio reports whether e is a radio with the name.
+func isRadio(e *parser.Element, name string) bool {
+	return constantAttribute(e, "type") == "radio" && constantAttribute(e, "name") == name
+}
+
+// sharedDisabled returns the disabled attribute common to every radio of the name, or none.
+func sharedDisabled(nodes []parser.Node, name string) []parser.Attribute {
+	var shared parser.Attribute
+	var text string
+	same := true
+	eachInput(nodes, func(e *parser.Element) {
+		if !same || !isRadio(e, name) {
+			return
+		}
+		d, ok := disabledAttribute(e)
+		if !ok {
+			same = false
+			return
+		}
+		var b strings.Builder
+		_ = d.Write(&b, 0) // writing to a strings.Builder never fails
+		if shared == nil {
+			shared, text = d, b.String()
+			return
+		}
+		same = b.String() == text
+	})
+	if !same || shared == nil {
+		return nil
+	}
+	return []parser.Attribute{shared}
 }
 
 // eachInput calls fn for each input among the nodes, through elements and the bodies of for, if and switch.
@@ -560,15 +648,15 @@ func eachInput(nodes []parser.Node, fn func(*parser.Element)) {
 	}
 }
 
-// emptyInput returns a hidden input that sends an empty value under the name.
-func emptyInput(name string) *parser.Element {
+// emptyInput returns a hidden input sending an empty value, with the extra attributes.
+func emptyInput(name string, extra ...parser.Attribute) *parser.Element {
 	return &parser.Element{
 		Name: "input",
-		Attributes: []parser.Attribute{
+		Attributes: append([]parser.Attribute{
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "type"}, Value: "hidden"},
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: ""},
-		},
+		}, extra...),
 	}
 }
 #+end_src
@@ -581,10 +669,15 @@ Each test case of =TestRadioHiddenInput= gives a template and its transformed ve
 | name | template | want |
 |---+---+---|
 | a radio group gets one hidden input at the start of its form | ~templ p() { <form><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></form> }~ |
-| each radio name gets its own hidden input, in order | ~templ p() { <form><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="hidden" name="size" value=""/><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }~ |
+| each radio name gets its own hidden input, in order | ~templ p() { <form><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/><input type="hidden" name="size" value=""/><input type="radio" name="size" value="s"/></form> }~ |
 | radios in a loop get one hidden input | ~templ p(vs []string) {\n\t<form>\n\t\tfor _, v := range vs {\n\t\t\t<input type="radio" name="shade" value={ v }/>\n\t\t}\n\t</form>\n}~ | ~templ p(vs []string) {\n\t<form>\n\t\t<input type="hidden" name="shade" value=""/>\n\t\tfor _, v := range vs {\n\t\t\t<input type="radio" name="shade" value={ v }/>\n\t\t}\n\t</form>\n}~ |
 | a form with a hidden input for the name stays as written | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }~ | ~templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/></form> }~ |
 | a radio outside a form stays as written | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ | ~templ p() { <input type="radio" name="shade" value="dark"/> }~ |
+| radios in a branch get their hidden input inside it | ~templ p(show bool) {\n\t<form>\n\t\tif show {\n\t\t\t<input type="radio" name="shade" value="dark"/>\n\t\t}\n\t</form>\n}~ | ~templ p(show bool) {\n\t<form>\n\t\tif show {\n\t\t\t<input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/>\n\t\t}\n\t</form>\n}~ |
+| radios in two branches get one hidden input before the if | ~templ p(light bool) {\n\t<form>\n\t\tif light {\n\t\t\t<input type="radio" name="shade" value="light"/>\n\t\t} else {\n\t\t\t<input type="radio" name="shade" value="dark"/>\n\t\t}\n\t</form>\n}~ | ~templ p(light bool) {\n\t<form>\n\t\t<input type="hidden" name="shade" value=""/>\n\t\tif light {\n\t\t\t<input type="radio" name="shade" value="light"/>\n\t\t} else {\n\t\t\t<input type="radio" name="shade" value="dark"/>\n\t\t}\n\t</form>\n}~ |
+| radios in a fieldset get their hidden input after its legend | ~templ p() { <form><fieldset disabled><legend>Shade</legend><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></fieldset></form> }~ | ~templ p() { <form><fieldset disabled><legend>Shade</legend><input type="hidden" name="shade" value=""/><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></fieldset></form> }~ |
+| a hidden input takes the disabled attribute of every radio | ~templ p() { <form><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose" disabled/></form> }~ | ~templ p() { <form><input type="hidden" name="fit" value="" disabled/><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose" disabled/></form> }~ |
+| a radio disabled alone leaves the hidden input enabled | ~templ p() { <form><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose"/></form> }~ | ~templ p() { <form><input type="hidden" name="fit" value=""/><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose"/></form> }~ |
 
 #+begin_src go :tangle internal/transform/radio_hidden_input_test.go :exports none
 package transform_test

@@ -11,7 +11,7 @@
   template: |-
     templ p() { <form><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }
   want: |-
-    templ p() { <form><input type="hidden" name="shade" value=""/><input type="hidden" name="size" value=""/><input type="radio" name="shade" value="dark"/><input type="radio" name="size" value="s"/></form> }
+    templ p() { <form><input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/><input type="hidden" name="size" value=""/><input type="radio" name="size" value="s"/></form> }
 - name: |-
     radios in a loop get one hidden input
   template: |-
@@ -43,3 +43,62 @@
     templ p() { <input type="radio" name="shade" value="dark"/> }
   want: |-
     templ p() { <input type="radio" name="shade" value="dark"/> }
+- name: |-
+    radios in a branch get their hidden input inside it
+  template: |-
+    templ p(show bool) {
+    	<form>
+    		if show {
+    			<input type="radio" name="shade" value="dark"/>
+    		}
+    	</form>
+    }
+  want: |-
+    templ p(show bool) {
+    	<form>
+    		if show {
+    			<input type="hidden" name="shade" value=""/><input type="radio" name="shade" value="dark"/>
+    		}
+    	</form>
+    }
+- name: |-
+    radios in two branches get one hidden input before the if
+  template: |-
+    templ p(light bool) {
+    	<form>
+    		if light {
+    			<input type="radio" name="shade" value="light"/>
+    		} else {
+    			<input type="radio" name="shade" value="dark"/>
+    		}
+    	</form>
+    }
+  want: |-
+    templ p(light bool) {
+    	<form>
+    		<input type="hidden" name="shade" value=""/>
+    		if light {
+    			<input type="radio" name="shade" value="light"/>
+    		} else {
+    			<input type="radio" name="shade" value="dark"/>
+    		}
+    	</form>
+    }
+- name: |-
+    radios in a fieldset get their hidden input after its legend
+  template: |-
+    templ p() { <form><fieldset disabled><legend>Shade</legend><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></fieldset></form> }
+  want: |-
+    templ p() { <form><fieldset disabled><legend>Shade</legend><input type="hidden" name="shade" value=""/><label><input type="radio" name="shade" value="light"/> Light</label><label><input type="radio" name="shade" value="dark"/> Dark</label></fieldset></form> }
+- name: |-
+    a hidden input takes the disabled attribute of every radio
+  template: |-
+    templ p() { <form><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose" disabled/></form> }
+  want: |-
+    templ p() { <form><input type="hidden" name="fit" value="" disabled/><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose" disabled/></form> }
+- name: |-
+    a radio disabled alone leaves the hidden input enabled
+  template: |-
+    templ p() { <form><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose"/></form> }
+  want: |-
+    templ p() { <form><input type="hidden" name="fit" value=""/><input type="radio" name="fit" value="slim" disabled/><input type="radio" name="fit" value="loose"/></form> }
