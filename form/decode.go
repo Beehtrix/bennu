@@ -137,37 +137,37 @@ func readStructFields(t reflect.Type) (structFields, error) {
 func (sf structFields) decode(v reflect.Value, src source) {
 	prev := v.Field(sf.form).Addr().Interface().(*Form)
 	texts := map[string]string{}
-	errs, unused := map[string]string{}, map[string]bool{}
+	parseErrs, used := map[string]string{}, map[string]bool{}
 	for _, fd := range sf.fields {
 		_, marked := src.Value(unusedKey(fd.input))
 		_, sent := src.List(fd.input)
-		unused[fd.input] = marked || !sent // Phoenix counts an input missing from the event as unused
+		used[fd.input] = sent && !marked // Phoenix counts an input missing from the event as unused
 		fv := v.Field(fd.index)
 		switch {
 		case fd.list:
 			values, sent := src.List(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			kept := nonEmpty(values)
-			if unused[fd.input] && len(kept) == 0 {
+			if !used[fd.input] && len(kept) == 0 {
 				continue
 			}
 			if msg := setList(fv, fd.kind, kept); msg != "" {
-				errs[fd.input] = msg
+				parseErrs[fd.input] = msg
 			}
 		case fd.value != "":
 			values, sent := src.List(fd.input)
 			kept := nonEmpty(values)
-			if !sent || unused[fd.input] && len(kept) == 0 {
+			if !sent || !used[fd.input] && len(kept) == 0 {
 				continue
 			}
 			fv.SetBool(slices.Contains(kept, fd.value))
 		case fd.kind == reflect.Bool && !fd.pointer:
 			text, sent := src.Value(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			texts[fd.input] = text
@@ -175,29 +175,28 @@ func (sf structFields) decode(v reflect.Value, src source) {
 		default:
 			text, sent := src.Value(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			texts[fd.input] = text
-			if text == "" && (unused[fd.input] || fd.required()) {
+			if text == "" && (!used[fd.input] || fd.required()) {
 				continue
 			}
 			if msg := decodeText(fv, fd, text); msg != "" {
-				errs[fd.input] = msg
+				parseErrs[fd.input] = msg
 			}
 		}
 	}
-	v.Field(sf.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true, sf.baselineOf(v))))
+	v.Field(sf.form).Set(reflect.ValueOf(newForm(texts, parseErrs, used, sf.baselineOf(v))))
 }
 
-// carry preserves a missing input's nonempty text and parse error from the previous form.
-// It omits empty text so Blank does not count the missing input as sent empty.
-func (f *Form) carry(name string, texts, errs map[string]string) {
+// copyMissing copies a missing input's nonempty text and parse error from this form.
+func (f *Form) copyMissing(name string, texts, parseErrs map[string]string) {
 	if text := f.texts[name]; text != "" {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}
-	if f.malformed[name] {
-		errs[name] = f.Error(name) // the parse error comes first
+	if msg, ok := f.parseErrs[name]; ok {
+		parseErrs[name] = msg
 	}
 }
 

@@ -11,22 +11,20 @@ import (
 type Form struct {
 	noCopy    noCopy // go vet reports a copied form
 	texts     map[string]string
-	errs      map[string][]fieldError // each input's errors, in the order added
-	adds      int                     // the count of AddError calls
-	malformed map[string]bool
-	unused    map[string]bool
-	dirty     bool
-	base      baseline // the field values behind the texts
-	baseAdds  int      // errors up to this count describe base
+	parseErrs map[string]string       // each malformed input's parse error
+	errs      map[string][]fieldError // each input's added errors, in the order added
+	used      map[string]bool         // the inputs the client counts as used
+	base      baseline                // the field values behind the texts
+	epoch     int                     // a sync keeps the errors of this epoch
 }
 
-// fieldError is an input's error, with the count of AddError calls that added it.
+// fieldError is an input's added error, with the epoch that added it.
 type fieldError struct {
 	msg   string
-	stamp int // zero for a parse error
+	epoch int
 }
 
-func newFieldError(msg string, stamp int) fieldError { return fieldError{msg: msg, stamp: stamp} }
+func newFieldError(msg string, epoch int) fieldError { return fieldError{msg: msg, epoch: epoch} }
 
 // noCopy makes go vet report a copy of a form, as it does for a sync.Mutex.
 type noCopy struct{}
@@ -43,17 +41,12 @@ func (*Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
-	return newForm(texts, map[string]string{}, nil, false, baseline{})
+	return newForm(texts, map[string]string{}, nil, baseline{})
 }
 
-// newForm initializes a Form, marking inputs with errors as malformed.
-func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool, base baseline) Form {
-	lists, malformed := map[string][]fieldError{}, map[string]bool{}
-	for name, msg := range errs {
-		lists[name] = []fieldError{newFieldError(msg, 0)}
-		malformed[name] = true
-	}
-	return Form{texts: texts, errs: lists, malformed: malformed, unused: unused, dirty: dirty, base: base}
+// newForm initializes a Form with its texts, parse errors, used inputs and baseline.
+func newForm(texts, parseErrs map[string]string, used map[string]bool, base baseline) Form {
+	return Form{texts: texts, parseErrs: parseErrs, used: used, base: base}
 }
 
 // Text is the input's text, for its value attribute.
@@ -61,15 +54,21 @@ func (f *Form) Text(name string) string { return f.texts[name] }
 
 // Error is the input's first error, its parse error when its text did not parse, or empty.
 func (f *Form) Error(name string) string {
+	if msg, ok := f.parseErrs[name]; ok {
+		return msg
+	}
 	if errs := f.errs[name]; len(errs) > 0 {
 		return errs[0].msg
 	}
 	return ""
 }
 
-// Errors returns every error of the input, in the order added.
+// Errors returns every error of the input, the parse error first.
 func (f *Form) Errors(name string) []string {
 	var msgs []string
+	if msg, ok := f.parseErrs[name]; ok {
+		msgs = append(msgs, msg)
+	}
 	for _, e := range f.errs[name] {
 		msgs = append(msgs, e.msg)
 	}
@@ -83,31 +82,34 @@ func (f *Form) Blank(name string) bool {
 }
 
 // Used reports whether the client counts the input as used.
-func (f *Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+func (f *Form) Used(name string) bool { return f.used[name] }
 
 // Parsed reports whether every field parsed.
-func (f *Form) Parsed() bool { return len(f.malformed) == 0 }
+func (f *Form) Parsed() bool { return len(f.parseErrs) == 0 }
 
 // Malformed reports whether the input's text did not parse.
-func (f *Form) Malformed(name string) bool { return f.malformed[name] }
+func (f *Form) Malformed(name string) bool {
+	_, ok := f.parseErrs[name]
+	return ok
+}
 
 // HasErrors reports whether the form has a validation error.
-func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
+func (f *Form) HasErrors() bool { return len(f.parseErrs) > 0 || len(f.errs) > 0 }
 
 // AddError appends a message to the input's errors, keeping a repeated message once.
 func (f *Form) AddError(name, msg string) {
+	if parsed, ok := f.parseErrs[name]; ok && parsed == msg {
+		return
+	}
 	if f.errs == nil {
 		f.errs = map[string][]fieldError{}
 	}
-	f.adds++
 	errs := f.errs[name]
 	if i := slices.IndexFunc(errs, func(e fieldError) bool { return e.msg == msg }); i >= 0 {
-		if errs[i].stamp > 0 { // a parse error keeps its stamp
-			errs[i] = newFieldError(msg, f.adds)
-		}
+		errs[i] = newFieldError(msg, f.epoch)
 		return
 	}
-	f.errs[name] = append(errs, newFieldError(msg, f.adds))
+	f.errs[name] = append(errs, newFieldError(msg, f.epoch))
 }
 
 // setText records the input's text.
@@ -121,22 +123,10 @@ func (f *Form) setText(name, text string) {
 // isList reports whether name ends in [], indicating that every value is retained.
 func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
-// dropErrorsBefore drops the input's errors from before the count of AddError calls, and its parse failure.
-func (f *Form) dropErrorsBefore(name string, adds int) {
-	f.dropErrors(name, func(e fieldError) bool { return e.stamp <= adds })
-	delete(f.malformed, name)
-}
-
-// dropAddedErrors drops every error that AddError added.
-func (f *Form) dropAddedErrors() {
-	for name := range f.errs {
-		f.dropErrors(name, func(e fieldError) bool { return e.stamp > 0 })
-	}
-}
-
-// dropErrors drops the input's errors that match drop.
-func (f *Form) dropErrors(name string, drop func(fieldError) bool) {
-	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), drop)
+// dropStale drops the input's parse error and its errors of earlier epochs.
+func (f *Form) dropStale(name string) {
+	delete(f.parseErrs, name)
+	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), func(e fieldError) bool { return e.epoch < f.epoch })
 	if len(kept) == 0 {
 		delete(f.errs, name)
 	} else {

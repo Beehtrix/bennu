@@ -114,3 +114,14 @@ func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 		t.Fatal("an input of a form nobody submitted is used")
 	}
 }
+
+// TestUsedIsFalseForAnUntaggedName checks a name that no field reads.
+func TestUsedIsFalseForAnUntaggedName(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "other": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Used("other") {
+		t.Fatal("an input that no field reads counts as used")
+	}
+}

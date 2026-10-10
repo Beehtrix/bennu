@@ -355,3 +355,4 @@
 - Fixed a form field set outside its form's events keeping its old text in the input.
 - Fixed a radio group's hidden input erasing the choice of a group left out of the render or disabled.
 - Fixed a checkbox's hidden input ignoring a conditional disabled and the box's form attribute.
+- Keep parse errors apart from added errors, track used inputs in one map, and date added errors by epoch.

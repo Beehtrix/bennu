@@ -22,7 +22,7 @@ func New[T any, P interface {
 		return v
 	}
 	base := sf.baselineOf(rv)
-	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, false, base)))
+	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, base)))
 	return v
 }
 
@@ -34,14 +34,14 @@ func Validate(f Struct) error {
 	}
 	fm := rv.Field(sf.form).Addr().Interface().(*Form)
 	sf.sync(rv, fm)
-	fm.dropAddedErrors() // a parse error stays
+	clear(fm.errs) // the parse errors stay
 	if err := sf.checkTags(rv, fm); err != nil {
 		return err
 	}
 	if rules, ok := f.(interface{ Validate() }); ok {
 		rules.Validate()
 	}
-	fm.baseAdds = fm.adds // the new errors describe the synced fields
+	fm.epoch++ // the new errors describe the synced fields
 	return nil
 }
 
@@ -88,7 +88,8 @@ func (sf structFields) baselineOf(rv reflect.Value) baseline {
 // sync rewrites each changed field's text, drops its older errors and updates the baseline.
 func (sf structFields) sync(rv reflect.Value, fm *Form) {
 	if fm.base.values == nil {
-		fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds // a zero form keeps its empty texts
+		fm.base = sf.baselineOf(rv) // a zero form keeps its empty texts
+		fm.epoch++
 		return
 	}
 	for _, fd := range sf.fields {
@@ -114,9 +115,9 @@ func (sf structFields) sync(rv reflect.Value, fm *Form) {
 			fm.base.values[fd.input] = text
 			fm.setText(fd.input, text)
 		}
-		fm.dropErrorsBefore(fd.input, fm.baseAdds) // an error added since the baseline stays
+		fm.dropStale(fd.input) // an error of this epoch stays
 	}
-	fm.baseAdds = fm.adds
+	fm.epoch++
 }
 
 // SyncWith rewrites the texts of the changed fields of owner, which embeds f.

@@ -806,6 +806,8 @@ package tree
 <<TestBlankIsSubmittedAndEmpty>>
 
 <<TestUsedReadsTheUnusedMarkers>>
+
+<<TestUsedIsFalseForAnUntaggedName>>
 #+end_src
 
 #+begin_src go :tangle form/values_test.go :noweb yes :exports none

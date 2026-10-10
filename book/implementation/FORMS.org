@@ -131,7 +131,7 @@ The tag is the input's name, and Go code uses that same name, the methods below
 included: =Text("email")= reads the input that =form:"email"= binds to the =Email=
 field.
 
-DRAFT: An input keeps a list of errors in the order they were added: a parse error from Decode first, then the messages of its failing tag rules, then the messages the struct's own rules add with AddError. A message the input already has stays once, counted as added now, except a parse error: it keeps its stamp of 0, so the next =Validate= keeps it while the text stays malformed. Error returns the first, which a form shows under the input; Errors returns them all. A rule that reads a field whose text did not parse sees the field's last good value, and its message follows the parse error, so Error still shows the parse error. A rule over several fields can skip a form that has not parsed: if !p.Parsed() { return }. A sync drops a changed field's errors from before the baseline, and keeps the ones added since, by the count of AddError calls that added each.
+DRAFT: An input has at most one parse error, from Decode, and a list of added errors in the order added: the messages of its failing tag rules, then the messages the struct's own rules add with AddError. Error returns the parse error when there is one, and otherwise the first added error, which a form shows under the input. Errors returns them all, the parse error first. A message the input already has stays once. A rule that reads a field whose text did not parse sees the field's last good value, and its message follows the parse error, so Error still shows the parse error. A rule over several fields can skip a form that has not parsed: if !p.Parsed() { return }. Each added error records its epoch, the stretch between two syncs. A sync drops a changed field's errors of earlier epochs, keeps the ones of the current epoch, and starts a new epoch.
 
 #+name: source-form-form-go-8
 #+begin_src go :tangle no :exports none
@@ -150,22 +150,20 @@ import (
 type Form struct {
 	noCopy    noCopy // go vet reports a copied form
 	texts     map[string]string
-	errs      map[string][]fieldError // each input's errors, in the order added
-	adds      int                     // the count of AddError calls
-	malformed map[string]bool
-	unused    map[string]bool
-	dirty     bool
-	base      baseline // the field values behind the texts
-	baseAdds  int      // errors up to this count describe base
+	parseErrs map[string]string       // each malformed input's parse error
+	errs      map[string][]fieldError // each input's added errors, in the order added
+	used      map[string]bool         // the inputs the client counts as used
+	base      baseline                // the field values behind the texts
+	epoch     int                     // a sync keeps the errors of this epoch
 }
 
-// fieldError is an input's error, with the count of AddError calls that added it.
+// fieldError is an input's added error, with the epoch that added it.
 type fieldError struct {
 	msg   string
-	stamp int // zero for a parse error
+	epoch int
 }
 
-func newFieldError(msg string, stamp int) fieldError { return fieldError{msg: msg, stamp: stamp} }
+func newFieldError(msg string, epoch int) fieldError { return fieldError{msg: msg, epoch: epoch} }
 
 // noCopy makes go vet report a copy of a form, as it does for a sync.Mutex.
 type noCopy struct{}
@@ -182,17 +180,12 @@ func (*Form) isForm() {}
 
 // NewForm seeds a form with the values for inputs to render.
 func NewForm(texts map[string]string) Form {
-	return newForm(texts, map[string]string{}, nil, false, baseline{})
+	return newForm(texts, map[string]string{}, nil, baseline{})
 }
 
-// newForm initializes a Form, marking inputs with errors as malformed.
-func newForm(texts, errs map[string]string, unused map[string]bool, dirty bool, base baseline) Form {
-	lists, malformed := map[string][]fieldError{}, map[string]bool{}
-	for name, msg := range errs {
-		lists[name] = []fieldError{newFieldError(msg, 0)}
-		malformed[name] = true
-	}
-	return Form{texts: texts, errs: lists, malformed: malformed, unused: unused, dirty: dirty, base: base}
+// newForm initializes a Form with its texts, parse errors, used inputs and baseline.
+func newForm(texts, parseErrs map[string]string, used map[string]bool, base baseline) Form {
+	return Form{texts: texts, parseErrs: parseErrs, used: used, base: base}
 }
 
 // Text is the input's text, for its value attribute.
@@ -200,15 +193,21 @@ func (f *Form) Text(name string) string { return f.texts[name] }
 
 // Error is the input's first error, its parse error when its text did not parse, or empty.
 func (f *Form) Error(name string) string {
+	if msg, ok := f.parseErrs[name]; ok {
+		return msg
+	}
 	if errs := f.errs[name]; len(errs) > 0 {
 		return errs[0].msg
 	}
 	return ""
 }
 
-// Errors returns every error of the input, in the order added.
+// Errors returns every error of the input, the parse error first.
 func (f *Form) Errors(name string) []string {
 	var msgs []string
+	if msg, ok := f.parseErrs[name]; ok {
+		msgs = append(msgs, msg)
+	}
 	for _, e := range f.errs[name] {
 		msgs = append(msgs, e.msg)
 	}
@@ -222,31 +221,34 @@ func (f *Form) Blank(name string) bool {
 }
 
 // Used reports whether the client counts the input as used.
-func (f *Form) Used(name string) bool { return f.dirty && !f.unused[name] }
+func (f *Form) Used(name string) bool { return f.used[name] }
 
 // Parsed reports whether every field parsed.
-func (f *Form) Parsed() bool { return len(f.malformed) == 0 }
+func (f *Form) Parsed() bool { return len(f.parseErrs) == 0 }
 
 // Malformed reports whether the input's text did not parse.
-func (f *Form) Malformed(name string) bool { return f.malformed[name] }
+func (f *Form) Malformed(name string) bool {
+	_, ok := f.parseErrs[name]
+	return ok
+}
 
 // HasErrors reports whether the form has a validation error.
-func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
+func (f *Form) HasErrors() bool { return len(f.parseErrs) > 0 || len(f.errs) > 0 }
 
 // AddError appends a message to the input's errors, keeping a repeated message once.
 func (f *Form) AddError(name, msg string) {
+	if parsed, ok := f.parseErrs[name]; ok && parsed == msg {
+		return
+	}
 	if f.errs == nil {
 		f.errs = map[string][]fieldError{}
 	}
-	f.adds++
 	errs := f.errs[name]
 	if i := slices.IndexFunc(errs, func(e fieldError) bool { return e.msg == msg }); i >= 0 {
-		if errs[i].stamp > 0 { // a parse error keeps its stamp
-			errs[i] = newFieldError(msg, f.adds)
-		}
+		errs[i] = newFieldError(msg, f.epoch)
 		return
 	}
-	f.errs[name] = append(errs, newFieldError(msg, f.adds))
+	f.errs[name] = append(errs, newFieldError(msg, f.epoch))
 }
 
 // setText records the input's text.
@@ -260,22 +262,10 @@ func (f *Form) setText(name, text string) {
 // isList reports whether name ends in [], indicating that every value is retained.
 func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
-// dropErrorsBefore drops the input's errors from before the count of AddError calls, and its parse failure.
-func (f *Form) dropErrorsBefore(name string, adds int) {
-	f.dropErrors(name, func(e fieldError) bool { return e.stamp <= adds })
-	delete(f.malformed, name)
-}
-
-// dropAddedErrors drops every error that AddError added.
-func (f *Form) dropAddedErrors() {
-	for name := range f.errs {
-		f.dropErrors(name, func(e fieldError) bool { return e.stamp > 0 })
-	}
-}
-
-// dropErrors drops the input's errors that match drop.
-func (f *Form) dropErrors(name string, drop func(fieldError) bool) {
-	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), drop)
+// dropStale drops the input's parse error and its errors of earlier epochs.
+func (f *Form) dropStale(name string) {
+	delete(f.parseErrs, name)
+	kept := slices.DeleteFunc(slices.Clone(f.errs[name]), func(e fieldError) bool { return e.epoch < f.epoch })
 	if len(kept) == 0 {
 		delete(f.errs, name)
 	} else {
@@ -426,6 +416,21 @@ func TestUsedReadsTheUnusedMarkers(t *testing.T) {
 	var zero form.Form
 	if zero.Used("name") {
 		t.Fatal("an input of a form nobody submitted is used")
+	}
+}
+#+end_src
+
+#+name: TestUsedIsFalseForAnUntaggedName
+#+caption: form/form_test.go
+#+begin_src go :tangle no
+// TestUsedIsFalseForAnUntaggedName checks a name that no field reads.
+func TestUsedIsFalseForAnUntaggedName(t *testing.T) {
+	var p profile
+	if err := form.Decode(&p, source{"name": "Ada", "other": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Used("other") {
+		t.Fatal("an input that no field reads counts as used")
 	}
 }
 #+end_src
@@ -624,37 +629,37 @@ text.
 func (sf structFields) decode(v reflect.Value, src source) {
 	prev := v.Field(sf.form).Addr().Interface().(*Form)
 	texts := map[string]string{}
-	errs, unused := map[string]string{}, map[string]bool{}
+	parseErrs, used := map[string]string{}, map[string]bool{}
 	for _, fd := range sf.fields {
 		_, marked := src.Value(unusedKey(fd.input))
 		_, sent := src.List(fd.input)
-		unused[fd.input] = marked || !sent // Phoenix counts an input missing from the event as unused
+		used[fd.input] = sent && !marked // Phoenix counts an input missing from the event as unused
 		fv := v.Field(fd.index)
 		switch {
 		case fd.list:
 			values, sent := src.List(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			kept := nonEmpty(values)
-			if unused[fd.input] && len(kept) == 0 {
+			if !used[fd.input] && len(kept) == 0 {
 				continue
 			}
 			if msg := setList(fv, fd.kind, kept); msg != "" {
-				errs[fd.input] = msg
+				parseErrs[fd.input] = msg
 			}
 		case fd.value != "":
 			values, sent := src.List(fd.input)
 			kept := nonEmpty(values)
-			if !sent || unused[fd.input] && len(kept) == 0 {
+			if !sent || !used[fd.input] && len(kept) == 0 {
 				continue
 			}
 			fv.SetBool(slices.Contains(kept, fd.value))
 		case fd.kind == reflect.Bool && !fd.pointer:
 			text, sent := src.Value(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			texts[fd.input] = text
@@ -662,29 +667,28 @@ func (sf structFields) decode(v reflect.Value, src source) {
 		default:
 			text, sent := src.Value(fd.input)
 			if !sent {
-				prev.carry(fd.input, texts, errs)
+				prev.copyMissing(fd.input, texts, parseErrs)
 				continue
 			}
 			texts[fd.input] = text
-			if text == "" && (unused[fd.input] || fd.required()) {
+			if text == "" && (!used[fd.input] || fd.required()) {
 				continue
 			}
 			if msg := decodeText(fv, fd, text); msg != "" {
-				errs[fd.input] = msg
+				parseErrs[fd.input] = msg
 			}
 		}
 	}
-	v.Field(sf.form).Set(reflect.ValueOf(newForm(texts, errs, unused, true, sf.baselineOf(v))))
+	v.Field(sf.form).Set(reflect.ValueOf(newForm(texts, parseErrs, used, sf.baselineOf(v))))
 }
 
-// carry preserves a missing input's nonempty text and parse error from the previous form.
-// It omits empty text so Blank does not count the missing input as sent empty.
-func (f *Form) carry(name string, texts, errs map[string]string) {
+// copyMissing copies a missing input's nonempty text and parse error from this form.
+func (f *Form) copyMissing(name string, texts, parseErrs map[string]string) {
 	if text := f.texts[name]; text != "" {
 		texts[name] = text // without an empty text, Blank reads the input as not sent
 	}
-	if f.malformed[name] {
-		errs[name] = f.Error(name) // the parse error comes first
+	if msg, ok := f.parseErrs[name]; ok {
+		parseErrs[name] = msg
 	}
 }
 
@@ -1328,7 +1332,7 @@ func New[T any, P interface {
 		return v
 	}
 	base := sf.baselineOf(rv)
-	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, false, base)))
+	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, base)))
 	return v
 }
 
@@ -1340,23 +1344,25 @@ func Validate(f Struct) error {
 	}
 	fm := rv.Field(sf.form).Addr().Interface().(*Form)
 	sf.sync(rv, fm)
-	fm.dropAddedErrors() // a parse error stays
+	clear(fm.errs) // the parse errors stay
 	if err := sf.checkTags(rv, fm); err != nil {
 		return err
 	}
 	if rules, ok := f.(interface{ Validate() }); ok {
 		rules.Validate()
 	}
-	fm.baseAdds = fm.adds // the new errors describe the synced fields
+	fm.epoch++ // the new errors describe the synced fields
 	return nil
 }
 #+end_src
 
-DRAFT: A form records a baseline: the formatted values of the fields that its texts and errors describe. =New= and =Decode= set it. A sync compares every field with the baseline. A field that differs gets its text written from its value, loses its malformed mark and the errors from before the baseline, and keeps the errors added since. A list field gets no text, but a change to it still drops its old errors. The sync then makes the current values the baseline. A zero form has no baseline, so its first sync takes the fields as the baseline and writes no text: =s.Profile = profile{}= still renders empty inputs, and =New= is the way to show values.
+DRAFT: A form records a baseline: the formatted values of the fields that its texts and errors describe. =New= and =Decode= set it. A sync compares every field with the baseline. A field that differs gets its text written from its value, loses its parse error and its errors of earlier epochs, and keeps the errors of the current epoch. A list field gets no text, but a change to it still drops its old errors. The sync then makes the current values the baseline and starts a new epoch. A zero form has no baseline, so its first sync takes the fields as the baseline and writes no text: =s.Profile = profile{}= still renders empty inputs, and =New= is the way to show values.
 
-DRAFT: =Validate= computes the errors from the current values alone. It syncs first, so a handler that trims a name and calls =Validate= again checks the trimmed name. It then drops every error that =AddError= added, those of earlier rules and of a handler alike, and keeps the parse errors, which describe texts that have not changed. A rule over two fields therefore loses an error that a changed field made stale, even when the error sits on the other field. A handler adds its own errors after its last =Validate=. After the rules, the form counts every error so far as part of the baseline.
+DRAFT: =Validate= computes the errors from the current values alone. It syncs first, so a handler that trims a name and calls =Validate= again checks the trimmed name. It then drops every error that =AddError= added, those of earlier rules and of a handler alike, and keeps the parse errors, which describe texts that have not changed. A rule over two fields therefore loses an error that a changed field made stale, even when the error sits on the other field. A handler adds its own errors after its last =Validate=. After the rules, the form starts a new epoch, so a later change of a field drops the rules' errors of that field.
 
-DRAFT: *Phoenix vs Bennu:* An Ecto changeset never removes an error: =put_change= keeps the errors, and every validator only adds them (Ecto 3.14.2, =lib/ecto/changeset.ex=). Phoenix code therefore never validates a changeset twice. Each event builds a new changeset from the struct and the submitted params, and the =validate= and =save= handlers of =phx.gen.live= do the same (Phoenix 1.8.15, =priv/templates/phx.gen.live/form.ex.eex=). Bennu validates before the handler, so =Validate= rebuilds the errors itself: the parse errors stay, as cast errors stay in a new changeset, and the rules run again. =Update= syncs, calls the handler, and syncs again. The first sync makes the errors from before the call part of the baseline, so the second drops them from each changed field and keeps the ones the handler added.
+DRAFT: =Update= syncs, calls the handler, and syncs again. The first sync starts a new epoch, so the second drops the errors from before the call from each changed field and keeps the ones the handler added.
+
+DRAFT: *Phoenix vs Bennu:* An Ecto changeset never removes an error: =put_change= keeps the errors, and every validator only adds them (Ecto 3.14.2, =lib/ecto/changeset.ex=). Phoenix code therefore never validates a changeset twice. Each event builds a new changeset from the struct and the submitted params, and the =validate= and =save= handlers of =phx.gen.live= do the same (Phoenix 1.8.15, =priv/templates/phx.gen.live/form.ex.eex=). Bennu validates before the handler, so =Validate= rebuilds the errors itself: the parse errors stay, as cast errors stay in a new changeset, and the rules run again.
 
 DRAFT: =SyncWith= syncs a form from outside its own events. It takes the struct that embeds the form and returns an error for any other. =bennu.For= calls it each time a template renders a form's =for= attribute, which both renderers do before the form's inputs, so a field that a click handler, another form's handler or a server event sets shows its new text at the next render. A sync writes the changed values into the baseline's maps instead of building new ones, so a render of an unchanged form allocates nothing for a field that is not a list.
 
@@ -1406,7 +1412,8 @@ func (sf structFields) baselineOf(rv reflect.Value) baseline {
 // sync rewrites each changed field's text, drops its older errors and updates the baseline.
 func (sf structFields) sync(rv reflect.Value, fm *Form) {
 	if fm.base.values == nil {
-		fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds // a zero form keeps its empty texts
+		fm.base = sf.baselineOf(rv) // a zero form keeps its empty texts
+		fm.epoch++
 		return
 	}
 	for _, fd := range sf.fields {
@@ -1432,9 +1439,9 @@ func (sf structFields) sync(rv reflect.Value, fm *Form) {
 			fm.base.values[fd.input] = text
 			fm.setText(fd.input, text)
 		}
-		fm.dropErrorsBefore(fd.input, fm.baseAdds) // an error added since the baseline stays
+		fm.dropStale(fd.input) // an error of this epoch stays
 	}
-	fm.baseAdds = fm.adds
+	fm.epoch++
 }
 
 // SyncWith rewrites the texts of the changed fields of owner, which embeds f.
