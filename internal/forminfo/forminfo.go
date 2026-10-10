@@ -74,7 +74,7 @@ func (f Field) broken() string {
 	case !f.Shape.Slice && list:
 		return fmt.Sprintf("reads %q, whose values need a slice or bools with value: tags", f.Input)
 	case !read.Reads(f.Shape.Basic) || f.Shape.Slice && f.Shape.Basic == "bool":
-		return fmt.Sprintf("has type %s, which cannot be filled", f.Type)
+		return fmt.Sprintf("has the unsupported field type %s", f.Type)
 	}
 	return ""
 }

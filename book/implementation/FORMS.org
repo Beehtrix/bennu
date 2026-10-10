@@ -1077,7 +1077,7 @@ func (f Field) broken() string {
 	case !f.Shape.Slice && list:
 		return fmt.Sprintf("reads %q, whose values need a slice or bools with value: tags", f.Input)
 	case !read.Reads(f.Shape.Basic) || f.Shape.Slice && f.Shape.Basic == "bool":
-		return fmt.Sprintf("has type %s, which cannot be filled", f.Type)
+		return fmt.Sprintf("has the unsupported field type %s", f.Type)
 	}
 	return ""
 }
@@ -1103,9 +1103,9 @@ Each test case of =TestCheckField= gives a field alone, its type as written, its
 | a value tag without [] | Gloss | ~bool~ | ~finish~ | ~gloss~ | ~has the tag value:"gloss"~ |
 | a slice without [] | Colors | ~[]string~ | ~colors~ | | ~is a slice~ |
 | a [] name on a text | Color | ~string~ | ~colors[]~ | | ~reads "colors[]"~ |
-| an unsupported type | Count | ~uint~ | ~count~ | | ~has type uint, which cannot be filled~ |
-| a list of bools | Flags | ~[]bool~ | ~flags[]~ | | ~has type []bool, which cannot be filled~ |
-| a list of pointers | Names | ~[]*string~ | ~names[]~ | | ~has type []*string, which cannot be filled~ |
+| an unsupported type | Count | ~uint~ | ~count~ | | ~has the unsupported field type uint~ |
+| a list of bools | Flags | ~[]bool~ | ~flags[]~ | | ~has the unsupported field type []bool~ |
+| a list of pointers | Names | ~[]*string~ | ~names[]~ | | ~has the unsupported field type []*string~ |
 
 #+begin_src go :tangle internal/forminfo/forminfo_test.go :exports none
 package forminfo_test

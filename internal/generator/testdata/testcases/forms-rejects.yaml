@@ -25,11 +25,11 @@
   rejects: |-
     two form fields of type Profile
 - name: |-
-    a form field bennu cannot fill
+    an unsupported field type
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }
   rejects: |-
-    cannot fill
+    unsupported field type
 - name: |-
     a slice without [] in its name
   template: |-
@@ -47,13 +47,13 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }
   rejects: |-
-    has type []bool
+    unsupported field type []bool
 - name: |-
     a list of pointers
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }
   rejects: |-
-    has type []*string
+    unsupported field type []*string
 - name: |-
     an unexported field
   template: |-
@@ -65,7 +65,7 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }
   rejects: |-
-    has type [][]string
+    unsupported field type [][]string
 - name: |-
     a value: tag on a string
   template: |-

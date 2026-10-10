@@ -10745,8 +10745,8 @@ template.
 bind one method on two form fields of one type under separate event names.)}}}
 
 The form cases run beside the =forms= fixture. =S= has two =Profile= fields,
-a =Notes= field that is not a form, a =Draft= with a tagged field the bennu CLI
-cannot fill, and an =Optional= form with a field behind a pointer. The
+a =Notes= field that is not a form, a =Draft= with a tagged field of an
+unsupported type, and an =Optional= form with a field behind a pointer. The
 fixture's own template binds both handlers on one form, and
 TestFormEntriesCompile builds it, so the generated fill is checked against
 the =form= package.
@@ -10803,7 +10803,7 @@ type Notes struct{}
 
 func (n *Notes) Add(lv bennu.Ctx) {}
 
-// Draft is a form with a field the bennu CLI cannot fill.
+// Draft is a form with a field of an unsupported type.
 type Draft struct {
 	form.Form
 	Tags map[string]string `form:"tags"`
@@ -11121,13 +11121,13 @@ with a message that contains =rejects=.
 | a field missing from the state              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
 | a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | whose type embeds form.Form |
 | two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
-| a form field bennu cannot fill              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | cannot fill                            |
+| an unsupported field type                   | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | unsupported field type                            |
 | a slice without [] in its name | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
 | a [] name on a string field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
-| a list of bools | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | has type []bool |
-| a list of pointers | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | has type []*string |
+| a list of bools | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | unsupported field type []bool |
+| a list of pointers | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | unsupported field type []*string |
 | an unexported field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
-| a slice of slices | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | has type [][]string |
+| a slice of slices | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
 | a value: tag on a string | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
 | one name for a slice and a bool | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
 | a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
@@ -11187,8 +11187,8 @@ model's named types fills; the form with its struct fails.
 | name                                          | template                                                                                          | want                               | rejects                |
 |-----------------------------------------------+---------------------------------------------------------------------------------------------------+------------------------------------+------------------------|
 | named types of another package fill           | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |                        |
-| a struct of another package is rejected       | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~  |                                    | ~has type model.Item~ |
-| a list of another package's bools is rejected | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~  |                                    | ~has type []model.Flag~ |
+| a struct of another package is rejected       | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~  |                                    | ~unsupported field type model.Item~ |
+| a list of another package's bools is rejected | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~  |                                    | ~unsupported field type []model.Flag~ |
 
 #+name: TestFormHandlersReadImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none

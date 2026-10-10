@@ -50,7 +50,7 @@ type Notes struct{}
 
 func (n *Notes) Add(lv bennu.Ctx) {}
 
-// Draft is a form with a field the bennu CLI cannot fill.
+// Draft is a form with a field of an unsupported type.
 type Draft struct {
 	form.Form
 	Tags map[string]string `form:"tags"`
