@@ -304,3 +304,21 @@ func TestValidateDropsAStaleErrorOfAnUnchangedField(t *testing.T) {
 		t.Fatalf("the confirmation kept the errors %q", e.Errors("confirm"))
 	}
 }
+
+// TestValidateKeepsARepeatedParseError checks AddError with the parse error's message.
+func TestValidateKeepsARepeatedParseError(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	a.AddError("age", "must be a whole number")
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Errors("age"); !slices.Equal(got, []string{"must be a whole number"}) {
+		t.Fatalf("the errors are %q, want the parse error", got)
+	}
+}

@@ -94,8 +94,7 @@ func (f *Form) Malformed(name string) bool { return f.malformed[name] }
 // HasErrors reports whether the form has a validation error.
 func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
 
-// AddError adds a message to the input's errors, after the ones it has.
-// A message the input already has stays once, counted as added now.
+// AddError appends a message to the input's errors, keeping a repeated message once.
 func (f *Form) AddError(name, msg string) {
 	if f.errs == nil {
 		f.errs = map[string][]fieldError{}
@@ -103,7 +102,9 @@ func (f *Form) AddError(name, msg string) {
 	f.adds++
 	errs := f.errs[name]
 	if i := slices.IndexFunc(errs, func(e fieldError) bool { return e.msg == msg }); i >= 0 {
-		errs[i] = newFieldError(msg, f.adds)
+		if errs[i].stamp > 0 { // a parse error keeps its stamp
+			errs[i] = newFieldError(msg, f.adds)
+		}
 		return
 	}
 	f.errs[name] = append(errs, newFieldError(msg, f.adds))

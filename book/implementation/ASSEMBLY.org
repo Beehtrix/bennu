@@ -872,6 +872,8 @@ package tree
 <<TestValidateChecksAReplacedMalformedNumber>>
 
 <<TestValidateDropsAStaleErrorOfAnUnchangedField>>
+
+<<TestValidateKeepsARepeatedParseError>>
 #+end_src
 
 #+begin_src go :tangle form/decode.go :noweb yes :exports none

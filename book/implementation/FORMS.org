@@ -131,7 +131,7 @@ The tag is the input's name, and Go code uses that same name, the methods below
 included: =Text("email")= reads the input that =form:"email"= binds to the =Email=
 field.
 
-DRAFT: An input keeps a list of errors in the order they were added: a parse error from Decode first, then the messages of its failing tag rules, then the messages the struct's own rules add with AddError. A message the input already has stays once. Error returns the first, which a form shows under the input; Errors returns them all. A rule that reads a field whose text did not parse sees the field's last good value, and its message follows the parse error, so Error still shows the parse error. A rule over several fields can skip a form that has not parsed: if !p.Parsed() { return }. A sync drops a changed field's errors from before the baseline, and keeps the ones added since, by the count of AddError calls that added each.
+DRAFT: An input keeps a list of errors in the order they were added: a parse error from Decode first, then the messages of its failing tag rules, then the messages the struct's own rules add with AddError. A message the input already has stays once, counted as added now, except a parse error: it keeps its stamp of 0, so the next =Validate= keeps it while the text stays malformed. Error returns the first, which a form shows under the input; Errors returns them all. A rule that reads a field whose text did not parse sees the field's last good value, and its message follows the parse error, so Error still shows the parse error. A rule over several fields can skip a form that has not parsed: if !p.Parsed() { return }. A sync drops a changed field's errors from before the baseline, and keeps the ones added since, by the count of AddError calls that added each.
 
 #+name: source-form-form-go-8
 #+begin_src go :tangle no :exports none
@@ -233,8 +233,7 @@ func (f *Form) Malformed(name string) bool { return f.malformed[name] }
 // HasErrors reports whether the form has a validation error.
 func (f *Form) HasErrors() bool { return len(f.errs) > 0 }
 
-// AddError adds a message to the input's errors, after the ones it has.
-// A message the input already has stays once, counted as added now.
+// AddError appends a message to the input's errors, keeping a repeated message once.
 func (f *Form) AddError(name, msg string) {
 	if f.errs == nil {
 		f.errs = map[string][]fieldError{}
@@ -242,7 +241,9 @@ func (f *Form) AddError(name, msg string) {
 	f.adds++
 	errs := f.errs[name]
 	if i := slices.IndexFunc(errs, func(e fieldError) bool { return e.msg == msg }); i >= 0 {
-		errs[i] = newFieldError(msg, f.adds)
+		if errs[i].stamp > 0 { // a parse error keeps its stamp
+			errs[i] = newFieldError(msg, f.adds)
+		}
 		return
 	}
 	f.errs[name] = append(errs, newFieldError(msg, f.adds))
@@ -1842,6 +1843,28 @@ func TestValidateDropsAStaleErrorOfAnUnchangedField(t *testing.T) {
 	}
 	if e.HasErrors() {
 		t.Fatalf("the confirmation kept the errors %q", e.Errors("confirm"))
+	}
+}
+#+end_src
+
+#+name: TestValidateKeepsARepeatedParseError
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestValidateKeepsARepeatedParseError checks AddError with the parse error's message.
+func TestValidateKeepsARepeatedParseError(t *testing.T) {
+	var a account
+	if err := form.Decode(&a, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	a.AddError("age", "must be a whole number")
+	if err := form.Validate(&a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Errors("age"); !slices.Equal(got, []string{"must be a whole number"}) {
+		t.Fatalf("the errors are %q, want the parse error", got)
 	}
 }
 #+end_src
