@@ -351,3 +351,4 @@
 - Fixed Validate in a handler checking the sent text instead of the field's new value.
 - Validate computes the errors from the current values alone, keeping the parse errors.
 - Fixed a repeated parse error, which AddError turned into an error the next Validate dropped.
+- Renamed the form package's plan to structFields.

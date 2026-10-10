@@ -17,25 +17,25 @@ func New[T any, P interface {
 	Struct
 }](v T) T {
 	rv := reflect.ValueOf(&v).Elem()
-	pl, err := planFor(rv.Type())
+	sf, err := structFieldsOf(rv.Type())
 	if err != nil {
 		return v
 	}
-	base := pl.baselineOf(rv)
-	rv.Field(pl.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, false, base)))
+	base := sf.baselineOf(rv)
+	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, false, base)))
 	return v
 }
 
 // Validate syncs the form, drops all but parse errors, then runs the rules.
 func Validate(f Struct) error {
-	rv, pl, err := formPlan(f)
+	rv, sf, err := formStructFields(f)
 	if err != nil {
 		return err
 	}
-	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	pl.sync(rv, fm)
+	fm := rv.Field(sf.form).Addr().Interface().(*Form)
+	sf.sync(rv, fm)
 	fm.dropAddedErrors() // a parse error stays
-	if err := pl.checkTags(rv, fm); err != nil {
+	if err := sf.checkTags(rv, fm); err != nil {
 		return err
 	}
 	if rules, ok := f.(interface{ Validate() }); ok {
@@ -47,14 +47,14 @@ func Validate(f Struct) error {
 
 // Update calls fn, then syncs the fields fn changed.
 func Update(f Struct, fn func()) error {
-	rv, pl, err := formPlan(f)
+	rv, sf, err := formStructFields(f)
 	if err != nil {
 		return err
 	}
-	fm := rv.Field(pl.form).Addr().Interface().(*Form)
-	pl.sync(rv, fm) // fn starts from a synced form
+	fm := rv.Field(sf.form).Addr().Interface().(*Form)
+	sf.sync(rv, fm) // fn starts from a synced form
 	fn()
-	pl.sync(rv, fm)
+	sf.sync(rv, fm)
 	return nil
 }
 
@@ -70,60 +70,60 @@ func newBaseline(values map[string]string, lists map[string][]string, members ma
 }
 
 // baselineOf formats every tagged field of the struct.
-func (pl plan) baselineOf(rv reflect.Value) baseline {
+func (sf structFields) baselineOf(rv reflect.Value) baseline {
 	values, lists, members := map[string]string{}, map[string][]string{}, map[int]bool{}
-	for _, fp := range pl.fields {
+	for _, fd := range sf.fields {
 		switch {
-		case fp.list:
-			lists[fp.name] = formatList(rv.Field(fp.index), fp.kind)
-		case fp.value != "":
-			members[fp.index] = rv.Field(fp.index).Bool()
+		case fd.list:
+			lists[fd.input] = formatList(rv.Field(fd.index), fd.kind)
+		case fd.value != "":
+			members[fd.index] = rv.Field(fd.index).Bool()
 		default:
-			values[fp.name] = format(rv.Field(fp.index), fp.kind)
+			values[fd.input] = format(rv.Field(fd.index), fd.kind)
 		}
 	}
 	return newBaseline(values, lists, members)
 }
 
 // sync rewrites each changed field's text, drops its older errors and resets the baseline.
-func (pl plan) sync(rv reflect.Value, fm *Form) {
+func (sf structFields) sync(rv reflect.Value, fm *Form) {
 	if fm.base.values == nil {
-		fm.base, fm.baseAdds = pl.baselineOf(rv), fm.adds // a zero form keeps its empty texts
+		fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds // a zero form keeps its empty texts
 		return
 	}
-	for _, fp := range pl.fields {
+	for _, fd := range sf.fields {
 		switch {
-		case fp.list:
-			if slices.Equal(formatList(rv.Field(fp.index), fp.kind), fm.base.lists[fp.name]) {
+		case fd.list:
+			if slices.Equal(formatList(rv.Field(fd.index), fd.kind), fm.base.lists[fd.input]) {
 				continue
 			}
-		case fp.value != "":
-			if rv.Field(fp.index).Bool() == fm.base.members[fp.index] {
+		case fd.value != "":
+			if rv.Field(fd.index).Bool() == fm.base.members[fd.index] {
 				continue
 			}
 		default:
-			text := format(rv.Field(fp.index), fp.kind)
-			if text == fm.base.values[fp.name] {
+			text := format(rv.Field(fd.index), fd.kind)
+			if text == fm.base.values[fd.input] {
 				continue
 			}
-			fm.setText(fp.name, text)
+			fm.setText(fd.input, text)
 		}
-		fm.dropErrorsBefore(fp.name, fm.baseAdds) // an error added since the baseline stays
+		fm.dropErrorsBefore(fd.input, fm.baseAdds) // an error added since the baseline stays
 	}
-	fm.base, fm.baseAdds = pl.baselineOf(rv), fm.adds
+	fm.base, fm.baseAdds = sf.baselineOf(rv), fm.adds
 }
 
-// formPlan is the struct behind the pointer, with its plan.
-func formPlan(f any) (reflect.Value, plan, error) {
+// formStructFields returns the struct behind the pointer, with its fields.
+func formStructFields(f any) (reflect.Value, structFields, error) {
 	v := reflect.ValueOf(f)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
-		return reflect.Value{}, plan{}, fmt.Errorf("form: want a pointer to a struct, not %T", f)
+		return reflect.Value{}, structFields{}, fmt.Errorf("form: want a pointer to a struct, not %T", f)
 	}
-	pl, err := planFor(v.Elem().Type())
+	sf, err := structFieldsOf(v.Elem().Type())
 	if err != nil {
-		return reflect.Value{}, plan{}, err
+		return reflect.Value{}, structFields{}, err
 	}
-	return v.Elem(), pl, nil
+	return v.Elem(), sf, nil
 }
 
 // format is the field's value as an input's text.

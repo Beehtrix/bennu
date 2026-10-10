@@ -14,33 +14,33 @@ import (
 )
 
 // checkTags runs the tag rules of each used field that parsed, and records their errors.
-func (pl plan) checkTags(rv reflect.Value, fm *Form) error {
-	for _, fp := range pl.fields {
-		if fp.rules == "" || !fm.Used(fp.name) || fm.Malformed(fp.name) {
+func (sf structFields) checkTags(rv reflect.Value, fm *Form) error {
+	for _, fd := range sf.fields {
+		if fd.rules == "" || !fm.Used(fd.input) || fm.Malformed(fd.input) {
 			continue
 		}
-		msgs, err := pl.failures(rv, fp, fm)
+		msgs, err := sf.failures(rv, fd, fm)
 		if err != nil {
 			return err
 		}
 		for _, msg := range msgs {
-			fm.AddError(fp.name, msg)
+			fm.AddError(fd.input, msg)
 		}
 	}
 	return nil
 }
 
 // failures returns the messages of the field's failing rules, in the tag's order.
-func (pl plan) failures(rv reflect.Value, fp fieldPlan, fm *Form) ([]string, error) {
-	if pl.blank(rv, fp, fm) {
-		if fp.required() {
-			return []string{fp.requiredMessage()}, nil
+func (sf structFields) failures(rv reflect.Value, fd field, fm *Form) ([]string, error) {
+	if sf.blank(rv, fd, fm) {
+		if fd.required() {
+			return []string{fd.requiredMessage()}, nil
 		}
 		return nil, nil // the other rules check a value the client sent
 	}
 	var msgs []string
-	for _, rule := range ruleUnits(fp.rules) {
-		msg, err := runRules(rv.Field(fp.index).Interface(), rule)
+	for _, rule := range ruleUnits(fd.rules) {
+		msg, err := runRules(rv.Field(fd.index).Interface(), rule)
 		if err != nil {
 			return nil, err
 		}
@@ -71,37 +71,37 @@ func ruleUnits(rules string) []string {
 }
 
 // blank reports whether the field holds nothing the client sent: an empty text, list or group.
-func (pl plan) blank(rv reflect.Value, fp fieldPlan, fm *Form) bool {
+func (sf structFields) blank(rv reflect.Value, fd field, fm *Form) bool {
 	switch {
-	case fp.list:
-		return rv.Field(fp.index).Len() == 0
-	case fp.value != "":
-		for _, other := range pl.fields {
-			if other.name == fp.name && rv.Field(other.index).Bool() {
+	case fd.list:
+		return rv.Field(fd.index).Len() == 0
+	case fd.value != "":
+		for _, other := range sf.fields {
+			if other.input == fd.input && rv.Field(other.index).Bool() {
 				return false
 			}
 		}
 		return true
-	case fp.kind == reflect.Bool && !fp.pointer:
-		return !rv.Field(fp.index).Bool() // an unchecked box
+	case fd.kind == reflect.Bool && !fd.pointer:
+		return !rv.Field(fd.index).Bool() // an unchecked box
 	}
-	return fm.Blank(fp.name)
+	return fm.Blank(fd.input)
 }
 
 // requiredMessage is the error of a required field left blank, by the kind of its input.
-func (fp fieldPlan) requiredMessage() string {
+func (fd field) requiredMessage() string {
 	switch {
-	case isList(fp.name):
+	case isList(fd.input):
 		return "must have at least one selected"
-	case fp.kind == reflect.Bool && !fp.pointer:
+	case fd.kind == reflect.Bool && !fd.pointer:
 		return "must be selected"
 	}
 	return messages["required"]
 }
 
 // required reports whether the field's rules include required.
-func (fp fieldPlan) required() bool {
-	return slices.Contains(strings.Split(fp.rules, ","), "required")
+func (fd field) required() bool {
+	return slices.Contains(strings.Split(fd.rules, ","), "required")
 }
 
 // validatorOf returns the package's validator, made on the first call.

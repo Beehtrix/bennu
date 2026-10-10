@@ -883,7 +883,7 @@ package tree
 
 <<form-decode>>
 
-<<form-plan>>
+<<form-struct-fields>>
 
 <<form-decode-fields>>
 #+end_src

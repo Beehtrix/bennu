@@ -10719,7 +10719,7 @@ func importedShape(s fieldShape, dir, path, name string) (fieldShape, bool, erro
 
 =checkFormField= follows the =form= package's rules. =shapeOf= follows a
 field's type through a slice or pointer and through named type declarations
-to a basic type supported by =Decode=, using the same kinds as =readPlan=.
+to a basic type supported by =Decode=, using the same kinds as =readStructFields=.
 For a named type in the package, it uses the scan's =Underlying= and
 =UnderlyingPath=, so =type shade string=, =type palette []color= and =type
 tone shade= all pass. For a named type in another package,
@@ -10728,10 +10728,10 @@ template's module, and only for a form field using one of its types.
 
 A slice needs a name ending in =[]=, and a =[]= name needs a slice. Slices
 of slices, slices of pointers, pointers to slices and slices of bools fail,
-just as they do in =readPlan=.
+just as they do in =readStructFields=.
 
 =checkFormField= accepts a =value:= tag on a =bool= field with a name ending
-in =[]=. Like =readPlan=, =checkFill= rejects a name shared by a slice and
+in =[]=. Like =readStructFields=, =checkFill= rejects a name shared by a slice and
 bools with =value:= tags. It also checks the form's markup. =consumeAttrs=
 lists checkboxes and radios with literal names inside a =form= element,
 including nested elements and the bodies of =for=, =if= and =switch=.
