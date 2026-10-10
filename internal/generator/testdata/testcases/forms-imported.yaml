@@ -8,19 +8,3 @@
     form.Decode(&s.Imported, e_qd1)
   rejects: |-
 
-- name: |-
-    a struct of another package is rejected
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }
-  want: |-
-
-  rejects: |-
-    unsupported field type model.Item
-- name: |-
-    a list of another package's bools is rejected
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }
-  want: |-
-
-  rejects: |-
-    unsupported field type []model.Flag

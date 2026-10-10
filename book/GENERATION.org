@@ -4031,6 +4031,20 @@ func generateWith(t *testing.T, state, template string) (string, error) {
 }
 #+end_src
 
+#+name: livegen-with-module
+#+begin_src go :tangle internal/generator/helpers_test.go :exports none
+// generateWithModule runs the bennu CLI in a fixture module copy holding the state.
+func generateWithModule(t *testing.T, fixture, state, template string) (string, error) {
+	t.Helper()
+	dir := fixtureModule(t, fixture)
+	src := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return generateIn(t, dir, template)
+}
+#+end_src
+
 =TestParameters= checks what the bennu CLI writes to bind =phx-value= attributes to
 handler parameters. Each test case adds the state type's Go source, on one
 line, since the bennu CLI reads the state type's methods from the package's Go
@@ -10764,27 +10778,16 @@ import (
 
 // S is a page state with forms and a field that is not one.
 type S struct {
-	MyForm    Profile
-	Other     Profile
-	Notes     Notes
-	Draft     Draft
-	Optional  Optional
-	Groups    Groups
-	Labels    Labels
-	Single    Single
-	Flags     Flags
-	Refs      Refs
-	Hidden    Hidden
-	Swatch    Swatch
-	Imported  Imported
-	Foreign   Foreign
-	Toggles   Toggles
-	Grid      Grid
-	Finish    Finish
-	Mixed     Mixed
-	Misvalued Misvalued
-	Query     Query
-	Items     []*Row
+	MyForm   Profile
+	Other    Profile
+	Notes    Notes
+	Optional Optional
+	Groups   Groups
+	Swatch   Swatch
+	Imported Imported
+	Finish   Finish
+	Query    Query
+	Items    []*Row
 }
 
 func (s *S) Save(lv bennu.Ctx) {}
@@ -10803,14 +10806,6 @@ type Notes struct{}
 
 func (n *Notes) Add(lv bennu.Ctx) {}
 
-// Draft is a form with a field of an unsupported type.
-type Draft struct {
-	form.Form
-	Tags map[string]string `form:"tags"`
-}
-
-func (d *Draft) Validate(lv bennu.Ctx) {}
-
 // Groups provides a checkbox group and a shade radio group for generation tests.
 type Groups struct {
 	form.Form
@@ -10822,46 +10817,6 @@ func (g *Groups) Validate(lv bennu.Ctx) {}
 
 // shade defines the named string type for the radio group's value.
 type shade string
-
-// Labels tests rejection of a form slice whose input name lacks [].
-type Labels struct {
-	form.Form
-	Tags []string `form:"tags"`
-}
-
-func (l *Labels) Validate(lv bennu.Ctx) {}
-
-// Single tests rejection of a [] input name on a string form field.
-type Single struct {
-	form.Form
-	Tag string `form:"tag[]"`
-}
-
-func (s *Single) Validate(lv bennu.Ctx) {}
-
-// Flags tests rejection of a form list containing bools.
-type Flags struct {
-	form.Form
-	On []bool `form:"on[]"`
-}
-
-func (f *Flags) Validate(lv bennu.Ctx) {}
-
-// Refs tests rejection of a form list containing pointers.
-type Refs struct {
-	form.Form
-	Names []*string `form:"names[]"`
-}
-
-func (r *Refs) Validate(lv bennu.Ctx) {}
-
-// Hidden tests rejection of an unexported tagged form field.
-type Hidden struct {
-	form.Form
-	name string `form:"name"`
-}
-
-func (h *Hidden) Validate(lv bennu.Ctx) {}
 
 // Optional is a form with a field behind a pointer.
 type Optional struct {
@@ -10900,30 +10855,6 @@ type Imported struct {
 
 func (i *Imported) Validate(lv bennu.Ctx) {}
 
-// Foreign supplies a form field with a struct type from another package.
-type Foreign struct {
-	form.Form
-	Item model.Item `form:"item"`
-}
-
-func (f *Foreign) Validate(lv bennu.Ctx) {}
-
-// Toggles supplies a form list of bools named in another package.
-type Toggles struct {
-	form.Form
-	Flags []model.Flag `form:"flags[]"`
-}
-
-func (t *Toggles) Validate(lv bennu.Ctx) {}
-
-// Grid supplies a form field containing a slice of slices.
-type Grid struct {
-	form.Form
-	Rows [][]string `form:"rows[]"`
-}
-
-func (g *Grid) Validate(lv bennu.Ctx) {}
-
 // Finish reads a form group into one bool per value.
 type Finish struct {
 	form.Form
@@ -10932,23 +10863,6 @@ type Finish struct {
 }
 
 func (f *Finish) Validate(lv bennu.Ctx) {}
-
-// Mixed assigns one form input name to both a slice and a bool.
-type Mixed struct {
-	form.Form
-	Colors []string `form:"colors[]"`
-	Red    bool     `form:"colors[]" value:"red"`
-}
-
-func (m *Mixed) Validate(lv bennu.Ctx) {}
-
-// Misvalued assigns a value: tag to a string form field.
-type Misvalued struct {
-	form.Form
-	Tint string `form:"tint[]" value:"dark"`
-}
-
-func (m *Misvalued) Validate(lv bennu.Ctx) {}
 
 // Query holds a form one field down.
 type Query struct{ Editor Profile }
@@ -11121,15 +11035,6 @@ with a message that contains =rejects=.
 | a field missing from the state              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
 | a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | whose type embeds form.Form |
 | two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
-| an unsupported field type                   | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~                                                                                                     | unsupported field type                            |
-| a slice without [] in its name | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
-| a [] name on a string field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
-| a list of bools | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | unsupported field type []bool |
-| a list of pointers | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | unsupported field type []*string |
-| an unexported field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
-| a slice of slices | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
-| a value: tag on a string | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
-| one name for a slice and a bool | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
 | a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
 | a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
 | a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
@@ -11187,8 +11092,6 @@ model's named types fills; the form with its struct fails.
 | name                                          | template                                                                                          | want                               | rejects                |
 |-----------------------------------------------+---------------------------------------------------------------------------------------------------+------------------------------------+------------------------|
 | named types of another package fill           | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |                        |
-| a struct of another package is rejected       | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~  |                                    | ~unsupported field type model.Item~ |
-| a list of another package's bools is rejected | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~  |                                    | ~unsupported field type []model.Flag~ |
 
 #+name: TestFormHandlersReadImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -11203,6 +11106,55 @@ func TestFormHandlersReadImportedTypes(t *testing.T) {
 			return
 		}
 		checkGenerated(t, c, out, err)
+	})
+}
+#+end_src
+
+DRAFT: A form whose field breaks a rule of =forminfo= gets a case of its own, with its own state, so that the shared =forms= fixture holds valid forms alone. Each test case of =TestFormFieldsRejects= gives the state, the template and the part of the message.
+
+#+name: forms-fields-rejects
+#+header: :tangle internal/generator/testdata/testcases/forms-fields-rejects.yaml
+#+caption: =TestFormFieldsRejects=
+| name | state | template | rejects |
+|---+---+---+---|
+| an unsupported field type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Draft Draft }; type Draft struct{ form.Form; Tags map[string]string `form:"tags"` }; func (d *Draft) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~ | unsupported field type |
+| a slice without [] in its name | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Labels Labels }; type Labels struct{ form.Form; Tags []string `form:"tags"` }; func (l *Labels) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
+| a [] name on a string field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Single Single }; type Single struct{ form.Form; Tag string `form:"tag[]"` }; func (s *Single) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
+| a list of bools | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Flags Flags }; type Flags struct{ form.Form; On []bool `form:"on[]"` }; func (f *Flags) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | unsupported field type []bool |
+| a list of pointers | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Refs Refs }; type Refs struct{ form.Form; Names []*string `form:"names[]"` }; func (r *Refs) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | unsupported field type []*string |
+| an unexported field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Hidden Hidden }; type Hidden struct{ form.Form; name string `form:"name"` }; func (h *Hidden) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
+| a slice of slices | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Grid Grid }; type Grid struct{ form.Form; Rows [][]string `form:"rows[]"` }; func (g *Grid) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
+| a value: tag on a string | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Misvalued Misvalued }; type Misvalued struct{ form.Form; Tint string `form:"tint[]" value:"dark"` }; func (m *Misvalued) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
+| one name for a slice and a bool | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Mixed Mixed }; type Mixed struct{ form.Form; Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"` }; func (m *Mixed) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
+
+#+name: TestFormFieldsRejects
+#+begin_src go :tangle internal/generator/generator_test.go :exports none
+// TestFormFieldsRejects checks the rejection of each form with a broken field rule.
+func TestFormFieldsRejects(t *testing.T) {
+	runTestCases(t, "forms-fields-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWith(t, c.State, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+#+end_src
+
+DRAFT: The forms with an unsupported type from another package run in a copy of the fixture's module, with the case's state in place of the fixture's, so that =go/types= can load the =model= package.
+
+#+name: forms-imported-rejects
+#+header: :tangle internal/generator/testdata/testcases/forms-imported-rejects.yaml
+#+caption: =TestFormHandlersRejectImportedTypes=
+| name | state | template | rejects |
+|---+---+---+---|
+| a struct of another package is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Foreign Foreign }; type Foreign struct{ form.Form; Item model.Item `form:"item"` }; func (f *Foreign) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~ | ~unsupported field type model.Item~ |
+| a list of another package's bools is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Toggles Toggles }; type Toggles struct{ form.Form; Flags []model.Flag `form:"flags[]"` }; func (t *Toggles) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~ | ~unsupported field type []model.Flag~ |
+
+#+name: TestFormHandlersRejectImportedTypes
+#+begin_src go :tangle internal/generator/generator_test.go :exports none
+// TestFormHandlersRejectImportedTypes checks the rejection of another package's unsupported field types.
+func TestFormHandlersRejectImportedTypes(t *testing.T) {
+	runTestCases(t, "forms-imported-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWithModule(t, "forms", c.State, c.Template)
+		checkRejected(t, c, err)
 	})
 }
 #+end_src

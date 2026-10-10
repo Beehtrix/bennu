@@ -1,0 +1,30 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    a struct of another package is rejected
+  state: |-
+    import (
+    	"fixture/model"
+
+    	"github.com/bilus/bennu/form"
+    )
+
+    type S struct{ Foreign Foreign }; type Foreign struct{ form.Form; Item model.Item `form:"item"` }; func (f *Foreign) Validate(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }
+  rejects: |-
+    unsupported field type model.Item
+- name: |-
+    a list of another package's bools is rejected
+  state: |-
+    import (
+    	"fixture/model"
+
+    	"github.com/bilus/bennu/form"
+    )
+
+    type S struct{ Toggles Toggles }; type Toggles struct{ form.Form; Flags []model.Flag `form:"flags[]"` }; func (t *Toggles) Validate(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }
+  rejects: |-
+    unsupported field type []model.Flag

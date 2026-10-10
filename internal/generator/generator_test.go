@@ -213,6 +213,22 @@ func TestFormHandlersReadImportedTypes(t *testing.T) {
 	})
 }
 
+// TestFormFieldsRejects checks the rejection of each form with a broken field rule.
+func TestFormFieldsRejects(t *testing.T) {
+	runTestCases(t, "forms-fields-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWith(t, c.State, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+
+// TestFormHandlersRejectImportedTypes checks the rejection of another package's unsupported field types.
+func TestFormHandlersRejectImportedTypes(t *testing.T) {
+	runTestCases(t, "forms-imported-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWithModule(t, "forms", c.State, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+
 // TestFormEntriesCompile checks the generated fill compiles against the form package.
 func TestFormEntriesCompile(t *testing.T) {
 	if out := compileFixture(t, "forms"); out != "" {

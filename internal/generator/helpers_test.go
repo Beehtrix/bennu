@@ -82,6 +82,17 @@ func generateWith(t *testing.T, state, template string) (string, error) {
 	return generateIn(t, dir, template)
 }
 
+// generateWithModule runs the bennu CLI in a fixture module copy holding the state.
+func generateWithModule(t *testing.T, fixture, state, template string) (string, error) {
+	t.Helper()
+	dir := fixtureModule(t, fixture)
+	src := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n" + state + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return generateIn(t, dir, template)
+}
+
 // copyFixture copies a testdata directory, with its subdirectories, into a temporary directory.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
