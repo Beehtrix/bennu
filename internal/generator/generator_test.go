@@ -191,6 +191,14 @@ func TestFormHandlersRejects(t *testing.T) {
 	})
 }
 
+// TestFormTargetsRejects checks the bennu CLI rejects each form's for target with the case's reason.
+func TestFormTargetsRejects(t *testing.T) {
+	runTestCases(t, "form-targets-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWith(t, c.State, c.Template)
+		checkRejected(t, c, err)
+	})
+}
+
 // TestFormHandlersReadImportedTypes checks that named types from another package in the fixture's module fill,
 // while its struct and list of bools are rejected.
 func TestFormHandlersReadImportedTypes(t *testing.T) {

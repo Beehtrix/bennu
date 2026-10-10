@@ -27,3 +27,27 @@ func TestForSyncsTheForm(t *testing.T) {
 		t.Fatalf("the text is %q, want Grace", got)
 	}
 }
+
+// box is a form of a generic type.
+type box[T any] struct {
+	form.Form
+	Item T
+}
+
+// TestForDropsTheTypeArguments checks a form of a generic type.
+func TestForDropsTheTypeArguments(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	var b box[int]
+	if got := bennu.For(lv, &b); got != "box" {
+		t.Fatalf("For gave %q, want box", got)
+	}
+}
+
+// TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
+func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	var anon struct{ form.Form }
+	if got := bennu.For(lv.WithID("form1"), &anon); got != "form1" {
+		t.Fatalf("For gave %q, want form1", got)
+	}
+}

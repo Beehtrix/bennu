@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"strings"
 
 	"github.com/bilus/bennu/internal/target"
 )
@@ -75,15 +76,18 @@ func For[T any](lv Ctx, v *T) string {
 			lv.Warn("bennu.For cannot sync the form", "err", err)
 		}
 	}
-	base, err := target.NewBaseType(reflect.TypeFor[T]().Name())
+	name, _, _ := strings.Cut(reflect.TypeFor[T]().Name(), "[") // drops a generic type's arguments
+	base, err := target.NewBaseType(name)
 	if err != nil {
-		panic(fmt.Sprintf("live: For: %v", err))
+		return lv.ID().String() // an unnamed type adds no name
 	}
 	return target.NewReceiver(lv.ID(), base).String()
 }
 #+end_src
 
 DRAFT: =For= also syncs the form, so that the inputs inside it show the current values of its fields: both renderers evaluate the form's =for= attribute before its inputs. It finds the form's =SyncWith= method through an interface, so =bennu= does not import =form=, and an app without forms does not link the form package and its validator. A sync fails only for a struct that the form package cannot read, which the bennu CLI rejects first, so =For= logs a warning rather than return an error.
+
+DRAFT: =For= names any type without failing. A generic type's name drops its type arguments, as a method's receiver does, so =box[int]= gives =box=. An unnamed struct type adds no name, so =For= returns the id of =lv= alone. The bennu CLI rejects both kinds of form field, so a generated template meets neither.
 
 #+name: source-live-for-test-go
 #+begin_src go :tangle no :exports none
@@ -116,6 +120,38 @@ func TestForSyncsTheForm(t *testing.T) {
 	bennu.For(lv, &p)
 	if got := p.Text("name"); got != "Grace" {
 		t.Fatalf("the text is %q, want Grace", got)
+	}
+}
+#+end_src
+
+#+name: TestForDropsTheTypeArguments
+#+caption: for_test.go
+#+begin_src go :tangle no
+// box is a form of a generic type.
+type box[T any] struct {
+	form.Form
+	Item T
+}
+
+// TestForDropsTheTypeArguments checks a form of a generic type.
+func TestForDropsTheTypeArguments(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	var b box[int]
+	if got := bennu.For(lv, &b); got != "box" {
+		t.Fatalf("For gave %q, want box", got)
+	}
+}
+#+end_src
+
+#+name: TestForGivesAnUnnamedTypeTheID
+#+caption: for_test.go
+#+begin_src go :tangle no
+// TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
+func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
+	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	var anon struct{ form.Form }
+	if got := bennu.For(lv.WithID("form1"), &anon); got != "form1" {
+		t.Fatalf("For gave %q, want form1", got)
 	}
 }
 #+end_src

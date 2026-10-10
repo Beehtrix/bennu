@@ -532,6 +532,10 @@ package tree
 <<source-live-for-test-go>>
 
 <<TestForSyncsTheForm>>
+
+<<TestForDropsTheTypeArguments>>
+
+<<TestForGivesAnUnnamedTypeTheID>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/interpreter.go :noweb yes :exports none

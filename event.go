@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"strings"
 
 	"github.com/bilus/bennu/internal/target"
 )
@@ -30,9 +31,10 @@ func For[T any](lv Ctx, v *T) string {
 			lv.Warn("bennu.For cannot sync the form", "err", err)
 		}
 	}
-	base, err := target.NewBaseType(reflect.TypeFor[T]().Name())
+	name, _, _ := strings.Cut(reflect.TypeFor[T]().Name(), "[") // drops a generic type's arguments
+	base, err := target.NewBaseType(name)
 	if err != nil {
-		panic(fmt.Sprintf("live: For: %v", err))
+		return lv.ID().String() // an unnamed type adds no name
 	}
 	return target.NewReceiver(lv.ID(), base).String()
 }

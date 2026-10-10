@@ -309,6 +309,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
+			if err := checkFormTargets(t, pkg); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
 			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
@@ -332,6 +335,66 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+}
+
+// checkFormTargets checks each for target outside a loop, with handlers or without.
+func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
+	lv, ok := t.Lv()
+	if !ok {
+		return nil
+	}
+	state, err := t.State()
+	if err != nil {
+		return nil // a template without a state has no field for a form
+	}
+	for _, expr := range formTargets(t.Node.Children) {
+		target, err := decodeTargetOf(expr, lv)
+		if err != nil || target.receiver != state.Name {
+			continue // the handlers' checks report these
+		}
+		if _, _, err := formTypeOf(state, pkg, fieldPath(target.field)); err != nil {
+			return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
+		}
+	}
+	return nil
+}
+
+// formTargets returns the for expression of each form outside a loop.
+func formTargets(nodes []parser.Node) []string {
+	var exprs []string
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if expr, ok := formFor(n); ok {
+				exprs = append(exprs, expr)
+			}
+			exprs = append(exprs, formTargets(n.Children)...)
+		case *parser.IfExpression:
+			exprs = append(exprs, formTargets(n.Then)...)
+			for _, e := range n.ElseIfs {
+				exprs = append(exprs, formTargets(e.Then)...)
+			}
+			exprs = append(exprs, formTargets(n.Else)...)
+		case *parser.SwitchExpression:
+			for _, c := range n.Cases {
+				exprs = append(exprs, formTargets(c.Children)...)
+			}
+		}
+	}
+	return exprs
+}
+
+// formFor returns the bennu.For call of a form's for attribute.
+func formFor(e *parser.Element) (string, bool) {
+	if e.Name != "form" {
+		return "", false
+	}
+	for _, a := range e.Attributes {
+		if attr, ok := a.(*parser.ExpressionAttribute); ok && attr.Key.String() == "for" && isFormCall(attr.Expression.Value) {
+			return attr.Expression.Value, true
+		}
+	}
+	return "", false
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
@@ -10457,9 +10520,28 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.Type
 	field, err := walkTypePath(state.Type, path, pkg)
 	formType, found := pkg.Type(field)
 	if err != nil || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
 	}
 	return field, formType, nil
+}
+
+// notAForm explains why the field at the path is not a form.
+func notAForm(state gosrc.Param, pkg gosrc.Package, path []string) error {
+	if len(path) > 0 {
+		last := path[len(path)-1]
+		if parent, err := walkTypePath(state.Type, path[:len(path)-1], pkg); err == nil {
+			if field, ok := pkg.FieldType(parent, last); ok && field.Name == "" {
+				text := strings.TrimPrefix(field.Text, "*")
+				switch {
+				case strings.HasPrefix(text, "struct"):
+					return fmt.Errorf("%s has an unnamed struct type, and a form needs a named, non-generic struct type of this package", last)
+				case strings.Contains(text, "[") && !strings.HasPrefix(text, "["):
+					return fmt.Errorf("%s has the generic type %s, and a form needs a named, non-generic struct type of this package", last, text)
+				}
+			}
+		}
+	}
+	return fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 }
 
 // fieldPath splits a dotted field path, and returns none for the empty one.
@@ -11151,6 +11233,28 @@ with a message that contains =rejects=.
 func TestFormHandlersRejects(t *testing.T) {
 	runTestCases(t, "forms-rejects", func(t *testing.T, c generatorCase) {
 		_, err := generateBeside(t, "forms", c.Template)
+		checkRejected(t, c, err)
+	})
+}
+#+end_src
+
+DRAFT: The bennu CLI checks the target of every form's =for= outside a loop, with handlers or without: the field must be a named, non-generic struct type of the package that embeds =form.Form=. Each test case of =TestFormTargetsRejects= brings its own state.
+
+#+name: form-targets-rejects
+#+header: :tangle internal/generator/testdata/testcases/form-targets-rejects.yaml
+#+caption: =TestFormTargetsRejects=
+| name | state | template | rejects |
+|---+---+---+---|
+| a form of a generic type | ~import "github.com/bilus/bennu/form"\n\ntype box[T any] struct{ form.Form }; type S struct{ Box box[int] }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Box) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | has the generic type box[int] |
+| a form of an unnamed struct type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Anon struct{ form.Form } }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Anon) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | has an unnamed struct type |
+| a form without handlers on a field that is not a form | ~type S struct{ Notes string }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) }></form> }~ | embeds form.Form |
+
+#+name: TestFormTargetsRejects
+#+begin_src go :tangle internal/generator/generator_test.go :exports none
+// TestFormTargetsRejects checks the bennu CLI rejects each form's for target with the case's reason.
+func TestFormTargetsRejects(t *testing.T) {
+	runTestCases(t, "form-targets-rejects", func(t *testing.T, c generatorCase) {
+		_, err := generateWith(t, c.State, c.Template)
 		checkRejected(t, c, err)
 	})
 }

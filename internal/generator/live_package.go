@@ -48,6 +48,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
 			}
+			if err := checkFormTargets(t, pkg); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
+			}
 			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
@@ -71,6 +74,66 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+}
+
+// checkFormTargets checks each for target outside a loop, with handlers or without.
+func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
+	lv, ok := t.Lv()
+	if !ok {
+		return nil
+	}
+	state, err := t.State()
+	if err != nil {
+		return nil // a template without a state has no field for a form
+	}
+	for _, expr := range formTargets(t.Node.Children) {
+		target, err := decodeTargetOf(expr, lv)
+		if err != nil || target.receiver != state.Name {
+			continue // the handlers' checks report these
+		}
+		if _, _, err := formTypeOf(state, pkg, fieldPath(target.field)); err != nil {
+			return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
+		}
+	}
+	return nil
+}
+
+// formTargets returns the for expression of each form outside a loop.
+func formTargets(nodes []parser.Node) []string {
+	var exprs []string
+	for _, n := range nodes {
+		switch n := n.(type) {
+		case *parser.Element:
+			if expr, ok := formFor(n); ok {
+				exprs = append(exprs, expr)
+			}
+			exprs = append(exprs, formTargets(n.Children)...)
+		case *parser.IfExpression:
+			exprs = append(exprs, formTargets(n.Then)...)
+			for _, e := range n.ElseIfs {
+				exprs = append(exprs, formTargets(e.Then)...)
+			}
+			exprs = append(exprs, formTargets(n.Else)...)
+		case *parser.SwitchExpression:
+			for _, c := range n.Cases {
+				exprs = append(exprs, formTargets(c.Children)...)
+			}
+		}
+	}
+	return exprs
+}
+
+// formFor returns the bennu.For call of a form's for attribute.
+func formFor(e *parser.Element) (string, bool) {
+	if e.Name != "form" {
+		return "", false
+	}
+	for _, a := range e.Attributes {
+		if attr, ok := a.(*parser.ExpressionAttribute); ok && attr.Key.String() == "for" && isFormCall(attr.Expression.Value) {
+			return attr.Expression.Value, true
+		}
+	}
+	return "", false
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.

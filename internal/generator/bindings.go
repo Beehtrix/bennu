@@ -370,9 +370,28 @@ func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.Type
 	field, err := walkTypePath(state.Type, path, pkg)
 	formType, found := pkg.Type(field)
 	if err != nil || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
+		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
 	}
 	return field, formType, nil
+}
+
+// notAForm explains why the field at the path is not a form.
+func notAForm(state gosrc.Param, pkg gosrc.Package, path []string) error {
+	if len(path) > 0 {
+		last := path[len(path)-1]
+		if parent, err := walkTypePath(state.Type, path[:len(path)-1], pkg); err == nil {
+			if field, ok := pkg.FieldType(parent, last); ok && field.Name == "" {
+				text := strings.TrimPrefix(field.Text, "*")
+				switch {
+				case strings.HasPrefix(text, "struct"):
+					return fmt.Errorf("%s has an unnamed struct type, and a form needs a named, non-generic struct type of this package", last)
+				case strings.Contains(text, "[") && !strings.HasPrefix(text, "["):
+					return fmt.Errorf("%s has the generic type %s, and a form needs a named, non-generic struct type of this package", last, text)
+				}
+			}
+		}
+	}
+	return fmt.Errorf("want a field of %s whose type embeds form.Form", state.Name)
 }
 
 // fieldPath splits a dotted field path, and returns none for the empty one.
