@@ -1672,6 +1672,107 @@ test('radio places: a change keeps the choices of left out and disabled groups',
 });
 #+end_src
 
+*** Checkboxes the page locks or puts outside their form
+:PROPERTIES:
+:CUSTOM_ID: checkbox-places
+:END:
+
+DRAFT: =/checkbox-places= has two boxes, both stored checked: one that the page disables with a conditional attribute, and one outside the form that names the form in its =form= attribute. A change in the note input keeps the locked box's field true, and unchecking the outside box sets its field to false.
+
+#+name: source-e2e-support-boxes-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+caption: A form with a box the page locks and a box outside it.
+#+name: boxes-state
+#+begin_src go :tangle no
+// checkboxPlaces is the state of /checkbox-places, with a lock on a box.
+type checkboxPlaces struct {
+	Prefs  prefs
+	Locked bool
+}
+
+// prefs is a form with a note and two boxes.
+type prefs struct {
+	form.Form
+	Note  string `form:"note"`
+	Agree bool   `form:"agree"`
+	News  bool   `form:"news"`
+}
+
+// Changed runs on every change event, after the decode and the rules.
+func (p *prefs) Changed(lv bennu.Ctx) {}
+
+func mountCheckboxPlaces(bennu.Ctx) (*checkboxPlaces, error) {
+	return &checkboxPlaces{Prefs: form.New(prefs{Agree: true, News: true}), Locked: true}, nil
+}
+#+end_src
+
+#+name: source-e2e-support-boxes-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
+#+end_src
+
+#+name: boxes-templ
+#+begin_src go :tangle no :exports none
+templ checkboxPlacesPage(lv bennu.Ctx, s *checkboxPlaces) {
+	<form id="prefs" for={ s.Prefs } phx-change={ s.Prefs.Changed }>
+		<label>Note <input name="note" value={ s.Prefs.Note }/></label>
+		<label><input type="checkbox" name="agree" checked?={ s.Prefs.Agree } if s.Locked { disabled }/> Agree</label>
+	</form>
+	<label><input type="checkbox" name="news" form="prefs" checked?={ s.Prefs.News }/> News</label>
+	<p id="agree">{ strconv.FormatBool(s.Prefs.Agree) }</p>
+	<p id="news">{ strconv.FormatBool(s.Prefs.News) }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-boxes-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+// Feature: Checkboxes the page locks or puts outside their form
+
+test.beforeEach(async ({ page }) => {
+  // Given the checkbox places form is open
+  const resp = await page.goto('/checkbox-places');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+#+name: boxes-spec
+#+caption: e2e/tests/boxes.spec.js
+#+begin_src js :tangle no
+test('checkbox places: a change keeps the field of a locked box', async ({ page }) => {
+  // When the user types "x" into the note input
+  await page.fill('#prefs input[name=note]', 'x');
+  await syncLV(page);
+  // Then the agree field holds true
+  await expect(page.locator('#agree')).toHaveText('true');
+});
+
+test('checkbox places: unchecking a box outside its form clears its field', async ({ page }) => {
+  // When the user clicks the checked news box
+  await page.click('input[type=checkbox][name=news]');
+  await syncLV(page);
+  // Then the news field holds false
+  await expect(page.locator('#news')).toHaveText('false');
+});
+#+end_src
+
 ** Chores: a form in each row
 :PROPERTIES:
 :CUSTOM_ID: chores-example

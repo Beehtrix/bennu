@@ -121,6 +121,24 @@
   want: |-
     templ p() { <input type="hidden" name="agree" value="false" disabled/><input type="checkbox" name="agree" disabled/> }
 - name: |-
+    a box disabled under a condition gives its hidden input the same condition
+  template: |-
+    templ p(locked bool) { <input type="checkbox" name="agree" if locked { disabled }/> }
+  want: |-
+    templ p(locked bool) { <input type="hidden" name="agree" value="false" if locked { disabled }/><input type="checkbox" name="agree" if locked { disabled }/> }
+- name: |-
+    a box with a form attribute gives it to its hidden input
+  template: |-
+    templ p() { <input type="checkbox" name="news" form="prefs"/> }
+  want: |-
+    templ p() { <input type="hidden" name="news" value="false" form="prefs"/><input type="checkbox" name="news" form="prefs"/> }
+- name: |-
+    a hidden input for another form does not count
+  template: |-
+    templ p() { <input type="hidden" name="news" value="false" form="other"/><input type="checkbox" name="news" form="prefs"/> }
+  want: |-
+    templ p() { <input type="hidden" name="news" value="false" form="other"/><input type="hidden" name="news" value="false" form="prefs"/><input type="checkbox" name="news" form="prefs"/> }
+- name: |-
     a box disabled by an expression shares it with its hidden input
   template: |-
     templ p(off bool) { <input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }

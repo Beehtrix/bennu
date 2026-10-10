@@ -1,0 +1,19 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
+
+templ checkboxPlacesPage(lv bennu.Ctx, s *checkboxPlaces) {
+	<form id="prefs" for={ s.Prefs } phx-change={ s.Prefs.Changed }>
+		<label>Note <input name="note" value={ s.Prefs.Note }/></label>
+		<label><input type="checkbox" name="agree" checked?={ s.Prefs.Agree } if s.Locked { disabled }/> Agree</label>
+	</form>
+	<label><input type="checkbox" name="news" form="prefs" checked?={ s.Prefs.News }/> News</label>
+	<p id="agree">{ strconv.FormatBool(s.Prefs.Agree) }</p>
+	<p id="news">{ strconv.FormatBool(s.Prefs.News) }</p>
+}

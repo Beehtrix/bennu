@@ -1018,6 +1018,24 @@ package tree
 <<places-spec>>
 #+end_src
 
+#+begin_src go :tangle e2e/support/boxes.go :noweb yes :exports none
+<<source-e2e-support-boxes-go>>
+
+<<boxes-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/boxes.templ :noweb yes :exports none
+<<source-e2e-support-boxes-templ>>
+
+<<boxes-templ>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/boxes.spec.js :noweb yes :exports none
+<<source-e2e-tests-boxes-spec-js>>
+
+<<boxes-spec>>
+#+end_src
+
 #+begin_src go :tangle e2e/support/chores.go :noweb yes :exports none
 <<source-e2e-support-chores-go>>
 

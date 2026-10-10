@@ -47,6 +47,7 @@ func main() {
 	mux.Handle(app.Handler("/assignment", assignmentPageTree, mountAssignment))
 	mux.Handle(app.Handler("/groups", groupsPageTree, mountGroups))
 	mux.Handle(app.Handler("/radio-places", radioPlacesPageTree, mountRadioPlaces))
+	mux.Handle(app.Handler("/checkbox-places", checkboxPlacesPageTree, mountCheckboxPlaces))
 	mux.Handle(app.Handler("/chores", choresPageTree, mountChores))
 	mux.Handle(app.Handler("/dev/probe", devProbePageTree, mountDevProbe))
 	mux.Handle(app.Handler("/dev/crash", devProbePageTree, mountDevCrash))

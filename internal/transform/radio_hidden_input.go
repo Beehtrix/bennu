@@ -4,7 +4,6 @@ package transform
 
 import (
 	"slices"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
@@ -123,13 +122,11 @@ func sharedDisabled(nodes []parser.Node, name string) []parser.Attribute {
 			same = false
 			return
 		}
-		var b strings.Builder
-		_ = d.Write(&b, 0) // writing to a strings.Builder never fails
 		if shared == nil {
-			shared, text = d, b.String()
+			shared, text = d, attributeText(e, "disabled")
 			return
 		}
-		same = b.String() == text
+		same = attributeText(e, "disabled") == text
 	})
 	if !same || shared == nil {
 		return nil
@@ -169,5 +166,6 @@ func emptyInput(name string, extra ...parser.Attribute) *parser.Element {
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: ""},
 		}, extra...),
+		IndentAttrs: slices.ContainsFunc(extra, isConditional),
 	}
 }

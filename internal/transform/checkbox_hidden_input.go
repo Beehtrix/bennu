@@ -3,6 +3,7 @@
 package transform
 
 import (
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -52,8 +53,11 @@ func checkboxHiddenInput() Transform {
 func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	out := make([]parser.Node, 0, len(nodes))
 	for _, n := range nodes {
-		if name, ok := checkboxName(n); ok && !followsHiddenInput(out, name) {
-			out = append(out, hiddenInput(n.(*parser.Element), name))
+		if name, ok := checkboxName(n); ok {
+			box := n.(*parser.Element)
+			if !followsHiddenInput(out, name, box) {
+				out = append(out, hiddenInput(box, name))
+			}
 		}
 		out = append(out, n)
 	}
@@ -99,8 +103,8 @@ func sameName(a, b parser.Attribute) bool {
 	return false
 }
 
-// followsHiddenInput reports whether the nodes end in a hidden input with the name.
-func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
+// followsHiddenInput reports whether the nodes end in a hidden input for the box.
+func followsHiddenInput(nodes []parser.Node, name parser.Attribute, box *parser.Element) bool {
 	for i := len(nodes) - 1; i >= 0; i-- {
 		if _, ok := nodes[i].(*parser.Whitespace); ok {
 			continue
@@ -110,7 +114,7 @@ func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
 			return false
 		}
 		other, ok := nameAttribute(e)
-		return ok && sameName(name, other)
+		return ok && sameName(name, other) && attributeText(e, "form") == attributeText(box, "form")
 	}
 	return false
 }
@@ -125,8 +129,7 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput creates a hidden input that sends false, or an empty value for a [] name or a name from an expression.
-// It copies the box's disabled attribute.
+// hiddenInput creates the box's hidden input, with its disabled and form attributes.
 func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
 	value := "" // an expression's name may end in [], and an empty value reads as unchecked
 	if c, ok := name.(*parser.ConstantAttribute); ok && !strings.HasSuffix(c.Value, "[]") {
@@ -137,29 +140,73 @@ func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
 		name.Copy(),
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
 	}
-	if disabled, ok := disabledAttribute(box); ok {
-		attrs = append(attrs, disabled)
+	for _, key := range []string{"disabled", "form"} {
+		if a, ok := keyedAttribute(box.Attributes, key); ok {
+			attrs = append(attrs, a)
+		}
 	}
-	return &parser.Element{Name: "input", Attributes: attrs}
+	return &parser.Element{Name: "input", Attributes: attrs, IndentAttrs: slices.ContainsFunc(attrs, isConditional)}
 }
 
-// disabledAttribute copies the box's disabled attribute and reports whether it exists.
-func disabledAttribute(box *parser.Element) (parser.Attribute, bool) {
-	for _, a := range box.Attributes {
-		var key parser.AttributeKey
-		switch a := a.(type) {
-		case *parser.ConstantAttribute:
-			key = a.Key
-		case *parser.BoolConstantAttribute:
-			key = a.Key
-		case *parser.BoolExpressionAttribute:
-			key = a.Key
-		case *parser.ExpressionAttribute:
-			key = a.Key
+// isConditional reports whether a is a conditional attribute.
+func isConditional(a parser.Attribute) bool {
+	_, ok := a.(*parser.ConditionalAttribute)
+	return ok
+}
+
+// disabledAttribute copies the element's disabled attribute and reports whether it exists.
+func disabledAttribute(e *parser.Element) (parser.Attribute, bool) {
+	return keyedAttribute(e.Attributes, "disabled")
+}
+
+// keyedAttribute copies the attribute with the key, keeping a condition around it.
+func keyedAttribute(attrs []parser.Attribute, key string) (parser.Attribute, bool) {
+	for _, a := range attrs {
+		if c, ok := a.(*parser.ConditionalAttribute); ok {
+			then, inThen := keyedAttribute(c.Then, key)
+			other, inElse := keyedAttribute(c.Else, key)
+			if inThen || inElse {
+				return &parser.ConditionalAttribute{Expression: c.Expression, Then: listOf(then), Else: listOf(other)}, true
+			}
+			continue
 		}
-		if key != nil && key.String() == "disabled" {
+		if k := attributeKey(a); k != nil && k.String() == key {
 			return a.Copy(), true
 		}
 	}
 	return nil, false
+}
+
+// attributeKey returns the attribute's key, or nil for an attribute without one.
+func attributeKey(a parser.Attribute) parser.AttributeKey {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		return a.Key
+	case *parser.BoolConstantAttribute:
+		return a.Key
+	case *parser.BoolExpressionAttribute:
+		return a.Key
+	case *parser.ExpressionAttribute:
+		return a.Key
+	}
+	return nil
+}
+
+// listOf returns the attribute in a list, or no list for nil.
+func listOf(a parser.Attribute) []parser.Attribute {
+	if a == nil {
+		return nil
+	}
+	return []parser.Attribute{a}
+}
+
+// attributeText returns the element's attribute with the key as written, or empty.
+func attributeText(e *parser.Element, key string) string {
+	a, ok := keyedAttribute(e.Attributes, key)
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	_ = a.Write(&b, 0) // writing to a strings.Builder never fails
+	return b.String()
 }

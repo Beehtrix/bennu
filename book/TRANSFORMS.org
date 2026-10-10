@@ -232,10 +232,18 @@ DRAFT: The transform matches <input> elements with a constant type="checkbox" an
 
 The hidden input copies the box's =disabled= attribute, as Phoenix's core
 input component does. The attribute can be =disabled=, =disabled="..."=,
-=disabled={ expr }= or =disabled?={ expr }=. The browser omits disabled
+=disabled={ expr }= or =disabled?={ expr }=, or sit inside a conditional
+attribute such as =if locked { disabled }=, whose condition the hidden input
+keeps. The browser omits disabled
 inputs from the form data, so both the box and its hidden input stay out,
 and =Decode= keeps the field. An enabled hidden input would instead send
 =false= for a disabled box, or an empty value that empties a disabled group.
+
+DRAFT: The hidden input also copies the box's =form= attribute, the same way. A box outside its form names the form in that attribute, and the browser then sends the box's hidden input with that form too, so an unchecked box outside its form still sends =false=. A hidden input already in front of a box counts only when it names the same form, or when neither names one. Attributes spread from an expression, as in ={ attrs... }=, stay out of reach: the transform cannot see a =disabled= or a =form= inside them.
+
+#+begin_aside
+DRAFT: *Phoenix vs Bennu:* Phoenix 1.8.15's core checkbox component gives its hidden input the box's =disabled= and =form= attributes (=core_components.ex.eex=). Bennu copies both as well, and keeps a condition around them.
+#+end_aside
 
 Each test case of =TestCheckboxHiddenInput= gives a template and its
 transformed version, =want=.
@@ -260,6 +268,9 @@ transformed version, =want=.
 | a box in each if branch gets a hidden input | ~templ p(ok bool) {\n\tif ok {\n\t\t<input type="checkbox" name="a"/>\n\t} else {\n\t\t<input type="checkbox" name="b"/>\n\t}\n}~ | ~templ p(ok bool) {\n\tif ok {\n\t\t<input type="hidden" name="a" value="false"/><input type="checkbox" name="a"/>\n\t} else {\n\t\t<input type="hidden" name="b" value="false"/><input type="checkbox" name="b"/>\n\t}\n}~ |
 | a box in a switch case gets a hidden input | ~templ p(n int) {\n\tswitch n {\n\t\tcase 1:\n\t\t\t<input type="checkbox" name="agree"/>\n\t}\n}~ | ~templ p(n int) {\n\tswitch n {\n\t\tcase 1:\n\t\t\t<input type="hidden" name="agree" value="false"/><input type="checkbox" name="agree"/>\n\t}\n}~ |
 | a disabled box's hidden input is disabled too | ~templ p() { <input type="checkbox" name="agree" disabled/> }~ | ~templ p() { <input type="hidden" name="agree" value="false" disabled/><input type="checkbox" name="agree" disabled/> }~ |
+| a box disabled under a condition gives its hidden input the same condition | ~templ p(locked bool) { <input type="checkbox" name="agree" if locked { disabled }/> }~ | ~templ p(locked bool) { <input type="hidden" name="agree" value="false" if locked { disabled }/><input type="checkbox" name="agree" if locked { disabled }/> }~ |
+| a box with a form attribute gives it to its hidden input | ~templ p() { <input type="checkbox" name="news" form="prefs"/> }~ | ~templ p() { <input type="hidden" name="news" value="false" form="prefs"/><input type="checkbox" name="news" form="prefs"/> }~ |
+| a hidden input for another form does not count | ~templ p() { <input type="hidden" name="news" value="false" form="other"/><input type="checkbox" name="news" form="prefs"/> }~ | ~templ p() { <input type="hidden" name="news" value="false" form="other"/><input type="hidden" name="news" value="false" form="prefs"/><input type="checkbox" name="news" form="prefs"/> }~ |
 | a box disabled by an expression shares it with its hidden input | ~templ p(off bool) { <input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }~ | ~templ p(off bool) { <input type="hidden" name="colors[]" value="" disabled?={ off }/><input type="checkbox" name="colors[]" value="red" disabled?={ off }/> }~ |
 
 Each visitor override rewrites its nodes before calling the saved default:
@@ -270,6 +281,7 @@ or each =switch= case. The default then visits the new nodes too.
 package transform
 
 import (
+	"slices"
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -328,8 +340,11 @@ checkbox that does not follow one with its name.
 func withHiddenInputs(nodes []parser.Node) []parser.Node {
 	out := make([]parser.Node, 0, len(nodes))
 	for _, n := range nodes {
-		if name, ok := checkboxName(n); ok && !followsHiddenInput(out, name) {
-			out = append(out, hiddenInput(n.(*parser.Element), name))
+		if name, ok := checkboxName(n); ok {
+			box := n.(*parser.Element)
+			if !followsHiddenInput(out, name, box) {
+				out = append(out, hiddenInput(box, name))
+			}
 		}
 		out = append(out, n)
 	}
@@ -375,8 +390,8 @@ func sameName(a, b parser.Attribute) bool {
 	return false
 }
 
-// followsHiddenInput reports whether the nodes end in a hidden input with the name.
-func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
+// followsHiddenInput reports whether the nodes end in a hidden input for the box.
+func followsHiddenInput(nodes []parser.Node, name parser.Attribute, box *parser.Element) bool {
 	for i := len(nodes) - 1; i >= 0; i-- {
 		if _, ok := nodes[i].(*parser.Whitespace); ok {
 			continue
@@ -386,7 +401,7 @@ func followsHiddenInput(nodes []parser.Node, name parser.Attribute) bool {
 			return false
 		}
 		other, ok := nameAttribute(e)
-		return ok && sameName(name, other)
+		return ok && sameName(name, other) && attributeText(e, "form") == attributeText(box, "form")
 	}
 	return false
 }
@@ -401,8 +416,7 @@ func constantAttribute(e *parser.Element, key string) string {
 	return ""
 }
 
-// hiddenInput creates a hidden input that sends false, or an empty value for a [] name or a name from an expression.
-// It copies the box's disabled attribute.
+// hiddenInput creates the box's hidden input, with its disabled and form attributes.
 func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
 	value := "" // an expression's name may end in [], and an empty value reads as unchecked
 	if c, ok := name.(*parser.ConstantAttribute); ok && !strings.HasSuffix(c.Value, "[]") {
@@ -413,31 +427,75 @@ func hiddenInput(box *parser.Element, name parser.Attribute) *parser.Element {
 		name.Copy(),
 		&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: value},
 	}
-	if disabled, ok := disabledAttribute(box); ok {
-		attrs = append(attrs, disabled)
+	for _, key := range []string{"disabled", "form"} {
+		if a, ok := keyedAttribute(box.Attributes, key); ok {
+			attrs = append(attrs, a)
+		}
 	}
-	return &parser.Element{Name: "input", Attributes: attrs}
+	return &parser.Element{Name: "input", Attributes: attrs, IndentAttrs: slices.ContainsFunc(attrs, isConditional)}
 }
 
-// disabledAttribute copies the box's disabled attribute and reports whether it exists.
-func disabledAttribute(box *parser.Element) (parser.Attribute, bool) {
-	for _, a := range box.Attributes {
-		var key parser.AttributeKey
-		switch a := a.(type) {
-		case *parser.ConstantAttribute:
-			key = a.Key
-		case *parser.BoolConstantAttribute:
-			key = a.Key
-		case *parser.BoolExpressionAttribute:
-			key = a.Key
-		case *parser.ExpressionAttribute:
-			key = a.Key
+// isConditional reports whether a is a conditional attribute.
+func isConditional(a parser.Attribute) bool {
+	_, ok := a.(*parser.ConditionalAttribute)
+	return ok
+}
+
+// disabledAttribute copies the element's disabled attribute and reports whether it exists.
+func disabledAttribute(e *parser.Element) (parser.Attribute, bool) {
+	return keyedAttribute(e.Attributes, "disabled")
+}
+
+// keyedAttribute copies the attribute with the key, keeping a condition around it.
+func keyedAttribute(attrs []parser.Attribute, key string) (parser.Attribute, bool) {
+	for _, a := range attrs {
+		if c, ok := a.(*parser.ConditionalAttribute); ok {
+			then, inThen := keyedAttribute(c.Then, key)
+			other, inElse := keyedAttribute(c.Else, key)
+			if inThen || inElse {
+				return &parser.ConditionalAttribute{Expression: c.Expression, Then: listOf(then), Else: listOf(other)}, true
+			}
+			continue
 		}
-		if key != nil && key.String() == "disabled" {
+		if k := attributeKey(a); k != nil && k.String() == key {
 			return a.Copy(), true
 		}
 	}
 	return nil, false
+}
+
+// attributeKey returns the attribute's key, or nil for an attribute without one.
+func attributeKey(a parser.Attribute) parser.AttributeKey {
+	switch a := a.(type) {
+	case *parser.ConstantAttribute:
+		return a.Key
+	case *parser.BoolConstantAttribute:
+		return a.Key
+	case *parser.BoolExpressionAttribute:
+		return a.Key
+	case *parser.ExpressionAttribute:
+		return a.Key
+	}
+	return nil
+}
+
+// listOf returns the attribute in a list, or no list for nil.
+func listOf(a parser.Attribute) []parser.Attribute {
+	if a == nil {
+		return nil
+	}
+	return []parser.Attribute{a}
+}
+
+// attributeText returns the element's attribute with the key as written, or empty.
+func attributeText(e *parser.Element, key string) string {
+	a, ok := keyedAttribute(e.Attributes, key)
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	_ = a.Write(&b, 0) // writing to a strings.Builder never fails
+	return b.String()
 }
 #+end_src
 
@@ -489,7 +547,6 @@ package transform
 
 import (
 	"slices"
-	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
@@ -611,13 +668,11 @@ func sharedDisabled(nodes []parser.Node, name string) []parser.Attribute {
 			same = false
 			return
 		}
-		var b strings.Builder
-		_ = d.Write(&b, 0) // writing to a strings.Builder never fails
 		if shared == nil {
-			shared, text = d, b.String()
+			shared, text = d, attributeText(e, "disabled")
 			return
 		}
-		same = b.String() == text
+		same = attributeText(e, "disabled") == text
 	})
 	if !same || shared == nil {
 		return nil
@@ -657,6 +712,7 @@ func emptyInput(name string, extra ...parser.Attribute) *parser.Element {
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "name"}, Value: name},
 			&parser.ConstantAttribute{Key: parser.ConstantAttributeKey{Name: "value"}, Value: ""},
 		}, extra...),
+		IndentAttrs: slices.ContainsFunc(extra, isConditional),
 	}
 }
 #+end_src
