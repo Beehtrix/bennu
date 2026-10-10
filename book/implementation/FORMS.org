@@ -1474,7 +1474,10 @@ text to ="30"=. Without that call, the struct keeps an empty form whose
 inputs render empty, while =New(profile{Age: 0})= renders the zero as ="0"=.
 
 Every function below takes the form struct through =Struct=. The marker method
-comes from the embedded =Form=, so a struct without it fails to compile.
+comes from the embedded =Form=, so a struct without it fails to compile. A
+struct with a field of an unsupported type compiles, and =New= panics on it
+with an internal error. In a package with templates, the bennu CLI rejects such
+a type at generation time (see [[file:../GENERATION.org::#forms-generation][Forms]]).
 
 DRAFT: The marker method has a pointer receiver, so =Struct= holds a pointer to the form struct: =Validate= and =Update= take =&s.Profile=, as the generated entries pass it. =New= takes the struct itself and returns it, so its second type parameter, the pointer, carries the check: =form.New(profile{Age: 30})= compiles only when =*profile= is a =Struct=.
 
@@ -1495,6 +1498,7 @@ import (
 #+caption: form/encode.go
 #+begin_src go :tangle no
 // New initializes form texts from v's tagged scalar fields and returns v.
+// It panics on an unsupported field type.
 // P only makes the compiler check that T embeds Form.
 func New[T any, P interface {
 	*T
@@ -1503,7 +1507,7 @@ func New[T any, P interface {
 	rv := reflect.ValueOf(&v).Elem()
 	sf, err := structFieldsOf(rv.Type())
 	if err != nil {
-		return v
+		panic(fmt.Sprintf("internal error: %v", err))
 	}
 	base := sf.baselineOf(rv)
 	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, base)))
@@ -1744,6 +1748,30 @@ func TestNewRendersAnOptionalValue(t *testing.T) {
 	if got := empty.Text("nick"); got != "" {
 		t.Fatalf("a nil field gave %q", got)
 	}
+}
+#+end_src
+
+DRAFT: The bennu CLI checks the form types of a package with templates alone, so a field of an unsupported type can still reach =New=. A =New= that returned the struct unchanged would leave its form empty, and the page would render empty inputs with no sign of the broken field.
+
+#+name: TestNewPanicsOnAnUnsupportedFieldType
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// ledger is a form with a field of an unsupported type.
+type ledger struct {
+	form.Form
+
+	Count uint `form:"count"`
+}
+
+// TestNewPanicsOnAnUnsupportedFieldType checks the internal error and its cause.
+func TestNewPanicsOnAnUnsupportedFieldType(t *testing.T) {
+	defer func() {
+		msg, _ := recover().(string)
+		if !strings.HasPrefix(msg, "internal error: ") || !strings.Contains(msg, "ledger.Count has the unsupported field type uint") {
+			t.Fatalf("the panic was %q", msg)
+		}
+	}()
+	form.New(ledger{Count: 1})
 }
 #+end_src
 

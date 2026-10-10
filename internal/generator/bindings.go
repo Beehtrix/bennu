@@ -419,6 +419,31 @@ func (r handlerRef) formSteps(state gosrc.Param) ([]string, error) {
 	return nil, fmt.Errorf("want a field of %s, the state parameter", state.Name)
 }
 
+// checkFormTypes checks the tagged fields of each struct embedding form.Form.
+func checkFormTypes(pkg gosrc.Package) error {
+	for _, t := range pkg.Types() {
+		if !t.Embeds(formPath, "Form") {
+			continue
+		}
+		var infos []forminfo.Field
+		for _, f := range t.Fields() {
+			input := f.Tag("form")
+			var shape forminfo.Shape
+			if input != "" {
+				var err error
+				if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
+					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
+				}
+			}
+			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
+		}
+		if err := forminfo.Check(t.Name(), infos); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
 func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
 	target := ref.target
@@ -432,20 +457,6 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	_, formType, err := formTypeOf(state, pkg, steps)
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
-	}
-	var infos []forminfo.Field
-	for _, f := range formType.Fields() {
-		input := f.Tag("form")
-		var shape forminfo.Shape
-		if input != "" {
-			if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
-				return fmt.Errorf("%s.%s.%s has type %s: %w", state.Name, target.field, f.Name, f.Type.Text, err)
-			}
-		}
-		infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
-	}
-	if err := forminfo.Check(state.Name+"."+target.field, infos); err != nil {
-		return err
 	}
 	if err := checkGroupInputs(inputs, formType); err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)

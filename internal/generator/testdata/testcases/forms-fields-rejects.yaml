@@ -90,3 +90,13 @@
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }
   rejects: |-
     both into a slice and into bools
+- name: |-
+    an unbound form type
+  state: |-
+    import "github.com/bilus/bennu/form"
+
+    type S struct{}; type ledger struct{ form.Form; Count uint `form:"count"` }
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <p></p> }
+  rejects: |-
+    ledger.Count has the unsupported field type uint

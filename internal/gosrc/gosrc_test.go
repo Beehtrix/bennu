@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,6 +40,21 @@ func TestParamString(t *testing.T) {
 	}
 	if got := params[1].String(); got != "c *counter" {
 		t.Fatalf("String = %q, want c *counter", got)
+	}
+}
+
+// TestTypesSortsByName checks the order of the fixture package's types.
+func TestTypesSortsByName(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, typ := range pkg.Types() {
+		names = append(names, typ.Name())
+	}
+	if !slices.IsSorted(names) || !slices.Contains(names, "Thermostat") {
+		t.Fatalf("Types gave %v, want the fixture's types sorted by name", names)
 	}
 }
 

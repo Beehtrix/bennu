@@ -24,6 +24,7 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -49,6 +50,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -212,6 +214,38 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 }
 #+end_src
 
+The bennu CLI checks every form type of a package and reports the first broken
+one, so the order of the types decides the error. Go randomizes a map's order,
+and a check in that order could report a different error on each run.
+
+Types lists the package's types sorted by name.
+
+#+name: gosrc-package-types
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func (p Package) Types() []Type {
+	return slices.SortedFunc(maps.Values(p.types), func(a, b Type) int { return strings.Compare(a.name, b.name) })
+}
+#+end_src
+
+TestTypesSortsByName checks the order of the fixture package's types.
+
+#+name: TestTypesSortsByName
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestTypesSortsByName(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, typ := range pkg.Types() {
+		names = append(names, typ.Name())
+	}
+	if !slices.IsSorted(names) || !slices.Contains(names, "Thermostat") {
+		t.Fatalf("Types gave %v, want the fixture's types sorted by name", names)
+	}
+}
+#+end_src
+
 Type is a named type with its methods and, for a struct, its fields.
 
 #+name: gosrc-type
@@ -225,6 +259,13 @@ type Type struct {
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+#+end_src
+
+Name returns the type's name.
+
+#+name: gosrc-type-name
+#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+func (t Type) Name() string { return t.name }
 #+end_src
 
 Underlying returns the declared type behind a named type, or empty for a struct.

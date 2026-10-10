@@ -40,6 +40,9 @@ func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 
 // analyse parses each live template, collects its handlers, and works out the package's tables.
 func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
+	if err := checkFormTypes(pkg); err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
 	live := map[string]liveTempl{}
 	bindings := map[string][]handlerBinding{}
 	for _, f := range templates.Files() {

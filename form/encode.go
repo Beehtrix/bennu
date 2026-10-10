@@ -11,6 +11,7 @@ import (
 )
 
 // New initializes form texts from v's tagged scalar fields and returns v.
+// It panics on an unsupported field type.
 // P only makes the compiler check that T embeds Form.
 func New[T any, P interface {
 	*T
@@ -19,7 +20,7 @@ func New[T any, P interface {
 	rv := reflect.ValueOf(&v).Elem()
 	sf, err := structFieldsOf(rv.Type())
 	if err != nil {
-		return v
+		panic(fmt.Sprintf("internal error: %v", err))
 	}
 	base := sf.baselineOf(rv)
 	rv.Field(sf.form).Set(reflect.ValueOf(newForm(maps.Clone(base.values), map[string]string{}, nil, base)))

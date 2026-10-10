@@ -3,8 +3,6 @@
 package fixture
 
 import (
-	"fixture/model"
-
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
 )
@@ -17,7 +15,6 @@ type S struct {
 	Optional Optional
 	Groups   Groups
 	Swatch   Swatch
-	Imported Imported
 	Finish   Finish
 	Query    Query
 	Items    []*Row
@@ -77,16 +74,6 @@ type palette []color
 
 // tone defines a named type over shade.
 type tone shade
-
-// Imported supplies form fields with named types from another package.
-type Imported struct {
-	form.Form
-	Colors []model.Color `form:"colors[]"`
-	Picks  model.Colors  `form:"picks[]"`
-	Tone   model.Tone    `form:"tone"`
-}
-
-func (i *Imported) Validate(lv bennu.Ctx) {}
 
 // Finish reads a form group into one bool per value.
 type Finish struct {

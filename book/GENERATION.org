@@ -301,6 +301,9 @@ func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 
 // analyse parses each live template, collects its handlers, and works out the package's tables.
 func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
+	if err := checkFormTypes(pkg); err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
 	live := map[string]liveTempl{}
 	bindings := map[string][]handlerBinding{}
 	for _, f := range templates.Files() {
@@ -10595,13 +10598,47 @@ func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarg
 }
 #+end_src
 
-=checkFill= rejects a decode target unless =Decode= can read its form: the
-target's receiver is the state parameter, the field's type embeds =form.Form=,
-and every tagged field has a type =Decode= reads, by value or behind a
-pointer. The bennu CLI checks the struct at
-generation time, and =Decode='s runtime error stays for structs outside
-the bennu CLI's scan. The generated file imports the =form= package for the fill,
-even when the template has no import of it.
+Before it parses the templates, the bennu CLI checks every struct of the
+package that embeds =form.Form=, with a template bound to the form or without
+one. =checkFormTypes= rejects a form type unless =Decode= can read the type of
+every tagged field, by value or behind a pointer, so a form type of a package
+with templates never fails =readStructFields= at run time. A form type of a
+package without templates lies outside the scan, and so does a generic one.
+=New= panics on such a type with an internal error, and =Decode= returns the
+error.
+
+#+name: livegen-check-form-types
+#+begin_src go :tangle internal/generator/bindings.go
+// checkFormTypes checks the tagged fields of each struct embedding form.Form.
+func checkFormTypes(pkg gosrc.Package) error {
+	for _, t := range pkg.Types() {
+		if !t.Embeds(formPath, "Form") {
+			continue
+		}
+		var infos []forminfo.Field
+		for _, f := range t.Fields() {
+			input := f.Tag("form")
+			var shape forminfo.Shape
+			if input != "" {
+				var err error
+				if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
+					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
+				}
+			}
+			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
+		}
+		if err := forminfo.Check(t.Name(), infos); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+#+end_src
+
+=checkFill= rejects a decode target unless =Decode= can fill its form: the
+target's receiver is the state parameter, and the field's type embeds
+=form.Form=. The generated file imports the =form= package for the fill, even
+when the template has no import of it.
 
 DRAFT: A form can sit in a loop's row. The sugar records the row's form field under the row's id and the field's name, as it records any other field of the row, so the form's own methods get entries in the form type's table, and those entries decode into the receiver itself, the fillReceiver of recordedFill. A row's method bound on the row's form, through the form's for attribute, gets an entry in the row type's table that decodes into the form's field below the row. formSteps finds the form's type through the loop's element, and bennu.For accepts a field path, as in bennu.For(lv, &b.Query.Editor), for a form one field down. collectHandlerBindings compares entries table by table, since a recorded receiver's entries go into its type's table, apart from the page's.
 
@@ -10620,20 +10657,6 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	_, formType, err := formTypeOf(state, pkg, steps)
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
-	}
-	var infos []forminfo.Field
-	for _, f := range formType.Fields() {
-		input := f.Tag("form")
-		var shape forminfo.Shape
-		if input != "" {
-			if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
-				return fmt.Errorf("%s.%s.%s has type %s: %w", state.Name, target.field, f.Name, f.Type.Text, err)
-			}
-		}
-		infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
-	}
-	if err := forminfo.Check(state.Name+"."+target.field, infos); err != nil {
-		return err
 	}
 	if err := checkGroupInputs(inputs, formType); err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)
@@ -10727,7 +10750,7 @@ func importedShape(pointer, slice bool, dir, path, name string) (forminfo.Shape,
 }
 #+end_src
 
-=checkFill= describes each field of the form's type as a =forminfo.Field= and
+=checkFormTypes= describes each field of a form type as a =forminfo.Field= and
 checks them with =forminfo.Check=, the rules that =readStructFields= applies at
 run time (see [[file:implementation/FORMS.org::#form-field-rules][The rules of a form's fields]]), so the two cannot disagree.
 =shapeOf= gives each tagged field its shape. It follows the field's type through
@@ -10759,8 +10782,8 @@ template.
 bind one method on two form fields of one type under separate event names.)}}}
 
 The form cases run beside the =forms= fixture. =S= has two =Profile= fields,
-a =Notes= field that is not a form, a =Draft= with a tagged field of an
-unsupported type, and an =Optional= form with a field behind a pointer. The
+a =Notes= field that is not a form, and an =Optional= form with a field behind
+a pointer. The
 fixture's own template binds both handlers on one form, and
 TestFormEntriesCompile builds it, so the generated fill is checked against
 the =form= package.
@@ -10770,8 +10793,6 @@ the =form= package.
 package fixture
 
 import (
-	"fixture/model"
-
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
 )
@@ -10784,7 +10805,6 @@ type S struct {
 	Optional Optional
 	Groups   Groups
 	Swatch   Swatch
-	Imported Imported
 	Finish   Finish
 	Query    Query
 	Items    []*Row
@@ -10845,16 +10865,6 @@ type palette []color
 // tone defines a named type over shade.
 type tone shade
 
-// Imported supplies form fields with named types from another package.
-type Imported struct {
-	form.Form
-	Colors []model.Color `form:"colors[]"`
-	Picks  model.Colors  `form:"picks[]"`
-	Tone   model.Tone    `form:"tone"`
-}
-
-func (i *Imported) Validate(lv bennu.Ctx) {}
-
 // Finish reads a form group into one bool per value.
 type Finish struct {
 	form.Form
@@ -10876,12 +10886,43 @@ type Row struct {
 func (r *Row) Save(lv bennu.Ctx) {}
 #+end_src
 
+A form with types of another package has a fixture of its own,
+=forms-imported=, which runs in a module. =go/types= loads the other package
+from the module, and the bennu CLI checks every form type of a package before
+its templates, so the =forms= fixture runs without a module only while it
+holds no such form.
+
+#+caption: internal/generator/testdata/forms-imported/state.go
+#+begin_src go :tangle internal/generator/testdata/forms-imported/state.go
+package fixture
+
+import (
+	"fixture/model"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+
+// S is a page state with a form of another package's types.
+type S struct{ Imported Imported }
+
+// Imported supplies form fields with named types from another package.
+type Imported struct {
+	form.Form
+	Colors []model.Color `form:"colors[]"`
+	Picks  model.Colors  `form:"picks[]"`
+	Tone   model.Tone    `form:"tone"`
+}
+
+func (i *Imported) Validate(lv bennu.Ctx) {}
+#+end_src
+
 The fixture's =model= package supplies the forms with types from another
 package: a named string, a named type over that string, a named slice, a
 named bool and a struct.
 
-#+caption: internal/generator/testdata/forms/model/model.go
-#+begin_src go :tangle internal/generator/testdata/forms/model/model.go
+#+caption: internal/generator/testdata/forms-imported/model/model.go
+#+begin_src go :tangle internal/generator/testdata/forms-imported/model/model.go
 package model
 
 // Color defines a checkbox value outside the form's package.
@@ -11082,9 +11123,9 @@ func TestFormTargetsRejects(t *testing.T) {
 }
 #+end_src
 
-=TestFormHandlersReadImportedTypes= runs the bennu CLI in the fixture's own
-module so that =go/types= can load the =model= package. The form with the
-model's named types fills; the form with its struct fails.
+=TestFormHandlersReadImportedTypes= runs the bennu CLI in the =forms-imported=
+fixture's module so that =go/types= can load the =model= package. The form with
+the model's named types fills.
 
 #+name: forms-imported-cases
 #+header: :tangle internal/generator/testdata/testcases/forms-imported.yaml
@@ -11095,10 +11136,9 @@ model's named types fills; the form with its struct fails.
 
 #+name: TestFormHandlersReadImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
-// TestFormHandlersReadImportedTypes checks that named types from another package in the fixture's module fill,
-// while its struct and list of bools are rejected.
+// TestFormHandlersReadImportedTypes checks that named types from another package in the fixture's module fill.
 func TestFormHandlersReadImportedTypes(t *testing.T) {
-	dir := fixtureModule(t, "forms")
+	dir := fixtureModule(t, "forms-imported")
 	runTestCases(t, "forms-imported", func(t *testing.T, c generatorCase) {
 		out, err := generateIn(t, dir, c.Template)
 		if c.Rejects != "" {
@@ -11126,6 +11166,7 @@ DRAFT: A form whose field breaks a rule of =forminfo= gets a case of its own, wi
 | a slice of slices | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Grid Grid }; type Grid struct{ form.Form; Rows [][]string `form:"rows[]"` }; func (g *Grid) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
 | a value: tag on a string | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Misvalued Misvalued }; type Misvalued struct{ form.Form; Tint string `form:"tint[]" value:"dark"` }; func (m *Misvalued) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
 | one name for a slice and a bool | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Mixed Mixed }; type Mixed struct{ form.Form; Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"` }; func (m *Mixed) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
+| an unbound form type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{}; type ledger struct{ form.Form; Count uint `form:"count"` }~ | ~templ p(lv bennu.Ctx, s *S) { <p></p> }~ | ledger.Count has the unsupported field type uint |
 
 #+name: TestFormFieldsRejects
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -11138,7 +11179,7 @@ func TestFormFieldsRejects(t *testing.T) {
 }
 #+end_src
 
-DRAFT: The forms with an unsupported type from another package run in a copy of the fixture's module, with the case's state in place of the fixture's, so that =go/types= can load the =model= package.
+DRAFT: The forms with an unsupported type from another package run in a copy of the =forms-imported= fixture's module, with the case's state in place of the fixture's, so that =go/types= can load the =model= package.
 
 #+name: forms-imported-rejects
 #+header: :tangle internal/generator/testdata/testcases/forms-imported-rejects.yaml
@@ -11153,7 +11194,7 @@ DRAFT: The forms with an unsupported type from another package run in a copy of 
 // TestFormHandlersRejectImportedTypes checks the rejection of another package's unsupported field types.
 func TestFormHandlersRejectImportedTypes(t *testing.T) {
 	runTestCases(t, "forms-imported-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateWithModule(t, "forms", c.State, c.Template)
+		_, err := generateWithModule(t, "forms-imported", c.State, c.Template)
 		checkRejected(t, c, err)
 	})
 }

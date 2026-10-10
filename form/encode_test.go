@@ -61,6 +61,24 @@ func TestNewRendersAnOptionalValue(t *testing.T) {
 	}
 }
 
+// ledger is a form with a field of an unsupported type.
+type ledger struct {
+	form.Form
+
+	Count uint `form:"count"`
+}
+
+// TestNewPanicsOnAnUnsupportedFieldType checks the internal error and its cause.
+func TestNewPanicsOnAnUnsupportedFieldType(t *testing.T) {
+	defer func() {
+		msg, _ := recover().(string)
+		if !strings.HasPrefix(msg, "internal error: ") || !strings.Contains(msg, "ledger.Count has the unsupported field type uint") {
+			t.Fatalf("the panic was %q", msg)
+		}
+	}()
+	form.New(ledger{Count: 1})
+}
+
 // TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
 func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
 	p := form.New(profile{Name: "Ada"})

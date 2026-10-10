@@ -9,6 +9,7 @@ import (
 	"go/printer"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -100,6 +101,11 @@ func (p Package) Type(ref TypeRef) (Type, bool) {
 	return t, ok
 }
 
+// Types lists the package's types sorted by name.
+func (p Package) Types() []Type {
+	return slices.SortedFunc(maps.Values(p.types), func(a, b Type) int { return strings.Compare(a.name, b.name) })
+}
+
 // Type is a named type with its methods and, for a struct, its fields.
 type Type struct {
 	name           string
@@ -110,6 +116,9 @@ type Type struct {
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
+
+// Name returns the type's name.
+func (t Type) Name() string { return t.name }
 
 // Underlying returns the declared type behind a named type, or empty for a struct.
 func (t Type) Underlying() string { return t.underlying }
