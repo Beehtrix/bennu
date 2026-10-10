@@ -861,11 +861,15 @@ package tree
 
 <<TestNewPanicsOnAnUnsupportedFieldType>>
 
+<<TestNewRestoresAMalformedInput>>
+
 <<TestUpdateWritesTheTextOfAChangedField>>
 
 <<TestUpdateKeepsAMalformedText>>
 
 <<TestUpdateDropsTheOldErrorOfAChangedField>>
+
+<<TestUpdateKeepsAMalformedTextForItsOwnValue>>
 
 <<TestUpdateDropsTheOldErrorOfAChangedList>>
 

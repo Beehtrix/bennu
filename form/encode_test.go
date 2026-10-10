@@ -79,6 +79,18 @@ func TestNewPanicsOnAnUnsupportedFieldType(t *testing.T) {
 	form.New(ledger{Count: 1})
 }
 
+// TestNewRestoresAMalformedInput checks the text, the errors and the used input.
+func TestNewRestoresAMalformedInput(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	if err := form.Decode(&p, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	p = form.New(profile{Age: 30})
+	if p.Text("age") != "30" || p.Malformed("age") || p.HasErrors() || p.Used("age") {
+		t.Fatalf("age: text %q, malformed %v, errors %v, used %v", p.Text("age"), p.Malformed("age"), p.HasErrors(), p.Used("age"))
+	}
+}
+
 // TestUpdateWritesTheTextOfAChangedField checks a handler's assignment in the input.
 func TestUpdateWritesTheTextOfAChangedField(t *testing.T) {
 	p := form.New(profile{Name: "Ada"})
@@ -121,6 +133,20 @@ func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 	}
 	if !p.Parsed() {
 		t.Fatal("the age stayed malformed")
+	}
+}
+
+// TestUpdateKeepsAMalformedTextForItsOwnValue checks an assignment of the kept value.
+func TestUpdateKeepsAMalformedTextForItsOwnValue(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	if err := form.Decode(&p, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Age = 30 }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Text("age") != "thirty" || !p.Malformed("age") {
+		t.Fatalf("age: text %q, malformed %v", p.Text("age"), p.Malformed("age"))
 	}
 }
 

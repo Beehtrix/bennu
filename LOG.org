@@ -364,3 +364,4 @@
 - Moved the form-field rules into internal/forminfo, shared by the form package and the bennu CLI.
 - The bennu CLI checks every form type of a template package.
 - Fixed form.New ignoring a form type with an unsupported field.
+- Documented form.New as the way to restore an input after a parse failure.

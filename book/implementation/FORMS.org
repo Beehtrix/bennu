@@ -1473,6 +1473,8 @@ value from the field. For example, =form.New(profile{Age: 30})= sets the age
 text to ="30"=. Without that call, the struct keeps an empty form whose
 inputs render empty, while =New(profile{Age: 0})= renders the zero as ="0"=.
 
+DRAFT: =New= also restores a form in use: the new form has no errors and no used inputs, and every scalar text comes from its field.
+
 Every function below takes the form struct through =Struct=. The marker method
 comes from the embedded =Form=, so a struct without it fails to compile. A
 struct with a field of an unsupported type compiles, and =New= panics on it
@@ -1534,7 +1536,11 @@ func Validate(f Struct) error {
 }
 #+end_src
 
-DRAFT: A form records a baseline: the formatted values of the fields that its texts and errors describe. =New= and =Decode= set it. A sync compares every field with the baseline. A field that differs gets its text written from its value, loses its parse error and its errors of earlier epochs, and keeps the errors of the current epoch. A list field gets no text, but a change to it still drops its old errors. The sync then makes the current values the baseline and starts a new epoch. A zero form has no baseline, so its first sync takes the fields as the baseline and writes no text: =s.Profile = profile{}= still renders empty inputs, and =New= is the way to show values.
+DRAFT: A form records a baseline: the formatted values of its fields as of the last =New=, =Decode= or sync. A sync compares every field with the baseline. A field that differs gets its text written from its value, loses its parse error and its errors of earlier epochs, and keeps the errors of the current epoch. A list field gets no text, but a change to it still drops its old errors. The sync then makes the current values the baseline and starts a new epoch. A zero form has no baseline, so its first sync takes the fields as the baseline and writes no text: =s.Profile = profile{}= still renders empty inputs, and =New= is the way to show values.
+
+DRAFT: A field equal to the baseline keeps its text and its errors, a malformed text included. =Decode= leaves a malformed field at its last good value and puts that value into the baseline, so a handler that assigns the same value again changes nothing. Inside =Update=, a handler that sets 31 and then 30 changes nothing either, since the second sync compares only the end result with the baseline. =New= restores such an input, because it replaces the whole form.
+
+DRAFT: *Phoenix vs Bennu:* Phoenix shows the same input after the same steps. A failed cast keeps the typed param in the changeset, and =put_change= with the data's value removes the field's change instead of recording it (Ecto 3.14.2, =lib/ecto/changeset.ex=). An input takes its value from the change, else from the param, else from the data (phoenix_ecto 4.7.0, =lib/phoenix_ecto/html.ex=), so the input shows the typed text again, with its error. =force_change= shows the value and keeps the cast error. A changeset built again from the struct without params shows the data and no errors, the same result as =New=.
 
 DRAFT: =Validate= computes the errors from the current values alone. It syncs first, so a handler that trims a name and calls =Validate= again checks the trimmed name. It then drops every error that =AddError= added, those of earlier rules and of a handler alike, and keeps the parse errors, which describe texts that have not changed. A rule over two fields therefore loses an error that a changed field made stale, even when the error sits on the other field. A handler adds its own errors after its last =Validate=. After the rules, the form starts a new epoch, so a later change of a field drops the rules' errors of that field.
 
@@ -1542,7 +1548,7 @@ DRAFT: =Update= syncs, calls the handler, and syncs again. The first sync starts
 
 DRAFT: *Phoenix vs Bennu:* An Ecto changeset never removes an error: =put_change= keeps the errors, and every validator only adds them (Ecto 3.14.2, =lib/ecto/changeset.ex=). Phoenix code therefore never validates a changeset twice. Each event builds a new changeset from the struct and the submitted params, and the =validate= and =save= handlers of =phx.gen.live= do the same (Phoenix 1.8.15, =priv/templates/phx.gen.live/form.ex.eex=). Bennu validates before the handler, so =Validate= rebuilds the errors itself: the parse errors stay, as cast errors stay in a new changeset, and the rules run again.
 
-DRAFT: =SyncWith= syncs a form from outside its own events. It takes the struct that embeds the form and returns an error for any other. =bennu.For= calls it each time a template renders a form's =for= attribute, which both renderers do before the form's inputs, so a field that a click handler, another form's handler or a server event sets shows its new text at the next render. A sync writes the changed values into the baseline's maps instead of building new ones, so a render of an unchanged form allocates nothing for a field that is not a list.
+DRAFT: =SyncWith= syncs a form from outside its own events. It takes the struct that embeds the form and returns an error for any other. =bennu.For= calls it each time a template renders a form's =for= attribute, which both renderers do before the form's inputs, so a field that a click handler, another form's handler or a server event sets to a new value shows its text at the next render. A sync writes the changed values into the baseline's maps instead of building new ones, so a render of an unchanged form allocates nothing for a field that is not a list.
 
 #+name: form-update
 #+caption: form/encode.go
@@ -1775,6 +1781,24 @@ func TestNewPanicsOnAnUnsupportedFieldType(t *testing.T) {
 }
 #+end_src
 
+DRAFT: =New= is the way to restore a malformed input, as the forms guide shows with its Load sample button. Without this test, a =New= that kept the old form's parse errors or used inputs would break that recipe.
+
+#+name: TestNewRestoresAMalformedInput
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestNewRestoresAMalformedInput checks the text, the errors and the used input.
+func TestNewRestoresAMalformedInput(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	if err := form.Decode(&p, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	p = form.New(profile{Age: 30})
+	if p.Text("age") != "30" || p.Malformed("age") || p.HasErrors() || p.Used("age") {
+		t.Fatalf("age: text %q, malformed %v, errors %v, used %v", p.Text("age"), p.Malformed("age"), p.HasErrors(), p.Used("age"))
+	}
+}
+#+end_src
+
 #+name: TestUpdateWritesTheTextOfAChangedField
 #+caption: form/encode_test.go
 #+begin_src go :tangle no
@@ -1828,6 +1852,26 @@ func TestUpdateDropsTheOldErrorOfAChangedField(t *testing.T) {
 	}
 	if !p.Parsed() {
 		t.Fatal("the age stayed malformed")
+	}
+}
+#+end_src
+
+DRAFT: After a malformed text, the field still holds its last good value, so an assignment of that value changes nothing, and the forms guide restores the input with =New= instead. This test fails when a change to the sync makes such an assignment rewrite the text, and the guide's advice would then need a change.
+
+#+name: TestUpdateKeepsAMalformedTextForItsOwnValue
+#+caption: form/encode_test.go
+#+begin_src go :tangle no
+// TestUpdateKeepsAMalformedTextForItsOwnValue checks an assignment of the kept value.
+func TestUpdateKeepsAMalformedTextForItsOwnValue(t *testing.T) {
+	p := form.New(profile{Age: 30})
+	if err := form.Decode(&p, source{"age": "thirty"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Update(&p, func() { p.Age = 30 }); err != nil {
+		t.Fatal(err)
+	}
+	if p.Text("age") != "thirty" || !p.Malformed("age") {
+		t.Fatalf("age: text %q, malformed %v", p.Text("age"), p.Malformed("age"))
 	}
 }
 #+end_src

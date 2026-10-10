@@ -71,6 +71,18 @@ test('load seeds input texts and custom validation clears on correction', async 
   await expect(page.locator('#email-error')).toBeEmpty();
 });
 
+test('load sample replaces an age after a parse failure', async ({ page }) => {
+  await page.getByRole('button', { name: 'Load sample' }).click();
+  await syncLV(page);
+  await page.locator('#signup [name="age"]').fill('thirty');
+  await syncLV(page);
+  await expect(page.locator('#age-error')).toHaveText('must be a whole number');
+  await page.getByRole('button', { name: 'Load sample' }).click();
+  await syncLV(page);
+  await expect(page.locator('#signup [name="age"]')).toHaveValue('30');
+  await expect(page.locator('#age-error')).toBeEmpty();
+});
+
 test('checkbox groups and radios send selections and empty groups', async ({ page }) => {
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await syncLV(page);

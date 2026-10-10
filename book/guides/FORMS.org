@@ -387,6 +387,16 @@ Use ~form.New(profile{...})~ when starting from values, and ~profile{}~
 when starting empty. Both replace the previous draft and its errors.
 Neither operation saves a record by itself.
 
+DRAFT: ~form.New~ also restores an input after a parse failure. After Load
+sample, typing thirty into Age leaves the field at 30, and the page shows
+"must be a whole number". A handler that sets ~s.Profile.Age~ to 30 changes
+nothing: the field holds 30 already, and the form rewrites only the texts of
+fields with new values. A second click on Load sample rebuilds the whole form
+with ~form.New~, so Age shows "30" again and the page shows no error. To keep
+the other inputs, pass their values to ~form.New~, as in
+~form.New(profile{Name: s.Profile.Name, Age: 30})~. ~go vet~ reports
+~form.New(s.Profile)~, since that call copies the form.
+
 *** Add an application-specific validation rule
 
 Tags handle common checks such as required values and email syntax.
@@ -1133,6 +1143,18 @@ test('load seeds input texts and custom validation clears on correction', async 
   await page.locator('#signup [name="email"]').fill('ada@example.com');
   await syncLV(page);
   await expect(page.locator('#email-error')).toBeEmpty();
+});
+
+test('load sample replaces an age after a parse failure', async ({ page }) => {
+  await page.getByRole('button', { name: 'Load sample' }).click();
+  await syncLV(page);
+  await page.locator('#signup [name="age"]').fill('thirty');
+  await syncLV(page);
+  await expect(page.locator('#age-error')).toHaveText('must be a whole number');
+  await page.getByRole('button', { name: 'Load sample' }).click();
+  await syncLV(page);
+  await expect(page.locator('#signup [name="age"]')).toHaveValue('30');
+  await expect(page.locator('#age-error')).toBeEmpty();
 });
 
 test('checkbox groups and radios send selections and empty groups', async ({ page }) => {
