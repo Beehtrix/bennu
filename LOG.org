@@ -369,3 +369,5 @@
 * 2026-10-11
 - Rewrote Welcome (draft).
 - Wrote the first TodoMVC chapter.
+- Fixed the chores fixture losing a row's draft on a reconnect.
+- Documented why recovery after a reconnect needs a form id.

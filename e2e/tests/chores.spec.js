@@ -102,3 +102,17 @@ test('chores: the new chore form and the rows\' forms keep separate state', asyn
   // Then the new chore form keeps its message
   await expect(page.locator('#new .error')).toHaveText('is required');
 });
+
+test('chores: a reconnect keeps a row\'s draft', async ({ page }) => {
+  // Given the milk row holds the draft "oat milk", in an input without the focus
+  await page.fill(title(1), 'oat milk');
+  await syncLV(page);
+  await page.locator(title(1)).blur();
+  // When the connection drops and the page joins again
+  await page.evaluate(() => window.liveSocket.disconnect());
+  await expect(page.locator('.phx-connected')).toHaveCount(0);
+  await page.evaluate(() => window.liveSocket.connect());
+  await syncLV(page);
+  // Then the milk row keeps its draft
+  await expect(page.locator(title(1))).toHaveValue('oat milk');
+});

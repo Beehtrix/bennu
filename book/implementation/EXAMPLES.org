@@ -1778,7 +1778,7 @@ test('checkbox places: unchecking a box outside its form clears its field', asyn
 :CUSTOM_ID: chores-example
 :END:
 
-DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. The template writes both forms with the form sugar: for={ s.New } gives the new chore form's events the id New, as in New/choreForm:Changed and New/chores:Add, and value={ s.New.Title } shows the text of the form's title input. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder.
+DRAFT: The chores fixture at /chores keeps a list of chores, each row with a title and an edit form, and a form for a new chore above the list. The new chore form and the rows' edit forms share the type choreForm. The new chore form is a field of the page, so its change handler decodes into s.New through the page's table. The template writes both forms with the form sugar: for={ s.New } gives the new chore form's events the id New, as in New/choreForm:Changed and New/chores:Add, and value={ s.New.Title } shows the text of the form's title input. A row's form is a field of the row: the sugar records it under the row's id and the field's name, so a change event such as Items[1]/Edit/choreForm:Changed reaches that row's form, and the submit, Items[1]/chore:Save, reaches the row and decodes into its Edit field first, as the form's for attribute names it. Each row therefore keeps its own text and errors through an append, a delete and a reorder. Every form has an id of its own, new for the new chore form and edit- with the row's key for a row's form, so the client sends each form's draft again after a reconnect (see [[#form-recovery][A form after a reconnect]]).
 
 #+name: source-e2e-support-chores-go
 #+begin_src go :tangle no :exports none
@@ -1876,7 +1876,7 @@ templ choresPage(lv bennu.Ctx, s *chores) {
 		for _, t := range s.Items {
 			<li key={ t.ID } id={ "chore-" + t.ID }>
 				<span class="title">{ t.Title }</span>
-				<form for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+				<form id={ "edit-" + t.ID } for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
 					<input name="title" value={ t.Edit.Title }/>
 					<p class="error">{ t.Edit.Error("title") }</p>
 				</form>
@@ -1960,7 +1960,7 @@ test.beforeEach(async ({ page }) => {
 });
 #+end_src
 
-DRAFT: The specs type in one row and check the other row, save a row's edit, append a chore while a row holds a draft, delete a row with a message, reverse the rows and save a draft after the move, and empty the new chore form beside the rows.
+DRAFT: The specs type in one row and check the other row, save a row's edit, append a chore while a row holds a draft, delete a row with a message, reverse the rows and save a draft after the move, empty the new chore form beside the rows, and reconnect while a row holds a draft.
 
 #+name: chores-spec
 #+caption: e2e/tests/chores.spec.js
@@ -2048,6 +2048,20 @@ test('chores: the new chore form and the rows\' forms keep separate state', asyn
   await syncLV(page);
   // Then the new chore form keeps its message
   await expect(page.locator('#new .error')).toHaveText('is required');
+});
+
+test('chores: a reconnect keeps a row\'s draft', async ({ page }) => {
+  // Given the milk row holds the draft "oat milk", in an input without the focus
+  await page.fill(title(1), 'oat milk');
+  await syncLV(page);
+  await page.locator(title(1)).blur();
+  // When the connection drops and the page joins again
+  await page.evaluate(() => window.liveSocket.disconnect());
+  await expect(page.locator('.phx-connected')).toHaveCount(0);
+  await page.evaluate(() => window.liveSocket.connect());
+  await syncLV(page);
+  // Then the milk row keeps its draft
+  await expect(page.locator(title(1))).toHaveValue('oat milk');
 });
 #+end_src
 

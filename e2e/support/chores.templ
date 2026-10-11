@@ -14,7 +14,7 @@ templ choresPage(lv bennu.Ctx, s *chores) {
 		for _, t := range s.Items {
 			<li key={ t.ID } id={ "chore-" + t.ID }>
 				<span class="title">{ t.Title }</span>
-				<form for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
+				<form id={ "edit-" + t.ID } for={ t.Edit } phx-change={ t.Edit.Changed } phx-submit={ t.Save }>
 					<input name="title" value={ t.Edit.Title }/>
 					<p class="error">{ t.Edit.Error("title") }</p>
 				</form>

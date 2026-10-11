@@ -2698,6 +2698,8 @@ each form's values as its =phx-change= event, or as the event named by
 =phx-auto-recover=. The server decodes these values like any change event,
 restoring the form's texts.
 
+DRAFT: The client matches the forms of the old page with the forms of the new render by =id=, and it sends a form's values only when the new render holds a form with the same =id= and the same =phx-change=. A form missing from the new render, such as the form of a row absent from the new mount, loses its typed text.
+
 The bennu CLI adds neither =id= nor =phx-change=. A form without them,
 such as one that only binds =phx-submit=, starts with the texts of the new
 mount after a reconnect, as in Phoenix.
