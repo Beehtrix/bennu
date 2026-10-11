@@ -603,6 +603,7 @@ import (
 type signup struct {
 	Profile profile
 	Saved   string
+	Submits int // every submit, valid or not
 }
 
 // profile is the signup form, one tagged field per input.
@@ -622,7 +623,11 @@ inputs and runs the form's validation before calling either handler.
 #+begin_src go :tangle no :exports none
 package main
 
-import "github.com/bilus/bennu"
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
 #+end_src
 
 #+caption: A form and its two bindings.
@@ -639,6 +644,7 @@ templ signupPage(lv bennu.Ctx, s *signup) {
 		<button type="submit">Sign up</button>
 	</form>
 	<p id="saved">{ s.Saved }</p>
+	<p id="submits">{ strconv.Itoa(s.Submits) }</p>
 }
 #+end_src
 
@@ -678,8 +684,9 @@ func (p *profile) Validate() {
 // Changed runs on every change event, after the decode and the rules.
 func (p *profile) Changed(lv bennu.Ctx) {}
 
-// Save stores a valid signup's email and starts a new form.
+// Save counts the submit, then stores a valid signup's email and resets the form.
 func (s *signup) Save(lv bennu.Ctx) {
+	s.Submits++
 	if s.Profile.HasErrors() {
 		return
 	}
@@ -917,7 +924,9 @@ test('signup: a failed submit shows every message, and each correction clears it
 });
 #+end_src
 
-A submit runs =Save= for a malformed age and for an unchecked box.
+A submit runs =Save= for a malformed age and for an unchecked box. DRAFT: =Save=
+counts every submit before it checks the errors, and the page shows the count,
+so the spec sees each run of =Save= rather than only the messages of the decode.
 
 #+name: signup-spec-save
 #+caption: e2e/tests/signup.spec.js
@@ -938,6 +947,8 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await expect(page.locator(message('age'))).toHaveText('must be a whole number');
   // And the saved email is empty
   await expect(page.locator('#saved')).toHaveText('');
+  // And Save ran once
+  await expect(page.locator('#submits')).toHaveText('1');
   // When the user types "30" into the age input
   await page.fill(input('age'), '30');
   await syncLV(page);
@@ -956,6 +967,8 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await expect(page.locator(message('age'))).toHaveText('');
   // And the saved email is empty
   await expect(page.locator('#saved')).toHaveText('');
+  // And Save ran twice
+  await expect(page.locator('#submits')).toHaveText('2');
 });
 #+end_src
 
@@ -968,6 +981,7 @@ client does not send an event before a submit.
 type signupOnSubmit struct {
 	Profile profile
 	Saved   string
+	Submits int
 }
 
 // Save runs the signup page's Save on the same fields.

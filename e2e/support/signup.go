@@ -13,6 +13,7 @@ import (
 type signup struct {
 	Profile profile
 	Saved   string
+	Submits int // every submit, valid or not
 }
 
 // profile is the signup form, one tagged field per input.
@@ -39,8 +40,9 @@ func (p *profile) Validate() {
 // Changed runs on every change event, after the decode and the rules.
 func (p *profile) Changed(lv bennu.Ctx) {}
 
-// Save stores a valid signup's email and starts a new form.
+// Save counts the submit, then stores a valid signup's email and resets the form.
 func (s *signup) Save(lv bennu.Ctx) {
+	s.Submits++
 	if s.Profile.HasErrors() {
 		return
 	}
@@ -54,6 +56,7 @@ func mountSignup(bennu.Ctx) (*signup, error) { return &signup{}, nil }
 type signupOnSubmit struct {
 	Profile profile
 	Saved   string
+	Submits int
 }
 
 // Save runs the signup page's Save on the same fields.

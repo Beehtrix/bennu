@@ -4,6 +4,7 @@
 #+macro: revise @@latex:\textcolor{purple}{@@$1@@latex:}@@
 #+INCLUDE: "book/WELCOME.org"
 #+INCLUDE: "book/tutorial/01-first-page.org"
+#+INCLUDE: "book/tutorial/02-task-list.org"
 #+INCLUDE: "book/GUIDES_TOC.org"
 #+INCLUDE: "book/guides/LISTS_AND_STREAMS.org"
 #+INCLUDE: "book/guides/FORMS.org"

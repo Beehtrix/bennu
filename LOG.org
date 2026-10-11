@@ -369,5 +369,7 @@
 * 2026-10-11
 - Rewrote Welcome (draft).
 - Wrote the first TodoMVC chapter.
+- Added the second TodoMVC chapter: sample tasks, keyed rows and styling, with a browser screenshot. Both template variants compile using the current function API; the book keeps the planned render methods. Go 1.27 tests and the weave pass; the existing source-agreement failures remain.
 - Fixed the chores fixture losing a row's draft on a reconnect.
 - Documented why recovery after a reconnect needs a form id.
+- Made the signup spec prove that a submit with errors runs Save.

@@ -119,6 +119,8 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await expect(page.locator(message('age'))).toHaveText('must be a whole number');
   // And the saved email is empty
   await expect(page.locator('#saved')).toHaveText('');
+  // And Save ran once
+  await expect(page.locator('#submits')).toHaveText('1');
   // When the user types "30" into the age input
   await page.fill(input('age'), '30');
   await syncLV(page);
@@ -137,4 +139,6 @@ test('signup: a submit runs Save for a malformed age and for an unchecked box', 
   await expect(page.locator(message('age'))).toHaveText('');
   // And the saved email is empty
   await expect(page.locator('#saved')).toHaveText('');
+  // And Save ran twice
+  await expect(page.locator('#submits')).toHaveText('2');
 });

@@ -2,7 +2,11 @@
 
 package main
 
-import "github.com/bilus/bennu"
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
 
 templ signupPage(lv bennu.Ctx, s *signup) {
 	<form id="signup" for={ bennu.For(lv, &s.Profile) } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
@@ -15,6 +19,7 @@ templ signupPage(lv bennu.Ctx, s *signup) {
 		<button type="submit">Sign up</button>
 	</form>
 	<p id="saved">{ s.Saved }</p>
+	<p id="submits">{ strconv.Itoa(s.Submits) }</p>
 }
 
 templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
