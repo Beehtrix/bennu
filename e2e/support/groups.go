@@ -76,3 +76,11 @@ func (g *groups) Save(lv bennu.Ctx) {
 func mountGroups(bennu.Ctx) (*groups, error) {
 	return &groups{Choice: form.New(choice{Shade: light})}, nil
 }
+
+// mountGroupsPreset initializes the page with red checked.
+func mountGroupsPreset(bennu.Ctx) (*groups, error) {
+	return &groups{Choice: form.New(choice{Colors: []color{red}, Shade: light})}, nil
+}
+
+// Pick sets the list of colors to blue alone.
+func (g *groups) Pick(lv bennu.Ctx) { g.Choice.Colors = []color{blue} }

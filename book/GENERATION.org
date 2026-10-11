@@ -10996,6 +10996,7 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 | the generated file imports form for the fill                                    | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/bennu/form"~                                                                                                                                                                                                    |
 | a for that is not bennu.For is a text slot                                       | ~templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~var pTreeStatics = [][]string{\n\t{"<label for=\"", "\">x</label>"},~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing                                 | ~templ p(lv bennu.Ctx, s *S) { <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
+| a blur on an input inside a form runs its handler without a decode | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }~ | <<forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want>> |
 | a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
@@ -11051,6 +11052,12 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 #+begin_src go -i :exports none
 "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
 			s.MyForm.Validate(lv)
+#+end_src
+
+#+name: forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want
+#+begin_src go -i :exports none
+"S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
+			s.Save(lv)
 #+end_src
 
 #+name: TestFormHandlers

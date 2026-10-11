@@ -36,14 +36,15 @@ func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	t_qd1.Set(6, livegen.If(/*line groups.templ:18:67*/g.Choice.Shade == dark/*line groups_live.go:36:105*/, " checked"))
 	t_qd1.Set(7, livegen.If(/*line groups.templ:19:74*/g.Choice.Gloss/*line groups_live.go:37:96*/, " checked"))
 	t_qd1.Set(8, livegen.If(/*line groups.templ:20:74*/g.Choice.Matte/*line groups_live.go:38:96*/, " checked"))
-	t_qd1.Set(9, livegen.Text(/*line groups.templ:23:18*/g.Saved/*line groups_live.go:39:91*/))
+	t_qd1.Set(9, livegen.Text(/*line groups.templ:23:32*/bennu.On(lv, g.Pick)/*line groups_live.go:39:105*/))
+	t_qd1.Set(10, livegen.Text(/*line groups.templ:24:18*/g.Saved/*line groups_live.go:40:92*/))
 	return t_qd1, nil
 }
 
 // groupsPageTreeStatics holds the statics of the trees that groupsPageTree builds. Every render
 // shares them, and none changes them.
 var groupsPageTreeStatics = [][]string{
-	{"<form id=\"groups\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\">", "<span class=\"error\" data-for=\"colors\" style=\"color: red\">", "</span> <input type=\"hidden\" name=\"shade\" value=\"\"><label><input type=\"radio\" name=\"shade\" value=\"light\"", "> Light</label> <label><input type=\"radio\" name=\"shade\" value=\"dark\"", "> Dark</label> <label><input type=\"hidden\" name=\"finish[]\" value=\"\"><input type=\"checkbox\" name=\"finish[]\" value=\"gloss\"", "> Gloss</label> <label><input type=\"hidden\" name=\"finish[]\" value=\"\"><input type=\"checkbox\" name=\"finish[]\" value=\"matte\"", "> Matte</label> <button type=\"submit\">Save</button></form><p id=\"saved\">", "</p>"},
+	{"<form id=\"groups\" for=\"", "\" phx-change=\"", "\" phx-submit=\"", "\">", "<span class=\"error\" data-for=\"colors\" style=\"color: red\">", "</span> <input type=\"hidden\" name=\"shade\" value=\"\"><label><input type=\"radio\" name=\"shade\" value=\"light\"", "> Light</label> <label><input type=\"radio\" name=\"shade\" value=\"dark\"", "> Dark</label> <label><input type=\"hidden\" name=\"finish[]\" value=\"\"><input type=\"checkbox\" name=\"finish[]\" value=\"gloss\"", "> Gloss</label> <label><input type=\"hidden\" name=\"finish[]\" value=\"\"><input type=\"checkbox\" name=\"finish[]\" value=\"matte\"", "> Matte</label> <button type=\"submit\">Save</button></form><button id=\"pick\" phx-click=\"", "\">Pick blue</button><p id=\"saved\">", "</p>"},
 	{"<input type=\"hidden\" name=\"colors[]\" value=\"\"><input type=\"checkbox\" name=\"colors[]\" value=\"", "\"", "> ", " "},
 }
 
@@ -61,6 +62,10 @@ func (g *groups) DispatchTable() livegen.DispatchTable {
 			return form.Update(&g.Choice, func() {
 				g.Choice.Changed(lv)
 			})
+		},
+		"groups:Pick": func(lv bennu.Ctx, _ livegen.Event) error {
+			g.Pick(lv)
+			return nil
 		},
 		"groups:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&g.Choice, e_qd1); err_qd2 != nil {

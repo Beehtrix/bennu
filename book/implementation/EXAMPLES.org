@@ -1388,6 +1388,14 @@ func (g *groups) Save(lv bennu.Ctx) {
 func mountGroups(bennu.Ctx) (*groups, error) {
 	return &groups{Choice: form.New(choice{Shade: light})}, nil
 }
+
+// mountGroupsPreset initializes the page with red checked.
+func mountGroupsPreset(bennu.Ctx) (*groups, error) {
+	return &groups{Choice: form.New(choice{Colors: []color{red}, Shade: light})}, nil
+}
+
+// Pick sets the list of colors to blue alone.
+func (g *groups) Pick(lv bennu.Ctx) { g.Choice.Colors = []color{blue} }
 #+end_src
 
 #+name: source-e2e-support-groups-templ
@@ -1416,6 +1424,7 @@ templ groupsPage(lv bennu.Ctx, g *groups) {
 		<label><input type="checkbox" name="finish[]" value="matte" checked?={ g.Choice.Matte }/> Matte</label>
 		<button type="submit">Save</button>
 	</form>
+	<button id="pick" phx-click={ bennu.On(lv, g.Pick) }>Pick blue</button>
 	<p id="saved">{ g.Saved }</p>
 }
 #+end_src
@@ -1513,7 +1522,9 @@ test.beforeEach(async ({ page }) => {
 
 The specs cover choosing a shade without touching the colors, checking
 both colors and saving them with the dark shade, and unchecking the last
-checked color to empty the list.
+checked color to empty the list. DRAFT: The last spec opens =/groups-preset=,
+whose mount sets the list, then clicks a button whose handler sets another:
+the boxes render checked from the same expression as for a decoded list.
 
 #+name: groups-spec
 #+caption: e2e/tests/groups.spec.js
@@ -1579,6 +1590,20 @@ test('groups: unchecking the last color empties the list', async ({ page }) => {
   await syncLV(page);
   // Then nothing is saved
   await expect(page.locator('#saved')).toHaveText('');
+});
+test('groups: a list from the mount or a handler renders its boxes checked', async ({ page }) => {
+  // Given the page opens with the mount's list, red
+  await page.goto('/groups-preset');
+  await syncLV(page);
+  // Then the red box is checked, and the blue box is not
+  await expect(page.locator(box('red'))).toBeChecked();
+  await expect(page.locator(box('blue'))).not.toBeChecked();
+  // When the user clicks "Pick blue", whose handler sets the list to blue
+  await page.click('#pick');
+  await syncLV(page);
+  // Then the blue box is checked, and the red box is not
+  await expect(page.locator(box('blue'))).toBeChecked();
+  await expect(page.locator(box('red'))).not.toBeChecked();
 });
 #+end_src
 
@@ -1784,6 +1809,124 @@ test('checkbox places: unchecking a box outside its form clears its field', asyn
   await syncLV(page);
   // Then the news field holds false
   await expect(page.locator('#news')).toHaveText('false');
+});
+#+end_src
+
+*** Input events inside a form
+:PROPERTIES:
+:CUSTOM_ID: input-events
+:END:
+
+DRAFT: =/input-events= has two forms of one type. The note form binds no form event, and its input binds =phx-blur= to a page method, so a blur runs the method without a decode: the typed text never reaches the note's field. The title form binds =phx-change=, and its input has =phx-debounce="blur"=, so the client holds the change events while the user types and sends one when the input loses the focus.
+
+#+name: source-e2e-support-inputs-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+caption: Forms with a blur handler and a change held until the blur.
+#+name: inputs-state
+#+begin_src go :tangle no
+// inputEvents is the state of /input-events, with counts of its events.
+type inputEvents struct {
+	Note    textForm
+	Title   textForm
+	Blurs   int
+	Changes int
+}
+
+// textForm is a form with one text input.
+type textForm struct {
+	form.Form
+	Body string `form:"body"`
+}
+
+// Touched counts the blurs of the note's input.
+func (s *inputEvents) Touched(lv bennu.Ctx) { s.Blurs++ }
+
+// Changed counts the title form's change events.
+func (s *inputEvents) Changed(lv bennu.Ctx) { s.Changes++ }
+
+func mountInputEvents(bennu.Ctx) (*inputEvents, error) { return &inputEvents{}, nil }
+#+end_src
+
+#+name: source-e2e-support-inputs-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
+#+end_src
+
+#+name: inputs-templ
+#+caption: e2e/support/inputs.templ
+#+begin_src go :tangle no
+templ inputEventsPage(lv bennu.Ctx, s *inputEvents) {
+	<form id="note" for={ s.Note }>
+		<input name="body" value={ s.Note.Body } phx-blur={ s.Touched }/>
+	</form>
+	<p id="blurs">{ strconv.Itoa(s.Blurs) }</p>
+	<p id="note-body">{ s.Note.Body }</p>
+	<form id="title" for={ s.Title } phx-change={ s.Changed }>
+		<input name="body" value={ s.Title.Body } phx-debounce="blur"/>
+	</form>
+	<p id="changes">{ strconv.Itoa(s.Changes) }</p>
+	<p id="title-body">{ s.Title.Body }</p>
+}
+#+end_src
+
+#+name: source-e2e-tests-inputs-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+const note = '#note input[name=body]';
+const title = '#title input[name=body]';
+
+// Feature: Input events inside a form
+
+test.beforeEach(async ({ page }) => {
+  // Given the input events page is open
+  const resp = await page.goto('/input-events');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+DRAFT: The first spec shows that a blur reaches its handler and decodes nothing. The second types three keys one at a time: without =phx-debounce="blur"=, the client would send three change events, so a count of one shows that the change waited for the blur.
+
+#+name: inputs-spec
+#+caption: e2e/tests/inputs.spec.js
+#+begin_src js :tangle no
+test('input events: a blur runs its handler without a decode', async ({ page }) => {
+  // When the user types "hello" into the note input
+  await page.fill(note, 'hello');
+  // And the note input loses the focus
+  await page.locator(note).blur();
+  await syncLV(page);
+  // Then the blur handler ran once
+  await expect(page.locator('#blurs')).toHaveText('1');
+  // And the note's field stays empty
+  await expect(page.locator('#note-body')).toHaveText('');
+});
+
+test('input events: phx-debounce="blur" sends one change event per blur', async ({ page }) => {
+  // When the user types "abc" into the title input, one key at a time
+  await page.locator(title).pressSequentially('abc');
+  // And the title input loses the focus
+  await page.locator(title).blur();
+  await syncLV(page);
+  // Then the title form sent one change event, with the whole text
+  await expect(page.locator('#changes')).toHaveText('1');
+  await expect(page.locator('#title-body')).toHaveText('abc');
 });
 #+end_src
 

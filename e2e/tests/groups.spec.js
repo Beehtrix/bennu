@@ -80,3 +80,17 @@ test('groups: unchecking the last color empties the list', async ({ page }) => {
   // Then nothing is saved
   await expect(page.locator('#saved')).toHaveText('');
 });
+test('groups: a list from the mount or a handler renders its boxes checked', async ({ page }) => {
+  // Given the page opens with the mount's list, red
+  await page.goto('/groups-preset');
+  await syncLV(page);
+  // Then the red box is checked, and the blue box is not
+  await expect(page.locator(box('red'))).toBeChecked();
+  await expect(page.locator(box('blue'))).not.toBeChecked();
+  // When the user clicks "Pick blue", whose handler sets the list to blue
+  await page.click('#pick');
+  await syncLV(page);
+  // Then the blue box is checked, and the red box is not
+  await expect(page.locator(box('blue'))).toBeChecked();
+  await expect(page.locator(box('red'))).not.toBeChecked();
+});

@@ -20,5 +20,6 @@ templ groupsPage(lv bennu.Ctx, g *groups) {
 		<label><input type="checkbox" name="finish[]" value="matte" checked?={ g.Choice.Matte }/> Matte</label>
 		<button type="submit">Save</button>
 	</form>
+	<button id="pick" phx-click={ bennu.On(lv, g.Pick) }>Pick blue</button>
 	<p id="saved">{ g.Saved }</p>
 }

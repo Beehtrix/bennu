@@ -59,6 +59,13 @@
     "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.MyForm.Validate(lv)
 - name: |-
+    a blur on an input inside a form runs its handler without a decode
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }
+  want: |-
+    "S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
+    			s.Save(lv)
+- name: |-
     a bool per value fills
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }

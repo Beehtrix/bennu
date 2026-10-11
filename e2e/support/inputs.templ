@@ -1,0 +1,22 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+)
+
+templ inputEventsPage(lv bennu.Ctx, s *inputEvents) {
+	<form id="note" for={ s.Note }>
+		<input name="body" value={ s.Note.Body } phx-blur={ s.Touched }/>
+	</form>
+	<p id="blurs">{ strconv.Itoa(s.Blurs) }</p>
+	<p id="note-body">{ s.Note.Body }</p>
+	<form id="title" for={ s.Title } phx-change={ s.Changed }>
+		<input name="body" value={ s.Title.Body } phx-debounce="blur"/>
+	</form>
+	<p id="changes">{ strconv.Itoa(s.Changes) }</p>
+	<p id="title-body">{ s.Title.Body }</p>
+}
