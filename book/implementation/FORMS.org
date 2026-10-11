@@ -1293,14 +1293,14 @@ a constant. The form keeps no texts for an input name ending in =[]=;
 =New= and =Update= write texts only for scalar fields. When a handler
 changes a list, =Update= clears the list's old parse error.
 
-DRAFT: An input missing from the event keeps its field, text and parse error, as in Phoenix, where a field absent from the params keeps its value. For a disabled input or a radio group with nothing checked, Decode copies the text and parse error from the previous form. A checkbox is no exception: the checkbox transform puts a hidden input before every box, so an unchecked box still arrives, and a box goes missing only when it is disabled, with its hidden input disabled too. Blank stays false for a missing input because the client sent nothing for it.
+DRAFT: An input missing from the event keeps its field, text and parse error, as in Phoenix, where a field absent from the params keeps its value. For a disabled input, or a radio group left out of the render or disabled, Decode copies the text and parse error from the previous form. A checkbox is no exception: the checkbox transform puts a hidden input before every box, so an unchecked box still arrives, and a box goes missing only when it is disabled, with its hidden input disabled too. Blank stays false for a missing input because the client sent nothing for it.
 
 A missing input also counts as unused, following Phoenix's =used_input?=,
 which returns false for a field absent from the params. A rule guarded by
-=Used= therefore stays quiet for an unanswered radio group, after both a
-change and a submit.
+=Used= therefore stays quiet for a radio group missing from the event, after a
+change and after a submit alike.
 
-DRAFT: A required radio group still reports "is required" on a submit with nothing selected: the radio transform puts a hidden input with the group's name and an empty value right before the group's first radio, so the name always arrives with a rendered group, and a checked radio, which comes later in the form data, wins over it.
+DRAFT: A rendered radio group with nothing selected arrives all the same: the radio transform puts a hidden input with the group's name and an empty value right before the group's first radio, so the name always arrives with a rendered group, and a checked radio, which comes later in the form data, wins over it. The empty value makes the group blank. After a change of another input, the client marks the group unused, so =Used= is false. A submit sends it without that marker, so =Used= is true, and a required group reports "is required".
 
 #+name: TestDecodeReadsAList
 #+caption: form/decode_test.go
@@ -1408,6 +1408,29 @@ func TestDecodeKeepsAGroupTheEventLeftOut(t *testing.T) {
 	}
 	if p.Error("sizes[]") != "must be a whole number" {
 		t.Fatalf("a missing group's error is %q", p.Error("sizes[]"))
+	}
+}
+#+end_src
+
+DRAFT: A rendered radio group with nothing checked still arrives, through the hidden input of the radio transform, and the claims above about =Blank= and =Used= for such a group rest on this test. Without it, a decode that treated the empty value as missing would let a required group pass a submit.
+
+#+name: TestDecodeReadsAnUnansweredRadioGroupAsBlank
+#+caption: form/decode_test.go
+#+begin_src go :tangle no
+// TestDecodeReadsAnUnansweredRadioGroupAsBlank checks a change elsewhere, then a submit.
+func TestDecodeReadsAnUnansweredRadioGroupAsBlank(t *testing.T) {
+	p := form.New(post{})
+	if err := form.Decode(&p, lists{"shade": {""}, "_unused_shade": {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Blank("shade") || p.Used("shade") {
+		t.Fatalf("after a change elsewhere, blank %v and used %v, want blank and unused", p.Blank("shade"), p.Used("shade"))
+	}
+	if err := form.Decode(&p, lists{"shade": {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Blank("shade") || !p.Used("shade") {
+		t.Fatalf("after a submit, blank %v and used %v, want both", p.Blank("shade"), p.Used("shade"))
 	}
 }
 #+end_src

@@ -300,6 +300,23 @@ func TestDecodeKeepsAGroupTheEventLeftOut(t *testing.T) {
 	}
 }
 
+// TestDecodeReadsAnUnansweredRadioGroupAsBlank checks a change elsewhere, then a submit.
+func TestDecodeReadsAnUnansweredRadioGroupAsBlank(t *testing.T) {
+	p := form.New(post{})
+	if err := form.Decode(&p, lists{"shade": {""}, "_unused_shade": {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Blank("shade") || p.Used("shade") {
+		t.Fatalf("after a change elsewhere, blank %v and used %v, want blank and unused", p.Blank("shade"), p.Used("shade"))
+	}
+	if err := form.Decode(&p, lists{"shade": {""}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Blank("shade") || !p.Used("shade") {
+		t.Fatalf("after a submit, blank %v and used %v, want both", p.Blank("shade"), p.Used("shade"))
+	}
+}
+
 // TestDecodeRejectsAMismatchedList checks that Decode rejects both a slice
 // without a [] name and a [] name on a scalar field.
 func TestDecodeRejectsAMismatchedList(t *testing.T) {
