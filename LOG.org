@@ -365,3 +365,7 @@
 - The bennu CLI checks every form type of a template package.
 - Fixed form.New ignoring a form type with an unsupported field.
 - Documented form.New as the way to restore an input after a parse failure.
+
+* 2026-10-11
+- Rewrote Welcome (draft).
+- Wrote the first TodoMVC chapter.

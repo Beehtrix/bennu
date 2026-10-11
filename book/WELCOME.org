@@ -3,376 +3,140 @@
 :CUSTOM_ID: welcome
 :END:
 
-Bennu lets you build interactive web pages with Go and templ. You keep
-the page's state in a Go struct and describe its appearance in a template.
-When someone clicks a button, the JavaScript client sends an event to the
-server. A Go method changes the state, and the server sends the resulting
-changes back to the page.
+Bennu lets you build interactive pages in Go without writing JavaScript.
+It keeps each connected page's state on the server and updates the browser
+as that state changes.
 
-This chapter builds a thermostat with a temperature display and buttons to
-change it. You need Go and HTML knowledge; the examples introduce the
-Bennu-specific parts as they become necessary.
+> Bennu combines Phoenix LiveView client (TODO: link) with a protocol-compatible
+> Go server library built on [[https://github.com/a-h/templ][github.com/a-h/templ]], a templating language for Go.
 
-** What is a live page?
-:PROPERTIES:
-:CUSTOM_ID: what-is-a-live-page
-:END:
+Let's just get straight to the point and show how you implement a simple counter
+in Bennu.
 
-A /live page/ combines state, a template and event handlers. The state holds
-the current values. The template describes the HTML for those values. An
-event handler is a Go method that responds to an action, such as a click.
+A counter needs three things: state, a template, and a route.
 
-The browser first receives ordinary HTML from the server. After loading that
-HTML, the client opens a WebSocket: a persistent connection for exchanging
-messages with the server. The server keeps state for the connected page and
-handles its events in sequence.
+Start with a type that holds the page's state:
 
-After an event, the server renders the updated state and compares it with
-the previous render. It sends a /diff/, a description of the differences,
-and the client applies those changes to the page. Your handler only needs
-to change the state; the library handles rendering, comparison and delivery.
-
-** The thermostat's state
-:PROPERTIES:
-:CUSTOM_ID: example
-:END:
-
-The thermostat needs a single integer. A plain Go struct holds it:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: thermostat-state-type
-#+begin_src go :tangle no
-type Thermostat struct {
-    Temperature int
-}
-#+end_src
-
-The temperature belongs to this page instance. It is not a package-level
-variable shared by everyone visiting the route.
-
-** Displaying the temperature
-
-A [[https://templ.guide][templ]] template combines HTML with Go expressions. Its parameters provide
-the values for a render, and braces insert an expression into the HTML.
-Before adding buttons, the thermostat's template looks like this:
-
-#+caption: Displaying the state before adding buttons.
-#+begin_src go :tangle no
-templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
-    Current temperature: { t.Temperature }°F
-}
-#+end_src
-
-=t= is the page state. =lv= is the page context: information about the current request or live
-connection, such as its URL. The template and event handlers receive this
-context alongside the state. The display does not need it yet; the button
-bindings will use it next.
-
-** Handling a click
-:PROPERTIES:
-:CUSTOM_ID: bindings
-:END:
-
-The =+= button should increase the temperature. Its handler changes the
-field through a pointer receiver:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: thermostat-inc-temperature
+TODO: Add this to examples and add a test.
 #+begin_src go
-func (t *Thermostat) IncTemperature(lv bennu.Ctx) {
-    t.Temperature++
-}
-#+end_src
-
-The template connects a button to that method with =bennu.On=:
-
-#+caption: examples/thermostat/thermostat.templ
-#+name: thermostat-click
-#+begin_src templ
-<button phx-click={ bennu.On(lv, t.IncTemperature) }>+</button>
-#+end_src
-
-=bennu.On(lv, t.IncTemperature)= produces the event name for this method.
-The =phx-click= attribute tells the client which event to send when someone
-clicks the button. Bennu's code generator, the bennu CLI, creates the code that routes that event
-back to =IncTemperature= on this page's state.
-
-The handler increments =Temperature=. The server then renders the new value,
-compares it with the previous render and sends the difference to the client.
-The handler does not need to render HTML or update a DOM element itself.
-
-*** Passing a value to a handler
-
-Preset buttons need the same operation with different values. A parameter
-after =lv= supplies the requested temperature:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: thermostat-set-temperature
-#+begin_src go
-func (t *Thermostat) SetTemperature(lv bennu.Ctx, degrees int) {
-    t.Temperature = degrees
-}
-#+end_src
-
-The template puts each value in an attribute named after the parameter.
-For =degrees=, that attribute is =phx-value-degrees=:
-
-#+caption: examples/thermostat/thermostat.templ
-#+name: thermostat-preset
-#+begin_src templ
-<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
-<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
-#+end_src
-
-Both buttons name =SetTemperature=. The client sends the attribute's text,
-and generated code converts it to an =int= before calling the method.
-The generator checks that the attributes match the method's parameters.
-Supported parameter types are =string=, =int=, =int64=, =float64= and =bool=.
-
-** Creating the initial state
-
-The /mount function/ creates a page's initial state. This thermostat starts
-at 70 degrees and needs no external data:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: thermostat-mount
-#+begin_src go :tangle no
-func mountThermostat(lv bennu.Ctx) (*Thermostat, error) {
-    return &Thermostat{Temperature: 70}, nil
-}
-#+end_src
-
-Returning an error stops the mount. A successful mount supplies the state
-for the first render.
-
-The initial HTTP response and the live connection have separate mounts:
-
-1. The browser requests the page. The server mounts state, renders HTML and
-   sends the response. This is the /dead render/. The server does not retain
-   that state for later events.
-2. The client opens the connection and sends a /join/, a request to start the
-   connected page. The server mounts fresh state for that connection.
-3. The server keeps the connected state for subsequent events. A reconnect
-   starts another mount with fresh state.
-
-Mounting must therefore be safe to repeat. =lv.Connected()= is false during
-the HTTP render and true during the connected mount. The thermostat returns
-the same initial temperature in both cases.
-
-** Generating the renderers
-:PROPERTIES:
-:CUSTOM_ID: code-generation
-:END:
-
-With the display and buttons together, the complete template is:
-
-#+caption: examples/thermostat/thermostat.templ
-#+name: thermostat-templ
-#+begin_src go :tangle no :noweb yes inline
 package main
 
 import "github.com/bilus/bennu"
 
-templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
-    Current temperature: { t.Temperature }°F
-	<<thermostat-click>>
-	<<thermostat-preset>>
+type Counter struct {
+	Count int
+}
+
+func NewCounter(_ bennu.Ctx) (*Counter, error) {
+	return &Counter{
+		Count: 0,
+	}, nil
+}
+
+func (c *Counter) Inc(_ bennu.Ctx) {
+	c.Count++
+}
+
+func (c *Counter) Dec(_ bennu.Ctx) {
+	c.Count--
 }
 #+end_src
 
-Put the state type, mount function and handler methods in =thermostat.go= in
-the same =main= package. Those definitions also import
-="github.com/bilus/bennu"=.
+=NewCounter= creates the state, and =Inc= and =Dec= change the count.
+Each function receives a =bennu.Ctx=, which provides information about the page
+and its connection. This example does not need it yet.
 
-The bennu CLI is Bennu's code generator. Run it after writing or changing the
-template and its handlers:
+How do you display the counter? Bennu uses templ (TODO: link) syntax:
 
-#+caption: Generating the thermostat.
-#+begin_src shell :tangle no
-bennu thermostat.templ
+#+begin_src go
+package main
+
+import "github.com/bilus/bennu"
+
+templ (c *Counter) Render(lv bennu.Ctx) {
+	<div>Count: { c.Count }</div>
+    <button phx-click={ c.Inc }>+</button>
+    <button phx-click={ c.Dec }>-</button>
+}
 #+end_src
 
-In a checkout of this repository, you can also run the generator from the
-repository root with =go run ./cmd/bennu examples/thermostat/thermostat.templ=.
+The template renders the count and binds each button's click event to a handler
+method. Register the page with Go's HTTP server:
 
-It uses templ's generator to write the HTML renderer in =thermostat_templ.go=.
-It also writes =thermostat_live.go= with a tree renderer and event dispatch
-code. Event dispatch is the mapping from a received event name to a handler
-method and its parameters.
-
-A /render tree/ represents the page's rendered content in a form the server
-can compare with another render. The HTML renderer and tree renderer must
-describe the same content for the same state. The initial request stitches
-the tree into HTML with =MarshalHTML=; the connected page uses trees to
-calculate differences.
-
-The tree renderer, =thermostatPageTree=, has the signature
-=func(lv bennu.Ctx, t *Thermostat) (*livegen.Tree, error)=. The application passes
-it directly to =App.Handler=, as shown below, without a handwritten wrapper.
-templ also generates an HTML =Render= function. Tests compare its output
-with the tree's stitched HTML, and the library does not call it. The methods on
-=Thermostat= remain ordinary Go methods, called by the generated dispatch
-code when events arrive.
-
-** Serving the page
-
-An =App= registers live pages and provides handlers for their connections.
-A standard =http.ServeMux= can serve the thermostat:
-
-#+caption: Serving the thermostat with Go's HTTP server.
+#+caption: Serving the counter with Go's HTTP server.
 #+begin_src go :tangle no
 app := bennu.NewApp()
 mux := http.NewServeMux()
-mux.Handle(app.Handler("/thermostat", thermostatPageTree, mountThermostat))
+mux.Handle(app.Handler("/counter", Counter.Render, NewCounter))
 mux.Handle(app.Assets())
 mux.Handle(app.Socket())
 
 log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
 #+end_src
 
-=app.Handler= associates the route with the component and mount functions.
-=app.Assets()= serves the JavaScript client, and =app.Socket()= handles its
-WebSocket connection. The default /root layout/, the HTML document around
-the component, loads the scripts and starts the client automatically.
+Like templ, Bennu compiles templates to Go code. Run the command in the directory containing the =.templ= file:
 
-The complete thermostat example, =examples/thermostat/main.go=, includes the
-imports and additional routes below.
-From =examples/thermostat=, run =go run .= and open
-=http://127.0.0.1:4000/thermostat=. The display starts at 70; clicking =+=
-increases it, and the preset buttons set it to 68 or 72.
+#+begin_src sh
+bennu
+#+end_src
 
-** Reading route values
+Start the program and open http://127.0.0.1:4000/counter to see the counter:
+
+TODO: Screenshot.
+
+Clicking + or - will increment or decrement the counter.
+
+The counter is a live page. Its state stays on the server while you interact
+with it in the browser.
+
+** What is a live page?
 :PROPERTIES:
-:CUSTOM_ID: parameters-and-session
+:CUSTOM_ID: what-is-a-live-page
 :END:
 
-A mount can use the URL to choose its initial state. A wildcard in the route
-names a value to read through =lv.PathValue=:
+A live page combines state, a template, and event handlers. The state holds the
+current values in an instance of the =Counter= type above. The template
+describes the HTML. You just saw it render a counter with two interactive buttons.
+An event handler is a Go method that responds to an action, such as a click.
 
-#+caption: examples/thermostat/main.go
-#+name: house-thermostat-route
-#+begin_src go
-mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageTree,
-	mountHouseThermostat))
-#+end_src
+When you opened the counter page, the browser first received ordinary HTML from
+the server. After loading that HTML, the client opened a persistent WebSocket
+connection to exchange messages with the server. The server then created a new
+=Counter= instance using =NewCounter= to hold the connected page's state and handle
+events from the browser.
 
-For a request to =/houses/mine/thermostat=, =lv.PathValue("house")= returns
-="mine"=. The mount passes that identifier to the application's reading
-function:
+What happens when you click the plus button? The client sends the click event over the
+WebSocket connection to the server, which dispatches it to the appropriate
+handler method. In our example, =Inc= increases the counter. Finally, the server
+tells the client which parts of the page changed, and the client updates those
+parts.
 
-#+caption: examples/thermostat/thermostat.go
-#+name: mount-house-thermostat
+=NewCounter= sets the initial state. To start the counter at 100, change its
+return value:
+
+#+caption: Starting the counter at 100.
 #+begin_src go :tangle no
-func mountHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
-    house := lv.PathValue("house")
-    return &Thermostat{Temperature: getHouseReading(house)}, nil
+func NewCounter(_ bennu.Ctx) (*Counter, error) {
+    return &Counter{Count: 100}, nil
 }
 #+end_src
 
-=getHouseReading= stands for application-specific data access. The example
-uses fixed values so it can run without a database or thermostat device.
-The context also exposes the full URL through =lv.URL=; query parameters are
-available through =lv.URL.Query()=.
+This function can also load the initial state from a database. Bennu calls it
+the /mount function/: it creates the state for a page render or a connection.
 
-** Reading session values
-:PROPERTIES:
-:CUSTOM_ID: session-values
-:END:
+On an initial page load, Bennu calls the mount function twice:
 
-/Session values/ are values obtained from the HTTP request and made available
-to the page's mount function. They are separate from the mutable page state.
-For example, a session might identify the signed-in person, while page state
-holds the temperature currently displayed.
+1. The browser requests the page. The server creates state, renders HTML, and
+   sends the response. This is the /dead render/. The server does not retain
+   that state for later events.
+2. The client opens the connection and sends a /join/, a request to start the
+   connected page. The server creates fresh state for that connection.
+3. The server keeps the connected state for subsequent events. A reconnect
+   starts another mount with fresh state.
 
-=WithSession= supplies a function that extracts these values from the request.
-This example reads a cookie named =user=:
-
-#+caption: examples/thermostat/main.go
-#+name: user-thermostat-route
-#+begin_src go
-mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
-	bennu.WithSession(func(req *http.Request) (map[string]string, error) {
-		c, err := req.Cookie("user")
-		if err != nil {
-			return nil, nil // no cookie, no session: the mount rejects the page
-		}
-		return map[string]string{"user": c.Value}, nil
-	})))
-#+end_src
-
-This is an illustration of extracting a value, not authentication: a plain
-cookie value is not proof of identity. An application should obtain the user
-id from its verified session before returning this map.
-
-The server signs the map into the initial response. The client returns that
-signed data during the join, and the server verifies it before the connected
-mount. Both mounts can read the value through =lv.Session=:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: mount-user-thermostat
-#+begin_src go :tangle no
-func mountUserThermostat(lv bennu.Ctx) (*Thermostat, error) {
-    userID := lv.Session("user")
-    if userID == "" {
-        return nil, errors.New("not signed in")
-    }
-    return &Thermostat{Temperature: getUserReading(userID)}, nil
-}
-#+end_src
-
-The mount rejects an empty user id. Otherwise, it obtains the initial reading
-for that person. =getUserReading= is another application-specific function;
-the example supplies fixed readings.
-
-A mount can combine the session identity with a route value:
-
-#+caption: examples/thermostat/thermostat.go
-#+name: mount-user-house-thermostat
-#+begin_src go :tangle no
-func mountUserHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
-    userID := lv.Session("user")
-    if userID == "" {
-        return nil, errors.New("not signed in")
-    }
-    house := lv.PathValue("house")
-    return &Thermostat{Temperature: getUserHouseReading(userID, house)}, nil
-}
-#+end_src
-
-Register that mount with both a wildcard route and a session reader:
-
-#+caption: examples/thermostat/main.go
-#+name: user-house-thermostat-route
-#+begin_src go :lit-hide yes
-mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
-	mountUserHouseThermostat, bennu.WithSession(readSession)))
-#+end_src
-
-The example's =readSession= returns a fixed identity for demonstration.
-Replace it with the application's verified session reader.
-
-*** Checking access during mount
-
-HTTP middleware can wrap the page handler. =Handler= returns a route pattern
-and an HTTP handler, so they can be assigned separately:
-
-#+caption: Wrapping a page handler in middleware
-#+begin_src go :tangle no
-path, h := app.Handler("/admin", adminComponent, mountAdmin)
-mux.Handle(path, requireAuth(h))
-#+end_src
-
-That middleware checks the initial request to =/admin=. The client later
-connects through the separate socket endpoint, so the page handler's
-middleware does not run for the join. Put the page's access check in its
-mount function too, using the verified identity from the session. The check
-then runs for both the initial render and the connected page.
-
-** Next steps
-
-The same state, event and render cycle also supports forms. The
-[[file:implementation/FORMS.org::#forms][forms chapter]] explains how a form keeps submitted text, typed values and
-validation errors. The [[file:IMPLEMENTATION.org::#implementation][implementation chapters]] describe rendering and the
-connection protocol, and [[file:GENERATION.org::#code-generation-part][code generation]] explains the generated functions.
+Mounting must therefore be safe to repeat. To distinguish the two mounts, name
+the context parameter =lv= instead of =_= and call =lv.Connected()=. It returns false
+during the HTTP render and true during the connected mount. This counter starts
+at 100 in both cases.
 
 #+INCLUDE: "WELCOME_TANGLE.org"

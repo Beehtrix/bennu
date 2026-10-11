@@ -1,0 +1,176 @@
+* Your first page
+:PROPERTIES:
+:CUSTOM_ID: tutorial-first-page
+:END:
+
+# TODO: This chapter uses the planned render-method API from Welcome.
+# Validate the exact listings again when that API is implemented.
+
+The ultimate goal of this tutorial is a classical TodoMVC page similar to [[https://todomvc.com/examples/javascript-es5/dist/][this
+one]], except you won't have to write any JavaScript to build it.
+
+Let's start with creating a page that says "Hello, world" and learning the Bennu
+basics in the process.
+
+** Install Bennu
+# How do I install Bennu?
+
+You'll need Go 1.27 or later. Check your installed version:
+
+#+caption: Check the Go version
+#+begin_src sh :tangle no
+go version
+#+end_src
+
+Install the Bennu command, which compiles templates into Go code:
+
+#+caption: Install Bennu
+#+begin_src sh :tangle no
+go install github.com/bilus/bennu/cmd/bennu@latest
+#+end_src
+
+#+caption: Verify the installation
+#+begin_src sh :tangle no
+command -v bennu
+#+end_src
+
+** Create a project
+# How do I start a new project?
+
+Create a directory for the application, initialize a module, and add Bennu as a
+dependency:
+
+#+caption: Create the TodoMVC project
+#+begin_src sh :tangle no
+mkdir todomvc
+cd todomvc
+go mod init todomvc
+go get github.com/bilus/bennu@latest
+#+end_src
+
+Run the remaining commands from this directory.
+
+** Display Hello, world
+# How do I display "Hello, world" in the browser?
+
+Start with =todos.go=. A live page has a value that holds its state. Our heading
+doesn't need any data yet, so =Todos= is an empty struct:
+
+#+name: tutorial-first-state
+#+caption: todos.go
+#+begin_src go :tangle no
+package main
+
+import "github.com/bilus/bennu"
+
+type Todos struct{}
+
+func NewTodos(_ bennu.Ctx) (*Todos, error) {
+	return &Todos{}, nil
+}
+#+end_src
+
+=NewTodos= creates the page's state. Bennu calls this a /mount function/. It
+receives a =bennu.Ctx= with information about the page but we don't need it yet.
+It can also return an error.
+
+Create =todos.templ= for the HTML:
+
+#+name: tutorial-first-template
+#+caption: todos.templ
+#+begin_src go :tangle no
+package main
+
+import "github.com/bilus/bennu"
+
+templ (t *Todos) Render(lv bennu.Ctx) {
+	<h1>Hello, world</h1>
+}
+#+end_src
+
+The =templ= declaration describes the page's content using HTML inside a Go-like
+method. Its receiver is the page state. Later, we'll manage todo tasks through
+=t=; for now, the heading is just static text.
+
+#+begin_aside
+Bennu uses [[templ][TODO]] templates with a sprinkle of reactivity. Though there are some
+differences (see TODO: link to TEMPL.ORG), I recommend reading the [[https://templ.guide/][Templ Guide]]
+to find out more about the syntax and features.
+#+end_aside
+
+Finally, create =main.go= to serve the page:
+
+#+name: tutorial-first-main
+#+caption: main.go
+#+begin_src go :tangle no
+package main
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/bilus/bennu"
+)
+
+func main() {
+	app := bennu.NewApp()
+	mux := http.NewServeMux()
+	mux.Handle(app.Handler("/", Todos.Render, NewTodos))
+	mux.Handle(app.Assets())
+	mux.Handle(app.Socket())
+
+	log.Println("listening on http://127.0.0.1:4000")
+	log.Fatal(http.ListenAndServe("127.0.0.1:4000", mux))
+}
+#+end_src
+
+=app.Handler= connects the URL, template and mount function. It returns both a mux
+pattern and an HTTP handler, so you can pass its results straight to =mux.Handle=.
+There two more handlers; one serves the scripts and the other accepts the
+WebSocket connection.
+
+** Run and change the page
+# How do I run it?
+# How do I make changes and see the result?
+
+Generate the Go files from your template, resolve their dependencies, and start
+the server:
+
+#+caption: Generate and run the application
+#+begin_src sh :tangle no
+bennu
+go mod tidy
+go run .
+#+end_src
+
+The server prints =listening on http://127.0.0.1:4000= and keeps running.
+Open [[http://127.0.0.1:4000][http://127.0.0.1:4000]] in your browser:
+
+#+caption: The first page, before adding any tasks or styling
+#+attr_latex: :width 0.8\linewidth
+[[file:book/tutorial/images/hello-world.jpg]]
+
+Congratulations, you've served your first Bennu page. If it looks like ordinary
+HTML, it's because it is ordinary HTML.
+
+The live connection is ready for the interactions we'll add next.
+
+Try changing the heading in =todos.templ= to =My tasks=. Stop the server with
+=Ctrl-C=, run the =bennu= command, start the server, and refresh the browser. You
+should see the new heading.
+
+If the shell cannot find =bennu=, check the executable directory from the
+installation step. If the server reports that the address is already in use,
+stop the earlier instance before starting another.
+
+#+caption: Behind the scenes
+#+begin_aside
+What happens when I navigate to the page? The browser first requests the page
+over HTTP. Bennu calls =NewTodos=, renders the heading, and sends the HTML. The
+browser then runs the client scripts, opens a WebSocket connection and joins the
+page. Bennu calls =NewTodos= again to create the state for that connection. The
+heading contains no changing values, so there's nothing new to see when the
+connection opens.
+#+end_aside
+
+Next, we'll add some tasks and render them as a list.
