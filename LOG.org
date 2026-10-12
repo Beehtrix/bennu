@@ -377,3 +377,4 @@
 - Added specs for a blur, a blur debounce and preset checkbox lists.
 - The bennu CLI rejects a form with phx-change and no id.
 - Moved gosrc's snippet parsers into a file of their own.
+- Fixed a rejected template leaving half of its package's files written.

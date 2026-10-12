@@ -228,8 +228,14 @@ example.
 
 #+name: livegen-generate
 #+begin_src go :tangle internal/generator/generator.go
-// generateFile writes the Go files beside one template file of the package, and names it in an error.
-func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err error) {
+// output is a generated file not yet on disk.
+type output struct {
+	path string
+	src  []byte
+}
+
+// generateFile returns a template file's generated files, and names the file in an error.
+func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -237,25 +243,32 @@ func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err erro
 	}()
 	templSrc, err := runTemplGenerator(f.Tree, f.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.WriteFile(outputName(f.Path, "_templ.go"), templSrc, 0o644); err != nil {
-		return err
-	}
-
+	outs := []output{{outputName(f.Path, "_templ.go"), templSrc}}
 	livePath := outputName(f.Path, "_live.go")
 	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(liveSrc) == 0 {
-		return nil
+	if len(liveSrc) > 0 {
+		outs = append(outs, output{livePath, liveSrc})
 	}
-	return os.WriteFile(livePath, liveSrc, 0o644)
+	return outs, nil
+}
+
+// writeOutputs writes the generated files to disk.
+func writeOutputs(outs []output) error {
+	for _, o := range outs {
+		if err := os.WriteFile(o.path, o.src, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 #+end_src
 
-DRAFT: =Generate= loads each directory once, into a =livePackage=, and the =livePackage= analyses the templates once: =analyse= parses the markup of each live template, collects its handler bindings, and works out every dispatch table of the package with the template that writes it (see [[#one-table][One table per state type]]). An error in any template of the directory therefore stops the run before the bennu CLI writes a file of the package. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
+DRAFT: =Generate= loads each directory once, into a =livePackage=, and the =livePackage= analyses the templates once: =analyse= parses the markup of each live template, collects its handler bindings, and works out every dispatch table of the package with the template that writes it (see [[#one-table][One table per state type]]). An error in any template of the directory therefore stops the run before the bennu CLI writes a file of the package. A template can also fail while its file is generated, so =generateFile= returns the files of a template file instead of writing them, and =Generate= writes the files of a directory only after every file of it has generated. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
 
 #+begin_src go :tangle internal/generator/live_package.go :exports none
 package generator
@@ -456,7 +469,7 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once and generates each of its files. =Generate= creates one =gosrc.Names= for the run and passes it to every load and to every file's generator. =Parse= and =usedImports= share that instance, so templates in the same directory ask =go list= about each import only once.
+DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once, generates each of its files, and writes them together. =Generate= creates one =gosrc.Names= for the run and passes it to every load and to every file's generator. =Parse= and =usedImports= share that instance, so templates in the same directory ask =go list= about each import only once.
 
 #+name: generate-path
 #+begin_src go :tangle internal/generator/generator.go
@@ -477,7 +490,11 @@ func Generate(path string) error {
 		if !ok {
 			return fmt.Errorf("%s: not a .templ file", path)
 		}
-		return generateFile(f, lp, names)
+		outs, err := generateFile(f, lp, names)
+		if err != nil {
+			return err
+		}
+		return writeOutputs(outs)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
@@ -488,10 +505,16 @@ func Generate(path string) error {
 		if err != nil {
 			return err
 		}
+		var outs []output
 		for _, f := range lp.templates.Files() {
-			if err := generateFile(f, lp, names); err != nil {
+			o, err := generateFile(f, lp, names)
+			if err != nil {
 				return err
 			}
+			outs = append(outs, o...)
+		}
+		if err := writeOutputs(outs); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -519,6 +542,70 @@ func templDirs(root string) ([]string, error) {
 func skipped(name string) bool {
 	return name == "testdata" || name == "vendor" || name == "node_modules" ||
 		strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+#+end_src
+
+DRAFT: A template can also fail while its file is generated: the generator of the file binds the =phx-value-*= attributes of the template's handlers and checks its loops. Each test case of =TestARejectionWritesNoFile= is such a template, and the bennu CLI rejects it without writing a file. Without the test, a rejection could leave a fresh =_templ.go= beside a stale =_live.go=, which the Go compiler then rejects with errors far from the template.
+
+#+begin_src go :tangle internal/generator/generate_test.go :exports none
+package generator_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/generator"
+)
+#+end_src
+
+#+name: rejection-writes-nothing
+#+header: :tangle internal/generator/testdata/testcases/rejection-writes-nothing.yaml
+#+caption: =TestARejectionWritesNoFile=
+| name | state | template | rejects |
+|---+---+---+---|
+| a range over a map | ~type B struct{ M map[string]int }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}~ | fresh order |
+| an attribute no handler takes | ~type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5" phx-value-x="1">hi</b> }~ | no handler takes phx-value-x |
+| one expression for two handlers of different types | ~type C struct{ N int }; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, n string) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }~ | Add wants int, Key wants string |
+
+#+name: TestARejectionWritesNoFile
+#+begin_src go :tangle internal/generator/generate_test.go :exports none
+// TestARejectionWritesNoFile checks that a template rejected while its file is generated leaves no file.
+func TestARejectionWritesNoFile(t *testing.T) {
+	runTestCases(t, "rejection-writes-nothing", func(t *testing.T, c generatorCase) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "state.go"), "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n"+c.State+"\n")
+		_, err := generateIn(t, dir, c.Template)
+		checkRejected(t, c, err)
+		for _, name := range []string{"p_templ.go", "p_live.go"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				t.Fatalf("the rejection left %s", name)
+			}
+		}
+	})
+}
+#+end_src
+
+DRAFT: A rejection in one file of a directory writes no file of the directory either, so the files that the bennu CLI writes always come from one run over all of them.
+
+#+name: TestARejectedFileLeavesTheOtherFilesUnwritten
+#+begin_src go :tangle internal/generator/generate_test.go :exports none
+// TestARejectedFileLeavesTheOtherFilesUnwritten generates a directory whose second file the bennu CLI rejects.
+func TestARejectedFileLeavesTheOtherFilesUnwritten(t *testing.T) {
+	dir := t.TempDir()
+	head := "package fixture\n\nimport \"github.com/bilus/bennu\"\n\n"
+	writeFile(t, filepath.Join(dir, "state.go"), head+"type B struct{ M map[string]int }\n")
+	writeFile(t, filepath.Join(dir, "a.templ"), head+"templ a(lv bennu.Ctx, b *B) {\n\t<p>a</p>\n}\n")
+	writeFile(t, filepath.Join(dir, "b.templ"), head+"templ q(lv bennu.Ctx, b *B) {\n\tfor k := range b.M {\n\t\t<b key={ k }>{ k }</b>\n\t}\n}\n")
+	if err := generator.Generate(dir); err == nil || !strings.Contains(err.Error(), "fresh order") {
+		t.Fatalf("bennu answered %v, want a rejection naming fresh order", err)
+	}
+	for _, name := range []string{"a_templ.go", "a_live.go", "b_templ.go", "b_live.go"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Fatalf("the rejection left %s", name)
+		}
+	}
 }
 #+end_src
 

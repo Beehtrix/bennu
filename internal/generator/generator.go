@@ -21,8 +21,14 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// generateFile writes the Go files beside one template file of the package, and names it in an error.
-func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err error) {
+// output is a generated file not yet on disk.
+type output struct {
+	path string
+	src  []byte
+}
+
+// generateFile returns a template file's generated files, and names the file in an error.
+func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -30,21 +36,28 @@ func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (err erro
 	}()
 	templSrc, err := runTemplGenerator(f.Tree, f.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.WriteFile(outputName(f.Path, "_templ.go"), templSrc, 0o644); err != nil {
-		return err
-	}
-
+	outs := []output{{outputName(f.Path, "_templ.go"), templSrc}}
 	livePath := outputName(f.Path, "_live.go")
 	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(liveSrc) == 0 {
-		return nil
+	if len(liveSrc) > 0 {
+		outs = append(outs, output{livePath, liveSrc})
 	}
-	return os.WriteFile(livePath, liveSrc, 0o644)
+	return outs, nil
+}
+
+// writeOutputs writes the generated files to disk.
+func writeOutputs(outs []output) error {
+	for _, o := range outs {
+		if err := os.WriteFile(o.path, o.src, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // outputName is the name of a generated file in the template's directory.
@@ -69,7 +82,11 @@ func Generate(path string) error {
 		if !ok {
 			return fmt.Errorf("%s: not a .templ file", path)
 		}
-		return generateFile(f, lp, names)
+		outs, err := generateFile(f, lp, names)
+		if err != nil {
+			return err
+		}
+		return writeOutputs(outs)
 	}
 	dirs, err := templDirs(path)
 	if err != nil {
@@ -80,10 +97,16 @@ func Generate(path string) error {
 		if err != nil {
 			return err
 		}
+		var outs []output
 		for _, f := range lp.templates.Files() {
-			if err := generateFile(f, lp, names); err != nil {
+			o, err := generateFile(f, lp, names)
+			if err != nil {
 				return err
 			}
+			outs = append(outs, o...)
+		}
+		if err := writeOutputs(outs); err != nil {
+			return err
 		}
 	}
 	return nil
