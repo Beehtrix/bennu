@@ -178,7 +178,7 @@ func TestAnotherFileOwnsTheTable(t *testing.T) {
 // TestFormHandlers checks the bennu CLI's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
 	runTestCases(t, "forms", func(t *testing.T, c generatorCase) {
-		out, err := generateBeside(t, "forms", c.Template)
+		out, err := generateWithFixture(t, "forms", c.Template)
 		checkGenerated(t, c, out, err)
 	})
 }
@@ -186,8 +186,22 @@ func TestFormHandlers(t *testing.T) {
 // TestFormHandlersRejects checks the bennu CLI rejects each form handler with the case's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runTestCases(t, "forms-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateBeside(t, "forms", c.Template)
+		_, err := generateWithFixture(t, "forms", c.Template)
 		checkRejected(t, c, err)
+	})
+}
+
+// TestFormIDs checks which forms with phx-change the bennu CLI rejects for a missing id.
+func TestFormIDs(t *testing.T) {
+	runTestCases(t, "form-ids", func(t *testing.T, c generatorCase) {
+		_, err := generateWithFixture(t, "forms", c.Template)
+		if c.Rejects != "" {
+			checkRejected(t, c, err)
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 

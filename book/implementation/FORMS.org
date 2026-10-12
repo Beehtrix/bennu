@@ -2716,7 +2716,7 @@ func TestValidateReportsARuleItCannotRun(t *testing.T) {
 After a reconnect, the client replays a form's typed text only when the form
 has an =id= and a =phx-change= binding, as in Phoenix. The 1.2.8 client's
 =getFormsForRecovery= selects forms with =phx-change= inside the view,
-skipping those without an =id= or with =phx-auto-recover="ignore"=. It sends
+skipping those without an =id= or with ~phx-auto-recover="ignore"~. It sends
 each form's values as its =phx-change= event, or as the event named by
 =phx-auto-recover=. The server decodes these values like any change event,
 restoring the form's texts.
@@ -2726,4 +2726,6 @@ DRAFT: The client matches the forms of the old page with the forms of the new re
 The bennu CLI adds neither =id= nor =phx-change=. A form without them,
 such as one that only binds =phx-submit=, starts with the texts of the new
 mount after a reconnect, as in Phoenix.
+
+DRAFT: The bennu CLI rejects a form with =phx-change= and no =id=, unless the form has =phx-ignore-missing-id= or ~phx-auto-recover="ignore"~ (see [[file:../GENERATION.org::#forms-generation][Forms]]).
 

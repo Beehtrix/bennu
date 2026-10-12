@@ -45,7 +45,7 @@
 
     type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }
   rejects: |-
     holds a pointer to a form
 - name: |-

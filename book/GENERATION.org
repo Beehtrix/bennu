@@ -261,6 +261,7 @@ DRAFT: =Generate= loads each directory once, into a =livePackage=, and the =live
 package generator
 
 import (
+	"errors"
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -311,6 +312,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 			parsed, err := parseLiveTemplate(t)
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
+			}
+			if err := checkFormIDs(t); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
 			if err := checkFormTargets(t, pkg); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
@@ -384,6 +388,49 @@ func formFor(e *parser.Element) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// checkFormIDs rejects a form with phx-change and no id, in loops too.
+func checkFormIDs(t templsrc.Template) error {
+	var err error
+	templsrc.Elements(t.Node.Children, true, func(e *parser.Element) {
+		if err == nil && e.Name == "form" && needsID(e) {
+			err = errors.New("a form with phx-change has no id, so the client cannot recover its typed text after a reconnect: add an id, or phx-ignore-missing-id")
+		}
+	})
+	return err
+}
+
+// needsID reports a phx-change without an id or an opt-out.
+func needsID(e *parser.Element) bool {
+	return hasAttribute(e.Attributes, "phx-change") && !hasAttribute(e.Attributes, "id") &&
+		!hasAttribute(e.Attributes, "phx-ignore-missing-id") &&
+		templsrc.ConstantAttribute(e, "phx-auto-recover") != "ignore"
+}
+
+// hasAttribute reports the key among the attributes, conditional ones included.
+func hasAttribute(attrs []parser.Attribute, key string) bool {
+	for _, a := range attrs {
+		var k parser.AttributeKey
+		switch a := a.(type) {
+		case *parser.ConditionalAttribute:
+			if hasAttribute(a.Then, key) || hasAttribute(a.Else, key) {
+				return true
+			}
+		case *parser.ConstantAttribute:
+			k = a.Key
+		case *parser.BoolConstantAttribute:
+			k = a.Key
+		case *parser.ExpressionAttribute:
+			k = a.Key
+		case *parser.BoolExpressionAttribute:
+			k = a.Key
+		}
+		if k != nil && k.String() == key {
+			return true
+		}
+	}
+	return false
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.
@@ -10948,14 +10995,14 @@ package fixture
 import "github.com/bilus/bennu"
 
 templ p(lv bennu.Ctx, s *S) {
-	<form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="form1" for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
 		<input name="name"/>
 		<input name="age"/>
 	</form>
 }
 #+end_src
 
-=generateBeside= runs the bennu CLI over a template in a copy of a fixture
+=generateWithFixture= runs the bennu CLI over a template in a copy of a fixture
 directory, and =compileFixture= builds such a copy.
 
 #+name: livegen-beside
@@ -10976,8 +11023,8 @@ func copyTestdata(t *testing.T, dir, name string) {
 	}
 }
 
-// generateBeside runs the generator over a template beside a fixture's files.
-func generateBeside(t *testing.T, fixture, template string) (string, error) {
+// generateWithFixture runs the generator over a template beside a fixture's files.
+func generateWithFixture(t *testing.T, fixture, template string) (string, error) {
 	t.Helper()
 	return generateIn(t, copyFixture(t, fixture), template)
 }
@@ -10990,28 +11037,28 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 #+caption: =TestFormHandlers=
 | name                                                                            | template                                                                                                                                                                      | want                                                                                                                                                                                                                                    |
 |---------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
+| an entry under the form's type fills the form and calls the method on the field | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | <<forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want>> |
 | a page handler fills the form for names                                         | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                              | <<forms-a-page-handler-fills-the-form-for-names-want>> |
 | a page handler without for fills nothing                                        | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                             | <<forms-a-page-handler-without-for-fills-nothing-want>> |
-| the generated file imports form for the fill                                    | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/bennu/form"~                                                                                                                                                                                                    |
+| the generated file imports form for the fill                                    | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                                  | ~"github.com/bilus/bennu/form"~                                                                                                                                                                                                    |
 | a for that is not bennu.For is a text slot                                       | ~templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }~                                                                                                       | ~var pTreeStatics = [][]string{\n\t{"<label for=\"", "\">x</label>"},~                                                                                                                                                                                   |
 | a click on a form field's handler fills nothing                                 | ~templ p(lv bennu.Ctx, s *S) { <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                                                          | <<forms-a-click-on-a-form-field-s-handler-fills-nothing-want>> |
-| a blur on an input inside a form runs its handler without a decode | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }~ | <<forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want>> |
-| a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
+| a blur on an input inside a form runs its handler without a decode | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }~ | <<forms-a-blur-on-an-input-inside-a-form-runs-its-handler-without-a-decode-want>> |
+| a bool per value fills | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value: tag's value fills | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
 | a box with a value from an expression fills | ~templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }~ | ~form.Decode(&s.Finish, e_qd1)~ |
-| two forms of one type with their ids get entries of their own | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~"Other/Profile:Validate"~ |
-| the second form with its id decodes into its own field | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~form.Decode(&s.Other, e_qd1)~ |
+| two forms of one type with their ids get entries of their own | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~"Other/Profile:Validate"~ |
+| the second form with its id decodes into its own field | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }~ | ~form.Decode(&s.Other, e_qd1)~ |
 | one method on two forms with their ids | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }~ | ~"Other/S:Save"~ |
-| one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~ | ~"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
+| one method on a form with its id and on a button | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~ | ~"Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {~ |
 | a form on a field path decodes into it | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | ~form.Decode(&s.Query.Editor, e_qd1)~ |
-| a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
-| the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
-| named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
-| a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
-| a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
+| a row's method on the row's form decodes into the row's field | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form id="form1" key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(&r.Edit, e_qd1)~ |
+| the form's own method in a row decodes into the form | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form id="form1" key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>\n\t}\n}~ | ~form.Decode(p, e_qd1)~ |
+| named types of the package fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }~ | ~form.Decode(&s.Swatch, e_qd1)~ |
+| a field behind a pointer fills                                                  | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }~                                                                                | ~form.Decode(&s.Optional, e_qd1)~                                                                                                                                                                                                       |
+| a checkbox group and a radio of a named type fill | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }~ | ~form.Decode(&s.Groups, e_qd1)~ |
 | the sugar of a form names its events with the field | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }><input name="age" value={ s.MyForm.Age }/></form> }~ | ~"MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {~ |
-| the sugar of two forms of one type keeps their events apart | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form for={ s.Other } phx-change={ s.Other.Validate }></form> }~ | ~"Other/Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.Other, e_qd1); err_qd2 != nil {~ |
+| the sugar of two forms of one type keeps their events apart | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <form id="form2" for={ s.Other } phx-change={ s.Other.Validate }></form> }~ | ~"Other/Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {\n\t\t\tif err_qd2 := form.Decode(&s.Other, e_qd1); err_qd2 != nil {~ |
 
 #+name: forms-an-entry-under-the-form-s-type-fills-the-form-and-calls-the-method-on-the-field-want
 #+begin_src go -i :exports none
@@ -11065,7 +11112,7 @@ func generateBeside(t *testing.T, fixture, template string) (string, error) {
 // TestFormHandlers checks the bennu CLI's entries for handlers on form fields.
 func TestFormHandlers(t *testing.T) {
 	runTestCases(t, "forms", func(t *testing.T, c generatorCase) {
-		out, err := generateBeside(t, "forms", c.Template)
+		out, err := generateWithFixture(t, "forms", c.Template)
 		checkGenerated(t, c, out, err)
 	})
 }
@@ -11079,19 +11126,19 @@ with a message that contains =rejects=.
 #+caption: =TestFormHandlersRejects=
 | name                                        | template                                                                                                                                                                                        | rejects                                |
 |---------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------|
-| a field whose type does not embed form.Form | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Notes.Add) }></form> }~                                                                                                          | embeds form.Form                       |
-| a field missing from the state              | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
-| a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | whose type embeds form.Form |
-| two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
+| a field whose type does not embed form.Form | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Notes.Add) }></form> }~                                                                                                          | embeds form.Form                       |
+| a field missing from the state              | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }~                                                                                                   | embeds form.Form                       |
+| a method past a form field                  | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }~                                                                                              | whose type embeds form.Form |
+| two form fields of one type                 | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv, s.Other.Validate) }></form> }~                                         | two form fields of type Profile        |
 | a box whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }~ | no field has the tag form:"sizes[]" |
 | a box whose value no value: tag declares | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }~ | no field has the tag value:"satin" |
 | a radio whose name no field tags | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }~ | no field has the tag form:"tint" |
 | for naming a field that is not a form       | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                 | embeds form.Form                       |
-| for naming another form than the handler's  | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
+| for naming another form than the handler's  | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ bennu.For(lv, &s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~                                                                      | for names Other                        |
 | for on another receiver                     | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                | want a field of s                      |
 | for without lv                              | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }~                                                                                    | want a bennu.For(lv, &field) call        |
 | one method bound on two forms               | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | bound on two forms                     |
-| one method bound on a form and on a button  | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
+| one method bound on a form and on a button  | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }~                                | bound on a form and on another element |
 | one element method on a form and on a button in two templates | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-submit={ r.Save }></form>\n\t}\n}\ntempl q(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<button key={ r.ID } phx-click={ r.Save }>x</button>\n\t}\n}~ | the event Row:Save has another handler in p |
 
 #+name: TestFormHandlersRejects
@@ -11099,8 +11146,45 @@ with a message that contains =rejects=.
 // TestFormHandlersRejects checks the bennu CLI rejects each form handler with the case's reason.
 func TestFormHandlersRejects(t *testing.T) {
 	runTestCases(t, "forms-rejects", func(t *testing.T, c generatorCase) {
-		_, err := generateBeside(t, "forms", c.Template)
+		_, err := generateWithFixture(t, "forms", c.Template)
 		checkRejected(t, c, err)
+	})
+}
+#+end_src
+
+DRAFT: The client recovers a form's typed text after a reconnect only through the form's =id=, so =checkFormIDs= rejects a form with =phx-change= and no =id=, in a loop's row too. An attribute counts inside a conditional attribute as well. Two attributes opt a form out: =phx-ignore-missing-id=, and ~phx-auto-recover="ignore"~, which tells the client to skip the form's recovery. A =phx-auto-recover= with a handler names the event of the recovery, so the form still needs its =id=. Each test case of =TestFormIDs= gives a form and the part of the message, or no message for a form the bennu CLI accepts.
+
+DRAFT: *Phoenix vs Bennu:* Phoenix reports such a form only in LiveViewTest, as a warning, with the same two opt-outs (=lib/phoenix_live_view/test/tree_dom.ex:354-384= at 1.2.8), and a page renders it. Bennu rejects the template, so the form cannot reach a page. The maintainer chose the earlier and stricter check on 2026-10-12.
+
+#+name: form-ids
+#+header: :tangle internal/generator/testdata/testcases/form-ids.yaml
+#+caption: =TestFormIDs=
+| name | template | rejects |
+|---+---+---|
+| a form with phx-change and no id | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | has no id |
+| a form in a loop's row with no id | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate }></form>\n\t}\n}~ | has no id |
+| a phx-change in a conditional attribute | ~templ p(lv bennu.Ctx, s *S, on bool) { <form if on { phx-change={ bennu.On(lv, s.MyForm.Validate) } }></form> }~ | has no id |
+| a phx-auto-recover handler | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-auto-recover={ bennu.On(lv, s.Save) }></form> }~ | has no id |
+| a constant id | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | |
+| an id from an expression | ~templ p(lv bennu.Ctx, s *S, id string) { <form id={ id } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | |
+| an id in a conditional attribute | ~templ p(lv bennu.Ctx, s *S, on bool) { <form if on { id="form1" } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | |
+| phx-ignore-missing-id | ~templ p(lv bennu.Ctx, s *S) { <form phx-ignore-missing-id phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | |
+| phx-auto-recover="ignore" | ~templ p(lv bennu.Ctx, s *S) { <form phx-auto-recover="ignore" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }~ | |
+| a form with no phx-change | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.Save) }></form> }~ | |
+
+#+name: TestFormIDs
+#+begin_src go :tangle internal/generator/generator_test.go :exports none
+// TestFormIDs checks which forms with phx-change the bennu CLI rejects for a missing id.
+func TestFormIDs(t *testing.T) {
+	runTestCases(t, "form-ids", func(t *testing.T, c generatorCase) {
+		_, err := generateWithFixture(t, "forms", c.Template)
+		if c.Rejects != "" {
+			checkRejected(t, c, err)
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 #+end_src
@@ -11116,7 +11200,7 @@ DRAFT: The bennu CLI checks the target of every form's =for= outside a loop, wit
 | a form of an unnamed struct type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Anon struct{ form.Form } }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Anon) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | has an unnamed struct type |
 | a form without handlers on a field that is not a form | ~type S struct{ Notes string }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) }></form> }~ | embeds form.Form |
 | a form held by pointer, with for | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }></form> }~ | holds a pointer to a form |
-| a form held by pointer, bound through its own method | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }~ | holds a pointer to a form |
+| a form held by pointer, bound through its own method | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }~ | holds a pointer to a form |
 | a form held by pointer, without handlers | ~import "github.com/bilus/bennu/form"\n\ntype profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) }></form> }~ | holds a pointer to a form |
 
 #+name: TestFormTargetsRejects
@@ -11139,7 +11223,7 @@ the model's named types fills.
 #+caption: =TestFormHandlersReadImportedTypes=
 | name                                          | template                                                                                          | want                               | rejects                |
 |-----------------------------------------------+---------------------------------------------------------------------------------------------------+------------------------------------+------------------------|
-| named types of another package fill           | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |                        |
+| named types of another package fill           | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Imported.Validate) }></form> }~ | ~form.Decode(&s.Imported, e_qd1)~ |                        |
 
 #+name: TestFormHandlersReadImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none
@@ -11164,15 +11248,15 @@ DRAFT: A form whose field breaks a rule of =forminfo= gets a case of its own, wi
 #+caption: =TestFormFieldsRejects=
 | name | state | template | rejects |
 |---+---+---+---|
-| an unsupported field type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Draft Draft }; type Draft struct{ form.Form; Tags map[string]string `form:"tags"` }; func (d *Draft) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~ | unsupported field type |
-| a slice without [] in its name | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Labels Labels }; type Labels struct{ form.Form; Tags []string `form:"tags"` }; func (l *Labels) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
-| a [] name on a string field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Single Single }; type Single struct{ form.Form; Tag string `form:"tag[]"` }; func (s *Single) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
-| a list of bools | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Flags Flags }; type Flags struct{ form.Form; On []bool `form:"on[]"` }; func (f *Flags) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | unsupported field type []bool |
-| a list of pointers | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Refs Refs }; type Refs struct{ form.Form; Names []*string `form:"names[]"` }; func (r *Refs) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | unsupported field type []*string |
-| an unexported field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Hidden Hidden }; type Hidden struct{ form.Form; name string `form:"name"` }; func (h *Hidden) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
-| a slice of slices | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Grid Grid }; type Grid struct{ form.Form; Rows [][]string `form:"rows[]"` }; func (g *Grid) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
-| a value: tag on a string | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Misvalued Misvalued }; type Misvalued struct{ form.Form; Tint string `form:"tint[]" value:"dark"` }; func (m *Misvalued) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
-| one name for a slice and a bool | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Mixed Mixed }; type Mixed struct{ form.Form; Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"` }; func (m *Mixed) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
+| an unsupported field type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Draft Draft }; type Draft struct{ form.Form; Tags map[string]string `form:"tags"` }; func (d *Draft) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }~ | unsupported field type |
+| a slice without [] in its name | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Labels Labels }; type Labels struct{ form.Form; Tags []string `form:"tags"` }; func (l *Labels) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }~ | its input's name ends in [] |
+| a [] name on a string field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Single Single }; type Single struct{ form.Form; Tag string `form:"tag[]"` }; func (s *Single) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Single.Validate) }></form> }~ | whose values need a slice |
+| a list of bools | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Flags Flags }; type Flags struct{ form.Form; On []bool `form:"on[]"` }; func (f *Flags) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }~ | unsupported field type []bool |
+| a list of pointers | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Refs Refs }; type Refs struct{ form.Form; Names []*string `form:"names[]"` }; func (r *Refs) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }~ | unsupported field type []*string |
+| an unexported field | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Hidden Hidden }; type Hidden struct{ form.Form; name string `form:"name"` }; func (h *Hidden) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }~ | is unexported |
+| a slice of slices | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Grid Grid }; type Grid struct{ form.Form; Rows [][]string `form:"rows[]"` }; func (g *Grid) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }~ | unsupported field type [][]string |
+| a value: tag on a string | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Misvalued Misvalued }; type Misvalued struct{ form.Form; Tint string `form:"tint[]" value:"dark"` }; func (m *Misvalued) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }~ | has the tag value:"dark" |
+| one name for a slice and a bool | ~import "github.com/bilus/bennu/form"\n\ntype S struct{ Mixed Mixed }; type Mixed struct{ form.Form; Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"` }; func (m *Mixed) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }~ | both into a slice and into bools |
 | an unbound form type | ~import "github.com/bilus/bennu/form"\n\ntype S struct{}; type ledger struct{ form.Form; Count uint `form:"count"` }~ | ~templ p(lv bennu.Ctx, s *S) { <p></p> }~ | ledger.Count has the unsupported field type uint |
 
 #+name: TestFormFieldsRejects
@@ -11193,8 +11277,8 @@ DRAFT: The forms with an unsupported type from another package run in a copy of 
 #+caption: =TestFormHandlersRejectImportedTypes=
 | name | state | template | rejects |
 |---+---+---+---|
-| a struct of another package is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Foreign Foreign }; type Foreign struct{ form.Form; Item model.Item `form:"item"` }; func (f *Foreign) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~ | ~unsupported field type model.Item~ |
-| a list of another package's bools is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Toggles Toggles }; type Toggles struct{ form.Form; Flags []model.Flag `form:"flags[]"` }; func (t *Toggles) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~ | ~unsupported field type []model.Flag~ |
+| a struct of another package is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Foreign Foreign }; type Foreign struct{ form.Form; Item model.Item `form:"item"` }; func (f *Foreign) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Foreign.Validate) }></form> }~ | ~unsupported field type model.Item~ |
+| a list of another package's bools is rejected | ~import (\n\t"fixture/model"\n\n\t"github.com/bilus/bennu/form"\n)\n\ntype S struct{ Toggles Toggles }; type Toggles struct{ form.Form; Flags []model.Flag `form:"flags[]"` }; func (t *Toggles) Validate(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Toggles.Validate) }></form> }~ | ~unsupported field type []model.Flag~ |
 
 #+name: TestFormHandlersRejectImportedTypes
 #+begin_src go :tangle internal/generator/generator_test.go :exports none

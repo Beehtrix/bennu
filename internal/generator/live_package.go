@@ -3,6 +3,7 @@
 package generator
 
 import (
+	"errors"
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -50,6 +51,9 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 			parsed, err := parseLiveTemplate(t)
 			if err != nil {
 				return livePackage{}, fmt.Errorf("%s: %w", f.Path, err)
+			}
+			if err := checkFormIDs(t); err != nil {
+				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
 			if err := checkFormTargets(t, pkg); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
@@ -123,6 +127,49 @@ func formFor(e *parser.Element) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// checkFormIDs rejects a form with phx-change and no id, in loops too.
+func checkFormIDs(t templsrc.Template) error {
+	var err error
+	templsrc.Elements(t.Node.Children, true, func(e *parser.Element) {
+		if err == nil && e.Name == "form" && needsID(e) {
+			err = errors.New("a form with phx-change has no id, so the client cannot recover its typed text after a reconnect: add an id, or phx-ignore-missing-id")
+		}
+	})
+	return err
+}
+
+// needsID reports a phx-change without an id or an opt-out.
+func needsID(e *parser.Element) bool {
+	return hasAttribute(e.Attributes, "phx-change") && !hasAttribute(e.Attributes, "id") &&
+		!hasAttribute(e.Attributes, "phx-ignore-missing-id") &&
+		templsrc.ConstantAttribute(e, "phx-auto-recover") != "ignore"
+}
+
+// hasAttribute reports the key among the attributes, conditional ones included.
+func hasAttribute(attrs []parser.Attribute, key string) bool {
+	for _, a := range attrs {
+		var k parser.AttributeKey
+		switch a := a.(type) {
+		case *parser.ConditionalAttribute:
+			if hasAttribute(a.Then, key) || hasAttribute(a.Else, key) {
+				return true
+			}
+		case *parser.ConstantAttribute:
+			k = a.Key
+		case *parser.BoolConstantAttribute:
+			k = a.Key
+		case *parser.ExpressionAttribute:
+			k = a.Key
+		case *parser.BoolExpressionAttribute:
+			k = a.Key
+		}
+		if k != nil && k.String() == key {
+			return true
+		}
+	}
+	return false
 }
 
 // dispatchTable is the dispatch table of one type, with the template whose file writes it.

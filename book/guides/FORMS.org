@@ -688,7 +688,8 @@ the same ~id~ and the same ~phx-change~ in the new page. A form without an
 ~id~ shows the values of the fresh mount instead. A form missing from the
 fresh render loses its draft as well, for example the form of a row that
 exists only in the old page's state (see [[#form-recovery][A form after a
-reconnect]]).
+reconnect]]). The bennu CLI rejects a form with ~phx-change~ and no ~id~,
+and ~phx-ignore-missing-id~ opts a form out.
 
 Try clearing the first title, then changing the second to "Ship the
 example" and saving it. Only the second saved title should change. The

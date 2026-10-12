@@ -5,7 +5,7 @@ package fixture
 import "github.com/bilus/bennu"
 
 templ p(lv bennu.Ctx, s *S) {
-	<form for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="form1" for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-submit={ bennu.On(lv, s.Save) }>
 		<input name="name"/>
 		<input name="age"/>
 	</form>

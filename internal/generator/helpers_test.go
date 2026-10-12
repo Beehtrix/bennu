@@ -109,8 +109,8 @@ func copyTestdata(t *testing.T, dir, name string) {
 	}
 }
 
-// generateBeside runs the generator over a template beside a fixture's files.
-func generateBeside(t *testing.T, fixture, template string) (string, error) {
+// generateWithFixture runs the generator over a template beside a fixture's files.
+func generateWithFixture(t *testing.T, fixture, template string) (string, error) {
 	t.Helper()
 	return generateIn(t, copyFixture(t, fixture), template)
 }
