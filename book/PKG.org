@@ -21,7 +21,6 @@ package gosrc
 
 import (
 	"fmt"
-	"go/printer"
 	"go/token"
 	"go/types"
 	"maps"
@@ -1182,11 +1181,30 @@ func paramsOf(fn *goast.FuncType) []Param {
 }
 #+end_src
 
+The snippet parsers read the fragments of Go that a template holds as
+text: a call, a selector, a loop header, a statement list. They live in
+=internal/gosrc/snippet.go=.
+
+#+begin_src go :tangle internal/gosrc/snippet.go :exports none
+package gosrc
+
+import (
+	"fmt"
+	"go/printer"
+	"go/token"
+	"strconv"
+	"strings"
+
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
 Call is a call expression taken apart: the callee and the arguments,
 each as the source writes it.
 
 #+name: gosrc-call
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 type Call struct {
 	Fun  string
 	Args []string
@@ -1205,7 +1223,7 @@ to "(func() T literal)".
 ParseCall reads a call written as text, and copies its parts without surrounding space.
 
 #+name: gosrc-parse-call
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseCall(expr string) (Call, error) {
 	call, fset, err := parseCallExpr(expr)
 	if err != nil {
@@ -1220,7 +1238,7 @@ functions below, and =callOf= copies the parts out of the text by their
 positions.
 
 #+name: gosrc-parse-call-expr
-#+begin_src go :tangle internal/gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/snippet.go
 // parseCallExpr parses a call written as text, with the file set of its positions.
 func parseCallExpr(expr string) (*goast.CallExpr, *token.FileSet, error) {
 	fset := token.NewFileSet()
@@ -1381,7 +1399,7 @@ can reject one: Go takes no address of a method value.
 Selector holds the parts of a selector expression, and any & before it.
 
 #+name: gosrc-selector
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 type Selector struct {
 	Path []string // the names before the last dot, like c.Sub
 	Sel  string   // the name after the last dot, like Inc
@@ -1401,7 +1419,7 @@ operand that is not a chain of names, such as a call or an index, is rejected.
 ParseSelector parses a selector expression written as text, with an optional & and parentheses.
 
 #+name: gosrc-parse-selector
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseSelector(expr string) (Selector, error) {
 	parsed, err := goparser.ParseExpr(expr)
 	if err != nil {
@@ -1414,7 +1432,7 @@ func ParseSelector(expr string) (Selector, error) {
 =selectorOf= does the reading. It drops the parentheses, takes one =&= into
 =Ptr=, and walks the chain of names down to the first one.
 
-#+begin_src go :tangle internal/gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/snippet.go
 // selectorOf reads a parsed expression as a Selector, through parentheses and one &.
 func selectorOf(expr string, parsed goast.Expr) (Selector, error) {
 	x, ptr := goast.Unparen(parsed), false
@@ -1497,7 +1515,7 @@ meaning, so =ReplaceIdent= rejects an expression with one of them.
 ReplaceIdent replaces each use of an identifier in a Go expression written as text.
 
 #+name: gosrc-replace-ident
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ReplaceIdent(expr, name, with string) (string, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
@@ -1604,7 +1622,7 @@ and the =&= of an address, and records the =&= in =Ptr=.
 Primary holds a primary expression's leading name, the text after it, and any &.
 
 #+name: gosrc-primary
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 type Primary struct {
 	Name string // the leading operand's name, empty for another operand
 	Rest string // the formatted text after the name, like .Cell()
@@ -1619,7 +1637,7 @@ func newPrimary(name, rest string, ptr bool) Primary {
 ParsePrimary parses a primary expression written as text, with an optional & and parentheses.
 
 #+name: gosrc-parse-primary
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParsePrimary(expr string) (Primary, error) {
 	fset := token.NewFileSet()
 	parsed, err := goparser.ParseExprFrom(fset, "", []byte(expr), 0)
@@ -1644,7 +1662,7 @@ function, and from an index, a slice or a type assertion to its operand,
 until it reaches a name. Any other operand, such as a parenthesized one, has
 no name.
 
-#+begin_src go :tangle internal/gosrc/gosrc.go
+#+begin_src go :tangle internal/gosrc/snippet.go
 // leadingName returns the name of a primary expression's leading operand, or nothing.
 func leadingName(x goast.Expr) string {
 	for {
@@ -1716,7 +1734,7 @@ that block and is missing from the list, and so is the blank name.
 DeclaredNames lists the top-level names the statements declare with :=, var or const.
 
 #+name: gosrc-declared-names
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func DeclaredNames(stmts string) ([]string, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -1807,7 +1825,7 @@ determine a loop element's type from its collection.
 ParseFor reads the header of a for statement written as text.
 
 #+name: gosrc-parse-for
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseFor(header string) (For, error) {
 	src := "func() {\nfor " + header + " {\n}\n}"
 	fset := token.NewFileSet()
@@ -1877,7 +1895,7 @@ and to make them visible in that branch and the branches that follow.
 ParseIf parses an if header and returns the names declared by its init statement.
 
 #+name: gosrc-parse-if
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseIf(header string) (If, error) {
 	parsed, err := goparser.ParseExpr("func() {\nif " + header + " {\n}\n}")
 	if err != nil {
@@ -1959,7 +1977,7 @@ case. Both parsers use =definedNames= to extract declarations made with
 ParseSwitch parses a switch header and returns its declared names.
 
 #+name: gosrc-parse-switch
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseSwitch(header string) (Switch, error) {
 	parsed, err := goparser.ParseExpr("func() {\nswitch " + header + " {\n}\n}")
 	if err != nil {
@@ -2065,7 +2083,7 @@ inside a nested loop, switch or select, since that one stays inside.
 HasBranch reports whether the statements leave or continue the loop around them.
 
 #+name: gosrc-has-branch
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func HasBranch(stmts string) (bool, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -2126,7 +2144,7 @@ literal rather than the render.
 HasReturn reports a return among the statements, excluding function literals.
 
 #+name: gosrc-has-return
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func HasReturn(stmts string) (bool, error) {
 	parsed, err := goparser.ParseExpr("func() {\n" + stmts + "\n}")
 	if err != nil {
@@ -2190,7 +2208,7 @@ accepts a rune literal like ='L'=.
 ParseStringLiteral returns the value of a Go string literal written as text.
 
 #+name: gosrc-parse-string-literal
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/snippet.go :comments org
 func ParseStringLiteral(expr string) (string, error) {
 	quoted := strings.HasPrefix(expr, `"`) || strings.HasPrefix(expr, "`")
 	value, err := strconv.Unquote(expr)

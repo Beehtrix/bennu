@@ -376,3 +376,4 @@
 - Documented that a radio group with no radios selected decodes as blank.
 - Added specs for a blur, a blur debounce and preset checkbox lists.
 - The bennu CLI rejects a form with phx-change and no id.
+- Moved gosrc's snippet parsers into a file of their own.
