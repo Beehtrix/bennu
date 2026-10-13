@@ -32,6 +32,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/target"
 )
 #+end_src
@@ -71,8 +72,8 @@ func On(lv Ctx, f any) string {
 
 // For returns a form field's identity for its for attribute, and syncs the form.
 func For[T any](lv Ctx, v *T) string {
-	if f, ok := any(v).(interface{ SyncWith(any) error }); ok {
-		if err := f.SyncWith(v); err != nil {
+	if f, ok := any(v).(form.Struct); ok {
+		if err := form.Sync(f); err != nil {
 			lv.Warn("bennu.For cannot sync the form", "err", err)
 		}
 	}
@@ -85,7 +86,7 @@ func For[T any](lv Ctx, v *T) string {
 }
 #+end_src
 
-DRAFT: =For= also syncs the form, so that the inputs inside it show the current values of its fields: both renderers evaluate the form's =for= attribute before its inputs. It finds the form's =SyncWith= method through an interface, so =bennu= does not import =form=, and an app without forms does not link the form package and its validator. A sync fails only for a struct that the form package cannot read, which the bennu CLI rejects first, so =For= logs a warning rather than return an error.
+DRAFT: =For= also syncs the form, so that the inputs inside it show the current values of its fields: both renderers evaluate the form's =for= attribute before its inputs. It asserts =form.Struct= and calls =form.Sync=, so the root package imports =form=, and every app links the form package and its validator. A sync fails only for a struct that the form package cannot read, which the bennu CLI rejects first, so =For= logs a warning rather than return an error.
 
 DRAFT: =For= names any type without failing. A generic type's name drops its type arguments, as a method's receiver does, so =box[int]= gives =box=. An unnamed struct type adds no name, so =For= returns the id of =lv= alone. The bennu CLI rejects both kinds of form field, so a generated template meets neither.
 
@@ -100,6 +101,7 @@ import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/livegen"
 )
 
 // person is a form with one input.
@@ -107,6 +109,9 @@ type person struct {
 	form.Form
 	Name string `form:"name"`
 }
+
+// The event of a generated entry is the values Decode reads.
+var _ form.Values = livegen.Event{}
 #+end_src
 
 #+name: TestForSyncsTheForm

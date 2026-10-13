@@ -7,7 +7,7 @@ import "strings"
 
 // unusedKey is the key the client sends for an input nobody has used, with the prefix on the last segment.
 func unusedKey(name string) string {
-	base, list := strings.CutSuffix(name, "[]")
+	base, listInput := strings.CutSuffix(name, "[]")
 	segment, closed := strings.CutSuffix(base, "]")
 	if start := strings.LastIndexAny(segment, "[]") + 1; start < len(segment) {
 		base = segment[:start] + "_unused_" + segment[start:]
@@ -15,7 +15,7 @@ func unusedKey(name string) string {
 			base += "]"
 		}
 	}
-	if list {
+	if listInput {
 		base += "[]"
 	}
 	return base

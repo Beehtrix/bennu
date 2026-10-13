@@ -126,7 +126,7 @@ func TestDecodeLeavesAnInputTheClientDidNotSend(t *testing.T) {
 	}
 }
 
-// TestDecodeRejectsAStructItCannotRead checks three errors: a slice field, no Form, a value.
+// TestDecodeRejectsAStructItCannotRead checks the error for a slice without a [] name.
 func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 	var tags struct {
 		form.Form
@@ -134,15 +134,6 @@ func TestDecodeRejectsAStructItCannotRead(t *testing.T) {
 	}
 	if err := form.Decode(&tags, source{}); err == nil {
 		t.Fatal("a slice field was decoded")
-	}
-	var plain struct {
-		Name string `form:"name"`
-	}
-	if err := form.Decode(&plain, source{}); err == nil {
-		t.Fatal("a struct without form.Form was decoded")
-	}
-	if err := form.Decode(profile{}, source{}); err == nil {
-		t.Fatal("a value was decoded")
 	}
 }
 
@@ -169,6 +160,32 @@ func TestDecodeClearsAnOptionalInput(t *testing.T) {
 	}
 	if got := p.Error("nick"); got != "" {
 		t.Fatalf("an empty optional input got %q", got)
+	}
+}
+
+// TestDecodeReadsAnOptionalCheckbox checks a *bool sent on, false and empty.
+func TestDecodeReadsAnOptionalCheckbox(t *testing.T) {
+	var p struct {
+		form.Form
+		Agree *bool `form:"agree"`
+	}
+	if err := form.Decode(&p, source{"agree": "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Agree == nil || !*p.Agree || p.HasErrors() {
+		t.Fatalf("on gave %v with errors %v, want true and none", p.Agree, p.HasErrors())
+	}
+	if err := form.Decode(&p, source{"agree": "false"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Agree == nil || *p.Agree {
+		t.Fatalf("false gave %v, want false", p.Agree)
+	}
+	if err := form.Decode(&p, source{"agree": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Agree != nil {
+		t.Fatalf("an empty text gave %v, want nil", *p.Agree)
 	}
 }
 

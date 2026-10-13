@@ -2,10 +2,7 @@
 
 package form
 
-import (
-	"slices"
-	"strings"
-)
+import "slices"
 
 // Form is the state of one form, embedded in the form state struct.
 type Form struct {
@@ -119,9 +116,6 @@ func (f *Form) setText(name, text string) {
 	}
 	f.texts[name] = text
 }
-
-// isList reports whether name ends in [], indicating that every value is retained.
-func isList(name string) bool { return strings.HasSuffix(name, "[]") }
 
 // dropStale drops the input's parse error and its errors of earlier epochs.
 func (f *Form) dropStale(name string) {

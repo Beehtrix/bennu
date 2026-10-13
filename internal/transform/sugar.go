@@ -10,12 +10,13 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
 // sugar returns the transform that writes lv into handlers and ids into live calls.
-func sugar() Transform {
+func sugar(structs formstruct.Structs) Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression
@@ -66,7 +67,7 @@ func sugar() Transform {
 				return walkElement(n)
 			}
 			lv := current.lv
-			form, isForm := desugarForm(n, current, pkg, loops)
+			form, isForm := desugarForm(n, current, pkg, structs, loops)
 			if isForm {
 				lv = form.lv
 			}
@@ -416,15 +417,15 @@ func isOnCall(expr string) bool {
 	return err == nil && strings.HasSuffix(call.Fun, ".On")
 }
 
-// formScope is a form element's field, with the field's type and the lv of the form's handlers.
+// formScope is a form element's field, its form struct and its handlers' lv.
 type formScope struct {
-	field string     // the form's field, as a selector: s.Profile
-	typ   gosrc.Type // the field's type, which embeds form.Form
-	lv    string     // lv of the form's own handlers
+	field string            // the form's field, as a selector: s.Profile
+	form  formstruct.Struct // the field's type, a form struct
+	lv    string            // lv of the form's own handlers
 }
 
-func newFormScope(field string, typ gosrc.Type, lv string) formScope {
-	return formScope{field: field, typ: typ, lv: lv}
+func newFormScope(field string, form formstruct.Struct, lv string) formScope {
+	return formScope{field: field, form: form, lv: lv}
 }
 
 // desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
@@ -432,7 +433,7 @@ func newFormScope(field string, typ gosrc.Type, lv string) formScope {
 //	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), &s.Profile): a field of the state
 //	<form for={ t.Edit }>                     bennu.For(lv, &t.Edit): a field of a loop's element
 //	<form for={ bennu.For(lv, &s.Profile) }>   as written, still a scope for its inputs
-func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) (formScope, bool) {
+func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool) {
 	x := forAttribute(e)
 	if x == nil {
 		return formScope{}, false
@@ -441,19 +442,19 @@ func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*
 	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
 		expr, written = strings.TrimPrefix(call.Args[1], "&"), true
 	}
-	field, typ, ok := t.formField(expr, pkg, loops)
+	field, form, ok := t.formField(expr, pkg, structs, loops)
 	if !ok {
 		return formScope{}, false
 	}
 	if written {
-		return newFormScope(field, typ, t.lv), true
+		return newFormScope(field, form, t.lv), true
 	}
 	lv := t.lv
 	if id, ok := t.stateFieldID(field); ok {
 		lv = formWithID(t.lv, id)
 	}
 	x.Expression.Value = desugarForCall(lv, field)
-	return newFormScope(field, typ, lv), true
+	return newFormScope(field, form, lv), true
 }
 
 // forAttribute returns a form element's for={ ... } attribute, or nil for another element.
@@ -469,26 +470,25 @@ func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
 	return nil
 }
 
-// formField resolves a selector of the state or of a loop's element to a field whose type embeds form.Form.
-// It returns the selector as Go prints it, with the field's type.
-func (t liveTemplate) formField(expr string, pkg gosrc.Package, loops []*parser.ForExpression) (string, gosrc.Type, bool) {
+// formField finds a selector's form struct, and returns the selector as Go prints it.
+func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || len(sel.Path) == 0 {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
 	root, ok := t.rootType(sel.Path[0], pkg, loops)
 	if !ok {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
 	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
-	typ, found := pkg.Type(ref)
-	if !found || !typ.Embeds(formPath, "Form") {
-		return "", gosrc.Type{}, false
+	form, found := structs.Lookup(ref)
+	if !found {
+		return "", formstruct.Struct{}, false
 	}
-	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), typ, true
+	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true
 }
 
 // stateFieldID returns the id of a field of the state: its path after the state parameter.
@@ -555,16 +555,14 @@ func (f formScope) text(expr string) (string, bool, error) {
 	if err != nil || sel.Ptr || strings.Join(sel.Path, ".") != f.field {
 		return "", false, nil
 	}
-	i := slices.IndexFunc(f.typ.Fields(), func(field gosrc.Field) bool { return field.Name == sel.Sel })
-	if i < 0 {
-		return "", false, nil
-	}
-	name := f.typ.Fields()[i].Tag.Get("form")
+	fd, tagged := f.form.Fields().ByName(sel.Sel)
 	switch {
-	case name == "":
-		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
-	case strings.HasSuffix(name, "[]"):
+	case tagged && fd.IsList():
 		return "", false, nil // a list's boxes read the field
+	case tagged:
+		return desugarTextCall(f.field, fd.InputName), true, nil
+	case slices.ContainsFunc(f.form.Type().Fields(), func(g gosrc.Field) bool { return g.Name == sel.Sel }):
+		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
 	}
-	return desugarTextCall(f.field, name), true, nil
+	return "", false, nil
 }

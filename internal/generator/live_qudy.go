@@ -42,7 +42,7 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.lp.pkg)
+	slots, err := typedArgSlots(t, g.lp.pkg, g.lp.structs)
 	if err != nil {
 		return err
 	}

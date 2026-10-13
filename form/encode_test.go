@@ -371,7 +371,7 @@ func TestValidateKeepsARepeatedParseError(t *testing.T) {
 func TestSyncWithWritesAChangedField(t *testing.T) {
 	p := form.New(profile{Name: "Ada"})
 	p.Name = "Grace"
-	if err := p.SyncWith(&p); err != nil {
+	if err := form.Sync(&p); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.Text("name"); got != "Grace" {
@@ -379,18 +379,10 @@ func TestSyncWithWritesAChangedField(t *testing.T) {
 	}
 }
 
-// TestSyncWithRejectsAnotherStruct checks a struct that embeds another form.
-func TestSyncWithRejectsAnotherStruct(t *testing.T) {
-	var a, b profile
-	if err := a.SyncWith(&b); err == nil {
-		t.Fatal("SyncWith accepted a struct that embeds another form")
-	}
-}
-
 // TestSyncWithAllocatesNothingForAnUnchangedForm checks a form of text inputs.
 func TestSyncWithAllocatesNothingForAnUnchangedForm(t *testing.T) {
 	e := form.New(emails{Email: "ada@example.com", Confirm: "ada@example.com"})
-	if n := testing.AllocsPerRun(100, func() { _ = e.SyncWith(&e) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { _ = form.Sync(&e) }); n != 0 {
 		t.Fatalf("an unchanged sync allocates %v times", n)
 	}
 }

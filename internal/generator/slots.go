@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
@@ -46,10 +47,10 @@ func lineCol(at position) string {
 }
 
 // typedArgSlots returns the template's slots, typing each slot a handler takes as an argument.
-func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
+func typedArgSlots(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]slot, error) {
 	arguments := map[excerpt]valueBinding{}
 	if len(t.sources) > 0 {
-		bindings, err := collectValueBindings(t, pkg)
+		bindings, err := collectValueBindings(t, pkg, structs)
 		if err != nil {
 			return nil, err
 		}

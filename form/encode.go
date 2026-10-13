@@ -7,7 +7,8 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
+
+	"github.com/bilus/bennu/internal/read"
 )
 
 // New initializes form texts from v's tagged scalar fields and returns v.
@@ -74,13 +75,14 @@ func newBaseline(values map[string]string, lists map[string][]string, members ma
 func (sf structFields) baselineOf(rv reflect.Value) baseline {
 	values, lists, members := map[string]string{}, map[string][]string{}, map[int]bool{}
 	for _, fd := range sf.fields {
-		switch {
-		case fd.list:
-			lists[fd.input] = formatList(rv.Field(fd.index), fd.kind)
-		case fd.value != "":
-			members[fd.index] = rv.Field(fd.index).Bool()
-		default:
-			values[fd.input] = format(rv.Field(fd.index), fd.kind)
+		fv := rv.Field(fd.Index)
+		switch caseOf(fd) {
+		case list:
+			lists[fd.InputName] = formatList(fv)
+		case groupBool:
+			members[fd.Index] = fv.Bool()
+		case scalar, checkbox:
+			values[fd.InputName] = format(fv)
 		}
 	}
 	return newBaseline(values, lists, members)
@@ -94,48 +96,45 @@ func (sf structFields) sync(rv reflect.Value, fm *Form) {
 		return
 	}
 	for _, fd := range sf.fields {
-		fv := rv.Field(fd.index)
-		switch {
-		case fd.list:
-			list := formatList(fv, fd.kind)
-			if slices.Equal(list, fm.base.lists[fd.input]) {
+		fv, name := rv.Field(fd.Index), fd.InputName
+		switch caseOf(fd) {
+		case list:
+			texts := formatList(fv)
+			if slices.Equal(texts, fm.base.lists[name]) {
 				continue
 			}
-			fm.base.lists[fd.input] = list
-		case fd.value != "":
+			fm.base.lists[name] = texts
+		case groupBool:
 			on := fv.Bool()
-			if on == fm.base.members[fd.index] {
+			if on == fm.base.members[fd.Index] {
 				continue
 			}
-			fm.base.members[fd.index] = on
-		default:
-			text := format(fv, fd.kind)
-			if text == fm.base.values[fd.input] {
+			fm.base.members[fd.Index] = on
+		case scalar, checkbox:
+			text := format(fv)
+			if text == fm.base.values[name] {
 				continue
 			}
-			fm.base.values[fd.input] = text
-			fm.setText(fd.input, text)
+			fm.base.values[name] = text
+			fm.setText(name, text)
 		}
-		fm.dropStale(fd.input) // an error of this epoch stays
+		fm.dropStale(name) // an error of this epoch stays
 	}
 	fm.epoch++
 }
 
-// SyncWith rewrites the texts of the changed fields of owner, which embeds f.
-func (f *Form) SyncWith(owner any) error {
-	rv, sf, err := formStructFields(owner)
+// Sync writes the texts of the changed fields and drops their stale errors.
+func Sync(f Struct) error {
+	rv, sf, err := formStructFields(f)
 	if err != nil {
 		return err
 	}
-	if rv.Field(sf.form).Addr().Interface().(*Form) != f {
-		return fmt.Errorf("form: the %T does not embed this form", owner)
-	}
-	sf.sync(rv, f)
+	sf.sync(rv, rv.Field(sf.form).Addr().Interface().(*Form))
 	return nil
 }
 
-// formStructFields returns the struct behind the pointer, with its fields.
-func formStructFields(f any) (reflect.Value, structFields, error) {
+// formStructFields returns the struct behind the pointer, with its model.
+func formStructFields(f Struct) (reflect.Value, structFields, error) {
 	v := reflect.ValueOf(f)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
 		return reflect.Value{}, structFields{}, fmt.Errorf("form: want a pointer to a struct, not %T", f)
@@ -147,32 +146,26 @@ func formStructFields(f any) (reflect.Value, structFields, error) {
 	return v.Elem(), sf, nil
 }
 
-// format is the field's value as an input's text.
-func format(v reflect.Value, kind reflect.Kind) string {
+// format returns the field's value as an input's text, empty for a nil pointer.
+func format(v reflect.Value) string {
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return ""
 		}
 		v = v.Elem()
 	}
-	switch kind {
-	case reflect.String:
-		return v.String()
-	case reflect.Int, reflect.Int64:
-		return strconv.FormatInt(v.Int(), 10)
-	case reflect.Float64:
-		return strconv.FormatFloat(v.Float(), 'f', -1, 64)
-	case reflect.Bool:
-		return strconv.FormatBool(v.Bool())
+	text, err := read.Format(v)
+	if err != nil {
+		return "" // a kind outside read's set, which Check rejects first
 	}
-	return ""
+	return text
 }
 
 // formatList formats each element of a list field as input text.
-func formatList(v reflect.Value, kind reflect.Kind) []string {
+func formatList(v reflect.Value) []string {
 	values := make([]string, v.Len())
 	for i := range v.Len() {
-		values[i] = format(v.Index(i), kind)
+		values[i] = format(v.Index(i))
 	}
 	return values
 }

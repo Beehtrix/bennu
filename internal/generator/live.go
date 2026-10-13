@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -109,7 +110,7 @@ func usedImports(index gosrc.PackageIndex, tf *parser.TemplateFile, body string)
 		}
 	}
 	if strings.Contains(body, "form.Decode(") {
-		add(gosrc.NewImport(formPath, ""))
+		add(gosrc.NewImport(formstruct.ImportPath, ""))
 	}
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))

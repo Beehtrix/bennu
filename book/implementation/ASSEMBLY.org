@@ -839,6 +839,8 @@ package tree
 
 <<TestValidateRequiresAGroupOfBools>>
 
+<<TestValidateRequiresAnOptionalCheckbox>>
+
 <<TestFieldRules>>
 
 <<TestValidateReportsARuleItCannotRun>>
@@ -899,15 +901,13 @@ package tree
 
 <<TestSyncWithWritesAChangedField>>
 
-<<TestSyncWithRejectsAnotherStruct>>
-
 <<TestSyncWithAllocatesNothingForAnUnchangedForm>>
 #+end_src
 
 #+begin_src go :tangle form/decode.go :noweb yes :exports none
 <<source-form-decode-go-29>>
 
-<<form-source>>
+<<form-event-values>>
 
 <<form-decode>>
 
@@ -930,6 +930,8 @@ package tree
 <<TestDecodeFillsAnOptionalInput>>
 
 <<TestDecodeClearsAnOptionalInput>>
+
+<<TestDecodeReadsAnOptionalCheckbox>>
 
 <<TestDecodeSkipsOnlyAnUntouchedEmptyInput>>
 

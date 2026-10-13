@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bilus/bennu/internal/forminfo"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -59,14 +61,14 @@ func (h handlerBinding) formPtr(recv string) string {
 func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the handlers of the template's element with their signatures and fills.
-func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
+func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
-		base, typ, err := ref.receiverType(state, pkg)
+		base, typ, err := ref.receiverType(state, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref, at.inputs); err != nil {
+		if err := checkFill(state, pkg, structs, ref, at.inputs); err != nil {
 			return nil, err
 		}
 		sig, found := typ.Method(ref.method)
@@ -116,7 +118,7 @@ func (r handlerRef) recordedFill() string {
 
 // collectHandlerBindings lists the template's handlers, each once,
 // sorted by event name.
-func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, error) {
+func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
 	if len(t.sources) == 0 {
 		return nil, nil
 	}
@@ -127,7 +129,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		bindings, err := at.handlerBindings(t.Name, state, pkg)
+		bindings, err := at.handlerBindings(t.Name, state, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
@@ -246,14 +248,14 @@ func (at sourceElement) reportUnusedValues(used map[string]bool) error {
 }
 
 // bindValues binds handlers to their scope's values and reports the outer keys in use.
-func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
+func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
 	values := map[string]phxValue{}
 	maps.Copy(values, outer)
 	maps.Copy(values, at.values)
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.refs {
-		_, typ, err := r.receiverType(state, pkg)
+		_, typ, err := r.receiverType(state, pkg, structs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -275,7 +277,7 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer m
 	}
 	for _, c := range at.conds {
 		for _, branch := range c {
-			bound, taken, err := branch.bindValues(state, pkg, values)
+			bound, taken, err := branch.bindValues(state, pkg, structs, values)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -297,14 +299,14 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer m
 
 // collectValueBindings lists the template's value bindings, checked
 // against the state type.
-func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error) {
+func collectValueBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]valueBinding, error) {
 	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, _, err := at.bindValues(state, pkg, nil)
+		bound, _, err := at.bindValues(state, pkg, structs, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -313,11 +315,8 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error
 	return list, nil
 }
 
-// formPath is the import path of the form package.
-const formPath = "github.com/bilus/bennu/form"
-
 // receiverType returns the handler method's receiver base type name and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
@@ -329,7 +328,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		}
 		selected = ref
 	} else if r.field != "" {
-		field, _, err := formTypeOf(state, pkg, fieldPath(r.field))
+		field, _, err := formTypeOf(state, pkg, structs, fieldPath(r.field))
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): %w, or write %s without bennu.On for a handler on another field", r, err, r)
 		}
@@ -366,17 +365,17 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	return cur, nil
 }
 
-// formTypeOf returns the type at a path of fields from the state, which must embed form.Form, and its declarations.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.TypeRef, gosrc.Type, error) {
+// formTypeOf returns the form struct at a path of fields from the state.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, path []string) (gosrc.TypeRef, formstruct.Struct, error) {
 	field, err := walkTypePath(state.Type, path, pkg)
-	formType, found := pkg.Type(field)
-	if err != nil || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
+	form, found := structs.Lookup(field)
+	if err != nil || !found {
+		return gosrc.TypeRef{}, formstruct.Struct{}, notAForm(state, pkg, path)
 	}
 	if field.Pointer && len(path) > 0 {
-		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
+		return gosrc.TypeRef{}, formstruct.Struct{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
 	}
-	return field, formType, nil
+	return field, form, nil
 }
 
 // notAForm explains why the field at the path is not a form.
@@ -420,7 +419,7 @@ func (r handlerRef) formSteps(state gosrc.Param) ([]string, error) {
 }
 
 // checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
-func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
+func checkFill(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, ref handlerRef, inputs []groupInput) error {
 	target := ref.target
 	if target == nil {
 		return nil
@@ -429,11 +428,11 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
-	_, formType, err := formTypeOf(state, pkg, steps)
+	_, form, err := formTypeOf(state, pkg, structs, steps)
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
-	if err := checkGroupInputs(inputs, formType); err != nil {
+	if err := checkGroupInputs(inputs, form.Fields()); err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)
 	}
 	return nil
@@ -441,19 +440,13 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 
 // checkGroupInputs rejects checkbox and radio names without matching form tags.
 // For groups read into bools, it also rejects literal checkbox values without matching value: tags.
-func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
-	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
-	for _, f := range formType.Fields() {
-		if name := f.Tag.Get("form"); name != "" {
-			values[name] = append(values[name], f.Tag.Get("value"))
-		}
-	}
+func checkGroupInputs(inputs []groupInput, fields forminfo.Fields) error {
 	for _, in := range inputs {
-		tags, ok := values[in.name]
+		found := fields.ByInputName(in.name)
 		switch {
-		case !ok:
+		case len(found) == 0:
 			return fmt.Errorf("<input type=%q name=%q>: no field has the tag form:%q", in.typ, in.name, in.name)
-		case in.typ == "checkbox" && in.value != "" && !slices.Contains(tags, "") && !slices.Contains(tags, in.value):
+		case in.typ == "checkbox" && in.value != "" && !slices.ContainsFunc(found, func(f forminfo.Field) bool { return f.Value == "" || f.Value == in.value }):
 			return fmt.Errorf("<input type=%q name=%q value=%q>: no field has the tag value:%q", in.typ, in.name, in.value, in.value)
 		}
 	}

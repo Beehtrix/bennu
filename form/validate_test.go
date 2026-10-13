@@ -187,6 +187,34 @@ func TestValidateRequiresAGroupOfBools(t *testing.T) {
 	}
 }
 
+// TestValidateRequiresAnOptionalCheckbox checks required on a *bool sent empty, false and on.
+func TestValidateRequiresAnOptionalCheckbox(t *testing.T) {
+	var c struct {
+		form.Form
+		Agree *bool `form:"agree" validate:"required"`
+	}
+	for _, sent := range []string{"", "false"} {
+		if err := form.Decode(&c, lists{"agree": {sent}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := form.Validate(&c); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Error("agree"); got != "must be selected" {
+			t.Fatalf("a box sent %q has the error %q, want must be selected", sent, got)
+		}
+	}
+	if err := form.Decode(&c, lists{"agree": {"false", "on"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Validate(&c); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Error("agree"); got != "" {
+		t.Fatalf("a checked box has the error %q", got)
+	}
+}
+
 // TestFieldRules checks the field and the error after a decode and the rules, for each test case.
 func TestFieldRules(t *testing.T) {
 	type testCase struct{ Description, Input, Sent, Unused, Value, Error string }

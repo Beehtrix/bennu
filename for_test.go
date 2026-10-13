@@ -9,6 +9,7 @@ import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/livegen"
 )
 
 // person is a form with one input.
@@ -16,6 +17,9 @@ type person struct {
 	form.Form
 	Name string `form:"name"`
 }
+
+// The event of a generated entry is the values Decode reads.
+var _ form.Values = livegen.Event{}
 
 // TestForSyncsTheForm checks a field set outside the form's events.
 func TestForSyncsTheForm(t *testing.T) {

@@ -11,8 +11,8 @@ does not choose whether an event should fail.
 =livegen= and the interpreter use the typed function to read handler
 parameters for event dispatch. Other callers have different information
 available. The bennu CLI has a =reflect.Kind= but no value, so =Reads= and
-=Check= let it make the same checks by kind. =Set= and =Format= serve a caller
-that holds a =reflect.Value=. All these functions work with
+=Check= let it make the same checks by kind. =form= holds a =reflect.Value= of
+each field, so =Set= and =Format= serve it. All these functions work with
 the same set of kinds: =string=, =int=, =int64=, =float64= and =bool=.
 =read= imports no Bennu package, so it belongs to neither side of the
 forms library.

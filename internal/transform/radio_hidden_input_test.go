@@ -5,6 +5,7 @@ package transform_test
 import (
 	"testing"
 
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
 	"github.com/bilus/bennu/internal/transform"
@@ -15,7 +16,7 @@ func TestRadioHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {

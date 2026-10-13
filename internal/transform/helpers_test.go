@@ -9,17 +9,18 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
 // transformCase is a test case of a transform's table-driven test.
 type transformCase struct{ Name, State, Template, Want string }
 
-// packageOf scans the state's source as a package, or returns an empty package.
-func packageOf(t *testing.T, state string) gosrc.Package {
+// packageOf scans the state's source into a package and its form structs.
+func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 	t.Helper()
 	if state == "" {
-		return gosrc.Package{}
+		return gosrc.Package{}, formstruct.Structs{}
 	}
 	dir := t.TempDir()
 	src := "package p\n\nimport (\n\t\"github.com/bilus/bennu/form\"\n\t\"github.com/bilus/bennu\"\n)\n\n" + state + "\n"
@@ -34,7 +35,11 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pkg
+	structs, err := formstruct.Read(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg, structs
 }
 
 // parse parses the template as the only declaration of a file.

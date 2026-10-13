@@ -267,7 +267,30 @@ func writeOutputs(outs []output) error {
 }
 #+end_src
 
-DRAFT: =Generate= loads each directory once, into a =livePackage=, and the =livePackage= analyses the templates once: =analyse= parses the markup of each live template, collects its handler bindings, and works out every dispatch table of the package with the template that writes it (see [[#one-table][One table per state type]]). An error in any template of the directory therefore stops the run before the bennu CLI writes a file of the package. A template can also fail while its file is generated, so =generateFile= returns the files of a template file instead of writing them, and =Generate= writes the files of a directory only after every file of it has generated. =loadLivePackage= scans the Go package first, since a transform may need a Go declaration: the sugar transform reads the parameter names of a handler from the scan. It then loads the templ files of the directory through =templsrc.Load= (see [[file:PKG.org::#templsrc-package][A package's live templates]]), with the transforms as the rewrite, and the transforms also add the =livegen= import that their calls need (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file of the directory gets the same =livePackage=. The groups on a state type and the handlers on recorded receivers therefore come from the trees that the generators write, and the run parses and transforms each file once. =usedImports= sees the =livegen= import too, and keeps it for the file of the tree functions when the body names =livegen=.
+=Generate= loads each directory once into a =livePackage=, which analyses
+its templates once. =analyse= parses each live template's markup,
+collects its handler bindings, and determines every dispatch table in the
+package and which template writes it (see [[#one-table][One table per state type]]).
+An error in any template in the directory therefore stops the run before
+the bennu CLI writes any file in the package. Generation itself can also
+fail, so =generateFile= returns the outputs for a template file without
+writing them. =Generate= writes the directory's outputs only after every
+file has generated successfully.
+
+=loadLivePackage= scans the Go package first because transforms may need
+Go declarations. The sugar transform, for example, gets a handler's
+parameter names from this scan. It then reads the package's form structs
+with =formstruct.Read= before running the transforms, because the sugar
+transform uses them to look up a form's field. The =livePackage= retains
+these structs for the handler checks. Next, =templsrc.Load= loads the
+directory's templ files and uses the transforms to rewrite them (see
+[[file:PKG.org::#templsrc-package][A package's live templates]]). The transforms also add the =livegen=
+import needed by their calls (see [[file:TRANSFORMS.org::#transform-pipeline][The pipeline]]). Every file in the
+directory shares this =livePackage=, so the state type groups and handlers
+on recorded receivers come from the same trees that the generators write.
+Each file is parsed and transformed once per run. =usedImports= also sees
+the =livegen= import and keeps it in the file containing the tree functions
+when the body names =livegen=.
 
 #+begin_src go :tangle internal/generator/live_package.go :exports none
 package generator
@@ -301,8 +324,7 @@ func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstr
 	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
-// with the transforms applied, and analyses the live templates.
+// loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
 func loadLivePackage(dir string) (livePackage, error) {
 	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
@@ -312,19 +334,19 @@ func loadLivePackage(dir string) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg) })
-	if err != nil {
-		return livePackage{}, err
-	}
-	return analyse(dir, index, pkg, templates)
-}
-
-// analyse reads the form structs, parses each live template, and works out the package's tables.
-func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
 	structs, err := formstruct.Read(pkg)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
+	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg, structs) })
+	if err != nil {
+		return livePackage{}, err
+	}
+	return analyse(dir, index, pkg, structs, templates)
+}
+
+// analyse parses each live template, collects its handlers, and works out the package's tables.
+func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package) (livePackage, error) {
 	live := map[string]liveTempl{}
 	bindings := map[string][]handlerBinding{}
 	for _, f := range templates.Files() {
@@ -336,10 +358,10 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 			if err := checkFormIDs(t); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
-			if err := checkFormTargets(t, pkg); err != nil {
+			if err := checkFormTargets(t, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
-			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg); err != nil {
+			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
 			live[t.Name] = parsed
@@ -365,7 +387,7 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.
-func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
+func checkFormTargets(t templsrc.Template, pkg gosrc.Package, structs formstruct.Structs) error {
 	lv, ok := t.Lv()
 	if !ok {
 		return nil
@@ -379,7 +401,7 @@ func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
 		if err != nil || target.receiver != state.Name {
 			continue // the handlers' checks report these
 		}
-		if _, _, err := formTypeOf(state, pkg, fieldPath(target.field)); err != nil {
+		if _, _, err := formTypeOf(state, pkg, structs, fieldPath(target.field)); err != nil {
 			return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 		}
 	}
@@ -726,6 +748,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -952,7 +975,7 @@ func usedImports(index gosrc.PackageIndex, tf *parser.TemplateFile, body string)
 		}
 	}
 	if strings.Contains(body, "form.Decode(") {
-		add(gosrc.NewImport(formPath, ""))
+		add(gosrc.NewImport(formstruct.ImportPath, ""))
 	}
 	if templName.MatchString(body) {
 		add(gosrc.NewImport(templPath, ""))
@@ -1052,7 +1075,7 @@ the slots, through =marked= too.
 //	  t_qd1 := livegen.New(boardPageTreeStatics[0])
 //	  ^^^^^             ^^^^^^^^^^^^^^^^^^^^^^^  local, then g.statics.ref(t.statics)
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
-	slots, err := typedArgSlots(t, g.lp.pkg)
+	slots, err := typedArgSlots(t, g.lp.pkg, g.lp.structs)
 	if err != nil {
 		return err
 	}
@@ -1179,6 +1202,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 #+end_src
@@ -3542,6 +3566,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bilus/bennu/internal/forminfo"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -3636,14 +3662,14 @@ func (h handlerBinding) formPtr(recv string) string {
 func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the handlers of the template's element with their signatures and fills.
-func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package) ([]handlerBinding, error) {
+func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
-		base, typ, err := ref.receiverType(state, pkg)
+		base, typ, err := ref.receiverType(state, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkFill(state, pkg, ref, at.inputs); err != nil {
+		if err := checkFill(state, pkg, structs, ref, at.inputs); err != nil {
 			return nil, err
 		}
 		sig, found := typ.Method(ref.method)
@@ -3696,7 +3722,7 @@ func (r handlerRef) recordedFill() string {
 
 // collectHandlerBindings lists the template's handlers, each once,
 // sorted by event name.
-func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, error) {
+func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
 	if len(t.sources) == 0 {
 		return nil, nil
 	}
@@ -3707,7 +3733,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package) ([]handlerBinding, e
 	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		bindings, err := at.handlerBindings(t.Name, state, pkg)
+		bindings, err := at.handlerBindings(t.Name, state, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
@@ -3978,14 +4004,14 @@ func (at sourceElement) reportUnusedValues(used map[string]bool) error {
 }
 
 // bindValues binds handlers to their scope's values and reports the outer keys in use.
-func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
+func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, outer map[string]phxValue) ([]valueBinding, map[string]bool, error) {
 	values := map[string]phxValue{}
 	maps.Copy(values, outer)
 	maps.Copy(values, at.values)
 	used := map[string]bool{}
 	var list []valueBinding
 	for _, r := range at.refs {
-		_, typ, err := r.receiverType(state, pkg)
+		_, typ, err := r.receiverType(state, pkg, structs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -4007,7 +4033,7 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer m
 	}
 	for _, c := range at.conds {
 		for _, branch := range c {
-			bound, taken, err := branch.bindValues(state, pkg, values)
+			bound, taken, err := branch.bindValues(state, pkg, structs, values)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -4029,14 +4055,14 @@ func (at sourceElement) bindValues(state gosrc.Param, pkg gosrc.Package, outer m
 
 // collectValueBindings lists the template's value bindings, checked
 // against the state type.
-func collectValueBindings(t liveTempl, pkg gosrc.Package) ([]valueBinding, error) {
+func collectValueBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]valueBinding, error) {
 	state, err := t.State()
 	if err != nil {
 		return nil, err
 	}
 	var list []valueBinding
 	for _, at := range t.sources {
-		bound, _, err := at.bindValues(state, pkg, nil)
+		bound, _, err := at.bindValues(state, pkg, structs, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -4053,10 +4079,10 @@ compile-time type safety.
 #+name: livegen-type-slots
 #+begin_src go :tangle internal/generator/slots.go
 // typedArgSlots returns the template's slots, typing each slot a handler takes as an argument.
-func typedArgSlots(t liveTempl, pkg gosrc.Package) ([]slot, error) {
+func typedArgSlots(t liveTempl, pkg gosrc.Package, structs formstruct.Structs) ([]slot, error) {
 	arguments := map[excerpt]valueBinding{}
 	if len(t.sources) > 0 {
-		bindings, err := collectValueBindings(t, pkg)
+		bindings, err := collectValueBindings(t, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
@@ -10569,11 +10595,8 @@ DRAFT: =recordedBindings= adds each recorded binding to the list of its type thr
 
 #+name: livegen-receiver-type
 #+begin_src go :tangle internal/generator/bindings.go
-// formPath is the import path of the form package.
-const formPath = "github.com/bilus/bennu/form"
-
 // receiverType returns the handler method's receiver base type name and the type's declarations.
-func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, gosrc.Type, error) {
+func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
 		return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
 	}
@@ -10585,7 +10608,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package) (string, 
 		}
 		selected = ref
 	} else if r.field != "" {
-		field, _, err := formTypeOf(state, pkg, fieldPath(r.field))
+		field, _, err := formTypeOf(state, pkg, structs, fieldPath(r.field))
 		if err != nil {
 			return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): %w, or write %s without bennu.On for a handler on another field", r, err, r)
 		}
@@ -10622,17 +10645,17 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	return cur, nil
 }
 
-// formTypeOf returns the type at a path of fields from the state, which must embed form.Form, and its declarations.
-func formTypeOf(state gosrc.Param, pkg gosrc.Package, path []string) (gosrc.TypeRef, gosrc.Type, error) {
+// formTypeOf returns the form struct at a path of fields from the state.
+func formTypeOf(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, path []string) (gosrc.TypeRef, formstruct.Struct, error) {
 	field, err := walkTypePath(state.Type, path, pkg)
-	formType, found := pkg.Type(field)
-	if err != nil || !found || !formType.Embeds(formPath, "Form") {
-		return gosrc.TypeRef{}, gosrc.Type{}, notAForm(state, pkg, path)
+	form, found := structs.Lookup(field)
+	if err != nil || !found {
+		return gosrc.TypeRef{}, formstruct.Struct{}, notAForm(state, pkg, path)
 	}
 	if field.Pointer && len(path) > 0 {
-		return gosrc.TypeRef{}, gosrc.Type{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
+		return gosrc.TypeRef{}, formstruct.Struct{}, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", path[len(path)-1])
 	}
-	return field, formType, nil
+	return field, form, nil
 }
 
 // notAForm explains why the field at the path is not a form.
@@ -10739,13 +10762,14 @@ func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarg
 }
 #+end_src
 
-Before parsing the templates, the bennu CLI calls =formstruct.Read=
-to read every form struct in the package, whether or not a template binds
-to it (see [[file:implementation/FORMS.org::#formstruct][Form structs from source]]).
-=analyse= keeps these structs in the =livePackage=. =Read= rejects a form
-struct unless =Decode= can read every tagged field's type, by value or
-behind a pointer. A form struct in a package with templates therefore
-never fails =readStructFields= at run time.
+The bennu CLI reads every form struct in the package with =formstruct.Read=
+before transforming any templates, even if no template binds to that
+struct (see [[file:implementation/FORMS.org::#formstruct][Form structs from source]]). =loadLivePackage= passes
+these structs to the transforms and retains them in the =livePackage= for
+the handler checks. =Read= accepts a form struct only if =Decode= can read
+every tagged field's type, whether held by value or behind a pointer.
+A form struct in a package with templates therefore cannot fail
+=readStructFields= at run time.
 
 Form structs in packages without templates are outside the scan, as are
 generic form structs. For an unsupported type outside the scan, =New=
@@ -10761,7 +10785,7 @@ DRAFT: A form can sit in a loop's row. The sugar records the row's form field un
 #+name: livegen-check-fill
 #+begin_src go :tangle internal/generator/bindings.go
 // checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
-func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
+func checkFill(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs, ref handlerRef, inputs []groupInput) error {
 	target := ref.target
 	if target == nil {
 		return nil
@@ -10770,11 +10794,11 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
-	_, formType, err := formTypeOf(state, pkg, steps)
+	_, form, err := formTypeOf(state, pkg, structs, steps)
 	if err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 	}
-	if err := checkGroupInputs(inputs, formType); err != nil {
+	if err := checkGroupInputs(inputs, form.Fields()); err != nil {
 		return fmt.Errorf("bennu.For(lv, &%s.%s): %w", state.Name, target.field, err)
 	}
 	return nil
@@ -10782,19 +10806,13 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 
 // checkGroupInputs rejects checkbox and radio names without matching form tags.
 // For groups read into bools, it also rejects literal checkbox values without matching value: tags.
-func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
-	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
-	for _, f := range formType.Fields() {
-		if name := f.Tag.Get("form"); name != "" {
-			values[name] = append(values[name], f.Tag.Get("value"))
-		}
-	}
+func checkGroupInputs(inputs []groupInput, fields forminfo.Fields) error {
 	for _, in := range inputs {
-		tags, ok := values[in.name]
+		found := fields.ByInputName(in.name)
 		switch {
-		case !ok:
+		case len(found) == 0:
 			return fmt.Errorf("<input type=%q name=%q>: no field has the tag form:%q", in.typ, in.name, in.name)
-		case in.typ == "checkbox" && in.value != "" && !slices.Contains(tags, "") && !slices.Contains(tags, in.value):
+		case in.typ == "checkbox" && in.value != "" && !slices.ContainsFunc(found, func(f forminfo.Field) bool { return f.Value == "" || f.Value == in.value }):
 			return fmt.Errorf("<input type=%q name=%q value=%q>: no field has the tag value:%q", in.typ, in.name, in.value, in.value)
 		}
 	}
@@ -10802,13 +10820,16 @@ func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 }
 #+end_src
 
-=checkFill= also checks the form's markup. =consumeAttrs=
-lists checkboxes and radios with literal names inside a =form= element,
-including nested elements and the bodies of =for=, =if= and =switch=.
-=checkGroupInputs= rejects an input if no field of the form's type has a tag
-for its name. For a checkbox group read into bools, it also rejects a
-literal value with no matching =value:= tag. It does not check values
-computed by expressions or see inputs inside called components.
+=checkFill= also checks the form's markup. =groupInputs= collects
+checkboxes and radios with literal names inside a =form= element,
+including those in nested elements and the bodies of =for=, =if= and
+=switch=. To connect the markup to the model, =checkGroupInputs= uses
+=ByInputName= to look up each input's =name= attribute among the form
+struct's tagged fields. It rejects an input if no tagged field has that
+input name. For a checkbox group read into bools, it also rejects a
+literal value if none of the fields for that name has a matching =value:=
+tag. It does not check values computed by expressions or inspect inputs
+inside called components.
 
 When a template binds one method on two form fields of one type, as in
 =s.A.Validate= and =s.B.Validate=, =bennu.On= gives both calls the same event

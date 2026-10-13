@@ -9,12 +9,10 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
-
-// formPath identifies the form package for receiver classification.
-const formPath = "github.com/bilus/bennu/form"
 
 // RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
 // sugar puts them before the keyed element because its handler runs with its attributes, before any child.
@@ -170,10 +168,10 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }
 
-// recordable reports whether the package declares the type without an embedded form.Form.
+// recordable reports a declared type of the package that is not a form struct.
 func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
 	typ, found := pkg.Type(ref)
-	return found && !typ.Embeds(formPath, "Form")
+	return found && !formstruct.IsFormStruct(typ)
 }
 
 // address takes a value's address or preserves an existing pointer expression.

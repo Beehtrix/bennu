@@ -28,6 +28,7 @@ import (
 	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -67,16 +68,21 @@ DRAFT: The checkbox transform and the radio transform run last. They add hidden 
 
 DRAFT: The transforms insert calls to =livegen.NewKeys= and =livegen.RowID=, and templ's generator copies these calls into the file of the dead render. A template imports =bennu= alone, so =ApplyAll= ends with =importLivegen=, which adds the =livegen= import to a file that needs it. =importLivegen= writes the transformed file as templ's formatter would, and =templsrc.NamesLivegen= looks for the package's name followed by a dot. If the name occurs and =templsrc.Imports= finds no import of the package, =importLivegen= puts the import before the file's other Go blocks.
 
+=ApplyAll= receives the package's form structs along with its Go
+declarations, because the bennu CLI reads them once per package with
+=formstruct.Read= rather than once per file. =pipeline= passes them only to the sugar transform,
+which uses them to look up a form's field.
+
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
 // pipeline returns every transform, in the order ApplyAll applies them.
-func pipeline() []Transform {
-	return []Transform{sugar(), keys(), checkboxHiddenInput(), radioHiddenInput()}
+func pipeline(structs formstruct.Structs) []Transform {
+	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file, then imports livegen if needed.
-func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	for _, t := range pipeline() {
+func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	for _, t := range pipeline(structs) {
 		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
@@ -150,17 +156,18 @@ import (
 	"testing"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 )
 
 // transformCase is a test case of a transform's table-driven test.
 type transformCase struct{ Name, State, Template, Want string }
 
-// packageOf scans the state's source as a package, or returns an empty package.
-func packageOf(t *testing.T, state string) gosrc.Package {
+// packageOf scans the state's source into a package and its form structs.
+func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 	t.Helper()
 	if state == "" {
-		return gosrc.Package{}
+		return gosrc.Package{}, formstruct.Structs{}
 	}
 	dir := t.TempDir()
 	src := "package p\n\nimport (\n\t\"github.com/bilus/bennu/form\"\n\t\"github.com/bilus/bennu\"\n)\n\n" + state + "\n"
@@ -175,7 +182,11 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pkg
+	structs, err := formstruct.Read(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg, structs
 }
 
 // parse parses the template as the only declaration of a file.
@@ -500,6 +511,7 @@ package transform_test
 import (
 	"testing"
 
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
 	"github.com/bilus/bennu/internal/transform"
@@ -513,7 +525,7 @@ func TestCheckboxHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/checkbox_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -723,6 +735,7 @@ package transform_test
 import (
 	"testing"
 
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
 	"github.com/bilus/bennu/internal/transform"
@@ -736,7 +749,7 @@ func TestRadioHiddenInput(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/radio_hidden_input.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -910,6 +923,7 @@ import (
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/a-h/templ/parser/v2/visitor"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -918,7 +932,7 @@ import (
 #+name: sugar
 #+begin_src go :tangle internal/transform/sugar.go
 // sugar returns the transform that writes lv into handlers and ids into live calls.
-func sugar() Transform {
+func sugar(structs formstruct.Structs) Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
 		var current liveTemplate
 		var loops []*parser.ForExpression
@@ -969,7 +983,7 @@ func sugar() Transform {
 				return walkElement(n)
 			}
 			lv := current.lv
-			form, isForm := desugarForm(n, current, pkg, loops)
+			form, isForm := desugarForm(n, current, pkg, structs, loops)
 			if isForm {
 				lv = form.lv
 			}
@@ -1624,7 +1638,8 @@ func TestSugar(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, packageOf(t, c.State)); err != nil {
+			pkg, structs := packageOf(t, c.State)
+			if err := transform.ApplyAll(tf, pkg, structs); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -1660,7 +1675,8 @@ func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.ApplyAll(parse(t, c.Template), packageOf(t, c.State))
+			pkg, structs := packageOf(t, c.State)
+			err := transform.ApplyAll(parse(t, c.Template), pkg, structs)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -1728,19 +1744,33 @@ func TestSugarCompiles(t *testing.T) {
 
 DRAFT: A form binds a field whose type embeds =form.Form=, a field of the state or of a loop's element: =<form for={ bennu.For(lv, &s.Profile) }>=. The sugar transform lets the =for= attribute name the field alone, =for={ s.Profile }=, and writes the =bennu.For= call. A field of the state gives the call =lv= with the field's id, the text after the state parameter and its dot, as a live call's state argument does: =for={ s.Profile }= becomes =for={ bennu.For(lv.WithID("Profile"), &s.Profile) }=. The handlers on the form element get the same =lv=, so =phx-submit={ s.Save }= becomes =phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }=, and the form's event names start with its id: =Profile/S:Save=. Two forms of one type on one page therefore get separate event names without a =WithID= by hand, and the generator keys each form's entries under its id (see [[file:GENERATION.org::#forms-generation][Forms]]). A field of a loop's element keeps =lv=: =for={ t.Edit }= becomes =for={ bennu.For(lv, &t.Edit) }=, since the handlers of a row's form already reach the row by its id (see [[#receivers][A handler's receiver]]). A field whose type does not embed =form.Form= stays as written, and so does the =for= attribute of any element but a form, such as a label's.
 
-DRAFT: Inside a form, an input's =value={ s.Profile.Age }= means the text of the form's input for that field, so the transform writes =s.Profile.Text("age")=, with the name from the field's =form= tag. The input then shows what the user typed, also a text that does not parse. The rewrite takes a selector of a field of the innermost form around the input, whether the form names its field with the sugar or with a =bennu.For= call. It skips an input whose type is checkbox or radio, since such an input's value is its option, and an input whose type is an expression. A field without a =form= tag stops the transform, because the form reads no input into it. A field whose tag ends in =[]= stays as written: a list has no text, and its boxes read the field. A checkbox reads its bool field as written, =checked?={ s.Profile.Agree }=, so =checked?= needs no sugar.
+Inside a form, =value={ s.Profile.Age }= refers to the text of the input
+for that field. The transform rewrites it as =s.Profile.Text("age")=,
+using the input name from the form struct's tagged fields (see
+[[file:implementation/FORMS.org::#formstruct][Form structs from source]]). The input then displays what the user typed,
+even when that text does not parse. The rewrite applies to a field
+selector belonging to the innermost form around the input, whether the
+form's field is written with sugar or an explicit =bennu.For= call.
+
+Checkboxes and radios are skipped because their =value= identifies an
+option. The transform also skips inputs whose =type= is an expression.
+A field without a =form= tag stops the transform because the form reads
+no input into that field. A field whose tag ends in =[]= stays as written
+because a list has no text and its boxes read the field. A checkbox reads
+its bool field directly with =checked?={ s.Profile.Agree }=, so =checked?=
+needs no sugar.
 
 #+name: form-sugar-scope
 #+begin_src go :tangle internal/transform/sugar.go
-// formScope is a form element's field, with the field's type and the lv of the form's handlers.
+// formScope is a form element's field, its form struct and its handlers' lv.
 type formScope struct {
-	field string     // the form's field, as a selector: s.Profile
-	typ   gosrc.Type // the field's type, which embeds form.Form
-	lv    string     // lv of the form's own handlers
+	field string            // the form's field, as a selector: s.Profile
+	form  formstruct.Struct // the field's type, a form struct
+	lv    string            // lv of the form's own handlers
 }
 
-func newFormScope(field string, typ gosrc.Type, lv string) formScope {
-	return formScope{field: field, typ: typ, lv: lv}
+func newFormScope(field string, form formstruct.Struct, lv string) formScope {
+	return formScope{field: field, form: form, lv: lv}
 }
 
 // desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
@@ -1748,7 +1778,7 @@ func newFormScope(field string, typ gosrc.Type, lv string) formScope {
 //	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), &s.Profile): a field of the state
 //	<form for={ t.Edit }>                     bennu.For(lv, &t.Edit): a field of a loop's element
 //	<form for={ bennu.For(lv, &s.Profile) }>   as written, still a scope for its inputs
-func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*parser.ForExpression) (formScope, bool) {
+func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool) {
 	x := forAttribute(e)
 	if x == nil {
 		return formScope{}, false
@@ -1757,19 +1787,19 @@ func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, loops []*
 	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
 		expr, written = strings.TrimPrefix(call.Args[1], "&"), true
 	}
-	field, typ, ok := t.formField(expr, pkg, loops)
+	field, form, ok := t.formField(expr, pkg, structs, loops)
 	if !ok {
 		return formScope{}, false
 	}
 	if written {
-		return newFormScope(field, typ, t.lv), true
+		return newFormScope(field, form, t.lv), true
 	}
 	lv := t.lv
 	if id, ok := t.stateFieldID(field); ok {
 		lv = formWithID(t.lv, id)
 	}
 	x.Expression.Value = desugarForCall(lv, field)
-	return newFormScope(field, typ, lv), true
+	return newFormScope(field, form, lv), true
 }
 
 // forAttribute returns a form element's for={ ... } attribute, or nil for another element.
@@ -1785,26 +1815,25 @@ func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
 	return nil
 }
 
-// formField resolves a selector of the state or of a loop's element to a field whose type embeds form.Form.
-// It returns the selector as Go prints it, with the field's type.
-func (t liveTemplate) formField(expr string, pkg gosrc.Package, loops []*parser.ForExpression) (string, gosrc.Type, bool) {
+// formField finds a selector's form struct, and returns the selector as Go prints it.
+func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || len(sel.Path) == 0 {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
 	root, ok := t.rootType(sel.Path[0], pkg, loops)
 	if !ok {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
 	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
-		return "", gosrc.Type{}, false
+		return "", formstruct.Struct{}, false
 	}
-	typ, found := pkg.Type(ref)
-	if !found || !typ.Embeds(formPath, "Form") {
-		return "", gosrc.Type{}, false
+	form, found := structs.Lookup(ref)
+	if !found {
+		return "", formstruct.Struct{}, false
 	}
-	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), typ, true
+	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true
 }
 
 // stateFieldID returns the id of a field of the state: its path after the state parameter.
@@ -1874,18 +1903,16 @@ func (f formScope) text(expr string) (string, bool, error) {
 	if err != nil || sel.Ptr || strings.Join(sel.Path, ".") != f.field {
 		return "", false, nil
 	}
-	i := slices.IndexFunc(f.typ.Fields(), func(field gosrc.Field) bool { return field.Name == sel.Sel })
-	if i < 0 {
-		return "", false, nil
-	}
-	name := f.typ.Fields()[i].Tag.Get("form")
+	fd, tagged := f.form.Fields().ByName(sel.Sel)
 	switch {
-	case name == "":
-		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
-	case strings.HasSuffix(name, "[]"):
+	case tagged && fd.IsList():
 		return "", false, nil // a list's boxes read the field
+	case tagged:
+		return desugarTextCall(f.field, fd.InputName), true, nil
+	case slices.ContainsFunc(f.form.Type().Fields(), func(g gosrc.Field) bool { return g.Name == sel.Sel }):
+		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
 	}
-	return desugarTextCall(f.field, name), true, nil
+	return "", false, nil
 }
 #+end_src
 
@@ -1973,6 +2000,7 @@ import (
 	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -1983,9 +2011,6 @@ import (
 #+name: transform-receiver
 #+caption: internal/transform/receiver.go
 #+begin_src go :tangle no
-// formPath identifies the form package for receiver classification.
-const formPath = "github.com/bilus/bennu/form"
-
 // RowLvMarker identifies the sugar transform's row receiver lv declarations for the later keys transform.
 // sugar puts them before the keyed element because its handler runs with its attributes, before any child.
 // They read the row's key variable, so beforeRowLvs puts the later key declaration before these marked blocks.
@@ -2140,10 +2165,10 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	return newReceiver(loops[k], base, strings.Join(path, "."), address(strings.Join(sel.Path, "."), ref)), true, nil
 }
 
-// recordable reports whether the package declares the type without an embedded form.Form.
+// recordable reports a declared type of the package that is not a form struct.
 func (t liveTemplate) recordable(ref gosrc.TypeRef, pkg gosrc.Package) bool {
 	typ, found := pkg.Type(ref)
-	return found && !typ.Embeds(formPath, "Form")
+	return found && !formstruct.IsFormStruct(typ)
 }
 
 // address takes a value's address or preserves an existing pointer expression.
@@ -2740,6 +2765,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/testcases"
 	"github.com/bilus/bennu/internal/transform"
@@ -2750,7 +2776,7 @@ func TestKeys(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/keys.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, gosrc.Package{}); err != nil {
+			if err := transform.ApplyAll(tf, gosrc.Package{}, formstruct.Structs{}); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -2765,7 +2791,7 @@ func TestKeysRejects(t *testing.T) {
 	type testCase struct{ Name, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/keys-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.ApplyAll(parse(t, c.Template), gosrc.Package{})
+			err := transform.ApplyAll(parse(t, c.Template), gosrc.Package{}, formstruct.Structs{})
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("Keys answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -2775,9 +2801,9 @@ func TestKeysRejects(t *testing.T) {
 
 // TestKeysRejectsAStreamLoopOutsideAContainer checks the scan-based rejection of a stream ranged like a list.
 func TestKeysRejectsAStreamLoopOutsideAContainer(t *testing.T) {
-	pkg := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
+	pkg, structs := packageOf(t, "type T struct{ Users *stream.Stream[User] }\ntype User struct{ Name string }")
 	tf := parse(t, "templ p(lv bennu.Ctx, t *T) {\n\tfor id, u := range t.Users.Items() {\n\t\t<tr key={ id }>{ u.Name }</tr>\n\t}\n}")
-	err := transform.ApplyAll(tf, pkg)
+	err := transform.ApplyAll(tf, pkg, structs)
 	if err == nil || !strings.Contains(err.Error(), "the one child of an element") {
 		t.Fatalf("Keys answered %v, want a rejection of a stream loop outside a container", err)
 	}

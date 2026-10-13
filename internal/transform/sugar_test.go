@@ -15,7 +15,8 @@ func TestSugar(t *testing.T) {
 	for _, c := range testcases.Read[transformCase](t, "testdata/testcases/sugar.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
 			tf := parse(t, c.Template)
-			if err := transform.ApplyAll(tf, packageOf(t, c.State)); err != nil {
+			pkg, structs := packageOf(t, c.State)
+			if err := transform.ApplyAll(tf, pkg, structs); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := format(t, tf), format(t, parse(t, c.Want)); got != want {
@@ -30,7 +31,8 @@ func TestSugarRejects(t *testing.T) {
 	type testCase struct{ Name, State, Template, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/sugar-rejects.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			err := transform.ApplyAll(parse(t, c.Template), packageOf(t, c.State))
+			pkg, structs := packageOf(t, c.State)
+			err := transform.ApplyAll(parse(t, c.Template), pkg, structs)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("the transforms answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}

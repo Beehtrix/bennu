@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
@@ -35,13 +36,13 @@ func (t Transform) apply(tf *parser.TemplateFile, pkg gosrc.Package) error {
 }
 
 // pipeline returns every transform, in the order ApplyAll applies them.
-func pipeline() []Transform {
-	return []Transform{sugar(), keys(), checkboxHiddenInput(), radioHiddenInput()}
+func pipeline(structs formstruct.Structs) []Transform {
+	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
 // ApplyAll applies every transform in the pipeline to the file, then imports livegen if needed.
-func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package) error {
-	for _, t := range pipeline() {
+func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
+	for _, t := range pipeline(structs) {
 		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}

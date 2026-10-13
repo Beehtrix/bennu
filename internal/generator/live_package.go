@@ -28,8 +28,7 @@ func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstr
 	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
-// with the transforms applied, and analyses the live templates.
+// loadLivePackage scans dir's package and form structs, transforms its templ files, and analyses them.
 func loadLivePackage(dir string) (livePackage, error) {
 	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
@@ -39,19 +38,19 @@ func loadLivePackage(dir string) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg) })
-	if err != nil {
-		return livePackage{}, err
-	}
-	return analyse(dir, index, pkg, templates)
-}
-
-// analyse reads the form structs, parses each live template, and works out the package's tables.
-func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
 	structs, err := formstruct.Read(pkg)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
+	templates, err := templsrc.Load(dir, func(tf *parser.TemplateFile) error { return transform.ApplyAll(tf, pkg, structs) })
+	if err != nil {
+		return livePackage{}, err
+	}
+	return analyse(dir, index, pkg, structs, templates)
+}
+
+// analyse parses each live template, collects its handlers, and works out the package's tables.
+func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package) (livePackage, error) {
 	live := map[string]liveTempl{}
 	bindings := map[string][]handlerBinding{}
 	for _, f := range templates.Files() {
@@ -63,10 +62,10 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 			if err := checkFormIDs(t); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
-			if err := checkFormTargets(t, pkg); err != nil {
+			if err := checkFormTargets(t, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
-			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg); err != nil {
+			if bindings[t.Name], err = collectHandlerBindings(parsed, pkg, structs); err != nil {
 				return livePackage{}, fmt.Errorf("%s: template %s: %w", f.Path, t.Name, err)
 			}
 			live[t.Name] = parsed
@@ -92,7 +91,7 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.
-func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
+func checkFormTargets(t templsrc.Template, pkg gosrc.Package, structs formstruct.Structs) error {
 	lv, ok := t.Lv()
 	if !ok {
 		return nil
@@ -106,7 +105,7 @@ func checkFormTargets(t templsrc.Template, pkg gosrc.Package) error {
 		if err != nil || target.receiver != state.Name {
 			continue // the handlers' checks report these
 		}
-		if _, _, err := formTypeOf(state, pkg, fieldPath(target.field)); err != nil {
+		if _, _, err := formTypeOf(state, pkg, structs, fieldPath(target.field)); err != nil {
 			return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
 		}
 	}

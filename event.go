@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/target"
 )
 
@@ -26,8 +27,8 @@ func On(lv Ctx, f any) string {
 
 // For returns a form field's identity for its for attribute, and syncs the form.
 func For[T any](lv Ctx, v *T) string {
-	if f, ok := any(v).(interface{ SyncWith(any) error }); ok {
-		if err := f.SyncWith(v); err != nil {
+	if f, ok := any(v).(form.Struct); ok {
+		if err := form.Sync(f); err != nil {
 			lv.Warn("bennu.For cannot sync the form", "err", err)
 		}
 	}

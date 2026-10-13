@@ -59,7 +59,7 @@ var _ = %v
 func (g *liveGenerator) generateTreeFunc(t liveTempl) error {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line live_qudy.go:45
-	slots, err := typedArgSlots(t, g.lp.pkg)
+	slots, err := typedArgSlots(t, g.lp.pkg, g.lp.structs)
 	if err != nil {
 		return err
 	}
