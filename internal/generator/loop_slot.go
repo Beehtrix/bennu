@@ -121,5 +121,5 @@ func fieldTypeOf(pkg gosrc.Package, state gosrc.Param, expr string) (gosrc.TypeR
 	if err != nil || sel.Ptr || sel.Path[0] != state.Name {
 		return gosrc.TypeRef{}, false
 	}
-	return pkg.FieldType(state.Type, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	return pkg.TypeAt(state.Type, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 }

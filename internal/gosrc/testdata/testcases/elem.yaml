@@ -1,0 +1,44 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a pointer
+  text: |-
+    *shade
+  expected: |-
+    shade
+- description: |-
+    a slice
+  text: |-
+    []f.Form
+  expected: |-
+    f.Form
+- description: |-
+    an array
+  text: |-
+    [3]int
+  expected: |-
+    int
+- description: |-
+    a map
+  text: |-
+    map[string]int
+  expected: |-
+    int
+- description: |-
+    a channel
+  text: |-
+    chan int
+  expected: |-
+    int
+- description: |-
+    a named slice type
+  text: |-
+    palette
+  expected: |-
+
+- description: |-
+    a predeclared type
+  text: |-
+    string
+  expected: |-
+

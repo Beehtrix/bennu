@@ -9,32 +9,113 @@ The packages in this chapter support the generator and the transforms.
 :CUSTOM_ID: gosrc
 :END:
 
-=gosrc= analyzes Go source files and returns information about it, such as which
-methods it declares, with which parameters, and so on. alone. It parses with
-=go/parser=, so it needs no build and no dependencies, and it works on packages
-that do not compile yet.
+=gosrc= reads Go source files for the declarations the bennu CLI needs,
+such as a package's methods and their parameters, and parses the Go
+fragments of a template. It uses =go/parser=, so it needs no build
+and can read packages that do not yet compile. Only the package index runs
+=go list=, to find imported packages' names and source. The sections below
+follow the files: type references, signatures, packages and their types,
+the Go snippets in a template, editing, imports and the package index,
+and line directives.
+
+=gosrc= knows nothing of forms: no tag key, no =form.Form=, no field type.
+Its terms come from the Go spec and =reflect=: a package, a declaration,
+a named type and its underlying type, a type reference, a kind, an element,
+and a field with its struct tag. Of the forms library's packages, only
+=formstruct= imports it. The rules in
+[[file:implementation/FORMS_LIBRARY.org::#forms-library-rules][the library's overview]]
+keep =gosrc= below the library.
 
 #+begin_src go :tangle internal/gosrc/gosrc.go :exports none
 // Package gosrc parses Go source files to extract information about the types
 // and methods.
 package gosrc
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/typeref.go :exports none
+package gosrc
+
+import (
+	"fmt"
+	"go/types"
+	"reflect"
+
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/signature.go :exports none
+package gosrc
+
+import (
+	"fmt"
+
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/package.go :exports none
+package gosrc
 
 import (
 	"fmt"
 	"go/token"
-	"go/types"
 	"maps"
 	"os"
-	"path"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"unicode"
 
 	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/scope.go :exports none
+package gosrc
+
+import goast "go/ast"
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/type.go :exports none
+package gosrc
+
+import (
+	"reflect"
+	"slices"
+)
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/import.go :exports none
+package gosrc
+
+import (
+	"fmt"
+	"go/token"
+	"strconv"
+
+	goast "go/ast"
+	goparser "go/parser"
+)
+#+end_src
+
+#+begin_src go :tangle internal/gosrc/index.go :exports none
+package gosrc
+
+import (
+	"fmt"
+	"go/token"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
 	goparser "go/parser"
 
 	"golang.org/x/tools/go/packages"
@@ -46,7 +127,6 @@ package gosrc_test
 
 import (
 	"fmt"
-	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,35 +139,53 @@ import (
 )
 #+end_src
 
-TypeRef is a type expression.
+*** Type references
+
+A type reference describes a type expression as written, before resolution:
+=*pkg.T=, =[]T= or =shade=. =Text= holds the expression, and =Pointer=
+records whether it starts with a star. =Pkg= and =Name= hold a qualified
+or plain name. A slice or generic instantiation therefore has no =Name=.
+=Path= holds the import path of the package that declares the reference's
+names.
+
+=Parse= sets =Path= on every reference in a package. It finds the
+qualifier's package through pointers, slices and arrays, so =[]model.Color=
+has the path of =model=. Otherwise it uses the path of the package whose
+file contains the reference. References parsed from text alone by
+=ParseType= or =ParseParams= have an empty =Path=. So do all references in
+a package outside a module, where the index does not run =go list=.
+=Underlying= and =Type= resolve these references in their receiver.
+
+TypeRef is a type expression as written, before resolution.
 
 #+name: gosrc-type-ref
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/typeref.go :comments org
 type TypeRef struct {
 	Text    string
 	Pointer bool
 	Pkg     string
 	Name    string
+	Path    string // the import path of the package that declares the names, or empty
 }
 #+end_src
 
 ParseType parses a type expression, "*pkg.T".
 
 #+name: gosrc-parse-type
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/typeref.go :comments org
 func ParseType(text string) (TypeRef, error) {
 	parsed, err := goparser.ParseExpr(text)
 	if err != nil {
 		return TypeRef{}, fmt.Errorf("%s: %w", text, err)
 	}
-	return typeRefOf(parsed), nil
+	return typeRefOf(parsed, ""), nil
 }
 #+end_src
 
 #+name: gosrc-type-ref-of
-#+begin_src go :tangle internal/gosrc/gosrc.go
-func typeRefOf(expr goast.Expr) TypeRef {
-	ref := TypeRef{Text: types.ExprString(expr)}
+#+begin_src go :tangle internal/gosrc/typeref.go
+func typeRefOf(expr goast.Expr, path string) TypeRef {
+	ref := TypeRef{Text: types.ExprString(expr), Path: path}
 	if star, ok := expr.(*goast.StarExpr); ok {
 		ref.Pointer = true
 		expr = star.X
@@ -137,10 +235,183 @@ func TestParseType(t *testing.T) {
 }
 #+end_src
 
+=Kind= classifies a reference from its text alone, using the kinds in
+=reflect=. A predeclared type gives its kind, with =uint8= for =byte= and
+=int32= for =rune=. =*T= gives =Pointer=, =[]T= gives =Slice=, =[N]T= gives
+=Array=, =map[K]V= gives =Map=, and =chan T= gives =Chan=. Function, struct
+and interface literals give their respective kinds, with =error= and =any=
+also classified as interfaces. Named types and generic instantiations give
+=Invalid= because resolving them requires their declarations. See
+=Package.Underlying=.
+
+Kind returns the kind the text shows, and Invalid for a named type.
+
+#+name: gosrc-type-ref-kind
+#+begin_src go :tangle internal/gosrc/typeref.go :comments org
+func (ref TypeRef) Kind() reflect.Kind {
+	parsed, err := goparser.ParseExpr(ref.Text)
+	if err != nil {
+		return reflect.Invalid
+	}
+	switch e := goast.Unparen(parsed).(type) {
+	case *goast.StarExpr:
+		return reflect.Pointer
+	case *goast.ArrayType:
+		if e.Len == nil {
+			return reflect.Slice
+		}
+		return reflect.Array
+	case *goast.MapType:
+		return reflect.Map
+	case *goast.ChanType:
+		return reflect.Chan
+	case *goast.FuncType:
+		return reflect.Func
+	case *goast.StructType:
+		return reflect.Struct
+	case *goast.InterfaceType:
+		return reflect.Interface
+	case *goast.Ident:
+		return predeclared[e.Name]
+	}
+	return reflect.Invalid
+}
+#+end_src
+
+predeclared is the kind of each predeclared type, by name.
+
+#+name: gosrc-predeclared
+#+begin_src go :tangle internal/gosrc/typeref.go :comments org
+var predeclared = map[string]reflect.Kind{
+	"bool": reflect.Bool, "string": reflect.String,
+	"int": reflect.Int, "int8": reflect.Int8, "int16": reflect.Int16, "int32": reflect.Int32, "int64": reflect.Int64,
+	"uint": reflect.Uint, "uint8": reflect.Uint8, "uint16": reflect.Uint16, "uint32": reflect.Uint32, "uint64": reflect.Uint64,
+	"uintptr": reflect.Uintptr, "float32": reflect.Float32, "float64": reflect.Float64,
+	"complex64": reflect.Complex64, "complex128": reflect.Complex128,
+	"byte": reflect.Uint8, "rune": reflect.Int32,
+	"error": reflect.Interface, "any": reflect.Interface, "comparable": reflect.Interface,
+}
+#+end_src
+
+Each test case of =TestKind= gives a type's text and its kind, as reflect prints it.
+
+#+name: gosrc-kind-cases
+#+header: :tangle internal/gosrc/testdata/testcases/kind.yaml
+#+caption: =TestKind=
+| description             | text                | kind      |
+|-------------------------+---------------------+-----------|
+| a predeclared type      | ~string~            | string    |
+| a byte                  | ~byte~              | uint8     |
+| a pointer               | ~*shade~            | ptr       |
+| a slice                 | ~[]int~             | slice     |
+| an array                | ~[3]int~            | array     |
+| a map                   | ~map[string]int~    | map       |
+| a channel               | ~chan int~          | chan      |
+| a function              | ~func()~            | func      |
+| a struct literal        | ~struct{ N int }~   | struct    |
+| an interface literal    | ~interface{}~       | interface |
+| the error interface     | ~error~             | interface |
+| a named type            | ~shade~             | invalid   |
+| a qualified name        | ~model.Tone~        | invalid   |
+| a generic instantiation | ~List[int]~         | invalid   |
+
+#+name: TestKind
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
+// TestKind checks the kind of each spelling of a type.
+func TestKind(t *testing.T) {
+	type testCase struct{ Description, Text, Kind string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/kind.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ref.Kind().String(); got != c.Kind {
+				t.Errorf("Kind of %s = %s, want %s", c.Text, got, c.Kind)
+			}
+		})
+	}
+}
+#+end_src
+
+=Elem= reads the element type from the text of a pointer, slice, array,
+map or channel. For a map, this is the value type. The element keeps the
+reference's =Path= because its names belong to the container's package.
+Any other text returns =false=, including a named slice type. That type
+must first be resolved to its literal with =Underlying=.
+
+Elem returns the element type written in a pointer, slice, array, map or channel type.
+
+#+name: gosrc-type-ref-elem
+#+begin_src go :tangle internal/gosrc/typeref.go :comments org
+func (ref TypeRef) Elem() (TypeRef, bool) {
+	parsed, err := goparser.ParseExpr(ref.Text)
+	if err != nil {
+		return TypeRef{}, false
+	}
+	var elt goast.Expr
+	switch e := goast.Unparen(parsed).(type) {
+	case *goast.StarExpr:
+		elt = e.X
+	case *goast.ArrayType:
+		elt = e.Elt
+	case *goast.MapType:
+		elt = e.Value
+	case *goast.ChanType:
+		elt = e.Value
+	default:
+		return TypeRef{}, false
+	}
+	return typeRefOf(elt, ref.Path), true
+}
+#+end_src
+
+Each test case of =TestElem= gives a type's text and its element's text, or
+nothing for a type without an element.
+
+#+name: gosrc-elem-cases
+#+header: :tangle internal/gosrc/testdata/testcases/elem.yaml
+#+caption: =TestElem=
+| description        | text             | expected |
+|--------------------+------------------+----------|
+| a pointer          | ~*shade~         | ~shade~  |
+| a slice            | ~[]f.Form~       | ~f.Form~ |
+| an array           | ~[3]int~         | ~int~    |
+| a map              | ~map[string]int~ | ~int~    |
+| a channel          | ~chan int~       | ~int~    |
+| a named slice type | ~palette~        |          |
+| a predeclared type | ~string~         |          |
+
+#+name: TestElem
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
+// TestElem checks the element of each spelling of a type, and that an element keeps the path.
+func TestElem(t *testing.T) {
+	type testCase struct{ Description, Text, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/elem.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := ref.Elem()
+			if ok != (c.Expected != "") || got.Text != c.Expected {
+				t.Errorf("Elem of %s = %q, %v, want %q", c.Text, got.Text, ok, c.Expected)
+			}
+		})
+	}
+	colors := gosrc.TypeRef{Text: "[]Color", Path: "fixture/model"}
+	if elem, ok := colors.Elem(); !ok || elem.Path != "fixture/model" {
+		t.Fatalf("Elem of []Color from fixture/model = %+v, %v, want Color from fixture/model", elem, ok)
+	}
+}
+#+end_src
+
+*** Signatures
+
 Param is a function/method parameter.
 
 #+name: gosrc-param
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/signature.go :comments org
 type Param struct {
 	Name string
 	Type TypeRef
@@ -152,7 +423,7 @@ func newParam(name string, typ TypeRef) Param { return Param{Name: name, Type: t
 String is the parameter as a signature writes it: the name, a space and the type.
 
 #+name: gosrc-param-string
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/signature.go :comments org
 func (p Param) String() string { return fmt.Sprintf("%s %s", p.Name, p.Type.Text) }
 #+end_src
 
@@ -174,7 +445,7 @@ func TestParamString(t *testing.T) {
 Signature contains information about a function's signature.
 
 #+name: gosrc-signature
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/signature.go :comments org
 type Signature struct {
 	name   string
 	Params []Param
@@ -185,27 +456,124 @@ func newSignature(name string, params []Param) Signature {
 }
 #+end_src
 
-Package contains information about a Go package, and the directory it was
-parsed from, so a reader of the package's other files needs no second path.
+=ParseParams= reads a parameter list written as text, =a int, b string=, and yields
+the same =Param= values as =Parse=.
 
-#+name: gosrc-package
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-type Package struct {
-	// Path is the directory the package was parsed from.
-	Path  string
-	types map[string]Type
+ParseParams reads a parameter list written as text, "a int, b string",
+the form a signature takes outside a Go file.
+
+#+name: gosrc-parse-params
+#+begin_src go :tangle internal/gosrc/signature.go :comments org
+func ParseParams(list string) ([]Param, error) {
+	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
+	if err != nil {
+		return nil, fmt.Errorf("parameters: %w", err)
+	}
+	return paramsOf(parsed.(*goast.FuncLit).Type, newScope(nil, PackageIndex{}, "")), nil
 }
-
-func newPackage(path string) Package { return Package{Path: path, types: map[string]Type{}} }
 #+end_src
 
-Type looks up the referenced type. A reference into another package finds
-nothing.
+Each test case of =TestParseParams= reads a list and compares each parameter's
+name and type, joined by a semicolon. A parameter without a type fails.
+
+#+name: gosrc-parse-params-cases
+#+header: :tangle internal/gosrc/testdata/testcases/parse-params.yaml
+#+caption: =TestParseParams=
+| description             | list                 | expectedParams       |
+|-------------------------+----------------------+----------------------|
+| two parameters          | ~lv Ctx, c *counter~ | ~lv Ctx; c *counter~ |
+| two names with one type | ~a, b int~           | ~a int; b int~       |
+| an empty list           |                      |                      |
+
+#+name: TestParseParams
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
+// TestParseParams checks the parameters of each list, and a parameter without a type.
+func TestParseParams(t *testing.T) {
+	type testCase struct{ Description, List, ExpectedParams string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			params, err := gosrc.ParseParams(c.List)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, len(params))
+			for i, p := range params {
+				got[i] = p.Name + " " + p.Type.Text
+			}
+			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
+				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
+			}
+		})
+	}
+	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
+		t.Fatal("a parameter without a type was accepted")
+	}
+}
+#+end_src
+
+paramsOf lists a function type's parameters, one entry per name, with
+the type printed the way the source writes it.
+
+#+name: gosrc-params-of
+#+begin_src go :tangle internal/gosrc/signature.go :comments org
+func paramsOf(fn *goast.FuncType, s scope) []Param {
+	var params []Param
+	for _, field := range fn.Params.List {
+		typ := s.typeRef(field.Type)
+		for _, name := range field.Names {
+			params = append(params, newParam(name.Name, typ))
+		}
+	}
+	return params
+}
+#+end_src
+
+*** Packages and their types
+
+A =Package= holds the declarations read from one package's directory.
+=Dir= is that directory, and =Path= is the import path the index obtains
+from =go list=. Outside a module, =Path= is empty. The package retains the
+index passed to =Parse=, so a lookup into another package needs no second
+argument. A caller cannot pair a package with another directory's index.
+
+Package contains the declarations of a Go package, read from its directory.
+
+#+name: gosrc-package
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+type Package struct {
+	// Dir is the directory the package was parsed from.
+	Dir string
+	// Path is the package's import path, or empty outside a module.
+	Path  string
+	name  string
+	types map[string]Type
+	index PackageIndex
+}
+
+func newPackage(dir, path string, x PackageIndex) Package {
+	return Package{Dir: dir, Path: path, types: map[string]Type{}, index: x}
+}
+#+end_src
+
+Name returns the name declared in the package clause.
+
+#+name: gosrc-package-name
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func (p Package) Name() string { return p.name }
+#+end_src
+
+=Type= looks up a reference among this package's declarations. If the
+reference's =Path= belongs to another package, the lookup finds nothing,
+even if this package declares a type with the same name. The reference
+belongs to the package that declares its names. A qualified name with no
+=Path= also finds nothing.
+
+Type looks up the referenced type among this package's declarations.
 
 #+name: gosrc-package-type
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/package.go :comments org
 func (p Package) Type(ref TypeRef) (Type, bool) {
-	if ref.Pkg != "" || ref.Name == "" {
+	if ref.Name == "" || ref.Path == "" && ref.Pkg != "" || ref.Path != "" && ref.Path != p.Path {
 		return Type{}, false
 	}
 	t, ok := p.types[ref.Name]
@@ -220,7 +588,7 @@ and a check in that order could report a different error on each run.
 Types lists the package's types sorted by name.
 
 #+name: gosrc-package-types
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/package.go :comments org
 func (p Package) Types() []Type {
 	return slices.SortedFunc(maps.Values(p.types), func(a, b Type) int { return strings.Compare(a.name, b.name) })
 }
@@ -231,7 +599,7 @@ TestTypesSortsByName checks the order of the fixture package's types.
 #+name: TestTypesSortsByName
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestTypesSortsByName(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,13 +616,12 @@ func TestTypesSortsByName(t *testing.T) {
 Type is a named type with its methods and, for a struct, its fields.
 
 #+name: gosrc-type
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 type Type struct {
-	name           string
-	methods        map[string]Signature
-	fields         []Field // declaration order keeps a generated file the same on every run
-	underlying     string  // stores the declared type behind the name, such as string, or empty
-	underlyingPath string  // underlyingPath records the underlying type's package import path, or an empty string
+	name       string
+	methods    map[string]Signature
+	fields     []Field // declaration order keeps a generated file the same on every run
+	underlying TypeRef // the type in the declaration, with an empty Text for a type without one
 }
 
 func newType(name string) Type { return Type{name: name, methods: map[string]Signature{}} }
@@ -263,29 +630,15 @@ func newType(name string) Type { return Type{name: name, methods: map[string]Sig
 Name returns the type's name.
 
 #+name: gosrc-type-name
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 func (t Type) Name() string { return t.name }
-#+end_src
-
-Underlying returns the declared type behind a named type, or empty for a struct.
-
-#+name: gosrc-underlying
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (t Type) Underlying() string { return t.underlying }
-#+end_src
-
-UnderlyingPath returns the underlying type's package import path, or an empty string for a type in this package.
-
-#+name: gosrc-underlying-path
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (t Type) UnderlyingPath() string { return t.underlyingPath }
 #+end_src
 
 Method reports a method's signature, and whether the type declares the
 method.
 
 #+name: gosrc-method
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 func (t Type) Method(name string) (Signature, bool) {
 	sig, ok := t.methods[name]
 	return sig, ok
@@ -294,47 +647,33 @@ func (t Type) Method(name string) (Signature, bool) {
 func (t *Type) addMethod(sig Signature) { t.methods[sig.name] = sig }
 #+end_src
 
-A field has a name and a type as they appear in the source. Go names an
-embedded field after its type, and so does gosrc. For a field with a type from
-another package, gosrc also records the package's import path. =Embeds=
-compares that path instead of the import name, so it distinguishes =form.Form=
-from another type named =Form=.
+A field records its name and type as they appear in the source. Like Go,
+=gosrc= names an embedded field after its type. The type reference carries
+its package's import path, which lets =Embeds= distinguish =form.Form=
+from another type named =Form= by comparing paths rather than import names.
+The tag is a =reflect.StructTag=, just as it is in =reflect=, so its keys
+can be read the same way from source and through reflection.
 
 Field is a struct field. An embedded field has its type's name.
 
 #+name: gosrc-field
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 type Field struct {
 	Name     string
 	Type     TypeRef
+	Tag      reflect.StructTag
 	embedded bool
-	path     string
-	tag      string
 }
 
-func newField(name string, typ TypeRef, embedded bool, path, tag string) Field {
-	return Field{Name: name, Type: typ, embedded: embedded, path: path, tag: tag}
+func newField(name string, typ TypeRef, embedded bool, tag reflect.StructTag) Field {
+	return Field{Name: name, Type: typ, Tag: tag, embedded: embedded}
 }
-#+end_src
-
-Tag is the field's tag value for the key, as reflect reads it.
-
-#+name: gosrc-field-tag
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (f Field) Tag(key string) string { return reflect.StructTag(f.tag).Get(key) }
-#+end_src
-
-Path returns the field type's package import path through pointers or slices, or an empty string for a type in this package.
-
-#+name: gosrc-field-path
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (f Field) Path() string { return f.path }
 #+end_src
 
 field reports a field's declaration, and whether the struct declares the field.
 
 #+name: gosrc-type-field
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 func (t Type) field(name string) (Field, bool) {
 	for _, f := range t.fields {
 		if f.Name == name {
@@ -350,17 +689,17 @@ func (t *Type) addField(f Field) { t.fields = append(t.fields, f) }
 Fields is the struct's fields in declaration order.
 
 #+name: gosrc-type-fields
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 func (t Type) Fields() []Field { return slices.Clone(t.fields) }
 #+end_src
 
 Embeds reports whether the struct embeds name, from the package at path, by value.
 
 #+name: gosrc-type-embeds
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/type.go :comments org
 func (t Type) Embeds(path, name string) bool {
 	for _, f := range t.fields {
-		if f.embedded && !f.Type.Pointer && f.path == path && f.Type.Name == name {
+		if f.embedded && !f.Type.Pointer && f.Type.Path == path && f.Type.Name == name {
 			return true
 		}
 	}
@@ -370,17 +709,17 @@ func (t Type) Embeds(path, name string) bool {
 
 A template names a field of the state by a path of names, =b.Grid.Cells=,
 or the =MyForm= of =s.MyForm.Validate=, and the generator and the transforms
-resolve such a path through the scan. =FieldType= walks the path from a
+resolve such a path through the scan. =TypeAt= walks the path from a
 type: each name selects a field of the type so far, and the result is the
 last field's type, which may lie outside the scan. A type outside the scan
 on the way, or a missing field, stops the walk. An empty path gives the type
 itself.
 
-FieldType returns the type at the end of a path of fields from root.
+TypeAt returns the type at the end of a path of field names from root.
 
-#+name: gosrc-field-type
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
+#+name: gosrc-type-at
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func (p Package) TypeAt(root TypeRef, path ...string) (TypeRef, bool) {
 	ref := root
 	for _, name := range path {
 		typ, ok := p.Type(ref)
@@ -397,12 +736,12 @@ func (p Package) FieldType(root TypeRef, path ...string) (TypeRef, bool) {
 }
 #+end_src
 
-Each test case of =TestFieldType= resolves a path from a type of the fixture
+Each test case of =TestTypeAt= resolves a path from a type of the fixture
 package below, or fails to.
 
-#+name: gosrc-field-type-cases
-#+header: :tangle internal/gosrc/testdata/testcases/field-type.yaml
-#+caption: =TestFieldType=
+#+name: gosrc-type-at-cases
+#+header: :tangle internal/gosrc/testdata/testcases/type-at.yaml
+#+caption: =TestTypeAt=
 | description                          | root          | path          | expected      |
 |--------------------------------------+---------------+---------------+---------------|
 | a field of a struct                  | ~*Thermostat~ | ~Temperature~ | ~int~         |
@@ -413,58 +752,133 @@ package below, or fails to.
 | a field of a type outside the scan   | ~Profile~     | ~Form.Kind~   |               |
 | a type outside the scan              | ~f.Form~      | ~Kind~        |               |
 
-Each test case of =TestUnderlying= reads the underlying type of a type of the fixture package.
+The Go spec gives every type an underlying type. Predeclared types and
+type literals are their own underlying types. A named type's underlying type is
+that of the type in its declaration, followed to the end of the chain.
+=Underlying= follows this chain through the scan's declarations. When a reference's =Path=
+belongs to another package, the index parses that package on the first
+lookup. Thus =model.Tone= resolves to =string= when =model= declares
+=type Tone other.Shade= and =other= declares =type Shade string=.
+
+A struct or interface resolves to its literal, with kind =Struct= or
+=Interface=. =Fields= and =Method= hold its members. A pointer is its own
+underlying type, so =*shade= is returned unchanged, and its element is
+resolved in a second call. A generic instantiation or a name with no
+declaration in the scan is also returned unchanged, with kind =Invalid=.
+The call returns an error for a qualified name without an import, a package
+without source in the index, or a chain that revisits a name. The compiler
+rejects such a chain as an invalid recursive type.
+
+Underlying resolves ref through named types to its underlying type.
+
+#+name: gosrc-package-underlying
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func (p Package) Underlying(ref TypeRef) (TypeRef, error) {
+	seen := map[string]bool{}
+	cur := ref
+	for cur.Name != "" && !cur.Pointer {
+		pkg, err := p.packageOf(cur)
+		if err != nil {
+			return TypeRef{}, err
+		}
+		if seen[pkg.Path+"."+cur.Name] {
+			return TypeRef{}, fmt.Errorf("gosrc: a cycle of named types at %s", cur.Text)
+		}
+		seen[pkg.Path+"."+cur.Name] = true
+		t, ok := pkg.Type(cur)
+		if !ok || t.underlying.Text == "" {
+			return cur, nil
+		}
+		cur = t.underlying
+	}
+	return cur, nil
+}
+#+end_src
+
+packageOf returns the package that declares the reference's names.
+
+#+name: gosrc-package-of
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func (p Package) packageOf(ref TypeRef) (Package, error) {
+	switch {
+	case ref.Path == "" && ref.Pkg != "":
+		return Package{}, fmt.Errorf("no import declares %s", ref.Pkg)
+	case ref.Path == "" || ref.Path == p.Path:
+		return p, nil
+	}
+	return p.index.Package(ref.Path)
+}
+#+end_src
+
+Each test case of =TestUnderlying= names a field of the fixture's =samples=
+struct and resolves the field's type: the kind of the underlying type, its
+text when it is a name or a short literal, the import path of its names, or
+the error.
 
 #+name: gosrc-underlying-cases
 #+header: :tangle internal/gosrc/testdata/testcases/underlying.yaml
 #+caption: =TestUnderlying=
-| description                       | type         | expected   | path                         |
-|-----------------------------------+--------------+------------+------------------------------|
-| a named basic type                | ~shade~      | ~string~   |                              |
-| a struct                          | ~Thermostat~ |            |                              |
-| a type outside the scan           | ~f.Form~     |            |                              |
-| a named slice type                | ~palette~    | ~[]string~ |                              |
-| a named type over another         | ~tone~       | ~shade~    |                              |
-| a slice of another package's type | ~batch~      | ~[]f.Form~ | ~github.com/bilus/bennu/form~ |
+| description                                       | field      | kind    | expected    | path                                                  | error |
+|---------------------------------------------------+------------+---------+-------------+-------------------------------------------------------+-------|
+| a named basic type                                | Shade      | string  | ~string~    | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a struct                                          | Thermostat | struct  |             | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a type outside the scan                           | Form       | struct  |             | ~github.com/bilus/bennu/form~                         |       |
+| a named slice type                                | Palette    | slice   | ~[]string~  | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a named type over another                         | Tone       | string  | ~string~    | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a slice of another package's type                 | Batch      | slice   | ~[]f.Form~  | ~github.com/bilus/bennu/form~                         |       |
+| a pointer to a slice                              | Pointer    | ptr     | ~*palette~  | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a generic instantiation                           | Generic    | invalid | ~List[int]~ | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a name without a declaration                      | Missing    | invalid | ~Missing~   | ~github.com/bilus/bennu/internal/gosrc/testdata/pkg~   |       |
+| a chain through a type literal of another package | Swatch     | slice   | ~[]Shade~   | ~github.com/bilus/bennu/internal/gosrc/internal/tones~ |       |
+| a cycle                                           | Loop       |         |             |                                                       | cycle |
 
 #+name: TestUnderlying
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
-// TestUnderlying checks that Underlying returns the expected declared type
-// for each named type in the fixture package.
+// TestUnderlying resolves the type of each field of the fixture's samples struct.
 func TestUnderlying(t *testing.T) {
-	type testCase struct{ Description, Type, Expected, Path string }
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	type testCase struct{ Description, Field, Kind, Expected, Path, Error string }
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, err := gosrc.ParseType("samples")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/underlying.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			ref, err := gosrc.ParseType(c.Type)
+			ref, ok := pkg.TypeAt(samples, c.Field)
+			if !ok {
+				t.Fatalf("samples has no field %s", c.Field)
+			}
+			got, err := pkg.Underlying(ref)
+			if c.Error != "" {
+				if err == nil || !strings.Contains(err.Error(), c.Error) {
+					t.Fatalf("Underlying(%s) = %q, %v, want an error naming %q", ref.Text, got.Text, err, c.Error)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			typ, _ := pkg.Type(ref)
-			if got := typ.Underlying(); got != c.Expected {
-				t.Errorf("Underlying(%s) = %q, want %q", c.Type, got, c.Expected)
-			}
-			if got := typ.UnderlyingPath(); got != c.Path {
-				t.Errorf("UnderlyingPath(%s) = %q, want %q", c.Type, got, c.Path)
+			if got.Kind().String() != c.Kind || c.Expected != "" && got.Text != c.Expected || got.Path != c.Path {
+				t.Errorf("Underlying(%s) = %s %q from %q, want %s %q from %q", ref.Text, got.Kind(), got.Text, got.Path, c.Kind, c.Expected, c.Path)
 			}
 		})
 	}
 }
 #+end_src
 
-#+name: TestFieldType
+#+name: TestTypeAt
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
-// TestFieldType resolves each path of fields through the scan of the fixture package.
-func TestFieldType(t *testing.T) {
+// TestTypeAt resolves each path of fields through the scan of the fixture package.
+func TestTypeAt(t *testing.T) {
 	type testCase struct{ Description, Root, Path, Expected string }
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/field-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/type-at.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			root, err := gosrc.ParseType(c.Root)
 			if err != nil {
@@ -474,9 +888,9 @@ func TestFieldType(t *testing.T) {
 			if c.Path != "" {
 				path = strings.Split(c.Path, ".")
 			}
-			got, ok := pkg.FieldType(root, path...)
+			got, ok := pkg.TypeAt(root, path...)
 			if ok != (c.Expected != "") || got.Text != c.Expected {
-				t.Errorf("FieldType(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
+				t.Errorf("TypeAt(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
 			}
 		})
 	}
@@ -496,7 +910,7 @@ stays unknown.
 DeclaringType returns the type that declares a method of t, through embedded fields.
 
 #+name: gosrc-declaring-type
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/package.go :comments org
 func (p Package) DeclaringType(t TypeRef, method string) (TypeRef, bool) {
 	seen := map[string]bool{}
 	level := []TypeRef{t}
@@ -646,9 +1060,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/gosrc/internal/methodcases"
+	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
@@ -679,7 +1093,7 @@ keeps the selected type.
 #+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
+	pkg, err := gosrc.Parse("internal/methodcases", indexOf(t, "internal/methodcases"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -743,7 +1157,7 @@ method, and a method without a declaration.
 #+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
 // TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
+	pkg, err := gosrc.Parse("internal/methodcases", indexOf(t, "internal/methodcases"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -762,56 +1176,56 @@ func TestDeclaringTypeRejects(t *testing.T) {
 }
 #+end_src
 
-=Parse= first collects the imports from every non-test Go file in the
-directory and loads their names into the run's shared =Names=. When it
-records a struct field, =importPath= matches the package name in the field's
-type to an import in that file. Methods are recorded under the receiver's
-bare type name: both =T= and =*T= contribute methods to =T=.
+=Parse= reads the imports of every non-test Go file in the directory and
+finds their names through the directory's =PackageIndex=. Each file gets
+a =scope= that reads type expressions into references with a =Path=.
+For a struct field, it matches the package name in the field's type to an
+import in that file. A plain name gets the package's own path, which the
+index obtains from =go list=. Methods are recorded under the receiver's
+bare type name, so methods on both =T= and =*T= belong to =T=.
 
 =Parse= skips generic types and their methods. It ignores build constraints,
 so declarations from files excluded from the build can appear in the result.
 
 Parse returns the types and methods declared in dir's non-test Go files.
-It loads their import names into names before recording declarations.
-It skips generic types and their methods, but does not apply build constraints.
+It uses x, the directory's package index, to find the names of their imports.
+It skips generic types and their methods but does not apply build constraints.
 
 #+name: gosrc-parse
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func Parse(dir string, names *Names) (Package, error) {
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func Parse(dir string, x PackageIndex) (Package, error) {
 	pkgs, err := goparser.ParseDir(token.NewFileSet(), dir, func(fi os.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
 	if err != nil {
 		return Package{}, fmt.Errorf("gosrc: %w", err)
 	}
-	imports := map[*goast.File][]Import{}
-	var all []Import
+	found := newPackage(dir, x.pathOf(dir), x)
+	scopes := map[*goast.File]scope{}
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
-			fileImports, err := importsOf(file)
+			imports, err := importsOf(file)
 			if err != nil {
 				return Package{}, fmt.Errorf("gosrc: %w", err)
 			}
-			imports[file] = fileImports
-			all = append(all, fileImports...)
+			scopes[file] = newScope(imports, x, found.Path)
 		}
 	}
-	if err := names.Load(dir, all); err != nil {
-		return Package{}, err
+	if names := slices.Sorted(maps.Keys(pkgs)); len(names) > 0 {
+		found.name = names[0] // the first, when the files declare several
 	}
-	found := newPackage(dir)
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
 			for _, decl := range file.Decls {
 				if gen, ok := decl.(*goast.GenDecl); ok {
-					found.addTypes(gen, imports[file], names)
+					found.addTypes(gen, scopes[file])
 					continue
 				}
 				fn, ok := decl.(*goast.FuncDecl)
 				if !ok || fn.Recv == nil || len(fn.Recv.List) != 1 {
 					continue
 				}
-				recv := typeRefOf(fn.Recv.List[0].Type)
+				recv := typeRefOf(fn.Recv.List[0].Type, "")
 				if recv.Name == "" {
 					continue
 				}
@@ -819,7 +1233,7 @@ func Parse(dir string, names *Names) (Package, error) {
 				if !ok {
 					t = newType(recv.Name)
 				}
-				t.addMethod(newSignature(fn.Name.Name, paramsOf(fn.Type)))
+				t.addMethod(newSignature(fn.Name.Name, paramsOf(fn.Type, scopes[file])))
 				found.types[recv.Name] = t
 			}
 		}
@@ -828,15 +1242,49 @@ func Parse(dir string, names *Names) (Package, error) {
 }
 #+end_src
 
+A type expression refers to a package by its import name, such as =f= in
+=f.Form=. The file's imports determine which path that name refers to.
+A =scope= holds those imports, the index that supplies their names, and
+the import path of the file's own package. It reads each type expression
+into a reference whose =Path= is the qualifier's import path, or the file's
+own package path for a plain name. A qualifier with no matching import
+leaves =Path= empty, which =Underlying= reports.
+
+scope resolves the names of a file's type expressions to import paths.
+
+#+name: gosrc-scope
+#+begin_src go :tangle internal/gosrc/scope.go :comments org
+type scope struct {
+	imports []Import
+	index   PackageIndex
+	path    string // the import path of the file's own package
+}
+
+func newScope(imports []Import, x PackageIndex, path string) scope {
+	return scope{imports: imports, index: x, path: path}
+}
+#+end_src
+
+typeRef reads a type expression with its names' package path.
+
+#+name: gosrc-scope-type-ref
+#+begin_src go :tangle internal/gosrc/scope.go :comments org
+func (s scope) typeRef(expr goast.Expr) TypeRef {
+	if name := pkgName(expr); name != "" {
+		return typeRefOf(expr, importPath(name, s.imports, s.index))
+	}
+	return typeRefOf(expr, s.path)
+}
+#+end_src
+
 =addTypes= records every type a =type= declaration declares, and the fields of
-a struct type. It looks up the import path of each field's package in the
-file's imports, by the import name before the dot, such as =f= in =f.Form=.
+a struct type, each read through the file's scope.
 
 addTypes records the declaration's types, with a struct's fields and an interface's methods.
 
 #+name: gosrc-add-types
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func (p Package) addTypes(decl *goast.GenDecl, s scope) {
 	for _, spec := range decl.Specs {
 		ts, ok := spec.(*goast.TypeSpec)
 		if !ok || ts.TypeParams != nil {
@@ -846,34 +1294,28 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 		if !ok {
 			t = newType(ts.Name.Name)
 		}
-		switch ts.Type.(type) {
-		case *goast.StructType, *goast.InterfaceType:
-		default:
-			t.underlying = types.ExprString(ts.Type)
-			t.underlyingPath = importPath(pkgName(ts.Type), imports, names, p.Path)
-		}
+		t.underlying = s.typeRef(ts.Type)
 		if it, ok := ts.Type.(*goast.InterfaceType); ok {
 			for _, m := range it.Methods.List {
 				if ft, ok := m.Type.(*goast.FuncType); ok {
 					for _, name := range m.Names {
-						t.addMethod(newSignature(name.Name, paramsOf(ft)))
+						t.addMethod(newSignature(name.Name, paramsOf(ft, s)))
 					}
 				}
 			}
 		}
 		if st, ok := ts.Type.(*goast.StructType); ok {
 			for _, field := range st.Fields.List {
-				typ := typeRefOf(field.Type)
-				path := importPath(pkgName(field.Type), imports, names, p.Path)
+				typ := s.typeRef(field.Type)
 				tag := ""
 				if field.Tag != nil {
 					tag, _ = strconv.Unquote(field.Tag.Value) // a literal the parser accepted
 				}
 				if len(field.Names) == 0 {
-					t.addField(newField(typ.Name, typ, true, path, tag))
+					t.addField(newField(typ.Name, typ, true, reflect.StructTag(tag)))
 				}
 				for _, name := range field.Names {
-					t.addField(newField(name.Name, typ, false, path, tag))
+					t.addField(newField(name.Name, typ, false, reflect.StructTag(tag)))
 				}
 			}
 		}
@@ -882,17 +1324,17 @@ func (p Package) addTypes(decl *goast.GenDecl, imports []Import, names *Names) {
 }
 #+end_src
 
-For declarations other than structs and interfaces, =addTypes= records the
-declared type's text as the underlying type, along with the import path of
-its package. For =type palette []string= the text is =[]string=; for =type
-tone shade= it is =shade=. =pkgName= finds the package name through pointers
-and slices, so fields of type =[]f.Form= and =f.Form= both have the import
-path of =f=.
+=addTypes= records the type in each declaration, together with its =Path=,
+as one step in the chain that =Underlying= follows. For
+=type palette []string= it records =[]string=, for =type tone shade= it
+records =shade=, and for a struct it records the literal. =pkgName= looks
+through pointers, slices and arrays to find the package name, so both
+=[]f.Form= and =f.Form= carry the import path of =f=.
 
 pkgName finds the import name before the dot in a type expression, looking through pointers, slices and arrays.
 
 #+name: gosrc-pkg-name
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/package.go :comments org
 func pkgName(expr goast.Expr) string {
 	for {
 		switch e := expr.(type) {
@@ -912,16 +1354,16 @@ func pkgName(expr goast.Expr) string {
 }
 #+end_src
 
-importPath returns the path of the import whose name matches name in dir.
+importPath returns the path of the import named name.
 
 #+name: gosrc-import-path
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func importPath(name string, imports []Import, names *Names, dir string) string {
+#+begin_src go :tangle internal/gosrc/package.go :comments org
+func importPath(name string, imports []Import, x PackageIndex) string {
 	if name == "" {
 		return ""
 	}
 	for _, imp := range imports {
-		if names.Name(dir, imp) == name {
+		if imp.Name(x) == name {
 			return imp.Path
 		}
 	}
@@ -975,7 +1417,7 @@ another package find nothing.
 #+name: TestParseRecordsMethodsByReceiverType
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1041,12 +1483,61 @@ type ID string
 type batch []f.Form
 #+end_src
 
+A third fixture file declares =samples=, with a field for each reference
+that =TestUnderlying= resolves. These include a cycle of two named types
+and a field with an undeclared type. Neither is valid Go, but both are
+valid syntax for the parser. A separate package, =tones=, declares a named
+slice of a named string to exercise the chain through another package's
+literal.
+
+#+begin_src go :tangle internal/gosrc/testdata/pkg/samples.go
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package pkg
+
+import (
+	f "github.com/bilus/bennu/form"
+
+	"github.com/bilus/bennu/internal/gosrc/internal/tones"
+)
+
+type samples struct {
+	Shade      shade
+	Thermostat Thermostat
+	Form       f.Form
+	Palette    palette
+	Tone       tone
+	Batch      batch
+	Pointer    *palette
+	Generic    List[int]
+	Missing    Missing
+	Swatch     tones.Shades
+	Loop       loop
+}
+
+type loop loop2
+
+type loop2 loop
+#+end_src
+
+#+caption: internal/gosrc/internal/tones/tones.go
+#+begin_src go :tangle internal/gosrc/internal/tones/tones.go
+// Package tones declares a named slice of a named string, for the chain of Underlying through another package.
+package tones
+
+// Shades is a named slice of Shade.
+type Shades []Shade
+
+// Shade is a named string.
+type Shade string
+#+end_src
+
 TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 
 #+name: TestParseRecordsStructFields
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsStructFields(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1066,15 +1557,15 @@ func TestParseRecordsStructFields(t *testing.T) {
 	if len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
 		t.Fatalf("Profile's fields are %+v, want Form, Name and Email in order", fields)
 	}
-	if email := fields[2]; email.Type.Text != "string" || email.Tag("form") != "email" {
+	if email := fields[2]; email.Type.Text != "string" || email.Tag.Get("form") != "email" {
 		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
 	}
 	thermostat, err := gosrc.ParseType("Thermostat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := pkg.FieldType(thermostat, "Missing"); ok {
-		t.Fatal("FieldType found Missing on Thermostat")
+	if _, ok := pkg.TypeAt(thermostat, "Missing"); ok {
+		t.Fatal("TypeAt found Missing on Thermostat")
 	}
 	const formPath = "github.com/bilus/bennu/form"
 	if !types["Profile"].Embeds(formPath, "Form") {
@@ -1091,7 +1582,7 @@ TestParseRecordsATypeWithoutMethods finds a type declared without methods or fie
 #+name: TestParseRecordsATypeWithoutMethods
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
 func TestParseRecordsATypeWithoutMethods(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1109,77 +1600,7 @@ func TestParseRecordsATypeWithoutMethods(t *testing.T) {
 }
 #+end_src
 
-=ParseParams= reads a parameter list written as text, =a int, b string=, and yields
-the same =Param= values as =Parse=.
-
-ParseParams reads a parameter list written as text, "a int, b string",
-the form a signature takes outside a Go file.
-
-#+name: gosrc-parse-params
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func ParseParams(list string) ([]Param, error) {
-	parsed, err := goparser.ParseExpr(fmt.Sprintf("func(%s){}", list))
-	if err != nil {
-		return nil, fmt.Errorf("parameters: %w", err)
-	}
-	return paramsOf(parsed.(*goast.FuncLit).Type), nil
-}
-#+end_src
-
-Each test case of =TestParseParams= reads a list and compares each parameter's
-name and type, joined by a semicolon. A parameter without a type fails.
-
-#+name: gosrc-parse-params-cases
-#+header: :tangle internal/gosrc/testdata/testcases/parse-params.yaml
-#+caption: =TestParseParams=
-| description             | list                 | expectedParams       |
-|-------------------------+----------------------+----------------------|
-| two parameters          | ~lv Ctx, c *counter~ | ~lv Ctx; c *counter~ |
-| two names with one type | ~a, b int~           | ~a int; b int~       |
-| an empty list           |                      |                      |
-
-#+name: TestParseParams
-#+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
-// TestParseParams checks the parameters of each list, and a parameter without a type.
-func TestParseParams(t *testing.T) {
-	type testCase struct{ Description, List, ExpectedParams string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			params, err := gosrc.ParseParams(c.List)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := make([]string, len(params))
-			for i, p := range params {
-				got[i] = p.Name + " " + p.Type.Text
-			}
-			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
-				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
-			}
-		})
-	}
-	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
-		t.Fatal("a parameter without a type was accepted")
-	}
-}
-#+end_src
-
-paramsOf lists a function type's parameters, one entry per name, with
-the type printed the way the source writes it.
-
-#+name: gosrc-params-of
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func paramsOf(fn *goast.FuncType) []Param {
-	var params []Param
-	for _, field := range fn.Params.List {
-		typ := typeRefOf(field.Type)
-		for _, name := range field.Names {
-			params = append(params, newParam(name.Name, typ))
-		}
-	}
-	return params
-}
-#+end_src
+*** Snippets
 
 The snippet parsers read the fragments of Go that a template holds as
 text: a call, a selector, a loop header, a statement list. They live in
@@ -1303,91 +1724,6 @@ func TestParseCall(t *testing.T) {
 	}
 	if _, err := gosrc.ParseCall("c.Inc"); err == nil {
 		t.Fatal("a selector was accepted as a call")
-	}
-}
-#+end_src
-
-** Editing Go text
-
-An editing function returns a Go expression written as text with one part
-replaced, and the rest of the text as written. Text without that part comes
-back unchanged, so a caller needs no check first. The editing functions live
-in =internal/gosrc/editing.go=.
-
-#+begin_src go :tangle internal/gosrc/editing.go :exports none
-package gosrc
-#+end_src
-
-=EditCallArg= replaces one argument of a call. It takes the argument's place
-from the positions of its node, so the space, the comments and the other
-arguments keep their text. The callback gets the call taken apart and the
-argument's text, and returns the new text.
-
-EditCallArg puts edit's text in place of argument i of the call in expr.
-
-#+name: gosrc-edit-call-arg
-#+begin_src go :tangle internal/gosrc/editing.go :comments org
-func EditCallArg(expr string, i int, edit func(Call, string) string) string {
-	call, fset, err := parseCallExpr(expr)
-	if err != nil || i < 0 || i >= len(call.Args) {
-		return expr // no call, or no argument i: nothing to edit
-	}
-	parts := callOf(expr, fset, call)
-	from := fset.Position(call.Args[i].Pos()).Offset
-	to := fset.Position(call.Args[i].End()).Offset
-	return expr[:from] + edit(parts, parts.Args[i]) + expr[to:]
-}
-#+end_src
-
-Each test case of =TestEditCallArg= edits one argument. The callback writes
-the callee and the argument's text between angle brackets, so a test case
-shows both inputs.
-
-#+name: gosrc-edit-call-arg-cases
-#+header: :tangle internal/gosrc/testdata/testcases/edit-call-arg.yaml
-#+caption: =TestEditCallArg=
-| description                     | expr             | arg  | expected               |
-|---------------------------------+------------------+------+------------------------|
-| the first argument              | ~f(a, b)~        | ~0~  | ~f(<f:a>, b)~          |
-| a later argument                | ~f(a, b)~        | ~1~  | ~f(a, <f:b>)~          |
-| the spaces around stay          | ~f( a ,  b )~    | ~1~  | ~f( a ,  <f:b> )~      |
-| a comment before stays          | ~f(/* c */ a)~   | ~0~  | ~f(/* c */ <f:a>)~     |
-| a callee in parentheses         | ~(f)(a)~         | ~0~  | ~(f)(<(f):a>)~         |
-| a call inside the argument      | ~f(g(a))~        | ~0~  | ~f(<f:g(a)>)~          |
-| no such argument                | ~f(a)~           | ~1~  | ~f(a)~                 |
-| a negative index                | ~f(a)~           | ~-1~ | ~f(a)~                 |
-| not a call                      | ~f.a~            | ~0~  | ~f.a~                  |
-| not an expression               | ~f(~             | ~0~  | ~f(~                   |
-
-#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
-package gosrc_test
-
-import (
-	"strconv"
-	"testing"
-
-	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/testcases"
-)
-#+end_src
-
-#+name: TestEditCallArg
-#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
-func TestEditCallArg(t *testing.T) {
-	type testCase struct{ Description, Expr, Arg, Expected string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/edit-call-arg.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			i, err := strconv.Atoi(c.Arg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := gosrc.EditCallArg(c.Expr, i, func(call gosrc.Call, arg string) string {
-				return "<" + call.Fun + ":" + arg + ">"
-			})
-			if got != c.Expected {
-				t.Errorf("EditCallArg(%s, %d) = %s, want %s", c.Expr, i, got, c.Expected)
-			}
-		})
 	}
 }
 #+end_src
@@ -1818,9 +2154,9 @@ func TestDeclaredNames(t *testing.T) {
 A loop in a template starts with the header of a =for= statement, as Go writes
 it. =ParseFor= reads the loop's variables and the ranged expression from that
 header, so the bennu CLI can check the variables and find the collection. A
-three-clause loop has no ranged expression. =For.Index= names the index or key variable. =ElemType= returns the
-element type of a slice or array, allowing the sugar and the bennu CLI to
-determine a loop element's type from its collection.
+three-clause loop has no ranged expression. =For.Index= names the index or
+key variable. The sugar and the bennu CLI determine a loop element's type
+from its collection through =TypeRef.Elem=.
 
 ParseFor reads the header of a for statement written as text.
 
@@ -1871,19 +2207,6 @@ type For struct {
 
 func newFor(vars []string, index, value, rangeOf string) For {
 	return For{Vars: vars, Index: index, Value: value, Range: rangeOf}
-}
-
-// ElemType returns a slice or array's element type, or false for another type.
-func ElemType(ref TypeRef) (TypeRef, bool) {
-	parsed, err := goparser.ParseExpr(ref.Text)
-	if err != nil {
-		return TypeRef{}, false
-	}
-	array, ok := parsed.(*goast.ArrayType)
-	if !ok {
-		return TypeRef{}, false
-	}
-	return typeRefOf(array.Elt), true
 }
 #+end_src
 
@@ -2254,13 +2577,100 @@ func TestParseStringLiteral(t *testing.T) {
 }
 #+end_src
 
+*** Editing Go text
+
+An editing function returns a Go expression written as text with one part
+replaced, and the rest of the text as written. Text without that part comes
+back unchanged, so a caller needs no check first. The editing functions live
+in =internal/gosrc/editing.go=.
+
+#+begin_src go :tangle internal/gosrc/editing.go :exports none
+package gosrc
+#+end_src
+
+=EditCallArg= replaces one argument of a call. It takes the argument's place
+from the positions of its node, so the space, the comments and the other
+arguments keep their text. The callback gets the call taken apart and the
+argument's text, and returns the new text.
+
+EditCallArg puts edit's text in place of argument i of the call in expr.
+
+#+name: gosrc-edit-call-arg
+#+begin_src go :tangle internal/gosrc/editing.go :comments org
+func EditCallArg(expr string, i int, edit func(Call, string) string) string {
+	call, fset, err := parseCallExpr(expr)
+	if err != nil || i < 0 || i >= len(call.Args) {
+		return expr // no call, or no argument i: nothing to edit
+	}
+	parts := callOf(expr, fset, call)
+	from := fset.Position(call.Args[i].Pos()).Offset
+	to := fset.Position(call.Args[i].End()).Offset
+	return expr[:from] + edit(parts, parts.Args[i]) + expr[to:]
+}
+#+end_src
+
+Each test case of =TestEditCallArg= edits one argument. The callback writes
+the callee and the argument's text between angle brackets, so a test case
+shows both inputs.
+
+#+name: gosrc-edit-call-arg-cases
+#+header: :tangle internal/gosrc/testdata/testcases/edit-call-arg.yaml
+#+caption: =TestEditCallArg=
+| description                     | expr             | arg  | expected               |
+|---------------------------------+------------------+------+------------------------|
+| the first argument              | ~f(a, b)~        | ~0~  | ~f(<f:a>, b)~          |
+| a later argument                | ~f(a, b)~        | ~1~  | ~f(a, <f:b>)~          |
+| the spaces around stay          | ~f( a ,  b )~    | ~1~  | ~f( a ,  <f:b> )~      |
+| a comment before stays          | ~f(/* c */ a)~   | ~0~  | ~f(/* c */ <f:a>)~     |
+| a callee in parentheses         | ~(f)(a)~         | ~0~  | ~(f)(<(f):a>)~         |
+| a call inside the argument      | ~f(g(a))~        | ~0~  | ~f(<f:g(a)>)~          |
+| no such argument                | ~f(a)~           | ~1~  | ~f(a)~                 |
+| a negative index                | ~f(a)~           | ~-1~ | ~f(a)~                 |
+| not a call                      | ~f.a~            | ~0~  | ~f.a~                  |
+| not an expression               | ~f(~             | ~0~  | ~f(~                   |
+
+#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
+package gosrc_test
+
+import (
+	"strconv"
+	"testing"
+
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
+)
+#+end_src
+
+#+name: TestEditCallArg
+#+begin_src go :tangle internal/gosrc/editing_test.go :exports none
+func TestEditCallArg(t *testing.T) {
+	type testCase struct{ Description, Expr, Arg, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/edit-call-arg.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			i, err := strconv.Atoi(c.Arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := gosrc.EditCallArg(c.Expr, i, func(call gosrc.Call, arg string) string {
+				return "<" + call.Fun + ":" + arg + ">"
+			})
+			if got != c.Expected {
+				t.Errorf("EditCallArg(%s, %d) = %s, want %s", c.Expr, i, got, c.Expected)
+			}
+		})
+	}
+}
+#+end_src
+
+*** Imports and the package index
+
 A file's head needs one more reader: the generated file has to import what
 the template's expressions name, so the import block is read as well.
 
 Import is an import declaration.
 
 #+name: gosrc-import
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/import.go :comments org
 type Import struct {
 	Path  string
 	Alias string
@@ -2272,73 +2682,149 @@ func NewImport(path, alias string) Import { return Import{Path: path, Alias: ali
 #+end_src
 
 An import without an alias takes its name from the imported package's
-package clause. The path alone cannot tell us that =k8s.io/api/core/v1= is
-named =v1= while =github.com/a-h/templ/parser/v2= is named =parser=.
-=gosrc.Names= reads these declarations through =golang.org/x/tools/go/packages=.
-That package runs =go list= in the supplied directory, where the module
-determines which package each import path means. Both =usedImports= and
-=importPath= need these names: one identifies imports used by generated code,
-and the other finds the import path for a field's type.
+package clause. The path alone cannot tell us that =k8s.io/api/core/v1=
+is named =v1= while =github.com/a-h/templ/parser/v2= is named =parser=.
+=gosrc.PackageIndex= reads these declarations through
+=golang.org/x/tools/go/packages= for the imports in a directory's =.go=
+and =.templ= files. That package runs =go list= in the directory, where
+the module determines which package each import path refers to.
 
-Names stores declared package names by directory and import path, with an
-empty name for a package that failed to load. NewNames returns an empty
-Names, and the zero value is also ready to use. A mutex protects concurrent
-access.
+=go list= does not see templ files, but their import blocks are Go syntax.
+=go/parser= reads them in =ImportsOnly= mode, stopping before the templ
+markup. The bennu CLI builds one index per directory, running =go list=
+once there. Both =usedImports= and =importPath= need the resulting names:
+=usedImports= identifies imports used by generated code, and =importPath=
+finds the import path of a field's type.
 
-#+name: gosrc-names
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-type Names struct {
-	mu       sync.Mutex
-	declared map[string]map[string]string // directory, then import path; empty means no loaded name
+Each index entry holds a package's name, import path and source directory
+from =go list=, followed by its types once a lookup has parsed them. The
+same call lists the directory's own package, giving the index its import
+path for =Parse= to write into every reference of that package. A lookup
+outside the directory's imports needs another =go list= call to load that
+path. This happens, for example, when an imported type leads into a further
+package.
+
+A package that fails to load has neither a name nor source. The index's
+zero value is empty and loads nothing. Lookups fill the index in place,
+so it is not safe for concurrent use.
+
+PackageIndex holds a directory's imported packages by import path, along
+with the directory's own import path.
+
+#+name: gosrc-package-index
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+type PackageIndex struct {
+	dir      string              // the directory whose module resolves the paths
+	path     string              // the directory's own import path, empty outside a module
+	packages map[string]*Package // the types stay nil until a lookup parses them
 }
-
-func NewNames() *Names { return &Names{} }
 #+end_src
 
-Load reads declared names for imports without aliases, skipping paths
-already recorded for dir. It loads the remaining packages in one go list
-call using dir's module. A package that fails to load gets an empty name,
-so Name falls back to assumedName. If neither dir nor any parent directory
-contains go.mod, Load skips go list: only standard packages could load
-there, and their names follow their paths.
+=NewPackageIndex= includes aliased imports, so =Name= can answer for every
+path. If a package fails to load, it has no name, and =Name= falls back to
+=assumedName=. If neither the directory nor any of its parents contains
+=go.mod=, =NewPackageIndex= skips =go list=. Only standard packages could
+load there, and their names follow their paths.
 
-#+name: gosrc-load-names
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (n *Names) Load(dir string, imports []Import) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	known := n.declared[dir]
-	var paths []string
-	for _, imp := range imports {
-		if _, ok := known[imp.Path]; ok || imp.Alias != "" || slices.Contains(paths, imp.Path) {
-			continue
-		}
-		paths = append(paths, imp.Path)
+NewPackageIndex indexes dir's own package and the imports of its .go and
+.templ files with one call to go list.
+
+#+name: gosrc-new-package-index
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func NewPackageIndex(dir string) (PackageIndex, error) {
+	paths, err := importPaths(dir)
+	if err != nil {
+		return PackageIndex{}, err
 	}
-	if len(paths) == 0 {
+	x := PackageIndex{dir: dir, packages: map[string]*Package{}}
+	if err := x.load(append(paths, ".")); err != nil {
+		return PackageIndex{}, err
+	}
+	for path := range x.packages {
+		if !slices.Contains(paths, path) {
+			x.path = path // the directory's own package, the one pattern that is no import
+		}
+	}
+	return x, nil
+}
+#+end_src
+
+load adds the packages at paths with one call to go list in the index's module.
+
+#+name: gosrc-index-load
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func (x PackageIndex) load(paths []string) error {
+	if !inModule(x.dir) {
 		return nil
 	}
-	loaded := map[string]string{}
-	if inModule(dir) {
-		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, paths...)
-		if err != nil {
-			return fmt.Errorf("gosrc: load package names: %w", err)
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedFiles, Dir: x.dir}, paths...)
+	if err != nil {
+		return fmt.Errorf("gosrc: load package names: %w", err)
+	}
+	for _, pkg := range pkgs {
+		if pkg.Name == "" {
+			continue // it failed to load
 		}
-		for _, pkg := range pkgs {
-			loaded[pkg.PkgPath] = pkg.Name
+		found := &Package{name: pkg.Name, Path: pkg.PkgPath}
+		if len(pkg.GoFiles) > 0 {
+			found.Dir = filepath.Dir(pkg.GoFiles[0])
 		}
-	}
-	if n.declared == nil {
-		n.declared = map[string]map[string]string{}
-	}
-	if known == nil {
-		known = map[string]string{}
-		n.declared[dir] = known
-	}
-	for _, path := range paths {
-		known[path] = loaded[path]
+		x.packages[pkg.PkgPath] = found
 	}
 	return nil
+}
+#+end_src
+
+pathOf returns the import path of the package parsed from dir. It checks
+the index's own directory and its entries, returning an empty string for
+an unknown directory.
+
+#+name: gosrc-index-path-of
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func (x PackageIndex) pathOf(dir string) string {
+	if filepath.Clean(dir) == filepath.Clean(x.dir) {
+		return x.path
+	}
+	for path, p := range x.packages {
+		if p.Dir == dir {
+			return path
+		}
+	}
+	return ""
+}
+#+end_src
+
+importPaths returns the distinct import paths from dir's non-test .go and
+.templ files.
+
+#+name: gosrc-import-paths
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func importPaths(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("gosrc: %w", err)
+	}
+	var paths []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasSuffix(name, "_test.go") || (filepath.Ext(name) != ".go" && filepath.Ext(name) != ".templ") {
+			continue
+		}
+		file, err := goparser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, goparser.ImportsOnly)
+		if err != nil {
+			return nil, fmt.Errorf("gosrc: %w", err)
+		}
+		imports, err := importsOf(file)
+		if err != nil {
+			return nil, fmt.Errorf("gosrc: %w", err)
+		}
+		for _, imp := range imports {
+			if !slices.Contains(paths, imp.Path) {
+				paths = append(paths, imp.Path)
+			}
+		}
+	}
+	return paths, nil
 }
 #+end_src
 
@@ -2347,7 +2833,7 @@ absolute path. If that path cannot be resolved, it returns true so go list
 can report the problem.
 
 #+name: gosrc-in-module
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/index.go :comments org
 func inModule(dir string) bool {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -2366,22 +2852,29 @@ func inModule(dir string) bool {
 }
 #+end_src
 
-Name returns imp's alias if present, then its loaded package name for dir.
-If neither is available, it returns assumedName for the import path.
+Name returns the package's declared name, falling back to assumedName's
+guess from the import path.
+
+#+name: gosrc-package-index-name
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func (x PackageIndex) Name(path string) string {
+	if p, ok := x.packages[path]; ok && p.name != "" {
+		return p.name
+	}
+	return assumedName(path)
+}
+#+end_src
+
+Name returns the identifier bound by the import: its alias if present,
+otherwise the package's name.
 
 #+name: gosrc-import-name
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func (n *Names) Name(dir string, imp Import) string {
+#+begin_src go :tangle internal/gosrc/import.go :comments org
+func (imp Import) Name(x PackageIndex) string {
 	if imp.Alias != "" {
 		return imp.Alias
 	}
-	n.mu.Lock()
-	name := n.declared[dir][imp.Path]
-	n.mu.Unlock()
-	if name != "" {
-		return name
-	}
-	return assumedName(imp.Path)
+	return x.Name(imp.Path)
 }
 #+end_src
 
@@ -2393,7 +2886,7 @@ github.com/a-h/templ/parser/v2 gives parser, github.com/dustin/go-humanize
 gives humanize, and gopkg.in/yaml.v3 gives yaml.
 
 #+name: gosrc-assumed-name
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/index.go :comments org
 func assumedName(importPath string) string {
 	name := path.Base(importPath)
 	if v, ok := strings.CutPrefix(name, "v"); ok {
@@ -2411,8 +2904,9 @@ func assumedName(importPath string) string {
 }
 #+end_src
 
-=TestAssumedName= checks import names without loading any packages. An alias
-supplies the name directly. Otherwise, =Names= derives it from the path.
+=TestAssumedName= checks import names without loading packages. An alias
+gives the name directly. Without one, an empty =PackageIndex= derives the
+name from the import path.
 
 #+name: gosrc-assumed-name-cases
 #+header: :tangle internal/gosrc/testdata/testcases/assumed-name.yaml
@@ -2431,14 +2925,14 @@ supplies the name directly. Otherwise, =Names= derives it from the path.
 // TestAssumedName checks aliases and names inferred from unloaded import paths.
 func TestAssumedName(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
-	names := gosrc.NewNames()
+	var index gosrc.PackageIndex
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/assumed-name.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			imports, err := gosrc.ParseImports("package p\n\nimport " + c.Import + "\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := names.Name("", imports[0]); got != c.Name {
+			if got := imports[0].Name(index); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
@@ -2446,10 +2940,10 @@ func TestAssumedName(t *testing.T) {
 }
 #+end_src
 
-=TestLoadNames= loads imports in a module where =fixture/lib= declares
-=package helpers=. The plain import must be named =helpers=, while an alias
-takes precedence. The other test cases check =rand= for =math/rand/v2= and the
-assumed name for a path whose module is missing.
+=TestLoadNames= indexes a file's imports in a module where =fixture/lib=
+declares =package helpers=. An unaliased import must use =helpers=, while
+an alias takes precedence. The remaining cases check that =math/rand/v2=
+is named =rand= and that a path with a missing module gets its assumed name.
 
 #+name: gosrc-load-names-cases
 #+header: :tangle internal/gosrc/testdata/testcases/load-names.yaml
@@ -2463,7 +2957,7 @@ assumed name for a path whose module is missing.
 
 #+name: TestLoadNames
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :exports none
-// TestLoadNames checks declared names, aliases and fallback names after loading.
+// TestLoadNames checks declared names, aliases and fallback names after indexing.
 func TestLoadNames(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/load-names.yaml")
@@ -2476,13 +2970,13 @@ func TestLoadNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := libModule(t)
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\n\n"+src.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	index := indexOf(t, dir)
 	for i, c := range cases {
 		t.Run(c.Description, func(t *testing.T) {
-			if got := names.Name(dir, imports[i]); got != c.Name {
+			if got := imports[i].Name(index); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
@@ -2506,98 +3000,208 @@ func libModule(t *testing.T) string {
 }
 #+end_src
 
-TestNamesLoadEachPathOnce checks that a second Load reuses the recorded
-name for fixture/lib in the same directory. It empties PATH before that
-call, so go list cannot run, and checks that the name remains helpers.
+indexOf builds the package index for dir, failing the test if it returns an error.
 
-#+name: TestNamesLoadEachPathOnce
+#+name: index-of
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
-func TestNamesLoadEachPathOnce(t *testing.T) {
-	dir := libModule(t)
-	imports, err := gosrc.ParseImports("package p\n\nimport \"fixture/lib\"\n")
+func indexOf(t *testing.T, dir string) gosrc.PackageIndex {
+	t.Helper()
+	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
+	return index
+}
+#+end_src
+
+TestPackageIndexNamesWithoutGoList checks that Name uses the index alone.
+After calling NewPackageIndex, it empties PATH to prevent go list from
+running, then checks that fixture/lib is still named helpers.
+
+#+name: TestPackageIndexNamesWithoutGoList
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestPackageIndexNamesWithoutGoList(t *testing.T) {
+	dir := libModule(t)
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\n\nimport \"fixture/lib\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	index := indexOf(t, dir)
 	t.Setenv("PATH", "")
-	if err := names.Load(dir, imports); err != nil {
-		t.Fatalf("the second Load ran go list: %v", err)
-	}
-	if got := names.Name(dir, imports[0]); got != "helpers" {
+	if got := index.Name("fixture/lib"); got != "helpers" {
 		t.Fatalf("Name of fixture/lib = %q, want helpers", got)
 	}
 }
 #+end_src
 
-TestNamesLoadOutsideAModule checks that Load needs no go list outside a
-module. With PATH empty, it loads imports for a standard package and a
-missing package, then checks their assumed names.
+TestPackageIndexOutsideAModule checks that NewPackageIndex does not need
+go list outside a module. With PATH empty, it indexes a file that imports
+a standard package and a missing package, then checks their assumed names.
 
-#+name: TestNamesLoadOutsideAModule
+#+name: TestPackageIndexOutsideAModule
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
-func TestNamesLoadOutsideAModule(t *testing.T) {
+func TestPackageIndexOutsideAModule(t *testing.T) {
 	dir := t.TempDir()
-	imports, err := gosrc.ParseImports("package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n")
-	if err != nil {
+	src := "package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n"
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
-		t.Fatalf("Load outside a module ran go list: %v", err)
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		t.Fatalf("NewPackageIndex outside a module ran go list: %v", err)
 	}
-	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
+	if got := index.Name("math/rand/v2") + " " + index.Name("example.com/missing/v2"); got != "rand missing" {
 		t.Fatalf("the names are %q, want rand missing", got)
 	}
 }
 #+end_src
 
-The scan reads only one package's source. For a type from another package,
-=ImportedUnderlying= loads that package with =go/types= from the module of
-the supplied directory and returns the type's underlying type. The bennu CLI
-calls it only for a form field whose type comes from another package.
+The scan reads the source of one package. When a type belongs to another
+package, the index calls =Parse= on that package's source at the first
+lookup. The bennu CLI can then read its declarations in the same way as
+those of the scanned package. It makes this lookup only for a form field
+whose type comes from another package.
 
-ImportedUnderlying loads the package at path with go/types from dir's module and returns the underlying type of its named declaration.
+Package returns the package at path, loading and parsing it on the first lookup.
 
-#+name: gosrc-imported-underlying
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
-func ImportedUnderlying(dir, path, name string) (types.Type, error) {
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes, Dir: dir}, path)
-	if err != nil {
-		return nil, fmt.Errorf("gosrc: load %s: %w", path, err)
+#+name: gosrc-index-package
+#+begin_src go :tangle internal/gosrc/index.go :comments org
+func (x PackageIndex) Package(path string) (Package, error) {
+	p, ok := x.packages[path]
+	if !ok && x.packages != nil {
+		if err := x.load([]string{path}); err != nil {
+			return Package{}, err
+		}
+		if p, ok = x.packages[path]; !ok {
+			p = &Package{} // a failed load, so a later lookup runs no go list
+			x.packages[path], ok = p, true
+		}
 	}
-	if len(pkgs) != 1 {
-		return nil, fmt.Errorf("gosrc: load %s: %d packages", path, len(pkgs))
+	if !ok || p.Dir == "" {
+		return Package{}, fmt.Errorf("gosrc: no source for %s", path)
 	}
-	if p := pkgs[0]; len(p.Errors) > 0 || p.Types == nil {
-		return nil, fmt.Errorf("gosrc: load %s: %v", path, p.Errors)
+	if p.types == nil {
+		parsed, err := Parse(p.Dir, x)
+		if err != nil {
+			return Package{}, err
+		}
+		*p = parsed
 	}
-	tn, ok := pkgs[0].Types.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
-		return nil, fmt.Errorf("gosrc: %s declares no type %s", path, name)
-	}
-	return tn.Type().Underlying(), nil
+	return *p, nil
 }
 #+end_src
 
-TestImportedUnderlying checks that a type in another package of the module resolves to its underlying type and that a missing type returns an error.
+TestPackageIndexParsesAnImportedPackage checks that the index reads an
+imported package's name and types from source. It also checks that a
+package that failed to load has no source.
 
-#+name: TestImportedUnderlying
+#+name: TestPackageIndexParsesAnImportedPackage
 #+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
-func TestImportedUnderlying(t *testing.T) {
+func TestPackageIndexParsesAnImportedPackage(t *testing.T) {
 	dir := libModule(t)
-	u, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Color")
+	src := "package p\n\nimport (\n\t\"fixture/lib\"\n\t\"example.com/missing/v2\"\n)\n"
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	index := indexOf(t, dir)
+	lib, err := index.Package("fixture/lib")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, ok := u.(*types.Basic); !ok || b.Name() != "string" {
-		t.Fatalf("the underlying type of Color is %v, want string", u)
+	color, err := lib.Underlying(gosrc.TypeRef{Name: "Color"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Missing"); err == nil {
-		t.Fatal("a missing type has an underlying type")
+	if lib.Name() != "helpers" || color.Text != "string" {
+		t.Fatalf("fixture/lib is named %q, and its Color has the underlying type %q, want helpers and string", lib.Name(), color.Text)
+	}
+	if _, err := index.Package("example.com/missing/v2"); err == nil {
+		t.Fatal("a package that failed to load has a source")
+	}
+}
+#+end_src
+
+TestPackageIndexFollowsAChainIntoAThirdPackage checks a named type whose
+underlying type belongs to a package the directory does not itself import.
+
+#+name: TestPackageIndexFollowsAChainIntoAThirdPackage
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestPackageIndexFollowsAChainIntoAThirdPackage(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":         "module fixture\n\ngo 1.26\n",
+		"model/model.go": "package model\n\nimport \"fixture/other\"\n\ntype Tone other.Shade\n",
+		"other/other.go": "package other\n\ntype Shade string\n",
+		"p.go":           "package p\n\nimport \"fixture/model\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index := indexOf(t, dir)
+	model, err := index.Package("fixture/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tone, err := model.Underlying(gosrc.TypeRef{Name: "Tone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tone.Text != "string" || tone.Path != "fixture/other" {
+		t.Fatalf("Tone resolves to %q from %q, want string from fixture/other", tone.Text, tone.Path)
+	}
+}
+#+end_src
+
+TestParseReadsThePackageName checks that the fixture package's name comes
+from its package clause.
+
+#+name: TestParseReadsThePackageName
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestParseReadsThePackageName(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Name() != "pkg" {
+		t.Fatalf("Name = %q, want pkg", pkg.Name())
+	}
+}
+#+end_src
+
+TestParseReadsThePackagePath checks the import paths that Parse records
+in a package and its references, both inside and outside a module.
+
+#+name: TestParseReadsThePackagePath
+#+begin_src go :tangle internal/gosrc/gosrc_test.go :comments org
+func TestParseReadsThePackagePath(t *testing.T) {
+	src := "package p\n\nimport \"fixture/lib\"\n\ntype S struct {\n\tPick helpers.Color\n\tN    int\n}\n"
+	dir := libModule(t)
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir, indexOf(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := gosrc.TypeRef{Name: "S"}
+	pick, _ := pkg.TypeAt(s, "Pick")
+	n, _ := pkg.TypeAt(s, "N")
+	if pkg.Path != "fixture" || pick.Path != "fixture/lib" || n.Path != "fixture" {
+		t.Fatalf("the paths are %q, %q and %q, want fixture, fixture/lib and fixture", pkg.Path, pick.Path, n.Path)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "p.go"), []byte("package p\n\ntype S struct{ N int }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pkg, err = gosrc.Parse(outside, indexOf(t, outside)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := pkg.TypeAt(s, "N"); pkg.Path != "" || n.Path != "" {
+		t.Fatalf("outside a module the paths are %q and %q, want none", pkg.Path, n.Path)
 	}
 }
 #+end_src
@@ -2606,7 +3210,7 @@ ParseImports parses the import declarations of a Go source, which needs
 its package clause and nothing past the imports.
 
 #+name: gosrc-parse-imports
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/import.go :comments org
 func ParseImports(src string) ([]Import, error) {
 	f, err := goparser.ParseFile(token.NewFileSet(), "", src, goparser.ImportsOnly)
 	if err != nil {
@@ -2621,7 +3225,7 @@ func ParseImports(src string) ([]Import, error) {
 importsOf lists a parsed file's import declarations.
 
 #+name: gosrc-imports-of
-#+begin_src go :tangle internal/gosrc/gosrc.go :comments org
+#+begin_src go :tangle internal/gosrc/import.go :comments org
 func importsOf(f *goast.File) ([]Import, error) {
 	var imports []Import
 	for _, spec := range f.Imports {
@@ -3011,7 +3615,11 @@ state, a pointer to a type of this package, and =State= returns it or the
 reason there is none. The package and type names come from the =bennu=
 package itself, so a rename there reaches this check.
 
-DRAFT: =StateName= returns the name of the parameter after =lv=, and =OutsideNames= returns the names of =lv= and of the parameters after the state. Neither checks the state's type, since the markup parser needs the names alone. =StateTypeName= returns the name of the state's type, or nothing when =State= rejects the parameter.
+=StateName= returns the name of the parameter after =lv=. =OutsideNames=
+returns the names of =lv= and the parameters after the state. Neither
+checks the state's type because the markup parser needs only the names.
+=StateTypeName= returns the state type's name, or nothing if =State=
+rejects the parameter.
 
 #+name: templsrc-template
 #+begin_src go :tangle internal/templsrc/templsrc.go
@@ -3178,7 +3786,13 @@ func TestParseTemplate(t *testing.T) {
 :CUSTOM_ID: templsrc-elements
 :END:
 
-DRAFT: The generator and the transforms both look for elements among a template's nodes: inputs of a form, forms with a =for= attribute, radios of a group. =Elements= walks the nodes with templ's own visitor, so it reaches every node templ knows: an element's children, each branch of an =if=, each case of a =switch=, and the children of a component call. It enters a loop's body only when asked, since a form in a loop's row needs the loop's analysis. =ConstantAttribute= reads an attribute written as text.
+The generator and the transforms both search a template's nodes for
+elements: a form's inputs, forms with a =for= attribute, or a group's radio
+inputs. =Elements= uses templ's visitor to reach every node templ knows,
+including an element's children, every branch of an =if=, every case of a
+=switch=, and the children of a component call. It enters a loop body only
+when asked, because a form in a loop's row needs the loop's analysis.
+=ConstantAttribute= reads an attribute written as text.
 
 #+name: templsrc-elements
 #+begin_src go :tangle internal/templsrc/templsrc.go
@@ -3241,9 +3855,23 @@ A page's dispatch table inlines the handlers of the components it calls, and
 two templates on one state type write that type's methods once, so the
 generator needs the live templates of the whole package, not of one file.
 
-DRAFT: =Package= is the templ files of one directory, and =Load= builds it. =Load= lists the files in name order, parses each with templ's parser, and applies the rewrite it is given to the tree. The generator gives the transforms as the rewrite. =transform= imports this package, so =Load= cannot call the transforms itself. A =File= keeps its path, its tree as the rewrite leaves it, and its live templates in position order. The generator writes both Go files of a templ file from that tree, so each file is parsed once per run. A file that does not parse, a rewrite that fails and a template whose signature does not parse each fail the load, and the error names the file. A page's generation therefore reports a broken sibling rather than writing a table without its handlers.
+A =Package= holds the templ files of one directory, and =Load= builds
+it: it lists the files in name order, parses each with templ's parser,
+and applies the supplied rewrite to its tree. The generator supplies the transforms as the rewrite.
+Since =transform= imports this package, =Load= cannot call the transforms
+itself. Each =File= keeps its path, the rewritten tree, and its live
+templates in position order. The generator uses that tree to write both
+Go files for a templ file, so each file is parsed once per run.
 
-DRAFT: =Imports= reads the imports of the Go blocks of a file. The transforms use it to add the =livegen= import, and the generator uses it to choose the imports of the =_live.go= file. =NamesLivegen= reports whether a text names the =livegen= package.
+The load fails if a file cannot be parsed, a rewrite fails, or a template's
+signature cannot be parsed. In each case the error names the file. Generating
+a page therefore reports a broken sibling, rather than writing a dispatch
+table without that sibling's handlers.
+
+=Imports= reads the imports in a file's Go blocks. The transforms use it
+to add the =livegen= import, and the generator uses it to choose imports
+for the =_live.go= file. =NamesLivegen= reports whether text names the
+=livegen= package.
 
 Template names are Go function names, unique in a package, so =Lookup= by
 name finds one template. A callee written with a package name, =other.Card=,

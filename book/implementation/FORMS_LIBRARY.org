@@ -1,0 +1,131 @@
+* The forms library
+:PROPERTIES:
+:CUSTOM_ID: forms-library
+:END:
+
+Four packages handle forms. =form= is the public package used at run time
+by a page's Go code and the generated code. =internal/forminfo= models a
+form struct's tagged fields and defines their rules. =internal/read=
+converts text to values of a fixed set of basic types and back again.
+=internal/formstruct= reads form structs from a package's Go source for
+the bennu CLI and checks them against the same rules.
+
+Below the library sits =internal/gosrc=, which reads Go declarations and
+knows nothing of forms. Of the four packages, only =formstruct= uses it.
+This chapter describes the dependencies between these packages and the
+rules that keep them apart. The following chapters define each package.
+
+The library has two sides, with no shared code path. On the server,
+=form= uses reflection to decode a form event into a struct. In the bennu
+CLI, =formstruct= reads the same struct from source, before a binary of
+the user's program exists. Both sides describe the struct as
+=forminfo.Fields= and run the same =Check=. A form the bennu CLI accepts
+is therefore a form the server fills. A test in =formstruct= compares the
+two descriptions of one fixture struct.
+@@latex:Figure~\ref{fig:forms-library}@@ shows the packages and their
+imports.
+
+#+name: fig:forms-library
+#+caption: The forms library: the run-time side, the generation-time side, and the model both share. An arrow points at an import.
+#+begin_src mermaid
+graph BT
+  subgraph server["the server, at run time"]
+    bennu["bennu: For"]
+    generated["the generated code"]
+    form
+  end
+  subgraph cli["the bennu CLI, at generation time"]
+    generator
+    transform
+    formstruct
+    gosrc
+  end
+  subgraph shared["shared by both sides"]
+    forminfo
+    read
+  end
+  bennu --> form
+  generated --> form
+  form --> forminfo
+  form --> read
+  forminfo --> read
+  generator --> formstruct
+  generator --> forminfo
+  generator --> gosrc
+  generator --> read
+  transform --> formstruct
+  transform --> gosrc
+  formstruct --> gosrc
+  formstruct --> forminfo
+#+end_src
+
+** The rules
+:PROPERTIES:
+:CUSTOM_ID: forms-library-rules
+:END:
+
+Each arrow in the figure represents a dependency rule with a reason
+behind it. Changes to the library must preserve these rules.
+
+- =form= never imports gosrc, directly or through forminfo. The server
+  links what form imports, and gosrc imports =go/parser= and
+  =golang.org/x/tools/go/packages=, which runs =go list=.
+- formstruct never imports =form=. The bennu CLI links what formstruct
+  imports, and form imports go-playground's validator. The form
+  package's identity on the source side is its import path,
+  =formstruct.ImportPath=, the one place that names it.
+- forminfo imports the standard library and =read= alone. Both sides
+  import forminfo, so both sides link whatever it imports.
+- =read= imports nothing of bennu. Event dispatch, in =livegen= and the
+  interpreter, reads handler parameters through it too, so it belongs
+  to neither side.
+- gosrc knows nothing of forms: no tag key, no =form.Form=, no field
+  type. formstruct is the only package of the library that imports it.
+- The generator and the transforms, the library's consumers, import
+  formstruct and gosrc. The generator imports forminfo for =Fields= and
+  read for handler parameters. The transforms reach the model through
+  =formstruct.Struct= alone. The root package imports form for
+  =bennu.For=, and the generated code calls =form.Decode=,
+  =form.Validate= and =form.Update=.
+- One model. A struct is described once per side, by
+  =forminfo.FromReflect= at run time and by =formstruct.Read= at
+  generation time, both into =forminfo.Fields=, both checked by
+  =Fields.Check=. No package keeps a second description of a field.
+- The template's language stays in the generator: an =<input>= element,
+  its attributes, and the messages about them. formstruct answers in
+  the model's words, with a lookup of tagged fields by input name.
+
+** One language per package
+:PROPERTIES:
+:CUSTOM_ID: forms-library-language
+:END:
+
+Each package has its own model and language, forming a bounded context.
+Its interface, messages and purpose must not use terms from another
+context. A consumer that spans two contexts translates between them.
+The table lists the language of each context.
+
+| package | its language |
+|---|---|
+| gosrc | the Go spec and reflect: package, declaration, named type, underlying type, type reference, kind, element, field, struct tag, method, signature, import, import path, package index, the scan |
+| forminfo | form struct, tagged field, field type, tags, input name, list input, value tag, group bool, rules, readable type, struct name |
+| read | readable kind, read, format, verdict |
+| form | form, form event, values, input as the client sends it, text, parse error, added error, used, blank and missing input, baseline, decode, validate, update, sync |
+| formstruct | the scan's form structs, lookup, declaration, tagged fields, the form package's import path |
+| the generator and the transforms | templ file, element, attribute, input, handler, event, binding, generated code |
+
+Two words have reserved meanings. "Kind" means a type's category in
+=reflect=, and "source" means Go source. That is why =form= calls its
+interface to a form event's values =Values=. In every package, a field's
+type as read by the library is called the field type.
+
+** Where each package is defined
+:PROPERTIES:
+:CUSTOM_ID: forms-library-chapters
+:END:
+
+=read= is defined in [[#read][Reading text as typed values]].
+=form= and =forminfo= are defined in [[#forms][Keeping submitted values]],
+with their rules in [[#form-tag-rules][Tag rules]]. =formstruct= has its own
+section in that chapter. =gosrc= is defined in
+[[#gosrc][gosrc: Go declarations as text]].

@@ -7,15 +7,15 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/gosrc/internal/methodcases"
+	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/testcases"
 )
 
 // TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
 func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
+	pkg, err := gosrc.Parse("internal/methodcases", indexOf(t, "internal/methodcases"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
 
 // TestDeclaringTypeRejects checks that DeclaringType names no type for each test case.
 func TestDeclaringTypeRejects(t *testing.T) {
-	pkg, err := gosrc.Parse("internal/methodcases", gosrc.NewNames())
+	pkg, err := gosrc.Parse("internal/methodcases", indexOf(t, "internal/methodcases"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,7 +139,7 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 		if len(path) == 0 {
 			return receiver{}, false, nil
 		}
-		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
 		if !ok || !t.recordable(ref, pkg) {
 			return receiver{}, false, nil
 		}
@@ -163,7 +163,7 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	if len(path) == 0 {
 		return newReceiver(loops[k], base, "", root), true, nil
 	}
-	ref, ok := pkg.FieldType(elem, path...)
+	ref, ok := pkg.TypeAt(elem, path...)
 	if _, declared := pkg.Type(ref); !ok || !declared {
 		return receiver{}, false, nil // a row's form is recorded too, since only its row id routes its events
 	}
@@ -195,7 +195,7 @@ func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosr
 	if err != nil {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: %w", header, err)
 	}
-	elem, ok := gosrc.ElemType(collection)
+	elem, ok := collection.Elem()
 	if !ok {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs a range over a slice", header)
 	}
@@ -216,7 +216,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 	}
 	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
 	if len(t.params) > 1 && sel.Path[0] == t.params[1].Name {
-		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
 		}
@@ -228,7 +228,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 			if err != nil {
 				return gosrc.TypeRef{}, err
 			}
-			ref, ok := pkg.FieldType(elem, path...)
+			ref, ok := pkg.TypeAt(elem, path...)
 			if !ok {
 				return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
 			}

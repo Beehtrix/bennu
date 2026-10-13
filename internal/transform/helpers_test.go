@@ -26,7 +26,11 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := gosrc.Parse(dir, gosrc.NewNames())
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir, index)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@ package gosrc_test
 
 import (
 	"fmt"
-	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +31,43 @@ func TestParseType(t *testing.T) {
 	}
 }
 
+// TestKind checks the kind of each spelling of a type.
+func TestKind(t *testing.T) {
+	type testCase struct{ Description, Text, Kind string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/kind.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ref.Kind().String(); got != c.Kind {
+				t.Errorf("Kind of %s = %s, want %s", c.Text, got, c.Kind)
+			}
+		})
+	}
+}
+
+// TestElem checks the element of each spelling of a type, and that an element keeps the path.
+func TestElem(t *testing.T) {
+	type testCase struct{ Description, Text, Expected string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/elem.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			ref, err := gosrc.ParseType(c.Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := ref.Elem()
+			if ok != (c.Expected != "") || got.Text != c.Expected {
+				t.Errorf("Elem of %s = %q, %v, want %q", c.Text, got.Text, ok, c.Expected)
+			}
+		})
+	}
+	colors := gosrc.TypeRef{Text: "[]Color", Path: "fixture/model"}
+	if elem, ok := colors.Elem(); !ok || elem.Path != "fixture/model" {
+		t.Fatalf("Elem of []Color from fixture/model = %+v, %v, want Color from fixture/model", elem, ok)
+	}
+}
+
 // TestParamString parses a parameter and writes it back.
 func TestParamString(t *testing.T) {
 	params, err := gosrc.ParseParams("lv Ctx, c *counter")
@@ -43,9 +79,32 @@ func TestParamString(t *testing.T) {
 	}
 }
 
+// TestParseParams checks the parameters of each list, and a parameter without a type.
+func TestParseParams(t *testing.T) {
+	type testCase struct{ Description, List, ExpectedParams string }
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
+		t.Run(c.Description, func(t *testing.T) {
+			params, err := gosrc.ParseParams(c.List)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, len(params))
+			for i, p := range params {
+				got[i] = p.Name + " " + p.Type.Text
+			}
+			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
+				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
+			}
+		})
+	}
+	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
+		t.Fatal("a parameter without a type was accepted")
+	}
+}
+
 // TestTypesSortsByName checks the order of the fixture package's types.
 func TestTypesSortsByName(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,39 +117,48 @@ func TestTypesSortsByName(t *testing.T) {
 	}
 }
 
-// TestUnderlying checks that Underlying returns the expected declared type
-// for each named type in the fixture package.
+// TestUnderlying resolves the type of each field of the fixture's samples struct.
 func TestUnderlying(t *testing.T) {
-	type testCase struct{ Description, Type, Expected, Path string }
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	type testCase struct{ Description, Field, Kind, Expected, Path, Error string }
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, err := gosrc.ParseType("samples")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/underlying.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			ref, err := gosrc.ParseType(c.Type)
+			ref, ok := pkg.TypeAt(samples, c.Field)
+			if !ok {
+				t.Fatalf("samples has no field %s", c.Field)
+			}
+			got, err := pkg.Underlying(ref)
+			if c.Error != "" {
+				if err == nil || !strings.Contains(err.Error(), c.Error) {
+					t.Fatalf("Underlying(%s) = %q, %v, want an error naming %q", ref.Text, got.Text, err, c.Error)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			typ, _ := pkg.Type(ref)
-			if got := typ.Underlying(); got != c.Expected {
-				t.Errorf("Underlying(%s) = %q, want %q", c.Type, got, c.Expected)
-			}
-			if got := typ.UnderlyingPath(); got != c.Path {
-				t.Errorf("UnderlyingPath(%s) = %q, want %q", c.Type, got, c.Path)
+			if got.Kind().String() != c.Kind || c.Expected != "" && got.Text != c.Expected || got.Path != c.Path {
+				t.Errorf("Underlying(%s) = %s %q from %q, want %s %q from %q", ref.Text, got.Kind(), got.Text, got.Path, c.Kind, c.Expected, c.Path)
 			}
 		})
 	}
 }
 
-// TestFieldType resolves each path of fields through the scan of the fixture package.
-func TestFieldType(t *testing.T) {
+// TestTypeAt resolves each path of fields through the scan of the fixture package.
+func TestTypeAt(t *testing.T) {
 	type testCase struct{ Description, Root, Path, Expected string }
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/field-type.yaml") {
+	for _, c := range testcases.Read[testCase](t, "testdata/testcases/type-at.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			root, err := gosrc.ParseType(c.Root)
 			if err != nil {
@@ -100,9 +168,9 @@ func TestFieldType(t *testing.T) {
 			if c.Path != "" {
 				path = strings.Split(c.Path, ".")
 			}
-			got, ok := pkg.FieldType(root, path...)
+			got, ok := pkg.TypeAt(root, path...)
 			if ok != (c.Expected != "") || got.Text != c.Expected {
-				t.Errorf("FieldType(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
+				t.Errorf("TypeAt(%s, %s) = %q, %v, want %q", c.Root, c.Path, got.Text, ok, c.Expected)
 			}
 		})
 	}
@@ -113,7 +181,7 @@ func TestFieldType(t *testing.T) {
 // test file, the generic receiver, the plain function and a reference into
 // another package find nothing.
 func TestParseRecordsMethodsByReceiverType(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +219,7 @@ func TestParseRecordsMethodsByReceiverType(t *testing.T) {
 
 // TestParseRecordsStructFields checks a struct's fields, tags and embedded types.
 func TestParseRecordsStructFields(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,15 +239,15 @@ func TestParseRecordsStructFields(t *testing.T) {
 	if len(fields) != 3 || fields[0].Name != "Form" || fields[2].Name != "Email" {
 		t.Fatalf("Profile's fields are %+v, want Form, Name and Email in order", fields)
 	}
-	if email := fields[2]; email.Type.Text != "string" || email.Tag("form") != "email" {
+	if email := fields[2]; email.Type.Text != "string" || email.Tag.Get("form") != "email" {
 		t.Fatalf("Profile's Email is %+v, want a string field tagged email", email)
 	}
 	thermostat, err := gosrc.ParseType("Thermostat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := pkg.FieldType(thermostat, "Missing"); ok {
-		t.Fatal("FieldType found Missing on Thermostat")
+	if _, ok := pkg.TypeAt(thermostat, "Missing"); ok {
+		t.Fatal("TypeAt found Missing on Thermostat")
 	}
 	const formPath = "github.com/bilus/bennu/form"
 	if !types["Profile"].Embeds(formPath, "Form") {
@@ -192,7 +260,7 @@ func TestParseRecordsStructFields(t *testing.T) {
 
 // TestParseRecordsATypeWithoutMethods finds a type declared without methods or fields.
 func TestParseRecordsATypeWithoutMethods(t *testing.T) {
-	pkg, err := gosrc.Parse("testdata/pkg", gosrc.NewNames())
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,29 +274,6 @@ func TestParseRecordsATypeWithoutMethods(t *testing.T) {
 	}
 	if _, ok := id.Method("String"); ok {
 		t.Fatal("Method found String on ID")
-	}
-}
-
-// TestParseParams checks the parameters of each list, and a parameter without a type.
-func TestParseParams(t *testing.T) {
-	type testCase struct{ Description, List, ExpectedParams string }
-	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-params.yaml") {
-		t.Run(c.Description, func(t *testing.T) {
-			params, err := gosrc.ParseParams(c.List)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := make([]string, len(params))
-			for i, p := range params {
-				got[i] = p.Name + " " + p.Type.Text
-			}
-			if joined := strings.Join(got, "; "); joined != c.ExpectedParams {
-				t.Errorf("ParseParams(%s) reads %q, want %q", c.List, joined, c.ExpectedParams)
-			}
-		})
-	}
-	if _, err := gosrc.ParseParams("lv Ctx, c"); err == nil {
-		t.Fatal("a parameter without a type was accepted")
 	}
 }
 
@@ -442,21 +487,21 @@ func TestParseStringLiteral(t *testing.T) {
 // TestAssumedName checks aliases and names inferred from unloaded import paths.
 func TestAssumedName(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
-	names := gosrc.NewNames()
+	var index gosrc.PackageIndex
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/assumed-name.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
 			imports, err := gosrc.ParseImports("package p\n\nimport " + c.Import + "\n")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := names.Name("", imports[0]); got != c.Name {
+			if got := imports[0].Name(index); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
 	}
 }
 
-// TestLoadNames checks declared names, aliases and fallback names after loading.
+// TestLoadNames checks declared names, aliases and fallback names after indexing.
 func TestLoadNames(t *testing.T) {
 	type testCase struct{ Description, Import, Name string }
 	cases := testcases.Read[testCase](t, "testdata/testcases/load-names.yaml")
@@ -469,13 +514,13 @@ func TestLoadNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := libModule(t)
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\n\n"+src.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	index := indexOf(t, dir)
 	for i, c := range cases {
 		t.Run(c.Description, func(t *testing.T) {
-			if got := names.Name(dir, imports[i]); got != c.Name {
+			if got := imports[i].Name(index); got != c.Name {
 				t.Errorf("Name of %s = %q, want %q", c.Import, got, c.Name)
 			}
 		})
@@ -498,59 +543,146 @@ func libModule(t *testing.T) string {
 	return dir
 }
 
-// TestNamesLoadEachPathOnce checks that a second Load reuses the recorded
-// name for fixture/lib in the same directory. It empties PATH before that
-// call, so go list cannot run, and checks that the name remains helpers.
-func TestNamesLoadEachPathOnce(t *testing.T) {
-	dir := libModule(t)
-	imports, err := gosrc.ParseImports("package p\n\nimport \"fixture/lib\"\n")
+// indexOf builds the package index for dir, failing the test if it returns an error.
+func indexOf(t *testing.T, dir string) gosrc.PackageIndex {
+	t.Helper()
+	index, err := gosrc.NewPackageIndex(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
+	return index
+}
+
+// TestPackageIndexNamesWithoutGoList checks that Name uses the index alone.
+// After calling NewPackageIndex, it empties PATH to prevent go list from
+// running, then checks that fixture/lib is still named helpers.
+func TestPackageIndexNamesWithoutGoList(t *testing.T) {
+	dir := libModule(t)
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte("package p\n\nimport \"fixture/lib\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	index := indexOf(t, dir)
 	t.Setenv("PATH", "")
-	if err := names.Load(dir, imports); err != nil {
-		t.Fatalf("the second Load ran go list: %v", err)
-	}
-	if got := names.Name(dir, imports[0]); got != "helpers" {
+	if got := index.Name("fixture/lib"); got != "helpers" {
 		t.Fatalf("Name of fixture/lib = %q, want helpers", got)
 	}
 }
 
-// TestNamesLoadOutsideAModule checks that Load needs no go list outside a
-// module. With PATH empty, it loads imports for a standard package and a
-// missing package, then checks their assumed names.
-func TestNamesLoadOutsideAModule(t *testing.T) {
+// TestPackageIndexOutsideAModule checks that NewPackageIndex does not need
+// go list outside a module. With PATH empty, it indexes a file that imports
+// a standard package and a missing package, then checks their assumed names.
+func TestPackageIndexOutsideAModule(t *testing.T) {
 	dir := t.TempDir()
-	imports, err := gosrc.ParseImports("package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n")
-	if err != nil {
+	src := "package p\n\nimport (\n\t\"math/rand/v2\"\n\t\"example.com/missing/v2\"\n)\n"
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", "")
-	names := gosrc.NewNames()
-	if err := names.Load(dir, imports); err != nil {
-		t.Fatalf("Load outside a module ran go list: %v", err)
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		t.Fatalf("NewPackageIndex outside a module ran go list: %v", err)
 	}
-	if got := names.Name(dir, imports[0]) + " " + names.Name(dir, imports[1]); got != "rand missing" {
+	if got := index.Name("math/rand/v2") + " " + index.Name("example.com/missing/v2"); got != "rand missing" {
 		t.Fatalf("the names are %q, want rand missing", got)
 	}
 }
 
-// TestImportedUnderlying checks that a type in another package of the module resolves to its underlying type and that a missing type returns an error.
-func TestImportedUnderlying(t *testing.T) {
+// TestPackageIndexParsesAnImportedPackage checks that the index reads an
+// imported package's name and types from source. It also checks that a
+// package that failed to load has no source.
+func TestPackageIndexParsesAnImportedPackage(t *testing.T) {
 	dir := libModule(t)
-	u, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Color")
+	src := "package p\n\nimport (\n\t\"fixture/lib\"\n\t\"example.com/missing/v2\"\n)\n"
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	index := indexOf(t, dir)
+	lib, err := index.Package("fixture/lib")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, ok := u.(*types.Basic); !ok || b.Name() != "string" {
-		t.Fatalf("the underlying type of Color is %v, want string", u)
+	color, err := lib.Underlying(gosrc.TypeRef{Name: "Color"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := gosrc.ImportedUnderlying(dir, "fixture/lib", "Missing"); err == nil {
-		t.Fatal("a missing type has an underlying type")
+	if lib.Name() != "helpers" || color.Text != "string" {
+		t.Fatalf("fixture/lib is named %q, and its Color has the underlying type %q, want helpers and string", lib.Name(), color.Text)
+	}
+	if _, err := index.Package("example.com/missing/v2"); err == nil {
+		t.Fatal("a package that failed to load has a source")
+	}
+}
+
+// TestPackageIndexFollowsAChainIntoAThirdPackage checks a named type whose
+// underlying type belongs to a package the directory does not itself import.
+func TestPackageIndexFollowsAChainIntoAThirdPackage(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":         "module fixture\n\ngo 1.26\n",
+		"model/model.go": "package model\n\nimport \"fixture/other\"\n\ntype Tone other.Shade\n",
+		"other/other.go": "package other\n\ntype Shade string\n",
+		"p.go":           "package p\n\nimport \"fixture/model\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index := indexOf(t, dir)
+	model, err := index.Package("fixture/model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tone, err := model.Underlying(gosrc.TypeRef{Name: "Tone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tone.Text != "string" || tone.Path != "fixture/other" {
+		t.Fatalf("Tone resolves to %q from %q, want string from fixture/other", tone.Text, tone.Path)
+	}
+}
+
+// TestParseReadsThePackageName checks that the fixture package's name comes
+// from its package clause.
+func TestParseReadsThePackageName(t *testing.T) {
+	pkg, err := gosrc.Parse("testdata/pkg", indexOf(t, "testdata/pkg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Name() != "pkg" {
+		t.Fatalf("Name = %q, want pkg", pkg.Name())
+	}
+}
+
+// TestParseReadsThePackagePath checks the import paths that Parse records
+// in a package and its references, both inside and outside a module.
+func TestParseReadsThePackagePath(t *testing.T) {
+	src := "package p\n\nimport \"fixture/lib\"\n\ntype S struct {\n\tPick helpers.Color\n\tN    int\n}\n"
+	dir := libModule(t)
+	if err := os.WriteFile(filepath.Join(dir, "p.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir, indexOf(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := gosrc.TypeRef{Name: "S"}
+	pick, _ := pkg.TypeAt(s, "Pick")
+	n, _ := pkg.TypeAt(s, "N")
+	if pkg.Path != "fixture" || pick.Path != "fixture/lib" || n.Path != "fixture" {
+		t.Fatalf("the paths are %q, %q and %q, want fixture, fixture/lib and fixture", pkg.Path, pick.Path, n.Path)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "p.go"), []byte("package p\n\ntype S struct{ N int }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pkg, err = gosrc.Parse(outside, indexOf(t, outside)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := pkg.TypeAt(s, "N"); pkg.Path != "" || n.Path != "" {
+		t.Fatalf("outside a module the paths are %q and %q, want none", pkg.Path, n.Path)
 	}
 }
 

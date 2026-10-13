@@ -157,3 +157,113 @@ func TestThermostatTreeMatchesRender(t *testing.T) {
 
 <<TestThermostatTreeMatchesRender>>
 #+end_src
+
+# The thermostat example's code. The Welcome chapter showed these blocks
+# until its rewrite of 2026-10-11, and the example still tangles from them.
+
+#+name: thermostat-state-type
+#+begin_src go :tangle no :exports none
+type Thermostat struct {
+    Temperature int
+}
+#+end_src
+
+#+name: thermostat-inc-temperature
+#+begin_src go :tangle no :exports none
+func (t *Thermostat) IncTemperature(lv bennu.Ctx) {
+    t.Temperature++
+}
+#+end_src
+
+#+name: thermostat-click
+#+begin_src templ :tangle no :exports none
+<button phx-click={ bennu.On(lv, t.IncTemperature) }>+</button>
+#+end_src
+
+#+name: thermostat-set-temperature
+#+begin_src go :tangle no :exports none
+func (t *Thermostat) SetTemperature(lv bennu.Ctx, degrees int) {
+    t.Temperature = degrees
+}
+#+end_src
+
+#+name: thermostat-preset
+#+begin_src templ :tangle no :exports none
+<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
+#+end_src
+
+#+name: thermostat-mount
+#+begin_src go :tangle no :exports none
+func mountThermostat(lv bennu.Ctx) (*Thermostat, error) {
+    return &Thermostat{Temperature: 70}, nil
+}
+#+end_src
+
+#+name: thermostat-templ
+#+begin_src go :tangle no :noweb yes inline :exports none
+package main
+
+import "github.com/bilus/bennu"
+
+templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
+    Current temperature: { t.Temperature }°F
+	<<thermostat-click>>
+	<<thermostat-preset>>
+}
+#+end_src
+
+#+name: house-thermostat-route
+#+begin_src go :tangle no :exports none
+mux.Handle(app.Handler("/houses/{house}/thermostat", thermostatPageTree,
+	mountHouseThermostat))
+#+end_src
+
+#+name: mount-house-thermostat
+#+begin_src go :tangle no :exports none
+func mountHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
+    house := lv.PathValue("house")
+    return &Thermostat{Temperature: getHouseReading(house)}, nil
+}
+#+end_src
+
+#+name: user-thermostat-route
+#+begin_src go :tangle no :exports none
+mux.Handle(app.Handler("/my/thermostat", thermostatPageTree, mountUserThermostat,
+	bennu.WithSession(func(req *http.Request) (map[string]string, error) {
+		c, err := req.Cookie("user")
+		if err != nil {
+			return nil, nil // no cookie, no session: the mount rejects the page
+		}
+		return map[string]string{"user": c.Value}, nil
+	})))
+#+end_src
+
+#+name: mount-user-thermostat
+#+begin_src go :tangle no :exports none
+func mountUserThermostat(lv bennu.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
+    }
+    return &Thermostat{Temperature: getUserReading(userID)}, nil
+}
+#+end_src
+
+#+name: mount-user-house-thermostat
+#+begin_src go :tangle no :exports none
+func mountUserHouseThermostat(lv bennu.Ctx) (*Thermostat, error) {
+    userID := lv.Session("user")
+    if userID == "" {
+        return nil, errors.New("not signed in")
+    }
+    house := lv.PathValue("house")
+    return &Thermostat{Temperature: getUserHouseReading(userID, house)}, nil
+}
+#+end_src
+
+#+name: user-house-thermostat-route
+#+begin_src go :tangle no :exports none
+mux.Handle(app.Handler("/my/houses/{house}/thermostat", thermostatPageTree,
+	mountUserHouseThermostat, bennu.WithSession(readSession)))
+#+end_src

@@ -1,0 +1,86 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- description: |-
+    a predeclared type
+  text: |-
+    string
+  kind: |-
+    string
+- description: |-
+    a byte
+  text: |-
+    byte
+  kind: |-
+    uint8
+- description: |-
+    a pointer
+  text: |-
+    *shade
+  kind: |-
+    ptr
+- description: |-
+    a slice
+  text: |-
+    []int
+  kind: |-
+    slice
+- description: |-
+    an array
+  text: |-
+    [3]int
+  kind: |-
+    array
+- description: |-
+    a map
+  text: |-
+    map[string]int
+  kind: |-
+    map
+- description: |-
+    a channel
+  text: |-
+    chan int
+  kind: |-
+    chan
+- description: |-
+    a function
+  text: |-
+    func()
+  kind: |-
+    func
+- description: |-
+    a struct literal
+  text: |-
+    struct{ N int }
+  kind: |-
+    struct
+- description: |-
+    an interface literal
+  text: |-
+    interface{}
+  kind: |-
+    interface
+- description: |-
+    the error interface
+  text: |-
+    error
+  kind: |-
+    interface
+- description: |-
+    a named type
+  text: |-
+    shade
+  kind: |-
+    invalid
+- description: |-
+    a qualified name
+  text: |-
+    model.Tone
+  kind: |-
+    invalid
+- description: |-
+    a generic instantiation
+  text: |-
+    List[int]
+  kind: |-
+    invalid

@@ -375,6 +375,17 @@
 - Made the signup spec prove that a submit with errors runs Save.
 - Documented that a radio group with no radios selected decodes as blank.
 - Added specs for a blur, a blur debounce and preset checkbox lists.
+
+* 2026-10-12
 - The bennu CLI rejects a form with phx-change and no id.
 - Moved gosrc's snippet parsers into a file of their own.
 - Fixed a rejected template leaving half of its package's files written.
+- Replaced gosrc.Names with a PackageIndex built once per directory.
+
+* 2026-10-13
+- Read imported packages' types from their source, through the package index.
+- Split gosrc into files by type.
+- Restructured the gosrc chapter into one section per file.
+- The package index loads a package missing from the directory's imports, for a chain of named types through a third package.
+- The Welcome rewrite dropped the thermostat blocks, and WELCOME_TANGLE.org holds them again, which repairs make check.
+- Refactor forms-related packages.

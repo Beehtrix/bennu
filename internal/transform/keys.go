@@ -321,7 +321,7 @@ func streamsOver(t liveTemplate, f *parser.ForExpression, pkg gosrc.Package) boo
 	if err != nil {
 		return false
 	}
-	ref, ok := pkg.FieldType(t.params[1].Type, append(sel.Path[1:], sel.Sel)...)
+	ref, ok := pkg.TypeAt(t.params[1].Type, append(sel.Path[1:], sel.Sel)...)
 	return ok && strings.HasPrefix(ref.Text, "*stream.Stream[")
 }
 

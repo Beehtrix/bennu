@@ -15,20 +15,25 @@ import (
 // livePackage is a directory's Go package and its templ files, as the transforms leave them,
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
+	index     gosrc.PackageIndex // the package names of the directory's imports
 	pkg       gosrc.Package
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{pkg: pkg, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, pkg: pkg, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage scans dir's Go package, loads its templ files with the transforms applied,
-// and analyses the live templates.
-func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
-	pkg, err := gosrc.Parse(dir, names)
+// loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
+// with the transforms applied, and analyses the live templates.
+func loadLivePackage(dir string) (livePackage, error) {
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	pkg, err := gosrc.Parse(dir, index)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -36,11 +41,11 @@ func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, err
 	}
-	return analyse(dir, pkg, templates)
+	return analyse(dir, index, pkg, templates)
 }
 
 // analyse parses each live template, collects its handlers, and works out the package's tables.
-func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
+func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
 	if err := checkFormTypes(pkg); err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -80,7 +85,7 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.

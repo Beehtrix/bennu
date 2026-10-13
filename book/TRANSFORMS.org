@@ -167,7 +167,11 @@ func packageOf(t *testing.T, state string) gosrc.Package {
 	if err := os.WriteFile(filepath.Join(dir, "state.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := gosrc.Parse(dir, gosrc.NewNames())
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir, index)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1321,7 +1325,7 @@ func desugarOnCall(lv, method string) string {
 =methodValueParams= resolves a method's selector through the package scan.
 =rootType= resolves the first name, a template parameter or an enclosing
 loop's element variable, whose type =elementType= supplies. Intermediate
-names select fields through =gosrc.FieldType=, and the last name selects
+names select fields through =gosrc.TypeAt=, and the last name selects
 the method. The result contains the parameters after =lv=, or every
 parameter if the method has no =lv=.
 
@@ -1337,7 +1341,7 @@ func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops 
 	if !ok {
 		return nil, false
 	}
-	ref, ok := pkg.FieldType(root, sel.Path[1:]...)
+	ref, ok := pkg.TypeAt(root, sel.Path[1:]...)
 	if !ok {
 		return nil, false
 	}
@@ -1792,7 +1796,7 @@ func (t liveTemplate) formField(expr string, pkg gosrc.Package, loops []*parser.
 	if !ok {
 		return "", gosrc.Type{}, false
 	}
-	ref, ok := pkg.FieldType(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
 		return "", gosrc.Type{}, false
 	}
@@ -1874,7 +1878,7 @@ func (f formScope) text(expr string) (string, bool, error) {
 	if i < 0 {
 		return "", false, nil
 	}
-	name := f.typ.Fields()[i].Tag("form")
+	name := f.typ.Fields()[i].Tag.Get("form")
 	switch {
 	case name == "":
 		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)
@@ -2105,7 +2109,7 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 		if len(path) == 0 {
 			return receiver{}, false, nil
 		}
-		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
 		if !ok || !t.recordable(ref, pkg) {
 			return receiver{}, false, nil
 		}
@@ -2129,7 +2133,7 @@ func (t liveTemplate) recordedReceiver(method string, pkg gosrc.Package, loops [
 	if len(path) == 0 {
 		return newReceiver(loops[k], base, "", root), true, nil
 	}
-	ref, ok := pkg.FieldType(elem, path...)
+	ref, ok := pkg.TypeAt(elem, path...)
 	if _, declared := pkg.Type(ref); !ok || !declared {
 		return receiver{}, false, nil // a row's form is recorded too, since only its row id routes its events
 	}
@@ -2161,7 +2165,7 @@ func (t liveTemplate) elementType(k int, loops []*parser.ForExpression, pkg gosr
 	if err != nil {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: %w", header, err)
 	}
-	elem, ok := gosrc.ElemType(collection)
+	elem, ok := collection.Elem()
 	if !ok {
 		return gosrc.TypeRef{}, fmt.Errorf("for %s: a handler on the element needs a range over a slice", header)
 	}
@@ -2182,7 +2186,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 	}
 	path := append(slices.Clone(sel.Path[1:]), sel.Sel)
 	if len(t.params) > 1 && sel.Path[0] == t.params[1].Name {
-		ref, ok := pkg.FieldType(t.params[1].Type, path...)
+		ref, ok := pkg.TypeAt(t.params[1].Type, path...)
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
 		}
@@ -2194,7 +2198,7 @@ func (t liveTemplate) collectionType(rangeOf string, k int, loops []*parser.ForE
 			if err != nil {
 				return gosrc.TypeRef{}, err
 			}
-			ref, ok := pkg.FieldType(elem, path...)
+			ref, ok := pkg.TypeAt(elem, path...)
 			if !ok {
 				return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type of %s", rangeOf)
 			}
@@ -2638,7 +2642,7 @@ func streamsOver(t liveTemplate, f *parser.ForExpression, pkg gosrc.Package) boo
 	if err != nil {
 		return false
 	}
-	ref, ok := pkg.FieldType(t.params[1].Type, append(sel.Path[1:], sel.Sel)...)
+	ref, ok := pkg.TypeAt(t.params[1].Type, append(sel.Path[1:], sel.Sel)...)
 	return ok && strings.HasPrefix(ref.Text, "*stream.Stream[")
 }
 

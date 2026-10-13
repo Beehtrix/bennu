@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"go/format"
 	"maps"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,19 +19,17 @@ import (
 
 // liveGenerator writes the _live.go file of a template file.
 type liveGenerator struct {
-	templPath string       // the template, as the bennu CLI was given it
-	livePath  string       // the file this generator writes
-	lp        livePackage  // the template's package, loaded and analysed
-	names     *gosrc.Names // import names shared across the run
+	templPath string      // the template, as the bennu CLI was given it
+	livePath  string      // the file this generator writes
+	lp        livePackage // the template's package, loaded and analysed
 	buf       bytes.Buffer
 	err       error        // the first error of an emitter
 	statics   staticsTable // statics slices for the current tree function
 }
 
-// newLiveGenerator creates a generator for a template's _live.go file.
-// It uses the loaded package and the run's shared import names.
-func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp, names: names}
+// newLiveGenerator creates a generator for a template's _live.go file, from its loaded package.
+func newLiveGenerator(templPath, livePath string, lp livePackage) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -76,7 +73,7 @@ func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	imports, err := usedImports(g.names, filepath.Dir(g.templPath), f.Tree, body)
+	imports, err := usedImports(g.lp.index, f.Tree, body)
 	if err != nil {
 		return nil, err
 	}
@@ -90,26 +87,23 @@ func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 	return gosrc.PlaceDirectives(src, g.livePath), nil
 }
 
-// usedImports returns imports with their aliases, using names loaded for dir.
+// usedImports returns imports with their aliases, named through the package index.
 // It keeps imports used by body and adds runtime imports by path and name.
-func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
+func usedImports(index gosrc.PackageIndex, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
 	imports, err := templsrc.Imports(tf)
 	if err != nil {
-		return nil, err
-	}
-	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
 	var used []gosrc.Import
 	add := func(imp gosrc.Import) {
 		if !slices.ContainsFunc(used, func(u gosrc.Import) bool {
-			return u.Path == imp.Path && names.Name(dir, u) == names.Name(dir, imp)
+			return u.Path == imp.Path && u.Name(index) == imp.Name(index)
 		}) {
 			used = append(used, imp)
 		}
 	}
 	for _, imp := range imports {
-		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(dir, imp)) + `\.`)
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name(index)) + `\.`)
 		if named.MatchString(body) {
 			add(imp)
 		}

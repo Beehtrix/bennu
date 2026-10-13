@@ -368,7 +368,7 @@ func (t liveTemplate) methodValueParams(method string, pkg gosrc.Package, loops 
 	if !ok {
 		return nil, false
 	}
-	ref, ok := pkg.FieldType(root, sel.Path[1:]...)
+	ref, ok := pkg.TypeAt(root, sel.Path[1:]...)
 	if !ok {
 		return nil, false
 	}
@@ -480,7 +480,7 @@ func (t liveTemplate) formField(expr string, pkg gosrc.Package, loops []*parser.
 	if !ok {
 		return "", gosrc.Type{}, false
 	}
-	ref, ok := pkg.FieldType(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
 		return "", gosrc.Type{}, false
 	}
@@ -559,7 +559,7 @@ func (f formScope) text(expr string) (string, bool, error) {
 	if i < 0 {
 		return "", false, nil
 	}
-	name := f.typ.Fields()[i].Tag("form")
+	name := f.typ.Fields()[i].Tag.Get("form")
 	switch {
 	case name == "":
 		return "", false, fmt.Errorf("value={ %s }: %s has no form tag, so the form reads no input into it", expr, sel.Sel)

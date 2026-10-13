@@ -205,7 +205,6 @@ import (
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 #+end_src
@@ -235,7 +234,7 @@ type output struct {
 }
 
 // generateFile returns a template file's generated files, and names the file in an error.
-func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []output, err error) {
+func generateFile(f templsrc.File, lp livePackage) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -247,7 +246,7 @@ func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []outp
 	}
 	outs := []output{{outputName(f.Path, "_templ.go"), templSrc}}
 	livePath := outputName(f.Path, "_live.go")
-	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
+	liveSrc, err := newLiveGenerator(f.Path, livePath, lp).run(f)
 	if err != nil {
 		return nil, err
 	}
@@ -289,20 +288,25 @@ import (
 // livePackage is a directory's Go package and its templ files, as the transforms leave them,
 // with each live template parsed and each dispatch table worked out once.
 type livePackage struct {
+	index     gosrc.PackageIndex // the package names of the directory's imports
 	pkg       gosrc.Package
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{pkg: pkg, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, pkg: pkg, templates: templates, live: live, tables: tables}
 }
 
-// loadLivePackage scans dir's Go package, loads its templ files with the transforms applied,
-// and analyses the live templates.
-func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
-	pkg, err := gosrc.Parse(dir, names)
+// loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
+// with the transforms applied, and analyses the live templates.
+func loadLivePackage(dir string) (livePackage, error) {
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	pkg, err := gosrc.Parse(dir, index)
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -310,11 +314,11 @@ func loadLivePackage(dir string, names *gosrc.Names) (livePackage, error) {
 	if err != nil {
 		return livePackage{}, err
 	}
-	return analyse(dir, pkg, templates)
+	return analyse(dir, index, pkg, templates)
 }
 
 // analyse parses each live template, collects its handlers, and works out the package's tables.
-func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
+func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
 	if err := checkFormTypes(pkg); err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
@@ -354,7 +358,7 @@ func analyse(dir string, pkg gosrc.Package, templates templsrc.Package) (livePac
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.
@@ -469,7 +473,7 @@ func outputName(templatePath, suffix string) string {
 }
 #+end_src
 
-DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once, generates each of its files, and writes them together. =Generate= creates one =gosrc.Names= for the run and passes it to every load and to every file's generator. =Parse= and =usedImports= share that instance, so templates in the same directory ask =go list= about each import only once.
+DRAFT: =Generate= is the entry point for the CLI and the tests. Given a file, it loads the directory of the file and generates that file alone. Given a directory, =templDirs= lists the directories below it that hold =.templ= files, except the directories listed in [[#cli][The CLI]], and =Generate= loads each of them once, generates each of its files, and writes them together. =loadLivePackage= builds one =gosrc.PackageIndex= for each directory, from the imports of its Go and templ files, so the run asks =go list= once per directory. =Parse= and =usedImports= share that index through the =livePackage=.
 
 #+name: generate-path
 #+begin_src go :tangle internal/generator/generator.go
@@ -479,10 +483,9 @@ func Generate(path string) error {
 	if err != nil {
 		return err
 	}
-	names := gosrc.NewNames()
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		lp, err := loadLivePackage(filepath.Dir(path), names)
+		lp, err := loadLivePackage(filepath.Dir(path))
 		if err != nil {
 			return err
 		}
@@ -490,7 +493,7 @@ func Generate(path string) error {
 		if !ok {
 			return fmt.Errorf("%s: not a .templ file", path)
 		}
-		outs, err := generateFile(f, lp, names)
+		outs, err := generateFile(f, lp)
 		if err != nil {
 			return err
 		}
@@ -501,13 +504,13 @@ func Generate(path string) error {
 		return err
 	}
 	for _, dir := range dirs {
-		lp, err := loadLivePackage(dir, names)
+		lp, err := loadLivePackage(dir)
 		if err != nil {
 			return err
 		}
 		var outs []output
 		for _, f := range lp.templates.Files() {
-			o, err := generateFile(f, lp, names)
+			o, err := generateFile(f, lp)
 			if err != nil {
 				return err
 			}
@@ -714,7 +717,6 @@ import (
 	"fmt"
 	"go/format"
 	"maps"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -730,19 +732,17 @@ import (
 #+begin_src go :tangle internal/generator/live.go
 // liveGenerator writes the _live.go file of a template file.
 type liveGenerator struct {
-	templPath string       // the template, as the bennu CLI was given it
-	livePath  string       // the file this generator writes
-	lp        livePackage  // the template's package, loaded and analysed
-	names     *gosrc.Names // import names shared across the run
+	templPath string      // the template, as the bennu CLI was given it
+	livePath  string      // the file this generator writes
+	lp        livePackage // the template's package, loaded and analysed
 	buf       bytes.Buffer
 	err       error        // the first error of an emitter
 	statics   staticsTable // statics slices for the current tree function
 }
 
-// newLiveGenerator creates a generator for a template's _live.go file.
-// It uses the loaded package and the run's shared import names.
-func newLiveGenerator(templPath, livePath string, lp livePackage, names *gosrc.Names) *liveGenerator {
-	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp, names: names}
+// newLiveGenerator creates a generator for a template's _live.go file, from its loaded package.
+func newLiveGenerator(templPath, livePath string, lp livePackage) *liveGenerator {
+	return &liveGenerator{templPath: templPath, livePath: livePath, lp: lp}
 }
 
 // staticsTable collects one tree function's statics slices in emission order.
@@ -858,7 +858,7 @@ func (g *liveGenerator) run(f templsrc.File) ([]byte, error) {
 		return nil, nil
 	}
 	body := g.buf.String()
-	imports, err := usedImports(g.names, filepath.Dir(g.templPath), f.Tree, body)
+	imports, err := usedImports(g.lp.index, f.Tree, body)
 	if err != nil {
 		return nil, err
 	}
@@ -904,12 +904,13 @@ func (g *liveGenerator) generateHeader(packageClause string, imports []gosrc.Imp
 }
 #+end_src
 
-=usedImports= reads the template file's imports with =templsrc.Imports=
-and loads their package names through the run's shared =gosrc.Names=. It keeps an import
+DRAFT: =usedImports= reads the template file's imports with =templsrc.Imports=
+and names them through the directory's =gosrc.PackageIndex=. It keeps an import
 when the generated body contains its alias, or its package's declared name
 if it has no alias, followed by a dot. It returns =gosrc.Import= values,
-each with its path and alias. The imports always include =tree= because
-every tree function uses it. A template
+each with its path and alias. The imports always include =livegen=, because
+every tree function returns a =*livegen.Tree=, and =usedImports= adds that
+import whenever the generated body names =livegen.=. A template
 file can name =templ=, as in =templ.KV=, without importing it, since the Go
 file templ generates always imports templ. So =usedImports= adds templ's
 import whenever the generated body names =templ.=. When the body calls
@@ -917,7 +918,7 @@ import whenever the generated body names =templ.=. When the body calls
 writes for a handler that fills a form field of the state uses =form.Decode=
 to decode the event into that field, and the template file need not import
 the package. These added imports use the packages' own names because
-the bennu CLI's code refers to them as =tree.=, =templ.= and =form.=.
+the bennu CLI's code refers to them as =livegen.=, =templ.= and =form.=.
 =gosrc.NewImport= is exported so the generator can build these imports.
 An import is added only if no import already has both its path and its
 name. A template expression using the form package as =f= can therefore
@@ -926,26 +927,23 @@ one file to import a package under two names.
 
 #+name: livegen-kept-imports
 #+begin_src go :tangle internal/generator/live.go
-// usedImports returns imports with their aliases, using names loaded for dir.
+// usedImports returns imports with their aliases, named through the package index.
 // It keeps imports used by body and adds runtime imports by path and name.
-func usedImports(names *gosrc.Names, dir string, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
+func usedImports(index gosrc.PackageIndex, tf *parser.TemplateFile, body string) ([]gosrc.Import, error) {
 	imports, err := templsrc.Imports(tf)
 	if err != nil {
-		return nil, err
-	}
-	if err := names.Load(dir, imports); err != nil {
 		return nil, err
 	}
 	var used []gosrc.Import
 	add := func(imp gosrc.Import) {
 		if !slices.ContainsFunc(used, func(u gosrc.Import) bool {
-			return u.Path == imp.Path && names.Name(dir, u) == names.Name(dir, imp)
+			return u.Path == imp.Path && u.Name(index) == imp.Name(index)
 		}) {
 			used = append(used, imp)
 		}
 	}
 	for _, imp := range imports {
-		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(names.Name(dir, imp)) + `\.`)
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(imp.Name(index)) + `\.`)
 		if named.MatchString(body) {
 			add(imp)
 		}
@@ -3537,8 +3535,8 @@ package generator
 import (
 	"fmt"
 	"go/token"
-	"go/types"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -6845,7 +6843,7 @@ func withoutEdgeWhitespace(nodes []parser.Node) []parser.Node {
 Go visits a map in a fresh order on every =range=, so a list over a map would
 jump on the join and after every event. The bennu CLI rejects a range over a map
 where it can see the type: a path of fields from the state parameter, read
-by =gosrc.ParseSelector= and resolved through the scan by =FieldType=. A map
+by =gosrc.ParseSelector= and resolved through the scan by =TypeAt=. A map
 behind a method's result stays invisible, and the
 documentation says to range over a state field. The check runs when the tree
 rendering function is generated, since the parser has no scan.
@@ -6921,7 +6919,7 @@ func fieldTypeOf(pkg gosrc.Package, state gosrc.Param, expr string) (gosrc.TypeR
 	if err != nil || sel.Ptr || sel.Path[0] != state.Name {
 		return gosrc.TypeRef{}, false
 	}
-	return pkg.FieldType(state.Type, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
+	return pkg.TypeAt(state.Type, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 }
 #+end_src
 
@@ -10544,7 +10542,7 @@ into a recorded reference. =markupParser.handlerRef= supplies its type
 path from the state. For a loop element, =elementTypePath= follows the
 collection's fields from the state or an outer loop's element, then
 appends =[]= for the element. =receiverType= resolves this path through
-=walkTypePath=, using =gosrc.FieldType= for fields and =gosrc.ElemType=
+=walkTypePath=, using =gosrc.TypeAt= for fields and =TypeRef.Elem=
 for elements. An element must be a pointer, and the receiver's type must
 belong to the package. The binding is marked as recorded, so
 =stateTables= omits it from the page's table: dispatch finds the
@@ -10598,12 +10596,12 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	for _, seg := range path {
 		var ok bool
 		if seg == "[]" {
-			cur, ok = gosrc.ElemType(cur)
+			cur, ok = cur.Elem()
 			if ok && !cur.Pointer {
 				return gosrc.TypeRef{}, fmt.Errorf("%s holds copies of its elements, so range over pointers for a handler on the element", cur.Text)
 			}
 		} else {
-			cur, ok = pkg.FieldType(cur, seg)
+			cur, ok = pkg.TypeAt(cur, seg)
 		}
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type at %s", strings.Join(path, "."))
@@ -10633,7 +10631,7 @@ func notAForm(state gosrc.Param, pkg gosrc.Package, path []string) error {
 	if len(path) > 0 {
 		last := path[len(path)-1]
 		if parent, err := walkTypePath(state.Type, path[:len(path)-1], pkg); err == nil {
-			if field, ok := pkg.FieldType(parent, last); ok && field.Name == "" {
+			if field, ok := pkg.TypeAt(parent, last); ok && field.Name == "" {
 				text := strings.TrimPrefix(field.Text, "*")
 				switch {
 				case strings.HasPrefix(text, "struct"):
@@ -10751,15 +10749,15 @@ func checkFormTypes(pkg gosrc.Package) error {
 		}
 		var infos []forminfo.Field
 		for _, f := range t.Fields() {
-			input := f.Tag("form")
+			input := f.Tag.Get("form")
 			var shape forminfo.Shape
 			if input != "" {
 				var err error
-				if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
+				if shape, err = shapeOf(f.Type, pkg); err != nil {
 					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
 				}
 			}
-			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
+			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag.Get("value")))
 		}
 		if err := forminfo.Check(t.Name(), infos); err != nil {
 			return err
@@ -10803,8 +10801,8 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
 	for _, f := range formType.Fields() {
-		if name := f.Tag("form"); name != "" {
-			values[name] = append(values[name], f.Tag("value"))
+		if name := f.Tag.Get("form"); name != "" {
+			values[name] = append(values[name], f.Tag.Get("value"))
 		}
 	}
 	for _, in := range inputs {
@@ -10819,85 +10817,36 @@ func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 	return nil
 }
 
-// shapeOf resolves text's type, from path's package, to its shape.
-func shapeOf(text, path string, pkg gosrc.Package) (forminfo.Shape, error) {
-	pointer, slice := false, false
-	for range 10 { // a cycle, such as type a b with type b a, stops after ten declarations
-		if rest, ok := strings.CutPrefix(text, "[]"); ok {
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			slice, text = true, rest
-			continue
-		}
-		if rest, ok := strings.CutPrefix(text, "*"); ok {
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			pointer, text = true, rest
-			continue
-		}
-		ref, err := gosrc.ParseType(text)
-		switch {
-		case err != nil || ref.Name == "":
-			return forminfo.NewShape("", pointer, slice), nil
-		case ref.Pkg != "" && path == "":
-			return forminfo.Shape{}, fmt.Errorf("no import declares %s", ref.Pkg)
-		case ref.Pkg != "":
-			return importedShape(pointer, slice, pkg.Path, path, ref.Name)
-		case read.Reads(ref.Name):
-			return forminfo.NewShape(ref.Name, pointer, slice), nil
-		}
-		t, ok := pkg.Type(ref)
-		if !ok || t.Underlying() == "" {
-			return forminfo.NewShape("", pointer, slice), nil
-		}
-		text, path = t.Underlying(), t.UnderlyingPath()
-	}
-	return forminfo.NewShape("", pointer, slice), nil
-}
-
-// importedShape completes a field's shape using the underlying type from another package.
-func importedShape(pointer, slice bool, dir, path, name string) (forminfo.Shape, error) {
-	u, err := gosrc.ImportedUnderlying(dir, path, name)
+// shapeOf resolves a field's type through named types to its shape.
+func shapeOf(ref gosrc.TypeRef, pkg gosrc.Package) (forminfo.Shape, error) {
+	typ, err := pkg.Underlying(ref)
 	if err != nil {
 		return forminfo.Shape{}, err
 	}
-	for {
-		switch t := u.(type) {
-		case *types.Slice:
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			slice, u = true, t.Elem().Underlying()
-		case *types.Pointer:
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			pointer, u = true, t.Elem().Underlying()
-		case *types.Basic:
-			return forminfo.NewShape(t.Name(), pointer, slice), nil
-		default:
-			return forminfo.NewShape("", pointer, slice), nil
+	kind := typ.Kind()
+	pointer, slice := kind == reflect.Pointer, kind == reflect.Slice
+	if pointer || slice {
+		elem, _ := typ.Elem() // a pointer or a slice has an element
+		if typ, err = pkg.Underlying(elem); err != nil {
+			return forminfo.Shape{}, err
 		}
+		kind = typ.Kind()
 	}
+	return forminfo.NewShape(kind.String(), pointer, slice), nil
 }
 #+end_src
 
-=checkFormTypes= describes each field of a form type as a =forminfo.Field= and
+DRAFT: =checkFormTypes= describes each field of a form type as a =forminfo.Field= and
 checks them with =forminfo.Check=, the rules that =readStructFields= applies at
 run time (see [[file:implementation/FORMS.org::#form-field-rules][The rules of a form's fields]]), so the two cannot disagree.
-=shapeOf= gives each tagged field its shape. It follows the field's type through
-a slice or pointer and through named type declarations to a basic type, and
-leaves the shape empty for a type of another kind.
-For a named type in the package, it uses the scan's =Underlying= and
-=UnderlyingPath=, so =type shade string=, =type palette []color= and =type
-tone shade= all pass. For a named type in another package,
-=gosrc.ImportedUnderlying= loads that package with =go/types= from the
-template's module, and only for a form field using one of its types.
-
-Slices of slices, slices of pointers and pointers to slices get an empty shape,
-which =forminfo.Check= rejects with the other unsupported types.
+=shapeOf= gives each tagged field its shape from gosrc's =Underlying=: the
+kind of the field's underlying type and, behind a pointer or in a slice, the
+kind of the element's underlying type, named as reflect prints it.
+=type shade string=, =type palette []color= and =type tone shade= all
+resolve to a basic kind, in the package or in another one, which the index
+parses on the first lookup. A struct, a map, a second pointer or slice, and
+a type the scan cannot see give a kind that =read= does not read, so
+=forminfo.Check= rejects them with the other unsupported types.
 
 =checkFill= also checks the form's markup. =consumeAttrs=
 lists checkboxes and radios with literal names inside a =form= element,
@@ -11020,9 +10969,9 @@ type Row struct {
 func (r *Row) Save(lv bennu.Ctx) {}
 #+end_src
 
-A form with types of another package has a fixture of its own,
-=forms-imported=, which runs in a module. =go/types= loads the other package
-from the module, and the bennu CLI checks every form type of a package before
+DRAFT: A form with types of another package has a fixture of its own,
+=forms-imported=, which runs in a module. =go list= finds the other package's
+source through the module, and the bennu CLI checks every form type of a package before
 its templates, so the =forms= fixture runs without a module only while it
 holds no such form.
 
@@ -11301,8 +11250,8 @@ func TestFormTargetsRejects(t *testing.T) {
 }
 #+end_src
 
-=TestFormHandlersReadImportedTypes= runs the bennu CLI in the =forms-imported=
-fixture's module so that =go/types= can load the =model= package. The form with
+DRAFT: =TestFormHandlersReadImportedTypes= runs the bennu CLI in the =forms-imported=
+fixture's module so that =go list= can find the =model= package. The form with
 the model's named types fills.
 
 #+name: forms-imported-cases
@@ -11357,7 +11306,7 @@ func TestFormFieldsRejects(t *testing.T) {
 }
 #+end_src
 
-DRAFT: The forms with an unsupported type from another package run in a copy of the =forms-imported= fixture's module, with the case's state in place of the fixture's, so that =go/types= can load the =model= package.
+DRAFT: The forms with an unsupported type from another package run in a copy of the =forms-imported= fixture's module, with the case's state in place of the fixture's, so that =go list= can find the =model= package.
 
 #+name: forms-imported-rejects
 #+header: :tangle internal/generator/testdata/testcases/forms-imported-rejects.yaml

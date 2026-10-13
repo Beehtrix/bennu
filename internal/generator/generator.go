@@ -17,7 +17,6 @@ import (
 	"github.com/a-h/templ"
 	templgen "github.com/a-h/templ/generator"
 	parser "github.com/a-h/templ/parser/v2"
-	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
@@ -28,7 +27,7 @@ type output struct {
 }
 
 // generateFile returns a template file's generated files, and names the file in an error.
-func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []output, err error) {
+func generateFile(f templsrc.File, lp livePackage) (_ []output, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", f.Path, err)
@@ -40,7 +39,7 @@ func generateFile(f templsrc.File, lp livePackage, names *gosrc.Names) (_ []outp
 	}
 	outs := []output{{outputName(f.Path, "_templ.go"), templSrc}}
 	livePath := outputName(f.Path, "_live.go")
-	liveSrc, err := newLiveGenerator(f.Path, livePath, lp, names).run(f)
+	liveSrc, err := newLiveGenerator(f.Path, livePath, lp).run(f)
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +70,9 @@ func Generate(path string) error {
 	if err != nil {
 		return err
 	}
-	names := gosrc.NewNames()
 	if !info.IsDir() {
 		path = filepath.Clean(path)
-		lp, err := loadLivePackage(filepath.Dir(path), names)
+		lp, err := loadLivePackage(filepath.Dir(path))
 		if err != nil {
 			return err
 		}
@@ -82,7 +80,7 @@ func Generate(path string) error {
 		if !ok {
 			return fmt.Errorf("%s: not a .templ file", path)
 		}
-		outs, err := generateFile(f, lp, names)
+		outs, err := generateFile(f, lp)
 		if err != nil {
 			return err
 		}
@@ -93,13 +91,13 @@ func Generate(path string) error {
 		return err
 	}
 	for _, dir := range dirs {
-		lp, err := loadLivePackage(dir, names)
+		lp, err := loadLivePackage(dir)
 		if err != nil {
 			return err
 		}
 		var outs []output
 		for _, f := range lp.templates.Files() {
-			o, err := generateFile(f, lp, names)
+			o, err := generateFile(f, lp)
 			if err != nil {
 				return err
 			}

@@ -2,49 +2,133 @@
 
 - description: |-
     a named basic type
-  type: |-
-    shade
+  field: |-
+    Shade
+  kind: |-
+    string
   expected: |-
     string
   path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
 
 - description: |-
     a struct
-  type: |-
+  field: |-
     Thermostat
+  kind: |-
+    struct
   expected: |-
 
   path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
 
 - description: |-
     a type outside the scan
-  type: |-
-    f.Form
+  field: |-
+    Form
+  kind: |-
+    struct
   expected: |-
 
   path: |-
+    github.com/bilus/bennu/form
+  error: |-
 
 - description: |-
     a named slice type
-  type: |-
-    palette
+  field: |-
+    Palette
+  kind: |-
+    slice
   expected: |-
     []string
   path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
 
 - description: |-
     a named type over another
-  type: |-
-    tone
+  field: |-
+    Tone
+  kind: |-
+    string
   expected: |-
-    shade
+    string
   path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
 
 - description: |-
     a slice of another package's type
-  type: |-
-    batch
+  field: |-
+    Batch
+  kind: |-
+    slice
   expected: |-
     []f.Form
   path: |-
     github.com/bilus/bennu/form
+  error: |-
+
+- description: |-
+    a pointer to a slice
+  field: |-
+    Pointer
+  kind: |-
+    ptr
+  expected: |-
+    *palette
+  path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
+
+- description: |-
+    a generic instantiation
+  field: |-
+    Generic
+  kind: |-
+    invalid
+  expected: |-
+    List[int]
+  path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
+
+- description: |-
+    a name without a declaration
+  field: |-
+    Missing
+  kind: |-
+    invalid
+  expected: |-
+    Missing
+  path: |-
+    github.com/bilus/bennu/internal/gosrc/testdata/pkg
+  error: |-
+
+- description: |-
+    a chain through a type literal of another package
+  field: |-
+    Swatch
+  kind: |-
+    slice
+  expected: |-
+    []Shade
+  path: |-
+    github.com/bilus/bennu/internal/gosrc/internal/tones
+  error: |-
+
+- description: |-
+    a cycle
+  field: |-
+    Loop
+  kind: |-
+
+  expected: |-
+
+  path: |-
+
+  error: |-
+    cycle

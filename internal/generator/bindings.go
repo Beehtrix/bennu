@@ -5,8 +5,8 @@ package generator
 import (
 	"fmt"
 	"go/token"
-	"go/types"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -349,12 +349,12 @@ func walkTypePath(root gosrc.TypeRef, path []string, pkg gosrc.Package) (gosrc.T
 	for _, seg := range path {
 		var ok bool
 		if seg == "[]" {
-			cur, ok = gosrc.ElemType(cur)
+			cur, ok = cur.Elem()
 			if ok && !cur.Pointer {
 				return gosrc.TypeRef{}, fmt.Errorf("%s holds copies of its elements, so range over pointers for a handler on the element", cur.Text)
 			}
 		} else {
-			cur, ok = pkg.FieldType(cur, seg)
+			cur, ok = pkg.TypeAt(cur, seg)
 		}
 		if !ok {
 			return gosrc.TypeRef{}, fmt.Errorf("the package does not declare the type at %s", strings.Join(path, "."))
@@ -384,7 +384,7 @@ func notAForm(state gosrc.Param, pkg gosrc.Package, path []string) error {
 	if len(path) > 0 {
 		last := path[len(path)-1]
 		if parent, err := walkTypePath(state.Type, path[:len(path)-1], pkg); err == nil {
-			if field, ok := pkg.FieldType(parent, last); ok && field.Name == "" {
+			if field, ok := pkg.TypeAt(parent, last); ok && field.Name == "" {
 				text := strings.TrimPrefix(field.Text, "*")
 				switch {
 				case strings.HasPrefix(text, "struct"):
@@ -427,15 +427,15 @@ func checkFormTypes(pkg gosrc.Package) error {
 		}
 		var infos []forminfo.Field
 		for _, f := range t.Fields() {
-			input := f.Tag("form")
+			input := f.Tag.Get("form")
 			var shape forminfo.Shape
 			if input != "" {
 				var err error
-				if shape, err = shapeOf(f.Type.Text, f.Path(), pkg); err != nil {
+				if shape, err = shapeOf(f.Type, pkg); err != nil {
 					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
 				}
 			}
-			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag("value")))
+			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag.Get("value")))
 		}
 		if err := forminfo.Check(t.Name(), infos); err != nil {
 			return err
@@ -469,8 +469,8 @@ func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []gr
 func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 	values := map[string][]string{} // each tagged name, with the value: tag of each of its fields
 	for _, f := range formType.Fields() {
-		if name := f.Tag("form"); name != "" {
-			values[name] = append(values[name], f.Tag("value"))
+		if name := f.Tag.Get("form"); name != "" {
+			values[name] = append(values[name], f.Tag.Get("value"))
 		}
 	}
 	for _, in := range inputs {
@@ -485,66 +485,20 @@ func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 	return nil
 }
 
-// shapeOf resolves text's type, from path's package, to its shape.
-func shapeOf(text, path string, pkg gosrc.Package) (forminfo.Shape, error) {
-	pointer, slice := false, false
-	for range 10 { // a cycle, such as type a b with type b a, stops after ten declarations
-		if rest, ok := strings.CutPrefix(text, "[]"); ok {
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			slice, text = true, rest
-			continue
-		}
-		if rest, ok := strings.CutPrefix(text, "*"); ok {
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			pointer, text = true, rest
-			continue
-		}
-		ref, err := gosrc.ParseType(text)
-		switch {
-		case err != nil || ref.Name == "":
-			return forminfo.NewShape("", pointer, slice), nil
-		case ref.Pkg != "" && path == "":
-			return forminfo.Shape{}, fmt.Errorf("no import declares %s", ref.Pkg)
-		case ref.Pkg != "":
-			return importedShape(pointer, slice, pkg.Path, path, ref.Name)
-		case read.Reads(ref.Name):
-			return forminfo.NewShape(ref.Name, pointer, slice), nil
-		}
-		t, ok := pkg.Type(ref)
-		if !ok || t.Underlying() == "" {
-			return forminfo.NewShape("", pointer, slice), nil
-		}
-		text, path = t.Underlying(), t.UnderlyingPath()
-	}
-	return forminfo.NewShape("", pointer, slice), nil
-}
-
-// importedShape completes a field's shape using the underlying type from another package.
-func importedShape(pointer, slice bool, dir, path, name string) (forminfo.Shape, error) {
-	u, err := gosrc.ImportedUnderlying(dir, path, name)
+// shapeOf resolves a field's type through named types to its shape.
+func shapeOf(ref gosrc.TypeRef, pkg gosrc.Package) (forminfo.Shape, error) {
+	typ, err := pkg.Underlying(ref)
 	if err != nil {
 		return forminfo.Shape{}, err
 	}
-	for {
-		switch t := u.(type) {
-		case *types.Slice:
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			slice, u = true, t.Elem().Underlying()
-		case *types.Pointer:
-			if slice || pointer {
-				return forminfo.NewShape("", pointer, slice), nil
-			}
-			pointer, u = true, t.Elem().Underlying()
-		case *types.Basic:
-			return forminfo.NewShape(t.Name(), pointer, slice), nil
-		default:
-			return forminfo.NewShape("", pointer, slice), nil
+	kind := typ.Kind()
+	pointer, slice := kind == reflect.Pointer, kind == reflect.Slice
+	if pointer || slice {
+		elem, _ := typ.Elem() // a pointer or a slice has an element
+		if typ, err = pkg.Underlying(elem); err != nil {
+			return forminfo.Shape{}, err
 		}
+		kind = typ.Kind()
 	}
+	return forminfo.NewShape(kind.String(), pointer, slice), nil
 }

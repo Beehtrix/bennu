@@ -284,19 +284,6 @@ func newFor(vars []string, index, value, rangeOf string) For {
 	return For{Vars: vars, Index: index, Value: value, Range: rangeOf}
 }
 
-// ElemType returns a slice or array's element type, or false for another type.
-func ElemType(ref TypeRef) (TypeRef, bool) {
-	parsed, err := goparser.ParseExpr(ref.Text)
-	if err != nil {
-		return TypeRef{}, false
-	}
-	array, ok := parsed.(*goast.ArrayType)
-	if !ok {
-		return TypeRef{}, false
-	}
-	return typeRefOf(array.Elt), true
-}
-
 // ParseIf parses an if header and returns the names declared by its init statement.
 func ParseIf(header string) (If, error) {
 	parsed, err := goparser.ParseExpr("func() {\nif " + header + " {\n}\n}")
