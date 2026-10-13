@@ -389,3 +389,11 @@
 - The package index loads a package missing from the directory's imports, for a chain of named types through a third package.
 - The Welcome rewrite dropped the thermostat blocks, and WELCOME_TANGLE.org holds them again, which repairs make check.
 - Refactor forms-related packages.
+
+* 2026-10-14
+- bennu.For takes the form's sync as a function, so bennu imports no form and an app without forms links neither form nor its validator (stage 4b of the forms library).
+- The bennu CLI rejects a pointer form field in a loop's row, as it rejects one in the state.
+- livegen.ClassAttr replaces CSS and Classes: one call per class attribute gives the style elements and the class names.
+- *Removed bennu.For: a form names its field alone, as in for={ s.Profile }.*
+- Decided to reject a form whose for names a field without form.Form.
+- Fixed a template file that imports bennu under an alias losing its live templates.

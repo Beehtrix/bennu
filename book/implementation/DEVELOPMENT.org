@@ -1486,7 +1486,6 @@ func TestDeadRenderReportsAPanic(t *testing.T) {
 
 #+name: TestConsumeWarnsBelowMinusOne
 #+begin_src go :tangle no
-// TestConsumeWarnsBelowMinusOne checks that an insert below -1 produces a warning.
 func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 	s := stream.New("rows", func(n int) any { return n })
 	s.Insert(1, stream.At(-2))
@@ -1494,7 +1493,7 @@ func TestConsumeWarnsBelowMinusOne(t *testing.T) {
 	refs := newCounter()
 	s.Consume(refs)
 	if want := []string{"stream: the client adds no row for a position below -1"}; !slices.Equal(refs.warned, want) {
-		t.Fatalf("Consume warned %q, want %q", refs.warned, want)
+		t.Fatalf("Consume warned %q, want %q, one warning per insert at a position below -1", refs.warned, want)
 	}
 }
 #+end_src

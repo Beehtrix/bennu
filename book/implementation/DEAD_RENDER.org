@@ -212,7 +212,7 @@ The caller registers the HTTP handler with the mux before starting the server.
 [Respond with HTML page]
 #+end_src
 
-Both public forms of =Handler= call =newPageHandler= with a matching view and
+Both public forms of =Handler= call =newViewHandler= with a matching view and
 mount. They share the same HTTP implementation.
 [[*The two Handler signatures][The two Handler signatures]] explains how each form checks the arguments.
 
@@ -232,13 +232,14 @@ import (
 #+name: new-page-handler
 #+caption: handler.go
 #+begin_src go :tangle no :noweb yes
-// newPageHandler implements both forms of App.Handler: the generic method
+// newViewHandler implements both forms of App.Handler: the generic method
 // on Go 1.27 and the reflective method on earlier versions. It registers
-// and serves the page at path. The path identifies the view in session
-// tokens and supplies the input for its container ID.
-func newPageHandler(
+// the view under name for later joins and serves its first request at the
+// mux pattern GET name. The name identifies the view in session tokens and
+// supplies the input for its container ID.
+func newViewHandler(
 	app App,
-	path string,
+	name string,
 	render func(lv Ctx, state any) (*tree.Tree, error),
 	mount func(Ctx) (any, error),
 	options []Option,
@@ -256,19 +257,19 @@ joins, then returns the HTTP handler for the first request.
 
 #+name: app-handler-implementation
 #+begin_src go :tangle no :noweb yes inline
-page := newView(path, render, mount)
+view := newView(name, render, mount)
 for _, opt := range options {
-	opt(page)
+	opt(view)
 }
-app.engine.RegisterView(path, page)
-return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+app.engine.RegisterView(name, view)
+return "GET " + name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	<<dead-render-body>>
 })
 #+end_src
 
 The handler reads the session from the request and calls
-=app.engine.DeadRender= with the request's context, the registered page
-name, the URL and the session. The engine mounts and renders the page and
+=app.engine.DeadRender= with the request's context, the view's name, the
+URL and the session. The engine mounts and renders the page and
 wraps its markup in a container with signed tokens.
 
 Mount builds the initial state over a disconnected =Ctx= holding the URL,
@@ -281,13 +282,13 @@ response: devtools shows the crash beside an empty page container.
 
 #+name: dead-render-body
 #+begin_src go :tangle no :noweb yes inline
-session, err := page.readSession(r)
+session, err := view.readSession(r)
 if err != nil {
-	log.Printf("live: session of %s: %v", path, err)
+	log.Printf("live: session of %s: %v", name, err)
 	internalError(w)
 	return
 }
-body, err := app.engine.DeadRender(r.Context(), path, r.URL, session)
+body, err := app.engine.DeadRender(r.Context(), name, r.URL, session)
 if err != nil && body == "" {
 	internalError(w)
 	return
@@ -747,14 +748,14 @@ import (
 #+name: handler-go127
 #+caption: handler_go127.go
 #+begin_src go :tangle no :noweb yes inline
-// Handler serves a stateful live page at path, and returns the mux
-// pattern to register it under along with the handler itself:
+// Handler serves a stateful live page at the route pattern, and returns the
+// mux pattern to register it under along with the handler itself:
 // mux.Handle(app.Handler(...)). page is the tree function the bennu CLI writes
-// for the page's template. The path identifies the page in its
+// for the page's template. The pattern identifies the page in its
 // session tokens, so two pages cannot share one. Mount runs on the GET,
 // on the join, and on every reconnect, so it must be safe to repeat.
 <<app-handler>>
-	return newPageHandler(app, path,
+	return newViewHandler(app, pattern,
 		func(lv Ctx, state any) (*tree.Tree, error) { return page(lv, state.(*T)) },
 		func(lv Ctx) (any, error) { return mount(lv) },
 		options)
@@ -764,7 +765,7 @@ import (
 #+name: app-handler
 #+begin_src go :lit-hide yes
 func (app App) Handler[T any](
-	path string,
+	pattern string,
 	page func(lv Ctx, state *T) (*tree.Tree, error),
 	mount func(Ctx) (*T, error),
 	options ...Option,
@@ -792,9 +793,9 @@ import (
 #+name: handler-pre127
 #+caption: handler_pre127.go
 #+begin_src go :tangle no :noweb yes
-// Handler serves a stateful live page at path: page is the tree function
-// the bennu CLI writes for the page's template, mount builds the state. The path
-// identifies the page in its session tokens, and its hash is the id of
+// Handler serves a stateful live page at the route pattern: page is the tree
+// function the bennu CLI writes for the page's template, mount builds the state.
+// The pattern identifies the page in its session tokens, and its hash is the id of
 // the container the page renders into, so two pages cannot share one.
 // Mount runs on the HTTP GET, again on the WebSocket join, and again on
 // every reconnect; tab state lives only as long as the socket.  This is
@@ -804,7 +805,7 @@ import (
 // startup). page must be a func(bennu.Ctx, *T) (*tree.Tree, error) and
 // mount a func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
 // generic and the same call sites are checked by the compiler instead.
-func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
+func (app App) Handler(pattern string, page any, mount any, options ...Option) (string, http.Handler) {
 	<<handler-runtime-checks>>
 	view := func(lv Ctx, state any) (*tree.Tree, error) {
 		out := pv.Call([]reflect.Value{reflect.ValueOf(lv), reflect.ValueOf(state)})
@@ -822,7 +823,7 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, path, view, mountFn, options)
+	return newViewHandler(app, pattern, view, mountFn, options)
 }
 #+end_src
 

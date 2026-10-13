@@ -65,19 +65,20 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //
 //	<a class={ class } href={ href }>x</a>
 //	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
-//	classes_qd2 := []any{class}
-//	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
-//	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+//	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{class}...)
+//	t_qd1.Set(0, style_qd2)
+//	t_qd1.Set(1, livegen.Text(names_qd3))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line slots_qudy.go:45
 	classes := g.marked(s.excerpt)
-	classes_qd := qudyGensym("classes")
+	style_qd := qudyGensym("style")
+	names_qd := qudyGensym("names")
 //line slots_qudy.go:46
-	qudyOut(`%v := []any{%v}
-%v.Set(%v, livegen.CSS(%v, %v...))
-%v.Set(%v, livegen.Text(livegen.Classes(%v...)))
-`, /*line slots_qudy.go:46*/ classes_qd, classes /*line slots_qudy.go:47*/, tree, s.style, s.lv, classes_qd /*line slots_qudy.go:48*/, tree, i, classes_qd)
+	qudyOut(`%v, %v := livegen.ClassAttr(%v, []any{%v}...)
+%v.Set(%v, %v)
+%v.Set(%v, livegen.Text(%v))
+`, /*line slots_qudy.go:46*/ style_qd, names_qd, s.lv, classes /*line slots_qudy.go:47*/, tree, s.style, style_qd /*line slots_qudy.go:48*/, tree, i, names_qd)
 //line slots_qudy.go:49
 }
 

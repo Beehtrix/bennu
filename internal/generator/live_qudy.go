@@ -95,8 +95,8 @@ func (g *liveGenerator) writeCodeBlocks(codes []codeBlock, i int) {
 	}
 }
 
-// generateDispatchTable writes a type's event dispatch table.
-func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
+// generateDispatchTable writes a type's event dispatch table, naming bennu as the owner's file does.
+func (g *liveGenerator) generateDispatchTable(tbl dispatchTable, bennu string) {
 	var names []string
 	for _, h := range tbl.entries {
 		if !slices.Contains(names, h.template) {
@@ -108,7 +108,7 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 	//`func (~tbl.recv ~tbl.recvType) DispatchTable() livegen.DispatchTable {
 	//`	return livegen.DispatchTable{
 	for _, h := range tbl.entries {
-		g.generateDispatchEntry(tbl.recv, h)
+		g.generateDispatchEntry(tbl.recv, h, bennu)
 	}
 	//`	}
 	//`}
@@ -122,7 +122,7 @@ func (g *liveGenerator) generateDispatchTable(tbl dispatchTable) {
 //	 h.key                        the event, named once a parameter reads it
 //		n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")     one per value parameter
 //		i.Add(lv, n_qd2)                                  recv.h.method(args)
-func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
+func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding, bennu string) {
 	defer qudyScope()()
 	params := valueParams(h.sig)
 	event := "_"
@@ -130,7 +130,7 @@ func (g *liveGenerator) generateDispatchEntry(recv string, h handlerBinding) {
 		event = qudyGensym("e")
 	}
 	key := h.key
-	//`~"key: func(lv bennu.Ctx, ~event livegen.Event) error {
+	//`~"key: func(lv ~{bennu}.Ctx, ~event livegen.Event) error {
 	var args []string
 	if h.lv {
 		args = append(args, "lv")

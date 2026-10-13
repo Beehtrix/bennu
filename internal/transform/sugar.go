@@ -18,13 +18,17 @@ import (
 // sugar returns the transform that writes lv into handlers and ids into live calls.
 func sugar(structs formstruct.Structs) Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		imports, err := templsrc.Imports(tf)
+		if err != nil {
+			return err
+		}
 		var current liveTemplate
 		var loops []*parser.ForExpression
 		var recv *receivers
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n)
+			current = walkedTemplate(n, imports)
 			recv = newReceivers(current.lv)
 			if err := walkTemplate(n); err != nil {
 				return err
@@ -67,7 +71,10 @@ func sugar(structs formstruct.Structs) Transform {
 				return walkElement(n)
 			}
 			lv := current.lv
-			form, isForm := desugarForm(n, current, pkg, structs, loops)
+			form, isForm, err := desugarForm(n, current, pkg, structs, loops)
+			if err != nil {
+				return err
+			}
 			if isForm {
 				lv = form.lv
 			}
@@ -103,13 +110,14 @@ func sugar(structs formstruct.Structs) Transform {
 // liveTemplate holds the walked template's lv name, parameters and given ids.
 type liveTemplate struct {
 	lv       string
+	bennu    string // the file's name for the bennu package
 	params   []gosrc.Param
 	ids      map[string]int                   // each derived id so far, with its count
 	rowNames map[*parser.ForExpression]string // each loop's row name, once given
 }
 
-func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
+func newLiveTemplate(lv, bennu string, params []gosrc.Param) liveTemplate {
+	return liveTemplate{lv: lv, bennu: bennu, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
 }
 
 // declareRowLvs inserts row context declarations before the keyed element.
@@ -178,13 +186,13 @@ func (t liveTemplate) usesTemplateParam(selector string) bool {
 }
 
 // walkedTemplate reads the walked template's lv and parameters, or plain for a malformed signature.
-func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
-	t, err := templsrc.ParseTemplate(n)
+func walkedTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) liveTemplate {
+	t, err := templsrc.ParseTemplate(n, imports)
 	if err != nil {
-		return newLiveTemplate("", nil)
+		return newLiveTemplate("", "", nil)
 	}
 	lv, _ := t.Lv()
-	return newLiveTemplate(lv, t.Params)
+	return newLiveTemplate(lv, t.BennuName(), t.Params)
 }
 
 // desugarHandlers rewrites the element's handler attributes to bennu.On calls with lv,
@@ -237,7 +245,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 			if err != nil {
 				return nil, err
 			}
-			x.Expression.Value = desugarOnCall(on, x.Expression.Value)
+			x.Expression.Value = desugarOnCall(t.bennu, on, x.Expression.Value)
 			continue
 		}
 		args := call.Args
@@ -257,7 +265,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 		if err != nil {
 			return nil, err
 		}
-		x.Expression.Value = desugarOnCall(on, call.Fun)
+		x.Expression.Value = desugarOnCall(t.bennu, on, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -428,33 +436,47 @@ func newFormScope(field string, form formstruct.Struct, lv string) formScope {
 	return formScope{field: field, form: form, lv: lv}
 }
 
-// desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
+// desugarForm writes a form's livegen.For call with its sync, and returns its scope.
 //
-//	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), &s.Profile): a field of the state
-//	<form for={ t.Edit }>                     bennu.For(lv, &t.Edit): a field of a loop's element
-//	<form for={ bennu.For(lv, &s.Profile) }>   as written, still a scope for its inputs
-func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool) {
+//	<form for={ s.Profile }>   livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync): a field of the state
+//	<form for={ t.Edit }>      livegen.For(lv, &t.Edit, _form.Sync): a field of a loop's element
+func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool, error) {
 	x := forAttribute(e)
 	if x == nil {
-		return formScope{}, false
+		return formScope{}, false, nil
 	}
-	expr, written := x.Expression.Value, false
-	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
-		expr, written = strings.TrimPrefix(call.Args[1], "&"), true
+	if call, err := gosrc.ParseCall(x.Expression.Value); err == nil && strings.HasSuffix(call.Fun, ".For") {
+		if field := forField(call); field != "" {
+			return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form, for={ %s }", x.Expression.Value, field)
+		}
+		return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form", x.Expression.Value)
 	}
-	field, form, ok := t.formField(expr, pkg, structs, loops)
+	field, form, ok, err := t.formField(x.Expression.Value, pkg, structs, loops)
+	if err != nil {
+		return formScope{}, false, fmt.Errorf("for={ %s }: %w", x.Expression.Value, err)
+	}
 	if !ok {
-		return formScope{}, false
-	}
-	if written {
-		return newFormScope(field, form, t.lv), true
+		return formScope{}, false, nil
 	}
 	lv := t.lv
 	if id, ok := t.stateFieldID(field); ok {
 		lv = formWithID(t.lv, id)
 	}
 	x.Expression.Value = desugarForCall(lv, field)
-	return newFormScope(field, form, lv), true
+	return newFormScope(field, form, lv), true, nil
+}
+
+// forField returns the field a hand-written For call names: its pointer argument, else its last, or empty.
+func forField(call gosrc.Call) string {
+	for _, arg := range call.Args {
+		if field, ok := strings.CutPrefix(arg, "&"); ok {
+			return field
+		}
+	}
+	if len(call.Args) == 0 {
+		return ""
+	}
+	return call.Args[len(call.Args)-1]
 }
 
 // forAttribute returns a form element's for={ ... } attribute, or nil for another element.
@@ -471,24 +493,27 @@ func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
 }
 
 // formField finds a selector's form struct, and returns the selector as Go prints it.
-func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool) {
+func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool, error) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || len(sel.Path) == 0 {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	root, ok := t.rootType(sel.Path[0], pkg, loops)
 	if !ok {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	form, found := structs.Lookup(ref)
 	if !found {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
-	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true
+	if ref.Pointer {
+		return "", formstruct.Struct{}, false, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", sel.Sel)
+	}
+	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true, nil
 }
 
 // stateFieldID returns the id of a field of the state: its path after the state parameter.

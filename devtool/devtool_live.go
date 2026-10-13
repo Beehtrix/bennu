@@ -15,65 +15,65 @@ var _ = bennu_devtool
 func devtoolsPageTree(lv bennu.Ctx, d *devtools) (*livegen.Tree, error) {
 	lv.Target(d)
 	t_qd1 := livegen.New(devtoolsPageTreeStatics[0])
-	classes_qd2 := []any{/*line devtool.templ:19:59*/templ.KV("bennu-devtools-warned", d.Seen > 0)/*line devtool_live.go:18:127*/}
-	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
-	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{/*line devtool.templ:19:59*/templ.KV("bennu-devtools-warned", d.Seen > 0)/*line devtool_live.go:18:158*/}...)
+	t_qd1.Set(0, style_qd2)
+	t_qd1.Set(1, livegen.Text(names_qd3))
 	t_qd1.Set(2, livegen.Text(/*line devtool.templ:19:119*/bennu.On(lv, d.Toggle)/*line devtool_live.go:21:110*/))
 	t_qd1.Set(3, livegen.Text(/*line devtool.templ:19:146*/d.count()/*line devtool_live.go:22:96*/))
-	classes_qd3 := []any{/*line devtool.templ:20:65*/templ.KV("bennu-devtools-open", d.Open)/*line devtool_live.go:23:121*/}
-	t_qd1.Set(4, livegen.CSS(lv, classes_qd3...))
-	t_qd1.Set(5, livegen.Text(livegen.Classes(classes_qd3...)))
-	batch_qd6 := d.Warnings.Consume(lv)
-	rows_qd5 := livegen.NewStreamList(devtoolsPageTreeStatics[1], batch_qd6.Ops())
-	for/*line devtool.templ:21:8*/id, w := range batch_qd6.Items()/*line devtool_live.go:28:94*/{
-		row_qd4 := livegen.NewRow(rows_qd5)
+	style_qd4, names_qd5 := livegen.ClassAttr(lv, []any{/*line devtool.templ:20:65*/templ.KV("bennu-devtools-open", d.Open)/*line devtool_live.go:23:152*/}...)
+	t_qd1.Set(4, style_qd4)
+	t_qd1.Set(5, livegen.Text(names_qd5))
+	batch_qd8 := d.Warnings.Consume(lv)
+	rows_qd7 := livegen.NewStreamList(devtoolsPageTreeStatics[1], batch_qd8.Ops())
+	for/*line devtool.templ:21:8*/id, w := range batch_qd8.Items()/*line devtool_live.go:28:94*/{
+		row_qd6 := livegen.NewRow(rows_qd7)
 		/*line devtool.templ:22:15*/_key20_7 := id/*line devtool_live.go:30:75*/
-		root_qd7 := livegen.NewRoot(devtoolsPageTreeStatics[2])
-		root_qd7.Set(0, livegen.Text(/*line devtool.templ:22:15*/id/*line devtool_live.go:32:92*/))
-		root_qd7.Set(1, livegen.Text(/*line devtool.templ:22:22*/w.Message/*line devtool_live.go:33:99*/))
-		root_qd7.Set(2, livegen.Text(/*line devtool.templ:22:36*/attrsText(w.Attrs)/*line devtool_live.go:34:109*/))
-		row_qd4.Set(0, root_qd7)
-		if err_qd8 := row_qd4.Add(_key20_7); err_qd8 != nil {
-			return nil, err_qd8
+		root_qd9 := livegen.NewRoot(devtoolsPageTreeStatics[2])
+		root_qd9.Set(0, livegen.Text(/*line devtool.templ:22:15*/id/*line devtool_live.go:32:92*/))
+		root_qd9.Set(1, livegen.Text(/*line devtool.templ:22:22*/w.Message/*line devtool_live.go:33:99*/))
+		root_qd9.Set(2, livegen.Text(/*line devtool.templ:22:36*/attrsText(w.Attrs)/*line devtool_live.go:34:109*/))
+		row_qd6.Set(0, root_qd9)
+		if err_qd10 := row_qd6.Add(_key20_7); err_qd10 != nil {
+			return nil, err_qd10
 		}
 	}
-	t_qd1.Set(6, rows_qd5)
+	t_qd1.Set(6, rows_qd7)
 	if/*line devtool.templ:25:6*/c := d.Crash; c != nil/*line devtool_live.go:41:83*/{
-		branch_qd9 := livegen.New(devtoolsPageTreeStatics[3])
-		branch_qd9.Set(0, livegen.Text(/*line devtool.templ:27:48*/c.Message/*line devtool_live.go:43:102*/))
-		branch_qd9.Set(1, livegen.Text(/*line devtool.templ:29:13*/c.Phase/*line devtool_live.go:44:99*/))
-		branch_qd9.Set(2, livegen.Text(/*line devtool.templ:29:25*/c.Event/*line devtool_live.go:45:99*/))
-		branch_qd9.Set(3, livegen.Text(/*line devtool.templ:29:37*/valuesText(c.Values)/*line devtool_live.go:46:113*/))
-		rows_qd11 := livegen.NewList(devtoolsPageTreeStatics[4])
+		branch_qd11 := livegen.New(devtoolsPageTreeStatics[3])
+		branch_qd11.Set(0, livegen.Text(/*line devtool.templ:27:48*/c.Message/*line devtool_live.go:43:103*/))
+		branch_qd11.Set(1, livegen.Text(/*line devtool.templ:29:13*/c.Phase/*line devtool_live.go:44:101*/))
+		branch_qd11.Set(2, livegen.Text(/*line devtool.templ:29:25*/c.Event/*line devtool_live.go:45:101*/))
+		branch_qd11.Set(3, livegen.Text(/*line devtool.templ:29:37*/valuesText(c.Values)/*line devtool_live.go:46:114*/))
+		rows_qd13 := livegen.NewList(devtoolsPageTreeStatics[4])
 		for/*line devtool.templ:30:10*/j, f := range appFrames(*c)/*line devtool_live.go:48:91*/{
-			row_qd10 := livegen.NewRow(rows_qd11)
+			row_qd12 := livegen.NewRow(rows_qd13)
 			/*line devtool.templ:31:18*/_key29_9 := j/*line devtool_live.go:50:75*/
-			root_qd12 := livegen.NewRoot(devtoolsPageTreeStatics[5])
-			root_qd12.Set(0, livegen.Text(/*line devtool.templ:31:24*/frameText(f)/*line devtool_live.go:52:105*/))
-			row_qd10.Set(0, root_qd12)
-			if err_qd13 := row_qd10.Add(_key29_9); err_qd13 != nil {
-				return nil, err_qd13
+			root_qd14 := livegen.NewRoot(devtoolsPageTreeStatics[5])
+			root_qd14.Set(0, livegen.Text(/*line devtool.templ:31:24*/frameText(f)/*line devtool_live.go:52:105*/))
+			row_qd12.Set(0, root_qd14)
+			if err_qd15 := row_qd12.Add(_key29_9); err_qd15 != nil {
+				return nil, err_qd15
 			}
 		}
-		branch_qd9.Set(4, rows_qd11)
-		rows_qd15 := livegen.NewList(devtoolsPageTreeStatics[6])
+		branch_qd11.Set(4, rows_qd13)
+		rows_qd17 := livegen.NewList(devtoolsPageTreeStatics[6])
 		for/*line devtool.templ:35:11*/j, f := range libraryFrames(*c)/*line devtool_live.go:60:95*/{
-			row_qd14 := livegen.NewRow(rows_qd15)
+			row_qd16 := livegen.NewRow(rows_qd17)
 			/*line devtool.templ:36:19*/_key34_10 := j/*line devtool_live.go:62:76*/
-			root_qd16 := livegen.NewRoot(devtoolsPageTreeStatics[7])
-			root_qd16.Set(0, livegen.Text(/*line devtool.templ:36:25*/frameText(f)/*line devtool_live.go:64:105*/))
-			row_qd14.Set(0, root_qd16)
-			if err_qd17 := row_qd14.Add(_key34_10); err_qd17 != nil {
-				return nil, err_qd17
+			root_qd18 := livegen.NewRoot(devtoolsPageTreeStatics[7])
+			root_qd18.Set(0, livegen.Text(/*line devtool.templ:36:25*/frameText(f)/*line devtool_live.go:64:105*/))
+			row_qd16.Set(0, root_qd18)
+			if err_qd19 := row_qd16.Add(_key34_10); err_qd19 != nil {
+				return nil, err_qd19
 			}
 		}
-		branch_qd9.Set(5, rows_qd15)
-		branch_qd9.Set(6, livegen.Text(/*line devtool.templ:39:13*/c.State/*line devtool_live.go:71:99*/))
-		branch_qd9.Set(7, livegen.Text(livegen.URL(/*line devtool.templ:40:16*/d.URL/*line devtool_live.go:72:110*/)))
-		t_qd1.Set(7, branch_qd9)
+		branch_qd11.Set(5, rows_qd17)
+		branch_qd11.Set(6, livegen.Text(/*line devtool.templ:39:13*/c.State/*line devtool_live.go:71:101*/))
+		branch_qd11.Set(7, livegen.Text(livegen.URL(/*line devtool.templ:40:16*/d.URL/*line devtool_live.go:72:111*/)))
+		t_qd1.Set(7, branch_qd11)
 	} else {
-		branch_qd18 := livegen.New(devtoolsPageTreeStatics[8])
-		t_qd1.Set(7, branch_qd18)
+		branch_qd20 := livegen.New(devtoolsPageTreeStatics[8])
+		t_qd1.Set(7, branch_qd20)
 	}
 	return t_qd1, nil
 }

@@ -15,15 +15,15 @@ var _ = bennu_bar
 func barPageTree(lv bennu.Ctx, b *bar) (*livegen.Tree, error) {
 	lv.Target(b)
 	t_qd1 := livegen.New(barPageTreeStatics[0])
-	classes_qd2 := []any{/*line bar.templ:17:16*/"fill", barWidth(b.Width)/*line bar_live.go:18:98*/}
-	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
-	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{/*line bar.templ:17:16*/"fill", barWidth(b.Width)/*line bar_live.go:18:130*/}...)
+	t_qd1.Set(0, style_qd2)
+	t_qd1.Set(1, livegen.Text(names_qd3))
 	t_qd1.Set(2, livegen.Text(/*line bar.templ:17:46*/b.Width/*line bar_live.go:21:85*/))
-	style_qd3, err_qd4 := livegen.Style(/*line bar.templ:18:31*/templ.KV("font-weight: bold", b.Width > 100)/*line bar_live.go:22:133*/)
-	if err_qd4 != nil {
-		return nil, err_qd4
+	style_qd4, err_qd5 := livegen.Style(/*line bar.templ:18:31*/templ.KV("font-weight: bold", b.Width > 100)/*line bar_live.go:22:133*/)
+	if err_qd5 != nil {
+		return nil, err_qd5
 	}
-	t_qd1.Set(3, livegen.Text(style_qd3))
+	t_qd1.Set(3, livegen.Text(style_qd4))
 	t_qd1.Set(4, livegen.Text(/*line bar.templ:19:23*/bennu.On(lv, b.Grow)/*line bar_live.go:27:98*/))
 	return t_qd1, nil
 }

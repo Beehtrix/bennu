@@ -90,3 +90,11 @@
     templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="note" value={ s.Profile.Note }/></form> }
   expectedError: |-
     has no form tag
+- name: |-
+    a hand-written bennu.For names the field to write
+  state: |-
+    type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }
+  expectedError: |-
+    reference an object with embedded form.Form, for={ s.Profile }

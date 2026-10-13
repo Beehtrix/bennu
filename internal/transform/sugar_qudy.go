@@ -12,10 +12,10 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// desugarOnCall returns the bennu.On call for a method value.
-func desugarOnCall(lv, method string) string {
+// desugarOnCall returns the bennu.On call for a method value, under the file's name for bennu.
+func desugarOnCall(bennu, lv, method string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.BennuPkgName}.On(~lv, ~method)\
+		//`~{bennu}.On(~lv, ~method)\
 	})
 }
 
@@ -79,10 +79,10 @@ func desugarExplicitID(expr, lv string) string {
 	})
 }
 
-// desugarForCall returns the bennu.For call of a form's field.
+// desugarForCall returns the livegen.For call of a form's field, with the form's sync.
 func desugarForCall(lv, field string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.BennuPkgName}.For(~lv, &~field)\
+		//`~{templsrc.LivegenPkgName}.For(~lv, &~field, ~{formPkgName}.Sync)\
 	})
 }
 

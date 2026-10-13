@@ -634,7 +634,7 @@ import (
 #+name: signup-templ
 #+begin_src go :tangle no
 templ signupPage(lv bennu.Ctx, s *signup) {
-	<form id="signup" for={ bennu.For(lv, &s.Profile) } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -993,7 +993,7 @@ func mountSignupOnSubmit(bennu.Ctx) (*signupOnSubmit, error) { return &signupOnS
 #+name: source-e2e-support-signup-templ-53
 #+begin_src go :tangle no :exports none
 templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-submit={ bennu.On(lv, s.Save) }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -1413,7 +1413,7 @@ import (
 #+caption: e2e/support/groups.templ
 #+begin_src go :tangle no
 templ groupsPage(lv bennu.Ctx, g *groups) {
-	<form id="groups" for={ bennu.For(lv, &g.Choice) } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
+	<form id="groups" for={ g.Choice } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
 		for _, c := range palette {
 			<input key={ string(c) } type="checkbox" name="colors[]" value={ string(c) } checked?={ slices.Contains(g.Choice.Colors, c) }/> { string(c) }
 		}

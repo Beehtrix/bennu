@@ -157,13 +157,13 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
   want: |-
-    classes_qd2 := []any{"a", templ.KV("b", b.On)}
+    style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{"a", templ.KV("b", b.On)}...)
 - name: |-
     a class joins its values by templ's rules
   template: |-
     templ p(lv bennu.Ctx, b *B) { <p class={ "a", templ.KV("b", b.On) }>x</p> }
   want: |-
-    t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+    t_qd1.Set(1, livegen.Text(names_qd3))
 - name: |-
     a class expression opens a style slot before the element
   template: |-
@@ -176,13 +176,13 @@
   template: |-
     templ p(lv bennu.Ctx) { <p class={ card() }>x</p> }
   want: |-
-    t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
+    t_qd1.Set(0, style_qd2)
 - name: |-
     two class attributes pair with their style slots in order
   template: |-
     templ p(lv bennu.Ctx, a, b string) { <p class={ a } class={ b }>x</p> }
   want: |-
-    t_qd1.Set(1, livegen.CSS(lv, classes_qd3...))
+    t_qd1.Set(1, style_qd4)
 - name: |-
     a style expression goes through templ's sanitizer
   template: |-

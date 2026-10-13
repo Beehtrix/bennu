@@ -128,12 +128,20 @@
 <<app-development>>
 #+end_src
 
-#+begin_src go :tangle page.go :noweb yes :exports none
+#+begin_src go :tangle view.go :noweb yes :exports none
 <<page-imports>>
 
 <<live-page>>
 
 <<source-live-page-go-24>>
+
+<<live-page-mount>>
+
+<<live-page-view>>
+
+<<live-page-handle-event>>
+
+<<live-view-handle-info>>
 #+end_src
 
 #+begin_src go :tangle handler_go127.go :noweb yes :exports none
@@ -205,7 +213,7 @@ package tree
 #+begin_src go :tangle stream/stream_test.go :noweb yes :exports none
 <<source-stream-stream-test-go>>
 
-<<TestItemsListsThePendingInserts>>
+<<TestItemsListsThePendingInsertsInOrder>>
 
 <<TestItemsShowTheLatestInsertOfAnID>>
 
@@ -420,14 +428,6 @@ package tree
 <<socket-method>>
 
 <<ws-writer>>
-
-<<live-page-mount>>
-
-<<live-page-view>>
-
-<<live-page-handle-event>>
-
-<<live-view-handle-info>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/ctx_test.go :noweb yes :exports none
@@ -502,6 +502,12 @@ package tree
 <<live-on>>
 #+end_src
 
+#+begin_src go :tangle livegen/form.go :noweb yes :exports none
+<<livegen-form-imports>>
+
+<<livegen-for>>
+#+end_src
+
 #+begin_src go :tangle livegen/event.go :noweb yes :exports none
 <<livegen-event-imports>>
 
@@ -524,18 +530,26 @@ package tree
 <<TestOnNamesTheReceiverType>>
 
 <<TestOnRejectsAFunction>>
-
-<<TestForNamesTheFieldType>>
 #+end_src
 
 #+begin_src go :tangle for_test.go :noweb yes :exports none
 <<source-live-for-test-go>>
 
+<<TestBennuImportsNoForm>>
+#+end_src
+
+#+begin_src go :tangle livegen/form_test.go :noweb yes :exports none
+<<source-livegen-form-test-go>>
+
 <<TestForSyncsTheForm>>
+
+<<TestForWarnsWhenItCannotSync>>
 
 <<TestForDropsTheTypeArguments>>
 
 <<TestForGivesAnUnnamedTypeTheID>>
+
+<<TestForNamesTheFieldType>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/interpreter.go :noweb yes :exports none

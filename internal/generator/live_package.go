@@ -5,6 +5,7 @@ package generator
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/formstruct"
@@ -101,15 +102,28 @@ func checkFormTargets(t templsrc.Template, pkg gosrc.Package, structs formstruct
 		return nil // a template without a state has no field for a form
 	}
 	for _, expr := range formTargets(t.Node.Children) {
-		target, err := decodeTargetOf(expr, lv)
+		target, err := formTargetOf(expr, lv)
 		if err != nil || target.receiver != state.Name {
 			continue // the handlers' checks report these
 		}
 		if _, _, err := formTypeOf(state, pkg, structs, fieldPath(target.field)); err != nil {
-			return fmt.Errorf("bennu.For(lv, &%s.%s): %w", target.receiver, target.field, err)
+			return fmt.Errorf("for={ %s.%s }: %w", target.receiver, target.field, err)
 		}
 	}
 	return nil
+}
+
+// formTargetOf reads the target of a form's for: a livegen.For call, or a
+// field the sugar left as written because it is no form struct.
+func formTargetOf(expr, lv string) (decodeTarget, error) {
+	if isFormCall(expr) {
+		return decodeTargetOf(expr, lv)
+	}
+	sel, err := gosrc.ParseSelector(expr)
+	if err != nil || sel.Ptr || len(sel.Path) == 0 {
+		return decodeTarget{}, fmt.Errorf("%s: not a field", expr)
+	}
+	return newDecodeTarget(sel.Path[0], strings.Join(append(sel.Path[1:], sel.Sel), ".")), nil
 }
 
 // formTargets returns the for expression of each form outside a loop.
@@ -123,13 +137,13 @@ func formTargets(nodes []parser.Node) []string {
 	return exprs
 }
 
-// formFor returns the bennu.For call of a form's for attribute.
+// formFor returns the expression of a form's for attribute.
 func formFor(e *parser.Element) (string, bool) {
 	if e.Name != "form" {
 		return "", false
 	}
 	for _, a := range e.Attributes {
-		if attr, ok := a.(*parser.ExpressionAttribute); ok && attr.Key.String() == "for" && isFormCall(attr.Expression.Value) {
+		if attr, ok := a.(*parser.ExpressionAttribute); ok && attr.Key.String() == "for" {
 			return attr.Expression.Value, true
 		}
 	}

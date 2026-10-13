@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/templsrc"
 	"github.com/bilus/bennu/internal/transform"
 )
 
@@ -181,15 +182,15 @@ func newDecodeTarget(receiver, field string) decodeTarget {
 	return decodeTarget{receiver: receiver, field: field}
 }
 
-// decodeTargetOf reads the form field out of a bennu.For call with the template's lv.
+// decodeTargetOf reads the form field out of the livegen.For call the sugar wrote.
 //
-//	bennu.For(lv, &s.Profile)                     receiver s, field Profile
-//	          ^^   ^ ^^^^^^^
-//	bennu.For(lv.WithID("Profile"), &s.Profile)   the same, with an id on lv
+//	livegen.For(lv, &t.Edit, _form.Sync)                         receiver t, field Edit
+//	            ^^   ^ ^^^^
+//	livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)   receiver s, field Profile, with an id on lv
 func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	call, err := gosrc.ParseCall(expr)
-	if err != nil || !strings.HasSuffix(call.Fun, ".For") || len(call.Args) != 2 {
-		return decodeTarget{}, fmt.Errorf("%s: want a bennu.For(%s, &field) call", expr, lv)
+	if err != nil || !isFormCall(expr) || len(call.Args) != 3 {
+		return decodeTarget{}, fmt.Errorf("%s: internal error: want a livegen.For(%s, &field, sync) call", expr, lv)
 	}
 	if base, _ := literalIDs(call.Args[0]); base != lv {
 		return decodeTarget{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
@@ -201,14 +202,14 @@ func decodeTargetOf(expr, lv string) (decodeTarget, error) {
 	return newDecodeTarget(sel.Path[0], strings.Join(append(sel.Path[1:], sel.Sel), ".")), nil
 }
 
-// isFormCall reports whether the expression is a bennu.For call.
+// isFormCall reports whether the expression is a livegen.For call.
 //
-//	<form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>   a bennu.For call
-//	            ^^^^^^^^^^^^^^^^^^^^^^^^
-//	<label for={ id }>x</label>                                                not one: a plain for attribute, a text slot
+//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) }>   a livegen.For call
+//	            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+//	<label for={ id }>x</label>                            not one: a plain for attribute, a text slot
 func isFormCall(expr string) bool {
 	call, err := gosrc.ParseCall(expr)
-	return err == nil && strings.HasSuffix(call.Fun, ".For")
+	return err == nil && call.Fun == templsrc.LivegenPkgName+".For"
 }
 
 // valueKeys returns the element's phx-value keys. Only then and else may share one.
@@ -238,7 +239,7 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 
 // decodeTargetFor is the field for a form event's inputs, nil for other events.
 //
-//	<form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }>   target, from for: s.MyForm
+//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) } phx-submit={ bennu.On(lv, s.Save) }>   target, from for: s.MyForm
 //	 ^^^^                                      ^^^^^^
 //	<form phx-change={ bennu.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
 //	 ^^^^     ^^^^^^               ^^^^^^^^

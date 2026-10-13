@@ -10,30 +10,31 @@ import (
 	"github.com/bilus/bennu/internal/tree"
 )
 
-// newPageHandler implements both forms of App.Handler: the generic method
+// newViewHandler implements both forms of App.Handler: the generic method
 // on Go 1.27 and the reflective method on earlier versions. It registers
-// and serves the page at path. The path identifies the view in session
-// tokens and supplies the input for its container ID.
-func newPageHandler(
+// the view under name for later joins and serves its first request at the
+// mux pattern GET name. The name identifies the view in session tokens and
+// supplies the input for its container ID.
+func newViewHandler(
 	app App,
-	path string,
+	name string,
 	render func(lv Ctx, state any) (*tree.Tree, error),
 	mount func(Ctx) (any, error),
 	options []Option,
 ) (string, http.Handler) {
-	page := newView(path, render, mount)
+	view := newView(name, render, mount)
 	for _, opt := range options {
-		opt(page)
+		opt(view)
 	}
-	app.engine.RegisterView(path, page)
-	return "GET " + path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		session, err := page.readSession(r)
+	app.engine.RegisterView(name, view)
+	return "GET " + name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		session, err := view.readSession(r)
 		if err != nil {
-			log.Printf("live: session of %s: %v", path, err)
+			log.Printf("live: session of %s: %v", name, err)
 			internalError(w)
 			return
 		}
-		body, err := app.engine.DeadRender(r.Context(), path, r.URL, session)
+		body, err := app.engine.DeadRender(r.Context(), name, r.URL, session)
 		if err != nil && body == "" {
 			internalError(w)
 			return

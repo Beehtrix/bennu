@@ -98,6 +98,21 @@ func TestDirectivesUseBaseNames(t *testing.T) {
 	}
 }
 
+// TestAClassExpressionErrorPointsAtTheTemplate compiles a class expression
+// with an undeclared identifier and checks that the compiler reports the
+// identifier's line and column in the template. A line directive after a
+// comma would point at the comma itself, because gofmt moves a comment after
+// a comma to its left.
+func TestAClassExpressionErrorPointsAtTheTemplate(t *testing.T) {
+	src := readFile(t, filepath.Join("testdata", "class-error", "p.templ"))
+	i := strings.Index(src, "missing")
+	line, col := strings.Count(src[:i], "\n")+1, i-strings.LastIndex(src[:i], "\n")
+	want := fmt.Sprintf("p.templ:%d:%d: undefined: missing", line, col)
+	if out := compileFixture(t, "class-error"); !strings.Contains(out, want) {
+		t.Fatalf("the compiler said %q, want %q", out, want)
+	}
+}
+
 // TestParameters checks what the bennu CLI writes to bind phx-value attributes to handler parameters.
 func TestParameters(t *testing.T) {
 	runTestCases(t, "parameters", func(t *testing.T, c generatorCase) {
@@ -245,6 +260,20 @@ func TestFormHandlersRejectImportedTypes(t *testing.T) {
 // TestFormEntriesCompile checks the generated fill compiles against the form package.
 func TestFormEntriesCompile(t *testing.T) {
 	if out := compileFixture(t, "forms"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
+}
+
+// TestFormEntriesCompileWithAShadowingName builds the fixture of a template whose state parameter is named form.
+func TestFormEntriesCompileWithAShadowingName(t *testing.T) {
+	if out := compileFixture(t, "forms-shadow"); out != "" {
+		t.Fatalf("the compiler said %q", out)
+	}
+}
+
+// TestAnAliasedBennuCompiles builds a fixture whose template file imports Bennu as b.
+func TestAnAliasedBennuCompiles(t *testing.T) {
+	if out := compileFixture(t, "bennu-alias"); out != "" {
 		t.Fatalf("the compiler said %q", out)
 	}
 }

@@ -3615,6 +3615,15 @@ state, a pointer to a type of this package, and =State= returns it or the
 reason there is none. The package and type names come from the =bennu=
 package itself, so a rename there reaches this check.
 
+=IsCtx= identifies =Ctx= by Bennu's import path, so an alias does not
+stop a template from being live: =import b "github.com/bilus/bennu"=
+allows =lv b.Ctx=. =ParseTemplate= reads the template file's imports to
+find its name for the Bennu package, then records Bennu's import path on
+parameters qualified with that name. Go source files need no extra step
+because =gosrc= resolves each type through the file's imports.
+=BennuName= returns the file's name for the package, for use in the sugar
+and the dispatch entries.
+
 =StateName= returns the name of the parameter after =lv=. =OutsideNames=
 returns the names of =lv= and the parameters after the state. Neither
 checks the state's type because the markup parser needs only the names.
@@ -3628,14 +3637,16 @@ type Template struct {
 	Name   string
 	Params []gosrc.Param
 	Node   *parser.HTMLTemplate
+	bennu  string // the file's name for the bennu package, or empty
 }
 
-func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate) Template {
-	return Template{Name: name, Params: params, Node: node}
+func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate, bennu string) Template {
+	return Template{Name: name, Params: params, Node: node, bennu: bennu}
 }
 
-// ParseTemplate reads a template's name and parameters from its node.
-func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
+// ParseTemplate reads a template's name and parameters from its node, with
+// the imports of its file.
+func ParseTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) (Template, error) {
 	name, list, ok := strings.Cut(n.Expression.Value, "(")
 	if !ok {
 		return Template{}, fmt.Errorf("template %q: no parameter list", n.Expression.Value)
@@ -3645,14 +3656,39 @@ func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
 	if err != nil {
 		return Template{}, fmt.Errorf("template %s: %w", name, err)
 	}
-	return newTemplate(name, params, n), nil
+	bennu := bennuName(imports)
+	for i, p := range params {
+		if p.Type.Pkg != "" && p.Type.Pkg == bennu {
+			params[i].Type.Path = BennuPkgPath
+		}
+	}
+	return newTemplate(name, params, n, bennu), nil
 }
 
+// bennuName returns the name the imports give bennu's import path, or empty.
+func bennuName(imports []gosrc.Import) string {
+	for _, imp := range imports {
+		if imp.Path == BennuPkgPath && imp.Alias != "" {
+			return imp.Alias
+		}
+		if imp.Path == BennuPkgPath {
+			return BennuPkgName
+		}
+	}
+	return ""
+}
+
+// BennuName returns the name the template's file gives the bennu package.
+func (t Template) BennuName() string { return t.bennu }
+
+// BennuPkgPath is the bennu package's import path.
+var BennuPkgPath = reflect.TypeOf(bennu.App{}).PkgPath()
+
 // BennuPkgName is the bennu package's name, as a template without an alias writes it.
-var BennuPkgName = path.Base(reflect.TypeOf(bennu.App{}).PkgPath())
+var BennuPkgName = path.Base(BennuPkgPath)
 
 // LivegenPkgPath is the import path of the package the generated code calls.
-var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.Classes).Pointer()).Name())
+var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.ClassAttr).Pointer()).Name())
 
 // pkgPathOf cuts a function's package path out of its runtime name.
 func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(funcName, ".")] }
@@ -3668,9 +3704,9 @@ func NamesLivegen(text string) bool { return livegenName.MatchString(text) }
 
 var ctxTypeName = reflect.TypeOf(bennu.Ctx{}).Name()
 
-// IsCtx reports whether a parameter has the type bennu.Ctx, by value.
+// IsCtx reports whether a parameter has the type bennu.Ctx, by value, matched by import path.
 func IsCtx(p gosrc.Param) bool {
-	return p.Type.Pkg == BennuPkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+	return p.Type.Path == BennuPkgPath && p.Type.Name == ctxTypeName && !p.Type.Pointer
 }
 
 // LeadsWithCtx reports whether a parameter list starts with bennu.Ctx.
@@ -3757,9 +3793,13 @@ name and the state parameter, or the reason a call fails.
 // TestParseTemplate checks the lv and state of each signature, or the rejection.
 func TestParseTemplate(t *testing.T) {
 	type testCase struct{ Description, Signature, Lv, State, ExpectedError string }
+	imports, err := templsrc.Imports(parseFile(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-template.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			tmpl, err := templsrc.ParseTemplate(templateNode(t, c.Signature))
+			tmpl, err := templsrc.ParseTemplate(templateNode(t, c.Signature), imports)
 			if err == nil {
 				if lv, _ := tmpl.Lv(); lv != c.Lv {
 					t.Errorf("Lv = %q, want %q", lv, c.Lv)
@@ -3778,6 +3818,53 @@ func TestParseTemplate(t *testing.T) {
 			}
 		})
 	}
+}
+#+end_src
+
+=TestParseTemplateFindsAnAliasedBennu= parses a template in a file that
+imports Bennu as =b=. The =lv b.Ctx= parameter makes the template live,
+and =BennuName= returns =b=. =TestParseTemplateTellsAnotherCtxApart=
+checks the converse: the file imports another package as =bennu=, so
+=lv bennu.Ctx= is not a Bennu context and the template is plain.
+
+#+name: TestParseTemplateFindsAnAliasedBennu
+#+begin_src go :tangle internal/templsrc/templsrc_test.go :exports none
+func TestParseTemplateFindsAnAliasedBennu(t *testing.T) {
+	tmpl := parseFirstTemplate(t, "package p\n\nimport b \"github.com/bilus/bennu\"\n\ntempl page(lv b.Ctx, s *S) {\n}\n")
+	if lv, live := tmpl.Lv(); !live || lv != "lv" || tmpl.BennuName() != "b" {
+		t.Fatalf("Lv gives %q and %v, and BennuName %q, want lv, true and b because an alias still names bennu's import path", lv, live, tmpl.BennuName())
+	}
+}
+
+func TestParseTemplateTellsAnotherCtxApart(t *testing.T) {
+	tmpl := parseFirstTemplate(t, "package p\n\nimport bennu \"example.com/other\"\n\ntempl page(lv bennu.Ctx, s *S) {\n}\n")
+	if lv, live := tmpl.Lv(); live {
+		t.Fatalf("Lv gives %q, want a plain template because the file's bennu is another package", lv)
+	}
+}
+
+// parseFirstTemplate parses a templ file and its first template, with the file's imports.
+func parseFirstTemplate(t *testing.T, src string) templsrc.Template {
+	t.Helper()
+	tf, err := parser.ParseString(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range tf.Nodes {
+		if node, ok := n.(*parser.HTMLTemplate); ok {
+			tmpl, err := templsrc.ParseTemplate(node, imports)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tmpl
+		}
+	}
+	t.Fatal("the file has no template")
+	return templsrc.Template{}
 }
 #+end_src
 
@@ -3901,15 +3988,10 @@ type Package struct {
 	// Path is the directory the package was loaded from.
 	Path  string
 	files []File
-	list  []Template // the live templates of every file
 }
 
 func newPackage(path string, files []File) Package {
-	var list []Template
-	for _, f := range files {
-		list = append(list, f.Templates...)
-	}
-	return Package{Path: path, files: files, list: list}
+	return Package{Path: path, files: files}
 }
 
 // File is a templ file of a package, with its live templates.
@@ -3964,13 +4046,17 @@ func loadFile(path string, rewriteFn RewriteFn) (File, error) {
 
 // liveTemplates lists the file's live templates in position order, or fails on a signature.
 func liveTemplates(tf *parser.TemplateFile) ([]Template, error) {
+	imports, err := Imports(tf)
+	if err != nil {
+		return nil, err
+	}
 	var list []Template
 	for _, n := range tf.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
-		t, err := ParseTemplate(node)
+		t, err := ParseTemplate(node, imports)
 		if err != nil {
 			return nil, err
 		}
@@ -4014,7 +4100,13 @@ func files(dir string) ([]string, error) {
 }
 
 // Templates returns the package's live templates ordered by file and source position.
-func (p Package) Templates() []Template { return slices.Clone(p.list) }
+func (p Package) Templates() []Template {
+	var list []Template
+	for _, f := range p.files {
+		list = append(list, f.Templates...)
+	}
+	return list
+}
 
 // Files returns the package's templ files, in name order.
 func (p Package) Files() []File { return slices.Clone(p.files) }
@@ -4030,17 +4122,18 @@ func (p Package) File(path string) (File, bool) {
 
 // Lookup returns the package's template with the name, and nothing for a qualified name.
 func (p Package) Lookup(name string) (Template, bool) {
-	i := slices.IndexFunc(p.list, func(t Template) bool { return t.Name == name })
+	list := p.Templates()
+	i := slices.IndexFunc(list, func(t Template) bool { return t.Name == name })
 	if i < 0 {
 		return Template{}, false
 	}
-	return p.list[i], true
+	return list[i], true
 }
 
 // StateGroups lists the live templates on each state type, the types in the order of their first templates.
 func (p Package) StateGroups() [][]Template {
 	var groups [][]Template
-	for _, t := range p.list {
+	for _, t := range p.Templates() {
 		name := t.StateTypeName()
 		if name == "" {
 			continue

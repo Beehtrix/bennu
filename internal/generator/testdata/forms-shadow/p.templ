@@ -1,0 +1,11 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixture
+
+import "github.com/bilus/bennu"
+
+templ p(lv bennu.Ctx, form *S) {
+	<form id="profile" for={ form.Profile }>
+		<input name="name" value={ form.Profile.Name }/>
+	</form>
+}

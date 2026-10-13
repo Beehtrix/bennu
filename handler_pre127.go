@@ -12,9 +12,9 @@ import (
 	"github.com/bilus/bennu/internal/tree"
 )
 
-// Handler serves a stateful live page at path: page is the tree function
-// the bennu CLI writes for the page's template, mount builds the state. The path
-// identifies the page in its session tokens, and its hash is the id of
+// Handler serves a stateful live page at the route pattern: page is the tree
+// function the bennu CLI writes for the page's template, mount builds the state.
+// The pattern identifies the page in its session tokens, and its hash is the id of
 // the container the page renders into, so two pages cannot share one.
 // Mount runs on the HTTP GET, again on the WebSocket join, and again on
 // every reconnect; tab state lives only as long as the socket.  This is
@@ -24,7 +24,7 @@ import (
 // startup). page must be a func(bennu.Ctx, *T) (*tree.Tree, error) and
 // mount a func(Ctx) (*T, error) for the same T. On Go 1.27+ this method is
 // generic and the same call sites are checked by the compiler instead.
-func (app App) Handler(path string, page any, mount any, options ...Option) (string, http.Handler) {
+func (app App) Handler(pattern string, page any, mount any, options ...Option) (string, http.Handler) {
 	pv := reflect.ValueOf(page)
 	pt := pv.Type()
 	if pt.Kind() != reflect.Func || pt.NumIn() != 2 || pt.In(0) != reflect.TypeFor[Ctx]() || pt.NumOut() != 2 ||
@@ -56,5 +56,5 @@ func (app App) Handler(path string, page any, mount any, options ...Option) (str
 		}
 		return out[0].Interface(), err
 	}
-	return newPageHandler(app, path, view, mountFn, options)
+	return newViewHandler(app, pattern, view, mountFn, options)
 }

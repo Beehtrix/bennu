@@ -38,14 +38,14 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //
 //	<a class={ class } href={ href }>x</a>
 //	^          ^^^^^  the classes, in slot i inside the quotes; slot s.style sits in front of the element
-//	classes_qd2 := []any{class}
-//	t_qd1.Set(0, livegen.CSS(lv, classes_qd2...))
-//	t_qd1.Set(1, livegen.Text(livegen.Classes(classes_qd2...)))
+//	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{class}...)
+//	t_qd1.Set(0, style_qd2)
+//	t_qd1.Set(1, livegen.Text(names_qd3))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	classes := g.marked(s.excerpt)
-	//`classes# := []any{~classes}
-	//`~{tree}.Set(~{s.style}, livegen.CSS(~{s.lv}, classes#...))
-	//`~{tree}.Set(~i, livegen.Text(livegen.Classes(classes#...)))
+	//`style#, names# := livegen.ClassAttr(~{s.lv}, []any{~classes}...)
+	//`~{tree}.Set(~{s.style}, style#)
+	//`~{tree}.Set(~i, livegen.Text(names#))
 }
 
 func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {

@@ -36,9 +36,13 @@ func templateNode(t *testing.T, signature string) *parser.HTMLTemplate {
 // TestParseTemplate checks the lv and state of each signature, or the rejection.
 func TestParseTemplate(t *testing.T) {
 	type testCase struct{ Description, Signature, Lv, State, ExpectedError string }
+	imports, err := templsrc.Imports(parseFile(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/parse-template.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			tmpl, err := templsrc.ParseTemplate(templateNode(t, c.Signature))
+			tmpl, err := templsrc.ParseTemplate(templateNode(t, c.Signature), imports)
 			if err == nil {
 				if lv, _ := tmpl.Lv(); lv != c.Lv {
 					t.Errorf("Lv = %q, want %q", lv, c.Lv)
@@ -57,6 +61,44 @@ func TestParseTemplate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseTemplateFindsAnAliasedBennu(t *testing.T) {
+	tmpl := parseFirstTemplate(t, "package p\n\nimport b \"github.com/bilus/bennu\"\n\ntempl page(lv b.Ctx, s *S) {\n}\n")
+	if lv, live := tmpl.Lv(); !live || lv != "lv" || tmpl.BennuName() != "b" {
+		t.Fatalf("Lv gives %q and %v, and BennuName %q, want lv, true and b because an alias still names bennu's import path", lv, live, tmpl.BennuName())
+	}
+}
+
+func TestParseTemplateTellsAnotherCtxApart(t *testing.T) {
+	tmpl := parseFirstTemplate(t, "package p\n\nimport bennu \"example.com/other\"\n\ntempl page(lv bennu.Ctx, s *S) {\n}\n")
+	if lv, live := tmpl.Lv(); live {
+		t.Fatalf("Lv gives %q, want a plain template because the file's bennu is another package", lv)
+	}
+}
+
+// parseFirstTemplate parses a templ file and its first template, with the file's imports.
+func parseFirstTemplate(t *testing.T, src string) templsrc.Template {
+	t.Helper()
+	tf, err := parser.ParseString(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range tf.Nodes {
+		if node, ok := n.(*parser.HTMLTemplate); ok {
+			tmpl, err := templsrc.ParseTemplate(node, imports)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tmpl
+		}
+	}
+	t.Fatal("the file has no template")
+	return templsrc.Template{}
 }
 
 // TestElementsEntersLoopsWhenAsked checks the elements a walk reaches, in order.

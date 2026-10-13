@@ -8,7 +8,17 @@ logic. The distinction matters when the user types an invalid integer:
 the page must retain that text even though it cannot replace the typed field.
 The form package keeps submitted text, parsed values and errors separately.
 
-DRAFT: =Decode= fills tagged fields and records conversion failures. =New= initializes input text from typed fields, and =Update= reconciles later changes to those fields. The package reads a form struct through =forminfo='s model, which =forminfo.FromReflect= builds with reflection, and parses and formats each field through =read.Set= and =read.Format=. It does not depend on the interpreter or the live-page API. =form= never imports =gosrc=, directly or through =forminfo=: the server links what =form= imports, and =gosrc= imports =go/parser= and =golang.org/x/tools/go/packages=, which runs =go list= (see [[file:FORMS_LIBRARY.org::#forms-library-rules][The rules]]).
+=Decode= fills tagged fields and records conversion failures. =New=
+initializes input text from typed fields, and =Update= reconciles later
+changes to those fields. The package uses =forminfo='s model of a form
+struct, built by =forminfo.FromReflect= through reflection. =read.Set= and
+=read.Format= parse and format each field.
+
+The =form= package depends on neither the interpreter nor the live-page
+API. It must not import =gosrc=, even indirectly through =forminfo=, because
+the server links the dependencies of =form=. Those of =gosrc= include
+=go/parser= and =golang.org/x/tools/go/packages=, which runs =go list=
+(see [[file:FORMS_LIBRARY.org::#forms-library-rules][The rules]]).
 
 ** Decoding the submitted text
 
@@ -110,7 +120,23 @@ func TestDecodeReadsTheClientsUnusedMarker(t *testing.T) {
 
 A form struct must embed =Form= and map struct fields to input elements using struct tags, containing inputs' names.
 
-DRAFT: A form must not be copied. Its texts and errors live in maps, so a copy shares them with the original, and a change through one copy shows up in the other. =Form= therefore embeds a =noCopy= marker with =Lock= and =Unlock= methods, and =go vet='s =copylocks= check reports a copy of a form as it reports a copy of a =sync.Mutex=: a form passed by value, assigned from a variable, ranged over by value, or a method with a value receiver on a form struct. Every method of =Form= has a pointer receiver for the same reason. Two idioms stay valid, since =go vet= reads neither as a copy: a reset with a composite literal, =s.Profile = profile{}=, and a call's result, =s.Profile = form.New(profile{Age: 30})=. A replaced form keeps its new texts, since it brings its own baseline or none (see [[#form-write][Writing a form]]). =bennu.For= takes the form's address for the same reason: =bennu.For(lv, &s.Profile)=.
+A form must not be copied: its texts and errors are stored in maps, so
+a copy shares them with the original and changes through either copy
+affect the other. =Form= therefore embeds a =noCopy= marker with =Lock=
+and =Unlock= methods. The =copylocks= check in =go vet= reports copies
+just as it does for =sync.Mutex=: passing a form by value, assigning it
+from a variable, ranging over forms by value, or declaring a method
+with a value receiver on a form struct. Every =Form= method has a
+pointer receiver for the same reason. To avoid a copy, =livegen.For=
+also takes the form's address: the sugar transform rewrites
+=for={ s.Profile }= as
+=livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)=.
+
+Two idioms remain valid because =go vet= treats neither as a copy:
+resetting with a composite literal, =s.Profile = profile{}=, and
+assigning a call's result, =s.Profile = form.New(profile{Age: 30})=.
+The replacement keeps its new texts because it has its own baseline
+or no baseline at all (see [[#form-write][Writing a form]]).
 
 #+caption: A form struct.
 #+begin_src go :tangle no
@@ -430,7 +456,13 @@ func TestUsedIsFalseForAnUntaggedName(t *testing.T) {
 :CUSTOM_ID: form-fill
 :END:
 
-DRAFT: =Decode= takes a form struct through =Struct= and the values of a form event through =Values=: =Value= gives an input's last value and =List= every value, each with whether the client sent the name. It reads the struct's model, asks the values for each tagged field's text, and records either the parsed value or a parse error. The =Values= interface keeps decoding independent of the event transport: the generated dispatch entry passes the event, and a test passes a map.
+=Decode= accepts a form struct through =Struct= and a form event's values
+through =Values=. Its =Value= method returns an input's last value, while
+=List= returns every value. Both report whether the client sent the name.
+Using the struct's model, =Decode= retrieves the text for each tagged field
+and records either the parsed value or a parse error. The =Values=
+interface keeps decoding independent of the event transport: the generated
+dispatch entry can pass the event, and a test can pass a map.
 
 The generated dispatch entry supplies an event as the values before calling
 the handler. [[file:GENERATION.org::#forms-generation][Form generation]] explains
@@ -475,9 +507,26 @@ func Decode(dst Struct, src Values) error {
 }
 #+end_src
 
-DRAFT: A =structFields= value holds the struct's model, =forminfo.Fields=, and the position of the embedded =Form=. =structFieldsOf= reads it once per type and keeps it, so a decode walks the fields and not the type. The benchmark behind that choice put the cached fields within a tenth of generated code, and the walk at half again as much.
+=structFields= holds the struct's model, =forminfo.Fields=, and the
+position of its embedded =Form=. =structFieldsOf= caches this information
+per type, so decoding walks the cached fields without walking the type
+again. In the benchmark behind this choice, using cached fields came
+within ten percent of generated code. Walking the type on every call took
+half again as much time as the cached fields.
 
-DRAFT: =readStructFields= asks =forminfo.FromReflect= for the tagged fields, runs =Fields.Check= with the struct's name behind the prefix =form:=, and finds the embedded =Form=, which only =form= can name. The model holds every fact about a field that =form= needs: its index, its input name, its =value:= tag, its rules and its field type. The decoder, the baseline, the sync and the rules treat a tagged field in one of four ways, and =caseOf= decides which from three facts of the model, in this order: a =value:= tag makes a group bool, a list input makes a list, a basic kind of bool makes a checkbox, by value or behind a pointer, and any other field is a scalar. Each place switches on that case, so the classification lives in =caseOf= alone.
+=readStructFields= gets the tagged fields from =forminfo.FromReflect=,
+then calls =Fields.Check= with the struct's name prefixed by =form:=. It
+also locates the embedded =Form=, a type that only =form= can name. The
+model supplies everything =form= needs about a field: its index, input
+name, =value:= tag, rules and type.
+
+Decoding, baseline tracking, syncing and validation all use the same four
+field cases. =caseOf= chooses the case from three facts in the model,
+checked in order. A =value:= tag identifies a group bool, a list input
+identifies a list, and a basic kind of =bool= identifies a checkbox,
+whether the field holds the value directly or through a pointer. Any
+other field is a scalar. Each caller switches on this result, so only
+=caseOf= defines the classification.
 
 #+name: form-struct-fields
 #+caption: form/decode.go
@@ -560,11 +609,29 @@ func embeddedForm(t reflect.Type) (int, bool) {
 }
 #+end_src
 
-DRAFT: A bool field is a checkbox, by value or behind a pointer, and decode sets it from the box's text: true when the client sent on or true, and false for the hidden input's false or empty value. A =*bool= sent empty is nil. A box the client did not send at all, such as a disabled one, keeps its field and its text, as any missing input does.
+A =bool= field represents a checkbox, whether it holds the value directly
+or through a pointer. Decoding sets it to =true= for =on= or =true=, and to
+=false= for the hidden input's =false= or empty value. An empty value sets
+a =*bool= to =nil=. If the client omits the box entirely, as with a disabled
+box, its field and text stay unchanged, just as for any missing input.
 
-DRAFT: A pointer field holds an optional value: an empty text sets it to nil, and a text that parses sets the value. A field of any other kind keeps its value, and =decode= does not record a message, when the client did not send the input, or sent the input empty with an =_unused_= marker. Otherwise =decodeText= parses the text as the field's basic kind through =read.Set= and stores the value in the field. For a malformed text, =read.Set= leaves the field unchanged, and =parseMessage= turns the failure into a message by kind: "must be a whole number" for an int and "must be a number" for a float. The texts, the messages and the unused markers become the embedded =Form=.
+A pointer field represents an optional value: empty text sets it to
+=nil=, and text that parses sets its value. For other field kinds, =decode=
+leaves the value unchanged and records no message if the client omits the
+input or sends it empty with an =_unused_= marker. Otherwise, =decodeText=
+uses =read.Set= to parse the text as the field's basic kind and store the
+result. If parsing fails, =read.Set= leaves the field unchanged.
+=parseMessage= then chooses a message for the kind: "must be a whole
+number" for an =int= or "must be a number" for a float. The texts, messages
+and unused markers make up the embedded =Form=.
 
-DRAFT: The client sends every named input on each form event, empty or not. On a change, the client also marks each input with =_unused_= until the user changes that input or submits the form. On a submit, the client does not mark any input. So typing an email does not add "must be a whole number" to an untouched empty age input. After a submit, or after the user empties the age input, the client does not send the marker, and =decodeText= records that message for the empty text.
+The client sends every named input on each form event, including empty
+inputs. On a change event, it adds an =_unused_= marker to each input until
+the user changes that input or submits the form. A submit sends no such
+markers. This is why typing an email does not produce "must be a whole
+number" for an untouched, empty age input. Once the user submits the form
+or empties the age input, the marker is absent and =decodeText= records
+that message for the empty text.
 
 #+name: form-decode-fields
 #+caption: form/decode.go
@@ -895,7 +962,10 @@ func TestDecodeClearsAnOptionalInput(t *testing.T) {
 }
 #+end_src
 
-DRAFT: A bool behind a pointer is a checkbox, so =Decode= reads it itself and never hands it to =read.Set=, which reads Go's literals and rejects =on=. Without this test, a classification that put =*bool= with the scalars would record a parse error for a checked box.
+A =*bool= is a checkbox, so =Decode= handles its text directly. It cannot
+use =read.Set=, which parses Go literals and rejects =on=. This test guards
+against classifying =*bool= as a scalar, which would give a checked box a
+parse error.
 
 #+name: TestDecodeReadsAnOptionalCheckbox
 #+caption: form/decode_test.go
@@ -1436,7 +1506,21 @@ func TestByInputName(t *testing.T) {
 :CUSTOM_ID: form-groups
 :END:
 
-DRAFT: A checkbox group sends one value per checked box under a single name, while a radio group sends the checked radio's value. Bennu reads a group the way Gin does: a name ending in =[]= keeps every value in a slice field, as in =Colors []string `form:"colors[]"`=. =Fields.Check= rejects a slice whose name lacks =[]= and a =[]= name on a field that is not a slice. =Decode= reads the list through the values' =List=, drops empty values and parses each remaining value as the slice's element kind through =read.Set=. A bad element leaves the field unchanged and records the kind's message under the =[]= name. The checkbox transform puts a hidden empty input before each box of a group (see [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]), so a group with no checked box still arrives. Dropping the empty values leaves an empty list. An untouched group with nothing checked keeps its field, just as an untouched empty text input does.
+A checkbox group sends one value per checked box under a single name. A
+radio group sends the selected radio's value. Like Gin, Bennu keeps every
+value in a slice field when the name ends in =[]=, as in
+=Colors []string `form:"colors[]"`=. =Fields.Check= rejects a slice whose
+name lacks =[]= and a name ending in =[]= on a field that is not a slice.
+=Decode= gets the list through =Values.List=, removes empty values, and
+uses =read.Set= to parse each remaining value as the slice's element kind.
+If any element fails to parse, the field stays unchanged and the kind's
+error message is recorded under the name ending in =[]=.
+
+The checkbox transform puts a hidden empty input before each box in a
+group (see [[file:TRANSFORMS.org::#checkbox-hidden-input][A hidden input before each checkbox]]), so the group still arrives when no
+box is checked. Removing those empty values leaves an empty list. An
+untouched group with nothing checked keeps its field's value, just like
+an untouched empty text input.
 
 A group may also set one bool per value. A =Gloss bool= field tagged
 =form:"finish[]"= and =value:"gloss"= is true when ="gloss"= occurs among
@@ -1512,7 +1596,12 @@ func TestDecodeRejectsAValueTagItCannotRead(t *testing.T) {
 }
 #+end_src
 
-DRAFT: A group's elements may have a named type, as in =Colors []color= with =type color string=. The field itself may use a named slice type, such as =type palette []color=, and a named type may be defined over another named type. =forminfo.FromReflect= records the kind behind each name, as =reflect= reports it, and =read.Set= converts the parsed value to the element's type, so =Decode= reads these types just as it reads =[]string=.
+A group's elements can have a named type, such as =Colors []color= with
+=type color string=. The field can also have a named slice type, such as
+=type palette []color=, and one named type can be defined over another.
+=forminfo.FromReflect= records the underlying kind reported by =reflect=,
+and =read.Set= converts the parsed value to the element's type. Together,
+these let =Decode= read named types in the same way as =[]string=.
 
 #+name: TestDecodeReadsNamedTypes
 #+caption: form/decode_test.go
@@ -1707,7 +1796,9 @@ func TestDecodeRejectsAMismatchedList(t *testing.T) {
 }
 #+end_src
 
-DRAFT: =Fields.Check= rejects unexported tagged fields because reflection cannot set them. It also rejects lists of bools: a checkbox in a group sends its value rather than =on=.
+=Fields.Check= rejects tagged fields that are unexported because
+reflection cannot set them. It also rejects lists of =bool=, because a
+checkbox in a group sends its value rather than =on=.
 
 #+name: TestDecodeRejectsAFieldItCannotSet
 #+caption: form/decode_test.go
@@ -1745,7 +1836,13 @@ inputs render empty, while =New(profile{Age: 0})= renders the zero as ="0"=.
 
 DRAFT: =New= also restores a form in use: the new form has no errors and no used inputs, and every scalar text comes from its field.
 
-DRAFT: Every function below, and =Decode= above, takes the form struct through =Struct=. The marker method comes from the embedded =Form=, so a struct without it fails to compile, and so does a struct passed by value. A struct with a field of an unsupported type compiles: =New= panics on it with an internal error, and =Decode=, =Validate=, =Update= and =Sync= return the error. In a package with templates, the bennu CLI rejects such a type at generation time (see [[file:../GENERATION.org::#forms-generation][Forms]]).
+The functions below, like =Decode=, require a form struct through
+=Struct=. Its marker method comes from the embedded =Form=, so a struct
+without that embedding fails to compile, as does a struct passed by value.
+An unsupported field type still compiles. =New= panics with an internal
+error for such a type, while =Decode=, =Validate=, =Update= and =Sync=
+return the error. For packages with templates, the bennu CLI rejects the
+type during generation (see [[file:../GENERATION.org::#forms-generation][Forms]]).
 
 DRAFT: The marker method has a pointer receiver, so =Struct= holds a pointer to the form struct: =Validate= and =Update= take =&s.Profile=, as the generated entries pass it. =New= takes the struct itself and returns it, so its second type parameter, the pointer, carries the check: =form.New(profile{Age: 30})= compiles only when =*profile= is a =Struct=.
 
@@ -1815,7 +1912,14 @@ DRAFT: =Update= syncs, calls the handler, and syncs again. The first sync starts
 
 DRAFT: *Phoenix vs Bennu:* An Ecto changeset never removes an error: =put_change= keeps the errors, and every validator only adds them (Ecto 3.14.2, =lib/ecto/changeset.ex=). Phoenix code therefore never validates a changeset twice. Each event builds a new changeset from the struct and the submitted params, and the =validate= and =save= handlers of =phx.gen.live= do the same (Phoenix 1.8.15, =priv/templates/phx.gen.live/form.ex.eex=). Bennu validates before the handler, so =Validate= rebuilds the errors itself: the parse errors stay, as cast errors stay in a new changeset, and the rules run again.
 
-DRAFT: =Sync= syncs a form from outside its own events. It takes the form struct, finds the form inside it, and cannot be given another struct. =bennu.For= calls it each time a template renders a form's =for= attribute, which both renderers do before the form's inputs, so a field that a click handler, another form's handler or a server event sets to a new value shows its text at the next render. A sync writes the changed values into the baseline's maps instead of building new ones, so a render of an unchanged form allocates nothing for a field that is not a list.
+=Sync= updates a form after changes made outside its own events. It takes
+the form struct and finds the embedded form, so the caller cannot supply
+a different struct. =livegen.For= calls =Sync= whenever a template renders
+the form's =for= attribute. Both renderers do this before rendering the
+inputs, so a new field value set by a click handler, another form's
+handler or a server event appears as text on the next render. Syncing
+updates the existing baseline maps instead of building new ones, so
+rendering an unchanged form allocates nothing for fields other than lists.
 
 #+name: form-update
 #+caption: form/encode.go
@@ -2842,7 +2946,10 @@ func TestValidateRequiresAGroupOfBools(t *testing.T) {
 }
 #+end_src
 
-DRAFT: The rules see a =*bool= as a checkbox too: =required= reads "must be selected" for a nil pointer and for false, and passes for true. Without this test, a classification that put =*bool= with the scalars would answer "is required" for a nil box and nothing for an unchecked one.
+Validation also treats =*bool= as a checkbox. The =required= rule reports
+"must be selected" for both =nil= and =false=, and passes for =true=. This
+test guards against classifying =*bool= as a scalar: that would report
+"is required" for a =nil= checkbox and no error for an unchecked one.
 
 #+name: TestValidateRequiresAnOptionalCheckbox
 #+caption: form/validate_test.go
@@ -2992,11 +3099,12 @@ dependency rules from the overview apply here: =formstruct= imports only
 whatever =formstruct= imports, and =form= imports go-playground's
 validator.
 
-The source reader identifies the =form= package by its import path.
-=ImportPath= is the only place that spells out this path. The generator
-uses it to import the package into generated files, and no other source
-names the path. =IsFormStruct= recognises a form struct by an embedded
-=Form= from that package. The embedding must be by value.
+The source reader identifies the =form= package by its import path,
+spelled out only in =ImportPath=. The generator uses this constant to
+import the package into generated files. The sugar transform uses it to
+import the package as =_form= into a templ file with a form. No other
+source names the path. =IsFormStruct= recognises a form struct by its
+embedded =Form= from that package, which must be embedded by value.
 
 =Read= visits the package's types in name order and keeps the form
 structs. It parses each field's tags before resolving its type and skips

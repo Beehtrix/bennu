@@ -137,7 +137,7 @@ func (g *liveGenerator) generateTemplateCode(t liveTempl) error {
 	}
 	for _, tbl := range g.lp.tables {
 		if tbl.owner == t.Name {
-			g.generateDispatchTable(tbl)
+			g.generateDispatchTable(tbl, t.BennuName())
 		}
 	}
 	return nil

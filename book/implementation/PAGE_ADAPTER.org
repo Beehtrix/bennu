@@ -21,14 +21,19 @@ from a name, a tree function and a mount.
 package bennu
 
 import (
+	"fmt"
 	"net/http"
 
+	"github.com/a-h/templ"
+
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
 #+name: live-page
-#+caption: page.go
+#+caption: view.go
 #+begin_src go :tangle no
 // view stores the callbacks and settings for a registered view.
 type view struct {
@@ -67,7 +72,7 @@ The adapter calls the registered mount with the interpreter's context. An
 error ends the evaluation before rendering, with the mount named in the error.
 
 #+name: live-page-mount
-#+caption: socket.go
+#+caption: view.go
 #+begin_src go :tangle no
 // Mount calls the view's mount function with the connected context.
 func (v *view) Mount(lv Ctx) (any, error) {
@@ -92,7 +97,7 @@ So each render starts with an empty record. A record in the join's lv would
 outlive the first render, and the next render would drop every style.
 
 #+name: live-page-view
-#+caption: socket.go
+#+caption: view.go
 #+begin_src go :tangle no
 // Render builds the state's tree with a newly initialized templ context.
 func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
@@ -107,7 +112,7 @@ The adapter delegates the event to =dispatch=. The handler mutates the view
 state, which the interpreter then passes to =Render= for the next render.
 
 #+name: live-page-handle-event
-#+caption: socket.go
+#+caption: view.go
 #+begin_src go :tangle no
 // HandleClientEvent dispatches the event to a handler on state and
 // returns that state for rendering.
@@ -117,27 +122,27 @@ func (v *view) HandleClientEvent(lv Ctx, state any, e message.Event) (any, error
 #+end_src
 
 =bennu= names the interpreter's server event =ServerEvent=. A view's state
-handles these events when it implements =ServerEventHandler=. Its
+handles these events when it implements =serverEventHandler=. Its
 =HandleServerEvent(lv, e)= method may change the state, as Phoenix's =handle_info=
 does. The adapter's =HandleServerEvent= calls this method and returns the state for
-the next render. A state without =ServerEventHandler= ignores the event.
+the next render. A state without =serverEventHandler= ignores the event.
 
 #+name: live-view-handle-info
-#+caption: socket.go
+#+caption: view.go
 #+begin_src go :tangle no
 // ServerEvent is a message from another view process on this connection.
 type ServerEvent = message.ServerEvent
 
-// ServerEventHandler lets a view's state receive messages from other
+// serverEventHandler lets a view's state receive messages from other
 // processes through HandleServerEvent.
-type ServerEventHandler interface {
+type serverEventHandler interface {
 	HandleServerEvent(lv Ctx, e ServerEvent)
 }
 
 // HandleServerEvent invokes the state's server event handler, if present,
 // and returns the state for rendering.
 func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) {
-	if h, ok := state.(ServerEventHandler); ok {
+	if h, ok := state.(serverEventHandler); ok {
 		h.HandleServerEvent(lv, e)
 	}
 	return state, nil

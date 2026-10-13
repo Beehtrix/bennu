@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 	"strconv"
 )
@@ -16,16 +17,16 @@ var _ = bennu_inputs
 func inputEventsPageTree(lv bennu.Ctx, s *inputEvents) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(inputEventsPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line inputs.templ:12:24*/bennu.For(lv.WithID("Note"), &s.Note)/*line inputs_live.go:19:122*/))
-	t_qd1.Set(1, livegen.Text(/*line inputs.templ:13:30*/s.Note.Text("body")/*line inputs_live.go:20:104*/))
-	t_qd1.Set(2, livegen.Text(/*line inputs.templ:13:55*/bennu.On(lv, s.Touched)/*line inputs_live.go:21:108*/))
-	t_qd1.Set(3, livegen.Text(/*line inputs.templ:15:18*/strconv.Itoa(s.Blurs)/*line inputs_live.go:22:106*/))
-	t_qd1.Set(4, livegen.Text(/*line inputs.templ:16:22*/s.Note.Body/*line inputs_live.go:23:95*/))
-	t_qd1.Set(5, livegen.Text(/*line inputs.templ:17:25*/bennu.For(lv.WithID("Title"), &s.Title)/*line inputs_live.go:24:124*/))
-	t_qd1.Set(6, livegen.Text(/*line inputs.templ:17:48*/bennu.On(lv.WithID("Title"), s.Changed)/*line inputs_live.go:25:124*/))
-	t_qd1.Set(7, livegen.Text(/*line inputs.templ:18:30*/s.Title.Text("body")/*line inputs_live.go:26:105*/))
-	t_qd1.Set(8, livegen.Text(/*line inputs.templ:20:20*/strconv.Itoa(s.Changes)/*line inputs_live.go:27:108*/))
-	t_qd1.Set(9, livegen.Text(/*line inputs.templ:21:23*/s.Title.Body/*line inputs_live.go:28:96*/))
+	t_qd1.Set(0, livegen.Text(/*line inputs.templ:12:24*/livegen.For(lv.WithID("Note"), &s.Note, _form.Sync)/*line inputs_live.go:20:136*/))
+	t_qd1.Set(1, livegen.Text(/*line inputs.templ:13:30*/s.Note.Text("body")/*line inputs_live.go:21:104*/))
+	t_qd1.Set(2, livegen.Text(/*line inputs.templ:13:55*/bennu.On(lv, s.Touched)/*line inputs_live.go:22:108*/))
+	t_qd1.Set(3, livegen.Text(/*line inputs.templ:15:18*/strconv.Itoa(s.Blurs)/*line inputs_live.go:23:106*/))
+	t_qd1.Set(4, livegen.Text(/*line inputs.templ:16:22*/s.Note.Body/*line inputs_live.go:24:95*/))
+	t_qd1.Set(5, livegen.Text(/*line inputs.templ:17:25*/livegen.For(lv.WithID("Title"), &s.Title, _form.Sync)/*line inputs_live.go:25:138*/))
+	t_qd1.Set(6, livegen.Text(/*line inputs.templ:17:48*/bennu.On(lv.WithID("Title"), s.Changed)/*line inputs_live.go:26:124*/))
+	t_qd1.Set(7, livegen.Text(/*line inputs.templ:18:30*/s.Title.Text("body")/*line inputs_live.go:27:105*/))
+	t_qd1.Set(8, livegen.Text(/*line inputs.templ:20:20*/strconv.Itoa(s.Changes)/*line inputs_live.go:28:108*/))
+	t_qd1.Set(9, livegen.Text(/*line inputs.templ:21:23*/s.Title.Body/*line inputs_live.go:29:96*/))
 	return t_qd1, nil
 }
 

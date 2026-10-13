@@ -1,0 +1,12 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package fixture
+
+import b "github.com/bilus/bennu"
+
+templ p(lv b.Ctx, s *S) {
+	<button phx-click={ s.Inc }>inc</button>
+	<form id="profile" for={ s.Profile } phx-submit={ s.Save }>
+		<input name="name" value={ s.Profile.Name }/>
+	</form>
+}

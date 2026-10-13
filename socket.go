@@ -4,17 +4,11 @@ package bennu
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"sync"
 
-	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
-
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/tree"
 )
 
 // upgrader turns a request into a WebSocket connection.
@@ -68,43 +62,4 @@ func (w *wsWriter) Write(p []byte) (int, error) {
 func closed(err error) bool {
 	var ce *websocket.CloseError
 	return errors.As(err, &ce) || errors.Is(err, websocket.ErrCloseSent)
-}
-
-// Mount calls the view's mount function with the connected context.
-func (v *view) Mount(lv Ctx) (any, error) {
-	state, err := v.mount(lv)
-	if err != nil {
-		return nil, fmt.Errorf("mount: %w", err)
-	}
-	return state, nil
-}
-
-// Render builds the state's tree with a newly initialized templ context.
-func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
-	lv = lv.WithContext(templ.InitializeContext(lv))
-	return v.render(lv, state)
-}
-
-// HandleClientEvent dispatches the event to a handler on state and
-// returns that state for rendering.
-func (v *view) HandleClientEvent(lv Ctx, state any, e message.Event) (any, error) {
-	return state, interpreter.Dispatch(lv, state, e)
-}
-
-// ServerEvent is a message from another view process on this connection.
-type ServerEvent = message.ServerEvent
-
-// ServerEventHandler lets a view's state receive messages from other
-// processes through HandleServerEvent.
-type ServerEventHandler interface {
-	HandleServerEvent(lv Ctx, e ServerEvent)
-}
-
-// HandleServerEvent invokes the state's server event handler, if present,
-// and returns the state for rendering.
-func (v *view) HandleServerEvent(lv Ctx, state any, e ServerEvent) (any, error) {
-	if h, ok := state.(ServerEventHandler); ok {
-		h.HandleServerEvent(lv, e)
-	}
-	return state, nil
 }

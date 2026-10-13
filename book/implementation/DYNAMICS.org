@@ -11,7 +11,7 @@ The server uses the name to find the handler on the page state.
 
 =bennu.On= takes =lv= and the handler method and returns the name: the
 method's receiver base type and the method's name, joined by a colon, =counter:Inc=.
-A typo in the method is a compile-time error. =bennu.For= builds a form field's
+A typo in the method is a compile-time error. =livegen.For= builds a form field's
 identity by the same rule (see the forms chapter). Both build a value of a
 =target= type and return the value's text (see
 [[#event-name-value][The event name as a value]]). A template may write
@@ -30,9 +30,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"strings"
 
-	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/target"
 )
 #+end_src
@@ -69,13 +67,37 @@ func On(lv Ctx, f any) string {
 	}
 	return m.String()
 }
+#+end_src
 
-// For returns a form field's identity for its for attribute, and syncs the form.
-func For[T any](lv Ctx, v *T) string {
-	if f, ok := any(v).(form.Struct); ok {
-		if err := form.Sync(f); err != nil {
-			lv.Warn("bennu.For cannot sync the form", "err", err)
-		}
+=livegen.For= builds a form field's identity. The sugar transform writes
+the call into the =for= attribute of every form bound to a form field
+(see [[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]). Only generated code calls it, so it
+lives in =livegen= beside other such functions, and its package keeps it
+out of the =bennu= API. A template binds a form with =for={ s.Profile }=; the bennu CLI
+rejects a hand-written =For= call in that attribute.
+
+#+name: livegen-form-imports
+#+begin_src go :tangle no :exports none
+package livegen
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/target"
+)
+#+end_src
+
+#+name: livegen-for
+#+caption: livegen/form.go
+#+begin_src go :tangle no
+// For syncs the form at v, then returns its identity for the for attribute.
+func For[T, S any](lv interpreter.Ctx, v *T, sync func(S) error) string {
+	if err := syncForm(v, sync); err != nil {
+		lv.Warn("livegen.For cannot sync the form", "err", err)
 	}
 	name, _, _ := strings.Cut(reflect.TypeFor[T]().Name(), "[") // drops a generic type's arguments
 	base, err := target.NewBaseType(name)
@@ -84,9 +106,34 @@ func For[T any](lv Ctx, v *T) string {
 	}
 	return target.NewReceiver(lv.ID(), base).String()
 }
+
+// syncForm calls sync with v and returns its error.
+func syncForm[T, S any](v *T, sync func(S) error) error {
+	f, ok := any(v).(S)
+	switch {
+	case sync == nil:
+		return errors.New("the sync is nil")
+	case !ok:
+		return fmt.Errorf("%T is not a %v", v, reflect.TypeFor[S]())
+	}
+	return sync(f)
+}
 #+end_src
 
-DRAFT: =For= also syncs the form, so that the inputs inside it show the current values of its fields: both renderers evaluate the form's =for= attribute before its inputs. It asserts =form.Struct= and calls =form.Sync=, so the root package imports =form=, and every app links the form package and its validator. A sync fails only for a struct that the form package cannot read, which the bennu CLI rejects first, so =For= logs a warning rather than return an error.
+=For= syncs the form so its inputs display the current field values.
+Both renderers evaluate the form's =for= attribute before its inputs.
+The sync is a function argument, =sync=, which =For= calls with =v= if
+=v= has the type the function accepts. The sugar transform passes the
+form package's =Sync= in every form's =for= attribute (see
+[[file:TRANSFORMS.org::#form-sugar][A form's field, written once]]).
+This keeps =livegen= from importing =form=. Only a template file with a
+form imports the package, so an app without forms links neither the
+form package nor its validator.
+
+If the sync fails, =v= has the wrong type for it, or =sync= is nil,
+=For= logs a warning through =lv= and still returns the identity.
+A sync fails only for a struct the form package cannot read, which the
+bennu CLI rejects before rendering.
 
 DRAFT: =For= names any type without failing. A generic type's name drops its type arguments, as a method's receiver does, so =box[int]= gives =box=. An unnamed struct type adds no name, so =For= returns the id of =lv= alone. The bennu CLI rejects both kinds of form field, so a generated template meets neither.
 
@@ -95,10 +142,31 @@ DRAFT: =For= names any type without failing. A generic type's name drops its typ
 package bennu_test
 
 import (
-	"net/url"
+	"os/exec"
+	"strings"
 	"testing"
 
-	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/livegen"
+)
+
+// The event of a generated entry is the values Decode reads.
+var _ form.Values = livegen.Event{}
+#+end_src
+
+#+name: source-livegen-form-test-go
+#+begin_src go :tangle no :exports none
+package livegen_test
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
 	"github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/livegen"
@@ -110,27 +178,84 @@ type person struct {
 	Name string `form:"name"`
 }
 
-// The event of a generated entry is the values Decode reads.
-var _ form.Values = livegen.Event{}
+// profile is a struct that is not a form.
+type profile struct{}
 #+end_src
 
 #+name: TestForSyncsTheForm
-#+caption: for_test.go
+#+caption: livegen/form_test.go
 #+begin_src go :tangle no
 // TestForSyncsTheForm checks a field set outside the form's events.
 func TestForSyncsTheForm(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := form.New(person{Name: "Ada"})
 	p.Name = "Grace"
-	bennu.For(lv, &p)
+	livegen.For(lv, &p, form.Sync)
 	if got := p.Text("name"); got != "Grace" {
 		t.Fatalf("the text is %q, want Grace", got)
 	}
 }
 #+end_src
 
-#+name: TestForDropsTheTypeArguments
+A sync that cannot run, for any reason, must produce a warning without
+stopping the render.
+=TestForWarnsWhenItCannotSync= checks three cases: a sync function that
+returns an error, a struct of a type the function does not accept, and a
+nil sync. It reads the warnings from the default =slog= logger.
+
+#+name: TestForWarnsWhenItCannotSync
+#+caption: livegen/form_test.go
+#+begin_src go :tangle no
+// TestForWarnsWhenItCannotSync checks that For warns on each failed sync and still names the form.
+func TestForWarnsWhenItCannotSync(t *testing.T) {
+	var logs bytes.Buffer
+	defaultLogger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(defaultLogger) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	var p person
+	var f profile
+	failing := func(form.Struct) error { return errors.New("no reader") }
+	names := []string{
+		livegen.For(lv, &p, failing),
+		livegen.For(lv, &f, form.Sync),
+		livegen.For[person, form.Struct](lv, &p, nil),
+	}
+	if want := []string{"person", "profile", "person"}; !slices.Equal(names, want) {
+		t.Fatalf("For gave %q, want %q", names, want)
+	}
+	if n := strings.Count(logs.String(), "livegen.For cannot sync the form"); n != 3 {
+		t.Fatalf("For warned %d times, want 3:\n%s", n, logs.String())
+	}
+}
+#+end_src
+
+The root package must not import =form=, because that would make every
+app link the validator. =TestBennuImportsNoForm= checks this dependency
+rule by listing the root package's dependencies with =go list -deps=.
+
+#+name: TestBennuImportsNoForm
 #+caption: for_test.go
+#+begin_src go :tangle no
+// TestBennuImportsNoForm checks the root package's dependencies leave out form.
+func TestBennuImportsNoForm(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
+	}
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range strings.Fields(string(out)) {
+		if path == "github.com/bilus/bennu/form" {
+			t.Fatal("the root package imports form, so every app links its validator")
+		}
+	}
+}
+#+end_src
+
+#+name: TestForDropsTheTypeArguments
+#+caption: livegen/form_test.go
 #+begin_src go :tangle no
 // box is a form of a generic type.
 type box[T any] struct {
@@ -142,20 +267,20 @@ type box[T any] struct {
 func TestForDropsTheTypeArguments(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var b box[int]
-	if got := bennu.For(lv, &b); got != "box" {
+	if got := livegen.For(lv, &b, form.Sync); got != "box" {
 		t.Fatalf("For gave %q, want box", got)
 	}
 }
 #+end_src
 
 #+name: TestForGivesAnUnnamedTypeTheID
-#+caption: for_test.go
+#+caption: livegen/form_test.go
 #+begin_src go :tangle no
 // TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
 func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var anon struct{ form.Form }
-	if got := bennu.For(lv.WithID("form1"), &anon); got != "form1" {
+	if got := livegen.For(lv.WithID("form1"), &anon, form.Sync); got != "form1" {
 		t.Fatalf("For gave %q, want form1", got)
 	}
 }
@@ -176,8 +301,6 @@ import (
 type probe struct{}
 
 func (p *probe) Inc(bennu.Ctx) {}
-
-type profile struct{}
 #+end_src
 
 #+name: TestOnNamesTheReceiverType
@@ -214,16 +337,17 @@ func TestOnRejectsAFunction(t *testing.T) {
 #+end_src
 
 #+name: TestForNamesTheFieldType
-#+caption: name_test.go
+#+caption: livegen/form_test.go
 #+begin_src go :tangle no
 // TestForNamesTheFieldType checks =For= names a field by its type.
 func TestForNamesTheFieldType(t *testing.T) {
 	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
-	if got := bennu.For(lv, &f); got != "profile" {
+	noSync := func(*profile) error { return nil }
+	if got := livegen.For(lv, &f, noSync); got != "profile" {
 		t.Fatalf("For gave %q, want profile", got)
 	}
-	if got := bennu.For(lv.WithID("form1"), &f); got != "form1/profile" {
+	if got := livegen.For(lv.WithID("form1"), &f, noSync); got != "form1/profile" {
 		t.Fatalf("For under an id gave %q, want form1/profile", got)
 	}
 }
@@ -260,7 +384,7 @@ name as a value, so the code that writes a name and the code that reads one
 share a single format.
 
 A =Receiver= identifies a value of one base type inside a component, such
-as =Left/Profile=. This is the value that =bennu.For= names. A =BaseType=
+as =Left/Profile=. This is the value that =livegen.For= names. A =BaseType=
 names the receiver base type: in Go's specification, =T= for a method on
 =T= or =*T=. It excludes the package, pointer and type arguments, so
 =func (c *Counter[T]) Inc()= has the base type =Counter=. =NewBaseType=

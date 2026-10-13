@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 )
 
@@ -15,25 +16,25 @@ var _ = bennu_places
 func radioPlacesPageTree(lv bennu.Ctx, s *radioPlaces) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(radioPlacesPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line places.templ:8:26*/bennu.For(lv.WithID("Choice"), &s.Choice)/*line places_live.go:18:125*/))
-	t_qd1.Set(1, livegen.Text(/*line places.templ:8:50*/bennu.On(lv.WithID("Choice"), s.Choice.Changed)/*line places_live.go:19:131*/))
-	t_qd1.Set(2, livegen.Text(/*line places.templ:9:42*/s.Choice.Text("note")/*line places_live.go:20:105*/))
-	if/*line places.templ:10:6*/s.Show/*line places_live.go:21:65*/{
+	t_qd1.Set(0, livegen.Text(/*line places.templ:8:26*/livegen.For(lv.WithID("Choice"), &s.Choice, _form.Sync)/*line places_live.go:19:139*/))
+	t_qd1.Set(1, livegen.Text(/*line places.templ:8:50*/bennu.On(lv.WithID("Choice"), s.Choice.Changed)/*line places_live.go:20:131*/))
+	t_qd1.Set(2, livegen.Text(/*line places.templ:9:42*/s.Choice.Text("note")/*line places_live.go:21:105*/))
+	if/*line places.templ:10:6*/s.Show/*line places_live.go:22:65*/{
 		branch_qd2 := livegen.New(radioPlacesPageTreeStatics[1])
-		branch_qd2.Set(0, livegen.If(/*line places.templ:11:69*/s.Choice.Shade == "light"/*line places_live.go:23:114*/, " checked"))
-		branch_qd2.Set(1, livegen.If(/*line places.templ:12:68*/s.Choice.Shade == "dark"/*line places_live.go:24:113*/, " checked"))
+		branch_qd2.Set(0, livegen.If(/*line places.templ:11:69*/s.Choice.Shade == "light"/*line places_live.go:24:114*/, " checked"))
+		branch_qd2.Set(1, livegen.If(/*line places.templ:12:68*/s.Choice.Shade == "dark"/*line places_live.go:25:113*/, " checked"))
 		t_qd1.Set(3, branch_qd2)
 	} else {
 		branch_qd3 := livegen.New(radioPlacesPageTreeStatics[2])
 		t_qd1.Set(3, branch_qd3)
 	}
-	t_qd1.Set(4, livegen.If(/*line places.templ:16:64*/s.Choice.Size == "s"/*line places_live.go:30:103*/, " checked"))
-	t_qd1.Set(5, livegen.If(/*line places.templ:17:64*/s.Choice.Size == "l"/*line places_live.go:31:103*/, " checked"))
-	t_qd1.Set(6, livegen.If(/*line places.templ:19:74*/s.Choice.Fit == "slim"/*line places_live.go:32:105*/, " checked"))
-	t_qd1.Set(7, livegen.If(/*line places.templ:20:75*/s.Choice.Fit == "loose"/*line places_live.go:33:106*/, " checked"))
-	t_qd1.Set(8, livegen.Text(/*line places.templ:22:18*/s.Choice.Shade/*line places_live.go:34:98*/))
-	t_qd1.Set(9, livegen.Text(/*line places.templ:23:17*/s.Choice.Size/*line places_live.go:35:97*/))
-	t_qd1.Set(10, livegen.Text(/*line places.templ:24:16*/s.Choice.Fit/*line places_live.go:36:97*/))
+	t_qd1.Set(4, livegen.If(/*line places.templ:16:64*/s.Choice.Size == "s"/*line places_live.go:31:103*/, " checked"))
+	t_qd1.Set(5, livegen.If(/*line places.templ:17:64*/s.Choice.Size == "l"/*line places_live.go:32:103*/, " checked"))
+	t_qd1.Set(6, livegen.If(/*line places.templ:19:74*/s.Choice.Fit == "slim"/*line places_live.go:33:105*/, " checked"))
+	t_qd1.Set(7, livegen.If(/*line places.templ:20:75*/s.Choice.Fit == "loose"/*line places_live.go:34:106*/, " checked"))
+	t_qd1.Set(8, livegen.Text(/*line places.templ:22:18*/s.Choice.Shade/*line places_live.go:35:98*/))
+	t_qd1.Set(9, livegen.Text(/*line places.templ:23:17*/s.Choice.Size/*line places_live.go:36:97*/))
+	t_qd1.Set(10, livegen.Text(/*line places.templ:24:16*/s.Choice.Fit/*line places_live.go:37:97*/))
 	return t_qd1, nil
 }
 

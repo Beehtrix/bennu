@@ -16,13 +16,13 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// desugarOnCall returns the bennu.On call for a method value.
-func desugarOnCall(lv, method string) string {
+// desugarOnCall returns the bennu.On call for a method value, under the file's name for bennu.
+func desugarOnCall(bennu, lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar_qudy.go:17
 	return qudyCapture(func() {
 //line sugar_qudy.go:18
-		qudyOut(`%v.On(%v, %v)`, templsrc.BennuPkgName, lv, method)
+		qudyOut(`%v.On(%v, %v)`, bennu, lv, method)
 //line sugar_qudy.go:19
 	})
 }
@@ -103,13 +103,13 @@ func desugarExplicitID(expr, lv string) string {
 	})
 }
 
-// desugarForCall returns the bennu.For call of a form's field.
+// desugarForCall returns the livegen.For call of a form's field, with the form's sync.
 func desugarForCall(lv, field string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar_qudy.go:84
 	return qudyCapture(func() {
 //line sugar_qudy.go:85
-		qudyOut(`%v.For(%v, &%v)`, templsrc.BennuPkgName, lv, field)
+		qudyOut(`%v.For(%v, &%v, %v.Sync)`, templsrc.LivegenPkgName, lv, field, formPkgName)
 //line sugar_qudy.go:86
 	})
 }

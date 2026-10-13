@@ -11,7 +11,7 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate }></form>
+    		<form key={ r.ID } for={ r.Edit } phx-change={ r.Edit.Validate }></form>
     	}
     }
   rejects: |-

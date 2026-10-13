@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 	"slices"
 )
@@ -16,49 +17,49 @@ var _ = bennu_signup
 func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:14:38*/bennu.For(lv.WithID("Profile"), &s.Profile)/*line signup_live.go:19:128*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:14:63*/bennu.On(lv.WithID("Profile"), s.Profile.Changed)/*line signup_live.go:20:134*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:14:96*/bennu.On(lv.WithID("Profile"), s.Save)/*line signup_live.go:21:123*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:15:43*/s.Profile.Text("name")/*line signup_live.go:22:107*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:16:39*/s.Profile.Error("name")/*line signup_live.go:23:108*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:17:58*/s.Profile.Text("email")/*line signup_live.go:24:108*/))
-	t_qd1.Set(6, livegen.Text(/*line signup.templ:18:40*/s.Profile.Error("email")/*line signup_live.go:25:109*/))
-	t_qd1.Set(7, livegen.Text(/*line signup.templ:19:61*/s.Profile.Text("age")/*line signup_live.go:26:106*/))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:20:38*/s.Profile.Error("age")/*line signup_live.go:27:107*/))
-	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:62*/s.Profile.Text("nickname")/*line signup_live.go:28:111*/))
-	t_qd1.Set(10, livegen.If(/*line signup.templ:22:58*/s.Profile.Agree/*line signup_live.go:29:98*/, " checked"))
-	t_qd1.Set(11, livegen.Text(/*line signup.templ:23:40*/s.Profile.Error("agree")/*line signup_live.go:30:110*/))
-	t_qd1.Set(12, livegen.Text(/*line signup.templ:25:38*/bennu.On(lv, s.Load)/*line signup_live.go:31:106*/))
-	t_qd1.Set(13, livegen.Text(/*line signup.templ:27:33*/s.Saved/*line signup_live.go:32:92*/))
-	t_qd1.Set(14, livegen.Text(/*line signup.templ:29:32*/bennu.For(lv.WithID("Choice"), &s.Choice)/*line signup_live.go:33:127*/))
-	t_qd1.Set(15, livegen.Text(/*line signup.templ:29:56*/bennu.On(lv.WithID("Choice"), s.Choice.Changed)/*line signup_live.go:34:133*/))
-	t_qd1.Set(16, livegen.Text(/*line signup.templ:29:88*/bennu.On(lv.WithID("Choice"), s.Choose)/*line signup_live.go:35:125*/))
-	t_qd1.Set(17, livegen.If(/*line signup.templ:32:74*/slices.Contains(s.Choice.Colors, "red")/*line signup_live.go:36:123*/, " checked"))
-	t_qd1.Set(18, livegen.If(/*line signup.templ:33:75*/slices.Contains(s.Choice.Colors, "blue")/*line signup_live.go:37:124*/, " checked"))
-	t_qd1.Set(19, livegen.Text(/*line signup.templ:34:42*/s.Choice.Error("colors[]")/*line signup_live.go:38:112*/))
-	t_qd1.Set(20, livegen.If(/*line signup.templ:38:76*/s.Choice.Gloss/*line signup_live.go:39:97*/, " checked"))
-	t_qd1.Set(21, livegen.If(/*line signup.templ:39:76*/s.Choice.Matte/*line signup_live.go:40:97*/, " checked"))
-	t_qd1.Set(22, livegen.Text(/*line signup.templ:40:42*/s.Choice.Error("finish[]")/*line signup_live.go:41:112*/))
-	t_qd1.Set(23, livegen.If(/*line signup.templ:44:70*/s.Choice.Shade == light/*line signup_live.go:42:107*/, " checked"))
-	t_qd1.Set(24, livegen.If(/*line signup.templ:45:69*/s.Choice.Shade == dark/*line signup_live.go:43:106*/, " checked"))
-	t_qd1.Set(25, livegen.Text(/*line signup.templ:46:41*/s.Choice.Error("shade")/*line signup_live.go:44:109*/))
-	t_qd1.Set(26, livegen.Text(/*line signup.templ:50:34*/s.Chosen/*line signup_live.go:45:93*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:14:38*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:20:142*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:14:63*/bennu.On(lv.WithID("Profile"), s.Profile.Changed)/*line signup_live.go:21:134*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:14:96*/bennu.On(lv.WithID("Profile"), s.Save)/*line signup_live.go:22:123*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:15:43*/s.Profile.Text("name")/*line signup_live.go:23:107*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:16:39*/s.Profile.Error("name")/*line signup_live.go:24:108*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:17:58*/s.Profile.Text("email")/*line signup_live.go:25:108*/))
+	t_qd1.Set(6, livegen.Text(/*line signup.templ:18:40*/s.Profile.Error("email")/*line signup_live.go:26:109*/))
+	t_qd1.Set(7, livegen.Text(/*line signup.templ:19:61*/s.Profile.Text("age")/*line signup_live.go:27:106*/))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:20:38*/s.Profile.Error("age")/*line signup_live.go:28:107*/))
+	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:62*/s.Profile.Text("nickname")/*line signup_live.go:29:111*/))
+	t_qd1.Set(10, livegen.If(/*line signup.templ:22:58*/s.Profile.Agree/*line signup_live.go:30:98*/, " checked"))
+	t_qd1.Set(11, livegen.Text(/*line signup.templ:23:40*/s.Profile.Error("agree")/*line signup_live.go:31:110*/))
+	t_qd1.Set(12, livegen.Text(/*line signup.templ:25:38*/bennu.On(lv, s.Load)/*line signup_live.go:32:106*/))
+	t_qd1.Set(13, livegen.Text(/*line signup.templ:27:33*/s.Saved/*line signup_live.go:33:92*/))
+	t_qd1.Set(14, livegen.Text(/*line signup.templ:29:32*/livegen.For(lv.WithID("Choice"), &s.Choice, _form.Sync)/*line signup_live.go:34:141*/))
+	t_qd1.Set(15, livegen.Text(/*line signup.templ:29:56*/bennu.On(lv.WithID("Choice"), s.Choice.Changed)/*line signup_live.go:35:133*/))
+	t_qd1.Set(16, livegen.Text(/*line signup.templ:29:88*/bennu.On(lv.WithID("Choice"), s.Choose)/*line signup_live.go:36:125*/))
+	t_qd1.Set(17, livegen.If(/*line signup.templ:32:74*/slices.Contains(s.Choice.Colors, "red")/*line signup_live.go:37:123*/, " checked"))
+	t_qd1.Set(18, livegen.If(/*line signup.templ:33:75*/slices.Contains(s.Choice.Colors, "blue")/*line signup_live.go:38:124*/, " checked"))
+	t_qd1.Set(19, livegen.Text(/*line signup.templ:34:42*/s.Choice.Error("colors[]")/*line signup_live.go:39:112*/))
+	t_qd1.Set(20, livegen.If(/*line signup.templ:38:76*/s.Choice.Gloss/*line signup_live.go:40:97*/, " checked"))
+	t_qd1.Set(21, livegen.If(/*line signup.templ:39:76*/s.Choice.Matte/*line signup_live.go:41:97*/, " checked"))
+	t_qd1.Set(22, livegen.Text(/*line signup.templ:40:42*/s.Choice.Error("finish[]")/*line signup_live.go:42:112*/))
+	t_qd1.Set(23, livegen.If(/*line signup.templ:44:70*/s.Choice.Shade == light/*line signup_live.go:43:107*/, " checked"))
+	t_qd1.Set(24, livegen.If(/*line signup.templ:45:69*/s.Choice.Shade == dark/*line signup_live.go:44:106*/, " checked"))
+	t_qd1.Set(25, livegen.Text(/*line signup.templ:46:41*/s.Choice.Error("shade")/*line signup_live.go:45:109*/))
+	t_qd1.Set(26, livegen.Text(/*line signup.templ:50:34*/s.Chosen/*line signup_live.go:46:93*/))
 	rows_qd3 := livegen.NewList(signupPageTreeStatics[1])
-	for/*line signup.templ:53:8*/_, t := range s.Items/*line signup_live.go:47:81*/{
+	for/*line signup.templ:53:8*/_, t := range s.Items/*line signup_live.go:48:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line signup.templ:54:15*/_key52_7 := t.ID/*line signup_live.go:49:75*/
-		/*line signup.templ:53:8*//* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key52_7))/*line signup_live.go:50:128*/
-		/*line signup.templ:53:8*//* row lv */ _lv_Items_Edit := _lv_Items.WithID("Edit")/*line signup_live.go:51:114*/
+		/*line signup.templ:54:15*/_key52_7 := t.ID/*line signup_live.go:50:75*/
+		/*line signup.templ:53:8*//* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key52_7))/*line signup_live.go:51:128*/
+		/*line signup.templ:53:8*//* row lv */ _lv_Items_Edit := _lv_Items.WithID("Edit")/*line signup_live.go:52:114*/
 		root_qd4 := livegen.NewRoot(signupPageTreeStatics[2])
-		root_qd4.Set(0, livegen.Text(/*line signup.templ:54:27*/"task-"+t.ID/*line signup_live.go:53:101*/))
-		root_qd4.Set(1, livegen.Text(/*line signup.templ:55:25*/t.Title/*line signup_live.go:54:95*/))
-		root_qd4.Set(2, livegen.Text(/*line signup.templ:56:17*/"edit-"+t.ID/*line signup_live.go:55:101*/))
-		root_qd4.Set(3, livegen.Text(/*line signup.templ:56:40*/bennu.For(lv, &t.Edit)/*line signup_live.go:56:111*/))
-		root_qd4.Set(4, livegen.Text(/*line signup.templ:56:62*/bennu.On(_lv_Items_Edit.Target(&t.Edit), t.Edit.Changed)/*line signup_live.go:57:145*/))
-		root_qd4.Set(5, livegen.Text(/*line signup.templ:56:92*/bennu.On(_lv_Items.Target(t), t.Save)/*line signup_live.go:58:126*/))
-		root_qd4.Set(6, livegen.Text(/*line signup.templ:57:47*/t.Edit.Text("title")/*line signup_live.go:59:109*/))
-		root_qd4.Set(7, livegen.Text(/*line signup.templ:58:26*/t.Edit.Error("title")/*line signup_live.go:60:110*/))
-		root_qd4.Set(8, livegen.Text(/*line signup.templ:60:41*/bennu.On(_lv_Items, t.Undo)/*line signup_live.go:61:116*/))
+		root_qd4.Set(0, livegen.Text(/*line signup.templ:54:27*/"task-"+t.ID/*line signup_live.go:54:101*/))
+		root_qd4.Set(1, livegen.Text(/*line signup.templ:55:25*/t.Title/*line signup_live.go:55:95*/))
+		root_qd4.Set(2, livegen.Text(/*line signup.templ:56:17*/"edit-"+t.ID/*line signup_live.go:56:101*/))
+		root_qd4.Set(3, livegen.Text(/*line signup.templ:56:40*/livegen.For(lv, &t.Edit, _form.Sync)/*line signup_live.go:57:125*/))
+		root_qd4.Set(4, livegen.Text(/*line signup.templ:56:62*/bennu.On(_lv_Items_Edit.Target(&t.Edit), t.Edit.Changed)/*line signup_live.go:58:145*/))
+		root_qd4.Set(5, livegen.Text(/*line signup.templ:56:92*/bennu.On(_lv_Items.Target(t), t.Save)/*line signup_live.go:59:126*/))
+		root_qd4.Set(6, livegen.Text(/*line signup.templ:57:47*/t.Edit.Text("title")/*line signup_live.go:60:109*/))
+		root_qd4.Set(7, livegen.Text(/*line signup.templ:58:26*/t.Edit.Error("title")/*line signup_live.go:61:110*/))
+		root_qd4.Set(8, livegen.Text(/*line signup.templ:60:41*/bennu.On(_lv_Items, t.Undo)/*line signup_live.go:62:116*/))
 		row_qd2.Set(0, root_qd4)
 		if err_qd5 := row_qd2.Add(_key52_7); err_qd5 != nil {
 			return nil, err_qd5

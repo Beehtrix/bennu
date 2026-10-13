@@ -25,6 +25,7 @@ package transform
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -73,6 +74,21 @@ declarations, because the bennu CLI reads them once per package with
 =formstruct.Read= rather than once per file. =pipeline= passes them only to the sugar transform,
 which uses them to look up a form's field.
 
+The sugar transform uses =_form.Sync= in every form's =for= attribute.
+The package name =_form= starts with an underscore, like the transforms'
+other names, =_lv_...= and =_key...=. This avoids clashes with the file's
+own import of the form package, whatever its name, and with a parameter,
+loop variable or local variable named =form=.
+
+=importForm= runs before =importLivegen= and follows the same approach.
+If the transformed file refers to =_form= and has no import of the form
+package under that name, it adds
+=import _form "github.com/bilus/bennu/form"= before the file's other Go
+blocks, taking the path from =formstruct.ImportPath=. Go allows a second
+import of a package under another name, so the file's own import stays
+as written. A file without a form gets no form import, so an app without
+forms links neither the form package nor its validator.
+
 #+name: transform-pipeline
 #+begin_src go :tangle internal/transform/transform.go
 // pipeline returns every transform, in the order ApplyAll applies them.
@@ -80,14 +96,44 @@ func pipeline(structs formstruct.Structs) []Transform {
 	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
-// ApplyAll applies every transform in the pipeline to the file, then imports livegen if needed.
+// ApplyAll runs the pipeline on the file, then imports form and livegen as needed.
 func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
 	for _, t := range pipeline(structs) {
 		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
 	}
+	if err := importForm(tf); err != nil {
+		return err
+	}
 	return importLivegen(tf)
+}
+
+// formPkgName is the transforms' name for the form package in a template.
+const formPkgName = "_form"
+
+// formPkgNamed matches formPkgName before a selector's dot.
+var formPkgNamed = regexp.MustCompile(`\b` + formPkgName + `\.`)
+
+// importForm imports the form package as _form into a transformed file that names it.
+func importForm(tf *parser.TemplateFile) error {
+	var b bytes.Buffer
+	if err := tf.Write(&b); err != nil {
+		return fmt.Errorf("write the transformed template: %w", err)
+	}
+	if !formPkgNamed.MatchString(b.String()) {
+		return nil
+	}
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(imports, func(imp gosrc.Import) bool { return imp.Path == formstruct.ImportPath && imp.Alias == formPkgName }) {
+		return nil
+	}
+	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %s %q", formPkgName, formstruct.ImportPath)}}
+	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
+	return nil
 }
 
 // importLivegen imports the livegen package into a transformed file that names it.
@@ -189,10 +235,10 @@ func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 	return pkg, structs
 }
 
-// parse parses the template as the only declaration of a file.
+// parse parses the template, with bennu's import after it.
 func parse(t *testing.T, template string) *parser.TemplateFile {
 	t.Helper()
-	tf, err := parser.ParseString("package p\n\n" + template + "\n")
+	tf, err := parser.ParseString("package p\n\n" + template + "\n\nimport \"github.com/bilus/bennu\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -898,11 +944,11 @@ when the transform needs a method's parameters, and the transformed template.
 | a handler without lv takes its values the same way    | ~type C struct{}; func (c *C) Set(n int) {}~                   | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }~                                        | ~templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }~                   |
 | a handler on a form field takes a value           | ~type F struct{ form.Form }; func (f *F) Save(lv bennu.Ctx, n int) {}; type S struct{ MyForm F }~ | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }~                          | ~templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }~       |
 | a call in a conditional attribute gives its branch the value | ~type C struct{ On bool }; func (c *C) Set(lv bennu.Ctx, n int) {}~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }~ | ~templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }~ |
-| a form's for gets its field's id, and so do its handlers | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv.WithID("Profile"), &s.Profile) } phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }></form> }~ |
-| an input's value reads the form's text | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="age" value={ s.Profile.Age }/></form> }~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv.WithID("Profile"), &s.Profile) }><input name="age" value={ s.Profile.Text("age") }/></form> }~ |
+| a form's for gets its field's id, and so do its handlers | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) } phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }></form> }~ |
+| an input's value reads the form's text | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="age" value={ s.Profile.Age }/></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input name="age" value={ s.Profile.Text("age") }/></form> }~ |
 | a radio's value stays as written | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input type="radio" name="age" value={ s.Profile.Age }/></form> }~ | <<sugar-a-radios-value-stays-as-written-want>> |
-| an explicit for keeps its lv, and its input reads the text | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age" value={ s.Profile.Age }/></form> }~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }><input name="age" value={ s.Profile.Text("age") }/></form> }~ |
 | a row's form keeps the template's lv | ~type F struct{ form.Form; Title string `form:"title"` }; type R struct{ ID string; Edit F }; func (r *R) Save(lv bennu.Ctx) {}; type S struct{ Items []*R }~ | ~templ p(lv bennu.Ctx, s *S) {\n\tfor _, r := range s.Items {\n\t\t<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }><input name="title" value={ r.Edit.Title }/></form>\n\t}\n}~ | <<sugar-a-rows-form-keeps-the-templates-lv-want>> |
+| a file importing form as f keeps its import and gains _form | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~import f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ s.Profile }></form> }~ | ~import "github.com/bilus/bennu/livegen"\n\nimport _form "github.com/bilus/bennu/form"\n\nimport f "github.com/bilus/bennu/form"\n\ntempl p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }></form> }~ |
 | a labels for stays as written | ~type S struct{ Name string }~ | ~templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }~ | ~templ p(lv bennu.Ctx, s *S) { <label for={ s.Name }>x</label> }~ |
 
 The transform walks the file. The override for a template reads that
@@ -934,13 +980,17 @@ import (
 // sugar returns the transform that writes lv into handlers and ids into live calls.
 func sugar(structs formstruct.Structs) Transform {
 	return newTransform("sugar", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		imports, err := templsrc.Imports(tf)
+		if err != nil {
+			return err
+		}
 		var current liveTemplate
 		var loops []*parser.ForExpression
 		var recv *receivers
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n)
+			current = walkedTemplate(n, imports)
 			recv = newReceivers(current.lv)
 			if err := walkTemplate(n); err != nil {
 				return err
@@ -983,7 +1033,10 @@ func sugar(structs formstruct.Structs) Transform {
 				return walkElement(n)
 			}
 			lv := current.lv
-			form, isForm := desugarForm(n, current, pkg, structs, loops)
+			form, isForm, err := desugarForm(n, current, pkg, structs, loops)
+			if err != nil {
+				return err
+			}
 			if isForm {
 				lv = form.lv
 			}
@@ -1019,13 +1072,14 @@ func sugar(structs formstruct.Structs) Transform {
 // liveTemplate holds the walked template's lv name, parameters and given ids.
 type liveTemplate struct {
 	lv       string
+	bennu    string // the file's name for the bennu package
 	params   []gosrc.Param
 	ids      map[string]int                   // each derived id so far, with its count
 	rowNames map[*parser.ForExpression]string // each loop's row name, once given
 }
 
-func newLiveTemplate(lv string, params []gosrc.Param) liveTemplate {
-	return liveTemplate{lv: lv, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
+func newLiveTemplate(lv, bennu string, params []gosrc.Param) liveTemplate {
+	return liveTemplate{lv: lv, bennu: bennu, params: params, ids: map[string]int{}, rowNames: map[*parser.ForExpression]string{}}
 }
 
 // declareRowLvs inserts row context declarations before the keyed element.
@@ -1104,13 +1158,13 @@ reports it.
 #+name: sugar-walked-template
 #+begin_src go :tangle internal/transform/sugar.go
 // walkedTemplate reads the walked template's lv and parameters, or plain for a malformed signature.
-func walkedTemplate(n *parser.HTMLTemplate) liveTemplate {
-	t, err := templsrc.ParseTemplate(n)
+func walkedTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) liveTemplate {
+	t, err := templsrc.ParseTemplate(n, imports)
 	if err != nil {
-		return newLiveTemplate("", nil)
+		return newLiveTemplate("", "", nil)
 	}
 	lv, _ := t.Lv()
-	return newLiveTemplate(lv, t.Params)
+	return newLiveTemplate(lv, t.BennuName(), t.Params)
 }
 #+end_src
 
@@ -1182,7 +1236,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 			if err != nil {
 				return nil, err
 			}
-			x.Expression.Value = desugarOnCall(on, x.Expression.Value)
+			x.Expression.Value = desugarOnCall(t.bennu, on, x.Expression.Value)
 			continue
 		}
 		args := call.Args
@@ -1202,7 +1256,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 		if err != nil {
 			return nil, err
 		}
-		x.Expression.Value = desugarOnCall(on, call.Fun)
+		x.Expression.Value = desugarOnCall(t.bennu, on, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -1326,12 +1380,15 @@ import (
 
 =desugarOnCall= writes the =bennu.On= call for a method value.
 
+The call uses the template file's name for the Bennu package, so a file
+that imports it as =b= gets =b.On(lv, c.Inc)=.
+
 #+name: sugar-on-call
 #+begin_src go :tangle internal/transform/sugar_qudy.go
-// desugarOnCall returns the bennu.On call for a method value.
-func desugarOnCall(lv, method string) string {
+// desugarOnCall returns the bennu.On call for a method value, under the file's name for bennu.
+func desugarOnCall(bennu, lv, method string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.BennuPkgName}.On(~lv, ~method)\
+		//`~{bennu}.On(~lv, ~method)\
 	})
 }
 #+end_src
@@ -1596,8 +1653,12 @@ templ p(lv bennu.Ctx, b *B) {
 
 #+name: sugar-a-radios-value-stays-as-written-want
 #+begin_src go -i :exports none
+import "github.com/bilus/bennu/livegen"
+
+import _form "github.com/bilus/bennu/form"
+
 templ p(lv bennu.Ctx, s *S) {
-	<form for={ bennu.For(lv.WithID("Profile"), &s.Profile) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
+	<form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }><input type="hidden" name="age" value=""/><input type="radio" name="age" value={ s.Profile.Age }/></form>
 }
 #+end_src
 
@@ -1605,13 +1666,15 @@ templ p(lv bennu.Ctx, s *S) {
 #+begin_src go -i :exports none
 import "github.com/bilus/bennu/livegen"
 
+import _form "github.com/bilus/bennu/form"
+
 templ p(lv bennu.Ctx, s *S) {
 	{{ /* dead render only */ _keys3_5 := livegen.NewKeys() }}
 	for _, r := range s.Items {
 		{{ _key3_5 := r.ID }}
 		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
 		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-		<form for={ bennu.For(lv, &r.Edit) } phx-submit={ bennu.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ bennu.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
 	}
 }
 #+end_src
@@ -1667,6 +1730,7 @@ error message.
 | a handler on an element of a method's result | ~type C struct{ ID int }; func (c *C) Bump(lv bennu.Ctx) {}; type B struct{ Items []*C }; func (b *B) Visible() []*C { return b.Items }~ | ~templ p(lv bennu.Ctx, b *B) {\n\tfor _, it := range b.Visible() {\n\t\t<li key={ it.ID } phx-click={ it.Bump }>x</li>\n\t}\n}~ | a range over a field |
 | a handler on a stream row's element    | ~type R struct{ ID int }; func (r *R) Archive(lv bennu.Ctx) {}; type B struct{ Rows *stream.Stream[R] }~ | ~templ p(lv bennu.Ctx, b *B) {\n\t<ul phx-update="stream">\n\t\tfor id, r := range b.Rows.Items() {\n\t\t\t<li id={ id } phx-click={ r.Archive }>x</li>\n\t\t}\n\t</ul>\n}~ | a stream row cannot hold a handler on its element |
 | a value from a field without a form tag | ~type F struct{ form.Form; Note string }; type S struct{ Profile F }~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }><input name="note" value={ s.Profile.Note }/></form> }~ | has no form tag |
+| a hand-written bennu.For names the field to write | ~type F struct{ form.Form; Age int `form:"age"` }; type S struct{ Profile F }; func (s *S) Save(lv bennu.Ctx) {}~ | ~templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }~ | reference an object with embedded form.Form, for={ s.Profile } |
 
 #+name: TestSugarRejects
 #+begin_src go :tangle internal/transform/sugar_test.go :exports none
@@ -1742,15 +1806,50 @@ func TestSugarCompiles(t *testing.T) {
 :CUSTOM_ID: form-sugar
 :END:
 
-DRAFT: A form binds a field whose type embeds =form.Form=, a field of the state or of a loop's element: =<form for={ bennu.For(lv, &s.Profile) }>=. The sugar transform lets the =for= attribute name the field alone, =for={ s.Profile }=, and writes the =bennu.For= call. A field of the state gives the call =lv= with the field's id, the text after the state parameter and its dot, as a live call's state argument does: =for={ s.Profile }= becomes =for={ bennu.For(lv.WithID("Profile"), &s.Profile) }=. The handlers on the form element get the same =lv=, so =phx-submit={ s.Save }= becomes =phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }=, and the form's event names start with its id: =Profile/S:Save=. Two forms of one type on one page therefore get separate event names without a =WithID= by hand, and the generator keys each form's entries under its id (see [[file:GENERATION.org::#forms-generation][Forms]]). A field of a loop's element keeps =lv=: =for={ t.Edit }= becomes =for={ bennu.For(lv, &t.Edit) }=, since the handlers of a row's form already reach the row by its id (see [[#receivers][A handler's receiver]]). A field whose type does not embed =form.Form= stays as written, and so does the =for= attribute of any element but a form, such as a label's.
+A form binds to a field of the state or of a loop's element. The field's
+type must embed =form.Form=, and the =for= attribute names the field
+alone: =for={ s.Profile }=. The transform writes the =livegen.For= call,
+passing the form package's =Sync= as =_form.Sync= (see
+[[#transform-pipeline][The pipeline]]). For a state field, it also adds the field's id to =lv=.
+As with a live call's state argument, the id is the text after the state
+parameter and its dot, so =for={ s.Profile }= becomes
+=for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) }=.
+The handlers the transform writes on the form element receive the same =lv=, so
+=phx-submit={ s.Save }= becomes
+=phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }=, and the event
+name starts with the form's id: =Profile/S:Save=. A hand-written =bennu.On= call keeps its own =lv=. Two forms of the same type on a page therefore
+have separate event names without a handwritten =WithID= call. The
+generator keys each form's entries under its id (see
+[[file:GENERATION.org::#forms-generation][Forms]]).
+
+For a field of a loop's element, the transform leaves =lv= unchanged:
+=for={ t.Edit }= becomes =for={ livegen.For(lv, &t.Edit, _form.Sync) }=.
+The row's form handlers already use the row's id to reach it (see
+[[#receivers][A handler's receiver]]). The transform rejects a hand-written =For= call in a
+form's =for= attribute, such as =for={ bennu.For(lv, &s.Profile) }=,
+because =For= belongs to =livegen= and only generated code calls it.
+Its error names the field to write instead: =for={ s.Profile }=.
+
+The transform leaves a field unchanged if its type does not embed
+=form.Form=. Outside a loop, the generator rejects such a form (see
+[[file:GENERATION.org::#forms-generation][Forms]]). On any element other than a form, such as a label, the
+transform leaves the =for= attribute unchanged.
+
+The transform rejects a pointer to a form struct in either the state
+or a loop's element. It uses the same message as the generator for a
+pointer field in the state:
+=Edit holds a pointer to a form, so declare it as a value=.
+Such a field would give =livegen.For= a pointer to a pointer, which no
+sync function accepts, causing a warning on every render. The generator
+checks forms outside loops and forms with handlers. The transform also
+covers a row's form without handlers.
 
 Inside a form, =value={ s.Profile.Age }= refers to the text of the input
 for that field. The transform rewrites it as =s.Profile.Text("age")=,
 using the input name from the form struct's tagged fields (see
 [[file:implementation/FORMS.org::#formstruct][Form structs from source]]). The input then displays what the user typed,
 even when that text does not parse. The rewrite applies to a field
-selector belonging to the innermost form around the input, whether the
-form's field is written with sugar or an explicit =bennu.For= call.
+selector belonging to the innermost form around the input.
 
 Checkboxes and radios are skipped because their =value= identifies an
 option. The transform also skips inputs whose =type= is an expression.
@@ -1773,33 +1872,47 @@ func newFormScope(field string, form formstruct.Struct, lv string) formScope {
 	return formScope{field: field, form: form, lv: lv}
 }
 
-// desugarForm writes the bennu.For call of a form's for attribute, and returns the form's scope.
+// desugarForm writes a form's livegen.For call with its sync, and returns its scope.
 //
-//	<form for={ s.Profile }>                  bennu.For(lv.WithID("Profile"), &s.Profile): a field of the state
-//	<form for={ t.Edit }>                     bennu.For(lv, &t.Edit): a field of a loop's element
-//	<form for={ bennu.For(lv, &s.Profile) }>   as written, still a scope for its inputs
-func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool) {
+//	<form for={ s.Profile }>   livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync): a field of the state
+//	<form for={ t.Edit }>      livegen.For(lv, &t.Edit, _form.Sync): a field of a loop's element
+func desugarForm(e *parser.Element, t liveTemplate, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (formScope, bool, error) {
 	x := forAttribute(e)
 	if x == nil {
-		return formScope{}, false
+		return formScope{}, false, nil
 	}
-	expr, written := x.Expression.Value, false
-	if call, err := gosrc.ParseCall(expr); err == nil && strings.HasSuffix(call.Fun, ".For") && len(call.Args) == 2 {
-		expr, written = strings.TrimPrefix(call.Args[1], "&"), true
+	if call, err := gosrc.ParseCall(x.Expression.Value); err == nil && strings.HasSuffix(call.Fun, ".For") {
+		if field := forField(call); field != "" {
+			return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form, for={ %s }", x.Expression.Value, field)
+		}
+		return formScope{}, false, fmt.Errorf("for={ %s }: reference an object with embedded form.Form", x.Expression.Value)
 	}
-	field, form, ok := t.formField(expr, pkg, structs, loops)
+	field, form, ok, err := t.formField(x.Expression.Value, pkg, structs, loops)
+	if err != nil {
+		return formScope{}, false, fmt.Errorf("for={ %s }: %w", x.Expression.Value, err)
+	}
 	if !ok {
-		return formScope{}, false
-	}
-	if written {
-		return newFormScope(field, form, t.lv), true
+		return formScope{}, false, nil
 	}
 	lv := t.lv
 	if id, ok := t.stateFieldID(field); ok {
 		lv = formWithID(t.lv, id)
 	}
 	x.Expression.Value = desugarForCall(lv, field)
-	return newFormScope(field, form, lv), true
+	return newFormScope(field, form, lv), true, nil
+}
+
+// forField returns the field a hand-written For call names: its pointer argument, else its last, or empty.
+func forField(call gosrc.Call) string {
+	for _, arg := range call.Args {
+		if field, ok := strings.CutPrefix(arg, "&"); ok {
+			return field
+		}
+	}
+	if len(call.Args) == 0 {
+		return ""
+	}
+	return call.Args[len(call.Args)-1]
 }
 
 // forAttribute returns a form element's for={ ... } attribute, or nil for another element.
@@ -1816,24 +1929,27 @@ func forAttribute(e *parser.Element) *parser.ExpressionAttribute {
 }
 
 // formField finds a selector's form struct, and returns the selector as Go prints it.
-func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool) {
+func (t liveTemplate) formField(expr string, pkg gosrc.Package, structs formstruct.Structs, loops []*parser.ForExpression) (string, formstruct.Struct, bool, error) {
 	sel, err := gosrc.ParseSelector(expr)
 	if err != nil || sel.Ptr || len(sel.Path) == 0 {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	root, ok := t.rootType(sel.Path[0], pkg, loops)
 	if !ok {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	ref, ok := pkg.TypeAt(root, append(slices.Clone(sel.Path[1:]), sel.Sel)...)
 	if !ok {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
 	form, found := structs.Lookup(ref)
 	if !found {
-		return "", formstruct.Struct{}, false
+		return "", formstruct.Struct{}, false, nil
 	}
-	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true
+	if ref.Pointer {
+		return "", formstruct.Struct{}, false, fmt.Errorf("%s holds a pointer to a form, so declare it as a value", sel.Sel)
+	}
+	return strings.Join(append(slices.Clone(sel.Path), sel.Sel), "."), form, true, nil
 }
 
 // stateFieldID returns the id of a field of the state: its path after the state parameter.
@@ -1918,10 +2034,10 @@ func (f formScope) text(expr string) (string, bool, error) {
 
 #+name: form-sugar-calls
 #+begin_src go :tangle internal/transform/sugar_qudy.go
-// desugarForCall returns the bennu.For call of a form's field.
+// desugarForCall returns the livegen.For call of a form's field, with the form's sync.
 func desugarForCall(lv, field string) string {
 	return qudyCapture(func() {
-		//`~{templsrc.BennuPkgName}.For(~lv, &~field)\
+		//`~{templsrc.LivegenPkgName}.For(~lv, &~field, ~{formPkgName}.Sync)\
 	})
 }
 
@@ -2362,11 +2478,15 @@ for the key's declaration ahead of them.
 // Keys gives every loop of a live template the check of its rows' keys.
 func keys() Transform {
 	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		imports, err := templsrc.Imports(tf)
+		if err != nil {
+			return err
+		}
 		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n)
+			current = walkedTemplate(n, imports)
 			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 				return err
 			}

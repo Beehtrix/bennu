@@ -27,31 +27,31 @@
 - name: |-
     a box whose name no field tags
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }
   rejects: |-
     no field has the tag form:"sizes[]"
 - name: |-
     a box whose value no value: tag declares
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }
   rejects: |-
     no field has the tag value:"satin"
 - name: |-
     a radio whose name no field tags
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Groups) } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Groups } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }
   rejects: |-
     no field has the tag form:"tint"
 - name: |-
     for naming a field that is not a form
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Notes } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
     embeds form.Form
 - name: |-
     for naming another form than the handler's
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ bennu.For(lv, &s.Other) } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.Other } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
   rejects: |-
     for names Other
 - name: |-
@@ -59,17 +59,17 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
-    want a field of s
+    reference an object with embedded form.Form, for={ x.MyForm }
 - name: |-
     for without lv
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
-    want a bennu.For(lv, &field) call
+    reference an object with embedded form.Form, for={ s.MyForm }
 - name: |-
     one method bound on two forms
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ s.Other } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
     bound on two forms
 - name: |-
@@ -83,7 +83,7 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		<form key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-submit={ r.Save }></form>
+    		<form key={ r.ID } for={ r.Edit } phx-submit={ r.Save }></form>
     	}
     }
     templ q(lv bennu.Ctx, s *S) {

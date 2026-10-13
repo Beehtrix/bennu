@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 	"strconv"
 )
@@ -16,17 +17,17 @@ var _ = bennu_signup
 func signupPageTree(lv bennu.Ctx, s *signup) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:12:26*/bennu.For(lv, &s.Profile)/*line signup_live.go:19:110*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:12:67*/bennu.On(lv, s.Profile.Changed)/*line signup_live.go:20:116*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:12:114*/bennu.On(lv, s.Save)/*line signup_live.go:21:106*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:13:44*/s.Profile.Text("email")/*line signup_live.go:22:108*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:14:61*/s.Profile.Error("email")/*line signup_live.go:23:109*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:15:40*/s.Profile.Text("age")/*line signup_live.go:24:106*/))
-	t_qd1.Set(6, livegen.Text(/*line signup.templ:16:59*/s.Profile.Error("age")/*line signup_live.go:25:107*/))
-	t_qd1.Set(7, livegen.If(/*line signup.templ:17:57*/s.Profile.Agree/*line signup_live.go:26:97*/, " checked"))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:18:61*/s.Profile.Error("agree")/*line signup_live.go:27:109*/))
-	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:18*/s.Saved/*line signup_live.go:28:91*/))
-	t_qd1.Set(10, livegen.Text(/*line signup.templ:22:20*/strconv.Itoa(s.Submits)/*line signup_live.go:29:109*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:12:26*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:20:142*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:12:51*/bennu.On(lv, s.Profile.Changed)/*line signup_live.go:21:116*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:12:98*/bennu.On(lv, s.Save)/*line signup_live.go:22:105*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:13:44*/s.Profile.Text("email")/*line signup_live.go:23:108*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:14:61*/s.Profile.Error("email")/*line signup_live.go:24:109*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:15:40*/s.Profile.Text("age")/*line signup_live.go:25:106*/))
+	t_qd1.Set(6, livegen.Text(/*line signup.templ:16:59*/s.Profile.Error("age")/*line signup_live.go:26:107*/))
+	t_qd1.Set(7, livegen.If(/*line signup.templ:17:57*/s.Profile.Agree/*line signup_live.go:27:97*/, " checked"))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:18:61*/s.Profile.Error("agree")/*line signup_live.go:28:109*/))
+	t_qd1.Set(9, livegen.Text(/*line signup.templ:21:18*/s.Saved/*line signup_live.go:29:91*/))
+	t_qd1.Set(10, livegen.Text(/*line signup.templ:22:20*/strconv.Itoa(s.Submits)/*line signup_live.go:30:109*/))
 	return t_qd1, nil
 }
 
@@ -68,15 +69,15 @@ func (s *signup) DispatchTable() livegen.DispatchTable {
 func signupOnSubmitPageTree(lv bennu.Ctx, s *signupOnSubmit) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(signupOnSubmitPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:26:26*/bennu.For(lv, &s.Profile)/*line signup_live.go:71:110*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:26:67*/bennu.On(lv, s.Save)/*line signup_live.go:72:105*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:27:44*/s.Profile.Text("email")/*line signup_live.go:73:108*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:28:61*/s.Profile.Error("email")/*line signup_live.go:74:109*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:29:40*/s.Profile.Text("age")/*line signup_live.go:75:106*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:30:59*/s.Profile.Error("age")/*line signup_live.go:76:107*/))
-	t_qd1.Set(6, livegen.If(/*line signup.templ:31:57*/s.Profile.Agree/*line signup_live.go:77:97*/, " checked"))
-	t_qd1.Set(7, livegen.Text(/*line signup.templ:32:61*/s.Profile.Error("agree")/*line signup_live.go:78:109*/))
-	t_qd1.Set(8, livegen.Text(/*line signup.templ:35:18*/s.Saved/*line signup_live.go:79:91*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:26:26*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line signup_live.go:72:142*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:26:51*/bennu.On(lv, s.Save)/*line signup_live.go:73:105*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:27:44*/s.Profile.Text("email")/*line signup_live.go:74:108*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:28:61*/s.Profile.Error("email")/*line signup_live.go:75:109*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:29:40*/s.Profile.Text("age")/*line signup_live.go:76:106*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:30:59*/s.Profile.Error("age")/*line signup_live.go:77:107*/))
+	t_qd1.Set(6, livegen.If(/*line signup.templ:31:57*/s.Profile.Agree/*line signup_live.go:78:97*/, " checked"))
+	t_qd1.Set(7, livegen.Text(/*line signup.templ:32:61*/s.Profile.Error("agree")/*line signup_live.go:79:109*/))
+	t_qd1.Set(8, livegen.Text(/*line signup.templ:35:18*/s.Saved/*line signup_live.go:80:91*/))
 	return t_qd1, nil
 }
 
@@ -107,12 +108,12 @@ func (s *signupOnSubmit) DispatchTable() livegen.DispatchTable {
 func confirmationPageTree(lv bennu.Ctx, s *confirmation) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(confirmationPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:39:32*/bennu.For(lv.WithID("Account"), &s.Account)/*line signup_live.go:110:129*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:39:57*/bennu.On(lv.WithID("Account"), s.Save)/*line signup_live.go:111:124*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:40:44*/s.Account.Text("email")/*line signup_live.go:112:109*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:41:48*/s.Account.Text("confirm")/*line signup_live.go:113:111*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:42:63*/s.Account.Error("confirm")/*line signup_live.go:114:112*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:45:18*/s.Saved/*line signup_live.go:115:92*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:39:32*/livegen.For(lv.WithID("Account"), &s.Account, _form.Sync)/*line signup_live.go:111:143*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:39:57*/bennu.On(lv.WithID("Account"), s.Save)/*line signup_live.go:112:124*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:40:44*/s.Account.Text("email")/*line signup_live.go:113:109*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:41:48*/s.Account.Text("confirm")/*line signup_live.go:114:111*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:42:63*/s.Account.Error("confirm")/*line signup_live.go:115:112*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:45:18*/s.Saved/*line signup_live.go:116:92*/))
 	return t_qd1, nil
 }
 
@@ -143,12 +144,12 @@ func (s *confirmation) DispatchTable() livegen.DispatchTable {
 func assignmentPageTree(lv bennu.Ctx, s *assignment) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(assignmentPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line signup.templ:49:30*/bennu.For(lv.WithID("Person"), &s.Person)/*line signup_live.go:146:127*/))
-	t_qd1.Set(1, livegen.Text(/*line signup.templ:49:54*/bennu.On(lv.WithID("Person"), s.Person.Changed)/*line signup_live.go:147:133*/))
-	t_qd1.Set(2, livegen.Text(/*line signup.templ:50:42*/s.Person.Text("name")/*line signup_live.go:148:107*/))
-	t_qd1.Set(3, livegen.Text(/*line signup.templ:51:42*/s.Person.Text("note")/*line signup_live.go:149:107*/))
-	t_qd1.Set(4, livegen.Text(/*line signup.templ:53:32*/bennu.On(lv, s.Fill)/*line signup_live.go:150:106*/))
-	t_qd1.Set(5, livegen.Text(/*line signup.templ:54:17*/s.Person.Name/*line signup_live.go:151:98*/))
+	t_qd1.Set(0, livegen.Text(/*line signup.templ:49:30*/livegen.For(lv.WithID("Person"), &s.Person, _form.Sync)/*line signup_live.go:147:141*/))
+	t_qd1.Set(1, livegen.Text(/*line signup.templ:49:54*/bennu.On(lv.WithID("Person"), s.Person.Changed)/*line signup_live.go:148:133*/))
+	t_qd1.Set(2, livegen.Text(/*line signup.templ:50:42*/s.Person.Text("name")/*line signup_live.go:149:107*/))
+	t_qd1.Set(3, livegen.Text(/*line signup.templ:51:42*/s.Person.Text("note")/*line signup_live.go:150:107*/))
+	t_qd1.Set(4, livegen.Text(/*line signup.templ:53:32*/bennu.On(lv, s.Fill)/*line signup_live.go:151:106*/))
+	t_qd1.Set(5, livegen.Text(/*line signup.templ:54:17*/s.Person.Name/*line signup_live.go:152:98*/))
 	return t_qd1, nil
 }
 

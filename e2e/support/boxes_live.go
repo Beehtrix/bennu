@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 	"strconv"
 )
@@ -16,27 +17,27 @@ var _ = bennu_boxes
 func checkboxPlacesPageTree(lv bennu.Ctx, s *checkboxPlaces) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(checkboxPlacesPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line boxes.templ:12:25*/bennu.For(lv.WithID("Prefs"), &s.Prefs)/*line boxes_live.go:19:122*/))
-	t_qd1.Set(1, livegen.Text(/*line boxes.templ:12:48*/bennu.On(lv.WithID("Prefs"), s.Prefs.Changed)/*line boxes_live.go:20:128*/))
-	t_qd1.Set(2, livegen.Text(/*line boxes.templ:13:42*/s.Prefs.Text("note")/*line boxes_live.go:21:103*/))
-	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:22:66*/{
+	t_qd1.Set(0, livegen.Text(/*line boxes.templ:12:25*/livegen.For(lv.WithID("Prefs"), &s.Prefs, _form.Sync)/*line boxes_live.go:20:136*/))
+	t_qd1.Set(1, livegen.Text(/*line boxes.templ:12:48*/bennu.On(lv.WithID("Prefs"), s.Prefs.Changed)/*line boxes_live.go:21:128*/))
+	t_qd1.Set(2, livegen.Text(/*line boxes.templ:13:42*/s.Prefs.Text("note")/*line boxes_live.go:22:103*/))
+	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:23:66*/{
 		branch_qd2 := livegen.New(checkboxPlacesPageTreeStatics[1])
 		t_qd1.Set(3, branch_qd2)
 	} else {
 		branch_qd3 := livegen.New(checkboxPlacesPageTreeStatics[2])
 		t_qd1.Set(3, branch_qd3)
 	}
-	t_qd1.Set(4, livegen.If(/*line boxes.templ:14:57*/s.Prefs.Agree/*line boxes_live.go:29:93*/, " checked"))
-	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:30:66*/{
+	t_qd1.Set(4, livegen.If(/*line boxes.templ:14:57*/s.Prefs.Agree/*line boxes_live.go:30:93*/, " checked"))
+	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:31:66*/{
 		branch_qd4 := livegen.New(checkboxPlacesPageTreeStatics[3])
 		t_qd1.Set(5, branch_qd4)
 	} else {
 		branch_qd5 := livegen.New(checkboxPlacesPageTreeStatics[4])
 		t_qd1.Set(5, branch_qd5)
 	}
-	t_qd1.Set(6, livegen.If(/*line boxes.templ:16:68*/s.Prefs.News/*line boxes_live.go:37:92*/, " checked"))
-	t_qd1.Set(7, livegen.Text(/*line boxes.templ:17:18*/strconv.FormatBool(s.Prefs.Agree)/*line boxes_live.go:38:116*/))
-	t_qd1.Set(8, livegen.Text(/*line boxes.templ:18:17*/strconv.FormatBool(s.Prefs.News)/*line boxes_live.go:39:115*/))
+	t_qd1.Set(6, livegen.If(/*line boxes.templ:16:68*/s.Prefs.News/*line boxes_live.go:38:92*/, " checked"))
+	t_qd1.Set(7, livegen.Text(/*line boxes.templ:17:18*/strconv.FormatBool(s.Prefs.Agree)/*line boxes_live.go:39:116*/))
+	t_qd1.Set(8, livegen.Text(/*line boxes.templ:18:17*/strconv.FormatBool(s.Prefs.News)/*line boxes_live.go:40:115*/))
 	return t_qd1, nil
 }
 

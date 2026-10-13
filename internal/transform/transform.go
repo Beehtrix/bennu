@@ -6,6 +6,7 @@ package transform
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"slices"
 
 	parser "github.com/a-h/templ/parser/v2"
@@ -40,14 +41,44 @@ func pipeline(structs formstruct.Structs) []Transform {
 	return []Transform{sugar(structs), keys(), checkboxHiddenInput(), radioHiddenInput()}
 }
 
-// ApplyAll applies every transform in the pipeline to the file, then imports livegen if needed.
+// ApplyAll runs the pipeline on the file, then imports form and livegen as needed.
 func ApplyAll(tf *parser.TemplateFile, pkg gosrc.Package, structs formstruct.Structs) error {
 	for _, t := range pipeline(structs) {
 		if err := t.apply(tf, pkg); err != nil {
 			return err
 		}
 	}
+	if err := importForm(tf); err != nil {
+		return err
+	}
 	return importLivegen(tf)
+}
+
+// formPkgName is the transforms' name for the form package in a template.
+const formPkgName = "_form"
+
+// formPkgNamed matches formPkgName before a selector's dot.
+var formPkgNamed = regexp.MustCompile(`\b` + formPkgName + `\.`)
+
+// importForm imports the form package as _form into a transformed file that names it.
+func importForm(tf *parser.TemplateFile) error {
+	var b bytes.Buffer
+	if err := tf.Write(&b); err != nil {
+		return fmt.Errorf("write the transformed template: %w", err)
+	}
+	if !formPkgNamed.MatchString(b.String()) {
+		return nil
+	}
+	imports, err := templsrc.Imports(tf)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(imports, func(imp gosrc.Import) bool { return imp.Path == formstruct.ImportPath && imp.Alias == formPkgName }) {
+		return nil
+	}
+	imp := &parser.TemplateFileGoExpression{Expression: parser.Expression{Value: fmt.Sprintf("import %s %q", formPkgName, formstruct.ImportPath)}}
+	tf.Nodes = append([]parser.TemplateFileNode{imp}, tf.Nodes...)
+	return nil
 }
 
 // importLivegen imports the livegen package into a transformed file that names it.

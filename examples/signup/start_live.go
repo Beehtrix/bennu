@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 )
 
@@ -15,10 +16,10 @@ var _ = bennu_start
 func startPageTree(lv bennu.Ctx, s *start) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(startPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line start.templ:8:25*/bennu.For(lv.WithID("Profile"), &s.Profile)/*line start_live.go:18:125*/))
-	t_qd1.Set(1, livegen.Text(/*line start.templ:8:50*/bennu.On(lv.WithID("Profile"), s.Save)/*line start_live.go:19:120*/))
-	t_qd1.Set(2, livegen.Text(/*line start.templ:9:42*/s.Profile.Text("name")/*line start_live.go:20:104*/))
-	t_qd1.Set(3, livegen.Text(/*line start.templ:12:21*/s.Saved/*line start_live.go:21:89*/))
+	t_qd1.Set(0, livegen.Text(/*line start.templ:8:25*/livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync)/*line start_live.go:19:139*/))
+	t_qd1.Set(1, livegen.Text(/*line start.templ:8:50*/bennu.On(lv.WithID("Profile"), s.Save)/*line start_live.go:20:120*/))
+	t_qd1.Set(2, livegen.Text(/*line start.templ:9:42*/s.Profile.Text("name")/*line start_live.go:21:104*/))
+	t_qd1.Set(3, livegen.Text(/*line start.templ:12:21*/s.Saved/*line start_live.go:22:89*/))
 	return t_qd1, nil
 }
 

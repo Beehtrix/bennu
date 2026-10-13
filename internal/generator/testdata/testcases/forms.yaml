@@ -19,7 +19,7 @@
 - name: |-
     a page handler fills the form for names
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv, s.Save) }></form> }
   want: |-
     "S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
@@ -45,7 +45,7 @@
   want: |-
     "github.com/bilus/bennu/form"
 - name: |-
-    a for that is not bennu.For is a text slot
+    a for that is not livegen.For is a text slot
   template: |-
     templ p(lv bennu.Ctx, s *S, id string) { <label for={ id }>x</label> }
   want: |-
@@ -61,7 +61,7 @@
 - name: |-
     a blur on an input inside a form runs its handler without a decode
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ bennu.For(lv, &s.MyForm) } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }
   want: |-
     "S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.Save(lv)
@@ -74,13 +74,13 @@
 - name: |-
     a box with a value: tag's value fills
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
     a box with a value from an expression fills
   template: |-
-    templ p(lv bennu.Ctx, s *S, v string) { <form for={ bennu.For(lv, &s.Finish) } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }
+    templ p(lv bennu.Ctx, s *S, v string) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
@@ -98,7 +98,7 @@
 - name: |-
     one method on two forms with their ids
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.MyForm) } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ bennu.For(lv, &s.Other) } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ s.Other } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }
   want: |-
     "Other/S:Save"
 - name: |-
@@ -110,7 +110,7 @@
 - name: |-
     a form on a field path decodes into it
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Query.Editor) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Query.Editor } phx-submit={ bennu.On(lv, s.Save) }></form> }
   want: |-
     form.Decode(&s.Query.Editor, e_qd1)
 - name: |-
@@ -118,7 +118,7 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		<form id="form1" key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
+    		<form id="form1" key={ r.ID } for={ r.Edit } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
     	}
     }
   want: |-
@@ -128,7 +128,7 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) {
     	for _, r := range s.Items {
-    		<form id="form1" key={ r.ID } for={ bennu.For(lv, &r.Edit) } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
+    		<form id="form1" key={ r.ID } for={ r.Edit } phx-change={ r.Edit.Validate } phx-submit={ r.Save }></form>
     	}
     }
   want: |-

@@ -883,9 +883,11 @@ var card = templ.ComponentCSSClass{ID: "card", Class: ".card{color:red}"}
 
 func styledPage(lv bennu.Ctx, s *styled) (*tree.Tree, error) {
 	t := tree.New([]string{"", `<b class="card">`, "</b>", `<i class="card">x</i>`})
-	t.Set(0, livegen.CSS(lv, card))
+	b, _ := livegen.ClassAttr(lv, card)
+	t.Set(0, b)
 	t.Set(1, tree.Text(s.Pings))
-	t.Set(2, livegen.CSS(lv, card))
+	i, _ := livegen.ClassAttr(lv, card)
+	t.Set(2, i)
 	return t, nil
 }
 

@@ -42,10 +42,10 @@ func packageOf(t *testing.T, state string) (gosrc.Package, formstruct.Structs) {
 	return pkg, structs
 }
 
-// parse parses the template as the only declaration of a file.
+// parse parses the template, with bennu's import after it.
 func parse(t *testing.T, template string) *parser.TemplateFile {
 	t.Helper()
-	tf, err := parser.ParseString("package p\n\n" + template + "\n")
+	tf, err := parser.ParseString("package p\n\n" + template + "\n\nimport \"github.com/bilus/bennu\"\n")
 	if err != nil {
 		t.Fatal(err)
 	}

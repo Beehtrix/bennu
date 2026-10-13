@@ -24,14 +24,16 @@ type Template struct {
 	Name   string
 	Params []gosrc.Param
 	Node   *parser.HTMLTemplate
+	bennu  string // the file's name for the bennu package, or empty
 }
 
-func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate) Template {
-	return Template{Name: name, Params: params, Node: node}
+func newTemplate(name string, params []gosrc.Param, node *parser.HTMLTemplate, bennu string) Template {
+	return Template{Name: name, Params: params, Node: node, bennu: bennu}
 }
 
-// ParseTemplate reads a template's name and parameters from its node.
-func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
+// ParseTemplate reads a template's name and parameters from its node, with
+// the imports of its file.
+func ParseTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) (Template, error) {
 	name, list, ok := strings.Cut(n.Expression.Value, "(")
 	if !ok {
 		return Template{}, fmt.Errorf("template %q: no parameter list", n.Expression.Value)
@@ -41,14 +43,39 @@ func ParseTemplate(n *parser.HTMLTemplate) (Template, error) {
 	if err != nil {
 		return Template{}, fmt.Errorf("template %s: %w", name, err)
 	}
-	return newTemplate(name, params, n), nil
+	bennu := bennuName(imports)
+	for i, p := range params {
+		if p.Type.Pkg != "" && p.Type.Pkg == bennu {
+			params[i].Type.Path = BennuPkgPath
+		}
+	}
+	return newTemplate(name, params, n, bennu), nil
 }
 
+// bennuName returns the name the imports give bennu's import path, or empty.
+func bennuName(imports []gosrc.Import) string {
+	for _, imp := range imports {
+		if imp.Path == BennuPkgPath && imp.Alias != "" {
+			return imp.Alias
+		}
+		if imp.Path == BennuPkgPath {
+			return BennuPkgName
+		}
+	}
+	return ""
+}
+
+// BennuName returns the name the template's file gives the bennu package.
+func (t Template) BennuName() string { return t.bennu }
+
+// BennuPkgPath is the bennu package's import path.
+var BennuPkgPath = reflect.TypeOf(bennu.App{}).PkgPath()
+
 // BennuPkgName is the bennu package's name, as a template without an alias writes it.
-var BennuPkgName = path.Base(reflect.TypeOf(bennu.App{}).PkgPath())
+var BennuPkgName = path.Base(BennuPkgPath)
 
 // LivegenPkgPath is the import path of the package the generated code calls.
-var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.Classes).Pointer()).Name())
+var LivegenPkgPath = pkgPathOf(runtime.FuncForPC(reflect.ValueOf(livegen.ClassAttr).Pointer()).Name())
 
 // pkgPathOf cuts a function's package path out of its runtime name.
 func pkgPathOf(funcName string) string { return funcName[:strings.LastIndex(funcName, ".")] }
@@ -64,9 +91,9 @@ func NamesLivegen(text string) bool { return livegenName.MatchString(text) }
 
 var ctxTypeName = reflect.TypeOf(bennu.Ctx{}).Name()
 
-// IsCtx reports whether a parameter has the type bennu.Ctx, by value.
+// IsCtx reports whether a parameter has the type bennu.Ctx, by value, matched by import path.
 func IsCtx(p gosrc.Param) bool {
-	return p.Type.Pkg == BennuPkgName && p.Type.Name == ctxTypeName && !p.Type.Pointer
+	return p.Type.Path == BennuPkgPath && p.Type.Name == ctxTypeName && !p.Type.Pointer
 }
 
 // LeadsWithCtx reports whether a parameter list starts with bennu.Ctx.

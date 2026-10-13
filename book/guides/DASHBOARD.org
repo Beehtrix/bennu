@@ -25,7 +25,7 @@ entry as its state. A button event goes to that row's component:
 ~issue.Select~ and ~issue.Archive~ handle issue buttons, while
 ~event.React~ handles activity reactions.
 
-The page binds its search form to ~Filter~ with ~bennu.For~. Both
+The page binds its search form to ~Filter~ with ~for={ d.Filter }~. Both
 ~phx-change~ and ~phx-submit~ call ~Search~. The inbox button calls
 ~ToggleInbox~, and each status tab calls ~ShowStatus~ with its status as
 an argument. The template also calls ~Unread~, ~Tabs~, and ~Visible~ to
@@ -56,7 +56,7 @@ templ dashboardPage(lv bennu.Ctx, d *Dashboard) {
 	<div id="app" class="app">
 		<header class="topbar">
 			<a class="brand" href="/dashboard">{ d.Org }</a>
-			<form id="search" for={ bennu.For(lv, &d.Filter) } phx-change={ d.Search } phx-submit={ d.Search }>
+			<form id="search" for={ d.Filter } phx-change={ d.Search } phx-submit={ d.Search }>
 				<input name="q" type="search" placeholder="Search issues" autocomplete="off"/>
 			</form>
 			<div class="inbox">

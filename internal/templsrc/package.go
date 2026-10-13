@@ -18,15 +18,10 @@ type Package struct {
 	// Path is the directory the package was loaded from.
 	Path  string
 	files []File
-	list  []Template // the live templates of every file
 }
 
 func newPackage(path string, files []File) Package {
-	var list []Template
-	for _, f := range files {
-		list = append(list, f.Templates...)
-	}
-	return Package{Path: path, files: files, list: list}
+	return Package{Path: path, files: files}
 }
 
 // File is a templ file of a package, with its live templates.
@@ -81,13 +76,17 @@ func loadFile(path string, rewriteFn RewriteFn) (File, error) {
 
 // liveTemplates lists the file's live templates in position order, or fails on a signature.
 func liveTemplates(tf *parser.TemplateFile) ([]Template, error) {
+	imports, err := Imports(tf)
+	if err != nil {
+		return nil, err
+	}
 	var list []Template
 	for _, n := range tf.Nodes {
 		node, ok := n.(*parser.HTMLTemplate)
 		if !ok {
 			continue
 		}
-		t, err := ParseTemplate(node)
+		t, err := ParseTemplate(node, imports)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +130,13 @@ func files(dir string) ([]string, error) {
 }
 
 // Templates returns the package's live templates ordered by file and source position.
-func (p Package) Templates() []Template { return slices.Clone(p.list) }
+func (p Package) Templates() []Template {
+	var list []Template
+	for _, f := range p.files {
+		list = append(list, f.Templates...)
+	}
+	return list
+}
 
 // Files returns the package's templ files, in name order.
 func (p Package) Files() []File { return slices.Clone(p.files) }
@@ -147,17 +152,18 @@ func (p Package) File(path string) (File, bool) {
 
 // Lookup returns the package's template with the name, and nothing for a qualified name.
 func (p Package) Lookup(name string) (Template, bool) {
-	i := slices.IndexFunc(p.list, func(t Template) bool { return t.Name == name })
+	list := p.Templates()
+	i := slices.IndexFunc(list, func(t Template) bool { return t.Name == name })
 	if i < 0 {
 		return Template{}, false
 	}
-	return p.list[i], true
+	return list[i], true
 }
 
 // StateGroups lists the live templates on each state type, the types in the order of their first templates.
 func (p Package) StateGroups() [][]Template {
 	var groups [][]Template
-	for _, t := range p.list {
+	for _, t := range p.Templates() {
 		name := t.StateTypeName()
 		if name == "" {
 			continue

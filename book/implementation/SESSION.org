@@ -125,7 +125,7 @@ func WithSession(read func(r *http.Request) (map[string]string, error)) Option {
 #+end_src
 
 #+name: live-page-read-session
-#+caption: page.go
+#+caption: view.go
 #+begin_src go :tangle no
 // readSession calls the configured session reader for the HTTP request.
 // It returns an empty map when the view has no reader.

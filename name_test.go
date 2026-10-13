@@ -14,8 +14,6 @@ type probe struct{}
 
 func (p *probe) Inc(bennu.Ctx) {}
 
-type profile struct{}
-
 // TestOnNamesTheReceiverType checks an event name holds the receiver type, method
 // and the id from lv.
 func TestOnNamesTheReceiverType(t *testing.T) {
@@ -39,16 +37,4 @@ func TestOnRejectsAFunction(t *testing.T) {
 		}
 	}()
 	bennu.On(lv, func(bennu.Ctx) {})
-}
-
-// TestForNamesTheFieldType checks =For= names a field by its type.
-func TestForNamesTheFieldType(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var f profile
-	if got := bennu.For(lv, &f); got != "profile" {
-		t.Fatalf("For gave %q, want profile", got)
-	}
-	if got := bennu.For(lv.WithID("form1"), &f); got != "form1/profile" {
-		t.Fatalf("For under an id gave %q, want form1/profile", got)
-	}
 }

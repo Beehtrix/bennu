@@ -1,11 +1,11 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package effect defines what a process produces from a message.
+// Package effect defines the side effects a process produces from messages.
 package effect
 
 import "github.com/bilus/bennu/internal/tree"
 
-// Effect is what a message produced in the process.
+// Effect represents a side-effect of handling a message.
 type Effect interface {
 	// Accept calls the visitor's method for the effect's kind.
 	Accept(v Visitor)
@@ -21,10 +21,10 @@ type Visitor interface {
 	VisitWarn(w Warn)
 }
 
-// Render is the page's tree, a join's effect.
+// Render sends the full view's tree to the client (a join's effect).
 type Render struct{ Tree *tree.Tree }
 
-// Morph is what an event changed: the slots, or the whole tree.
+// Morph sends a diff to the client.
 type Morph struct{ Change tree.Change }
 
 // Crash ends a process and reports the failure.
@@ -36,7 +36,7 @@ type Cast struct {
 	Payload any
 }
 
-// Warn is the effect holding the warnings one message's handling recorded.
+// Warn sends the warnings recorded while handling a message.
 type Warn struct{ List []Warning }
 
 // Warning records a Warn message with its attributes and call site.
@@ -69,18 +69,13 @@ func NewWarning(message string, attrs [][2]string, component, source string) War
 }
 
 func (r Render) Accept(v Visitor) { v.VisitRender(r) }
-
-func (m Morph) Accept(v Visitor) { v.VisitMorph(m) }
-
-func (c Crash) Accept(v Visitor) { v.VisitCrash(c) }
-
-func (c Cast) Accept(v Visitor) { v.VisitCast(c) }
-
-func (w Warn) Accept(v Visitor) { v.VisitWarn(w) }
+func (m Morph) Accept(v Visitor)  { v.VisitMorph(m) }
+func (c Crash) Accept(v Visitor)  { v.VisitCrash(c) }
+func (c Cast) Accept(v Visitor)   { v.VisitCast(c) }
+func (w Warn) Accept(v Visitor)   { v.VisitWarn(w) }
 
 func (Render) isEffect() {}
 func (Morph) isEffect()  {}
 func (Crash) isEffect()  {}
 func (Cast) isEffect()   {}
-
-func (Warn) isEffect() {}
+func (Warn) isEffect()   {}

@@ -68,7 +68,8 @@ diagram: generate
 		-exclude 'internal/testcases' \
 		-exclude 'internal/fixtures' \
 		-exclude 'internal/gosrc/internal/methodcases/...' \
-		-exclude 'internal/read' \
+		-exclude 'internal/gosrc/internal/tones' \
+		-exclude 'internal/formstruct/internal/fixture/...' \
 		-exclude 'internal/safe' \
 		-allow-peers \
 		$(if $(LAYERS),-layers $(LAYERS),) -o $(DIAGRAM) .

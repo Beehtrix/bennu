@@ -30,7 +30,7 @@ imports.
 #+begin_src mermaid
 graph BT
   subgraph server["the server, at run time"]
-    bennu["bennu: For"]
+    livegen["livegen: For"]
     generated["the generated code"]
     form
   end
@@ -44,7 +44,6 @@ graph BT
     forminfo
     read
   end
-  bennu --> form
   generated --> form
   form --> forminfo
   form --> read
@@ -82,11 +81,19 @@ behind it. Changes to the library must preserve these rules.
 - gosrc knows nothing of forms: no tag key, no =form.Form=, no field
   type. formstruct is the only package of the library that imports it.
 - The generator and the transforms, the library's consumers, import
-  formstruct and gosrc. The generator imports forminfo for =Fields= and
-  read for handler parameters. The transforms reach the model through
-  =formstruct.Struct= alone. The root package imports form for
-  =bennu.For=, and the generated code calls =form.Decode=,
-  =form.Validate= and =form.Update=.
+  =formstruct= and =gosrc=. The generator also imports =forminfo= for
+  =Fields= and =read= for handler parameters. The transforms access the
+  model only through =formstruct.Struct=. Generated code calls
+  =form.Decode=, =form.Validate= and =form.Update=, and a generated file
+  imports =form= only if its code refers to the package.
+- Neither the root package, =bennu=, nor =livegen= imports =form=:
+  every app imports =bennu=, and generated code imports =livegen=.
+  Instead, =livegen.For= takes the form's sync function as an argument.
+  For every form bound to a form field, the sugar transform passes
+  =_form.Sync= in the =for= attribute, and the transforms import the
+  =form= package under the name =_form=. Only a templ file with such a
+  form imports =form=, so an app without forms links neither the form
+  package nor its validator.
 - One model. A struct is described once per side, by
   =forminfo.FromReflect= at run time and by =formstruct.Read= at
   generation time, both into =forminfo.Fields=, both checked by

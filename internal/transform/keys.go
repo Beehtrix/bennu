@@ -16,11 +16,15 @@ import (
 // Keys gives every loop of a live template the check of its rows' keys.
 func keys() Transform {
 	return newTransform("keys", func(tf *parser.TemplateFile, pkg gosrc.Package) error {
+		imports, err := templsrc.Imports(tf)
+		if err != nil {
+			return err
+		}
 		var current liveTemplate
 		v := visitor.New()
 		walkTemplate := v.HTMLTemplate
 		v.HTMLTemplate = func(n *parser.HTMLTemplate) error {
-			current = walkedTemplate(n)
+			current = walkedTemplate(n, imports)
 			if err := rewriteLoops(&n.Children, current, nil, pkg); err != nil {
 				return err
 			}

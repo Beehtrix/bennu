@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
+	_form "github.com/bilus/bennu/form"
 	"github.com/bilus/bennu/livegen"
 	"slices"
 )
@@ -16,28 +17,28 @@ var _ = bennu_groups
 func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	lv.Target(g)
 	t_qd1 := livegen.New(groupsPageTreeStatics[0])
-	t_qd1.Set(0, livegen.Text(/*line groups.templ:12:26*/bennu.For(lv, &g.Choice)/*line groups_live.go:19:109*/))
-	t_qd1.Set(1, livegen.Text(/*line groups.templ:12:66*/bennu.On(lv, g.Choice.Changed)/*line groups_live.go:20:115*/))
-	t_qd1.Set(2, livegen.Text(/*line groups.templ:12:112*/bennu.On(lv, g.Save)/*line groups_live.go:21:106*/))
+	t_qd1.Set(0, livegen.Text(/*line groups.templ:12:26*/livegen.For(lv.WithID("Choice"), &g.Choice, _form.Sync)/*line groups_live.go:20:140*/))
+	t_qd1.Set(1, livegen.Text(/*line groups.templ:12:50*/bennu.On(lv, g.Choice.Changed)/*line groups_live.go:21:115*/))
+	t_qd1.Set(2, livegen.Text(/*line groups.templ:12:96*/bennu.On(lv, g.Save)/*line groups_live.go:22:105*/))
 	rows_qd3 := livegen.NewList(groupsPageTreeStatics[1])
-	for/*line groups.templ:13:7*/_, c := range palette/*line groups_live.go:23:81*/{
+	for/*line groups.templ:13:7*/_, c := range palette/*line groups_live.go:24:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
-		/*line groups.templ:14:17*/_key12_6 := string(c)/*line groups_live.go:25:80*/
-		row_qd2.Set(0, livegen.Text(/*line groups.templ:14:69*/string(c)/*line groups_live.go:26:96*/))
-		row_qd2.Set(1, livegen.If(/*line groups.templ:14:92*/slices.Contains(g.Choice.Colors, c)/*line groups_live.go:27:121*/, " checked"))
-		row_qd2.Set(2, livegen.Text(/*line groups.templ:14:134*/string(c)/*line groups_live.go:28:97*/))
+		/*line groups.templ:14:17*/_key12_6 := string(c)/*line groups_live.go:26:80*/
+		row_qd2.Set(0, livegen.Text(/*line groups.templ:14:69*/string(c)/*line groups_live.go:27:96*/))
+		row_qd2.Set(1, livegen.If(/*line groups.templ:14:92*/slices.Contains(g.Choice.Colors, c)/*line groups_live.go:28:121*/, " checked"))
+		row_qd2.Set(2, livegen.Text(/*line groups.templ:14:134*/string(c)/*line groups_live.go:29:97*/))
 		if err_qd4 := row_qd2.Add(_key12_6); err_qd4 != nil {
 			return nil, err_qd4
 		}
 	}
 	t_qd1.Set(3, rows_qd3)
-	t_qd1.Set(4, livegen.Text(/*line groups.templ:16:62*/g.Choice.Error("colors[]")/*line groups_live.go:34:111*/))
-	t_qd1.Set(5, livegen.If(/*line groups.templ:17:68*/g.Choice.Shade == light/*line groups_live.go:35:106*/, " checked"))
-	t_qd1.Set(6, livegen.If(/*line groups.templ:18:67*/g.Choice.Shade == dark/*line groups_live.go:36:105*/, " checked"))
-	t_qd1.Set(7, livegen.If(/*line groups.templ:19:74*/g.Choice.Gloss/*line groups_live.go:37:96*/, " checked"))
-	t_qd1.Set(8, livegen.If(/*line groups.templ:20:74*/g.Choice.Matte/*line groups_live.go:38:96*/, " checked"))
-	t_qd1.Set(9, livegen.Text(/*line groups.templ:23:32*/bennu.On(lv, g.Pick)/*line groups_live.go:39:105*/))
-	t_qd1.Set(10, livegen.Text(/*line groups.templ:24:18*/g.Saved/*line groups_live.go:40:92*/))
+	t_qd1.Set(4, livegen.Text(/*line groups.templ:16:62*/g.Choice.Error("colors[]")/*line groups_live.go:35:111*/))
+	t_qd1.Set(5, livegen.If(/*line groups.templ:17:68*/g.Choice.Shade == light/*line groups_live.go:36:106*/, " checked"))
+	t_qd1.Set(6, livegen.If(/*line groups.templ:18:67*/g.Choice.Shade == dark/*line groups_live.go:37:105*/, " checked"))
+	t_qd1.Set(7, livegen.If(/*line groups.templ:19:74*/g.Choice.Gloss/*line groups_live.go:38:96*/, " checked"))
+	t_qd1.Set(8, livegen.If(/*line groups.templ:20:74*/g.Choice.Matte/*line groups_live.go:39:96*/, " checked"))
+	t_qd1.Set(9, livegen.Text(/*line groups.templ:23:32*/bennu.On(lv, g.Pick)/*line groups_live.go:40:105*/))
+	t_qd1.Set(10, livegen.Text(/*line groups.templ:24:18*/g.Saved/*line groups_live.go:41:92*/))
 	return t_qd1, nil
 }
 

@@ -583,7 +583,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 			"add": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
 				o.add(name)
-				c.apply(t, d.submit("users:Add", "name="+name), false)
+				c.apply(t, d.submit("NewUser/users:Add", "name="+name), false)
 			},
 			"addAt": func(rt *rapid.T) {
 				name := rapid.StringMatching(`[a-z]{1,8}`).Draw(rt, "name")
@@ -624,7 +624,7 @@ func TestUsersMatchTheModel(t *testing.T) {
 				}
 				o.run(script)
 				ops := url.Values{"ops": {strings.Join(texts, " ")}}
-				c.apply(t, d.submit("users:Run", ops.Encode()), false)
+				c.apply(t, d.submit("Script/users:Run", ops.Encode()), false)
 			},
 			"reconnect": func(rt *rapid.T) {
 				o.showAll()

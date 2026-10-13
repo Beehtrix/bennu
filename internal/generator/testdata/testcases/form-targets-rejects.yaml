@@ -7,7 +7,7 @@
 
     type box[T any] struct{ form.Form }; type S struct{ Box box[int] }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Box) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Box } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
     has the generic type box[int]
 - name: |-
@@ -17,7 +17,7 @@
 
     type S struct{ Anon struct{ form.Form } }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Anon) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Anon } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
     has an unnamed struct type
 - name: |-
@@ -25,7 +25,7 @@
   state: |-
     type S struct{ Notes string }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Notes) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Notes }></form> }
   rejects: |-
     embeds form.Form
 - name: |-
@@ -35,7 +35,7 @@
 
     type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ bennu.On(lv, s.Save) }></form> }
   rejects: |-
     holds a pointer to a form
 - name: |-
@@ -55,6 +55,20 @@
 
     type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile }></form> }
   rejects: |-
     holds a pointer to a form
+- name: |-
+    a row's form held by pointer, without handlers
+  state: |-
+    import "github.com/bilus/bennu/form"
+
+    type profile struct{ form.Form }; type Row struct{ ID string; Edit *profile }; type S struct{ Items []*Row }
+  template: |-
+    templ p(lv bennu.Ctx, s *S) {
+    	for _, r := range s.Items {
+    		<form key={ r.ID } for={ r.Edit }></form>
+    	}
+    }
+  rejects: |-
+    Edit holds a pointer to a form

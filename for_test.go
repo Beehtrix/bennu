@@ -3,55 +3,29 @@
 package bennu_test
 
 import (
-	"net/url"
+	"os/exec"
+	"strings"
 	"testing"
 
-	"github.com/bilus/bennu"
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/livegen"
 )
-
-// person is a form with one input.
-type person struct {
-	form.Form
-	Name string `form:"name"`
-}
 
 // The event of a generated entry is the values Decode reads.
 var _ form.Values = livegen.Event{}
 
-// TestForSyncsTheForm checks a field set outside the form's events.
-func TestForSyncsTheForm(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	p := form.New(person{Name: "Ada"})
-	p.Name = "Grace"
-	bennu.For(lv, &p)
-	if got := p.Text("name"); got != "Grace" {
-		t.Fatalf("the text is %q, want Grace", got)
+// TestBennuImportsNoForm checks the root package's dependencies leave out form.
+func TestBennuImportsNoForm(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command on the path")
 	}
-}
-
-// box is a form of a generic type.
-type box[T any] struct {
-	form.Form
-	Item T
-}
-
-// TestForDropsTheTypeArguments checks a form of a generic type.
-func TestForDropsTheTypeArguments(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var b box[int]
-	if got := bennu.For(lv, &b); got != "box" {
-		t.Fatalf("For gave %q, want box", got)
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
-func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
-	var anon struct{ form.Form }
-	if got := bennu.For(lv.WithID("form1"), &anon); got != "form1" {
-		t.Fatalf("For gave %q, want form1", got)
+	for _, path := range strings.Fields(string(out)) {
+		if path == "github.com/bilus/bennu/form" {
+			t.Fatal("the root package imports form, so every app links its validator")
+		}
 	}
 }

@@ -10,11 +10,11 @@ import (
 
 templ usersPage(lv bennu.Ctx, u *users) {
 	<main id="users-page">
-		<form id="add" for={ bennu.For(lv, &u.NewUser) } phx-submit={ u.Add }>
+		<form id="add" for={ u.NewUser } phx-submit={ u.Add }>
 			<input name="name" placeholder="New user" autocomplete="off"/>
 			<button type="submit">Add</button>
 		</form>
-		<form id="run" for={ bennu.For(lv, &u.Script) } phx-submit={ u.Run }>
+		<form id="run" for={ u.Script } phx-submit={ u.Run }>
 			<input name="ops" placeholder="Operations" autocomplete="off"/>
 			<button type="submit">Run</button>
 		</form>

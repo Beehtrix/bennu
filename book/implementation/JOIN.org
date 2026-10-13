@@ -401,17 +401,11 @@ package bennu
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"sync"
 
-	"github.com/a-h/templ"
 	"github.com/gorilla/websocket"
-
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
 
