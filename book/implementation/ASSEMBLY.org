@@ -1099,11 +1099,15 @@ package tree
 
 <<read-from-string>>
 
-<<read-by-name>>
+<<read-by-kind>>
 
 <<read-reads>>
 
 <<read-check>>
+
+<<read-set>>
+
+<<read-format>>
 #+end_src
 
 #+begin_src go :tangle internal/read/read_test.go :noweb yes :exports none
@@ -1112,5 +1116,9 @@ package tree
 <<TestFromString>>
 
 <<TestByName>>
+
+<<TestSet>>
+
+<<TestFormat>>
 #+end_src
 

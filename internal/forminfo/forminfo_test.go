@@ -3,7 +3,9 @@
 package forminfo_test
 
 import (
-	"go/token"
+	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,8 +25,9 @@ func TestCheckField(t *testing.T) {
 	}
 	for _, c := range testcases.Read[fieldCase](t, "testdata/testcases/check-field.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			f := forminfo.NewField(c.Field, token.IsExported(c.Field), c.Type, shapeOf(c.Type), c.Input, c.Value)
-			err := forminfo.Check("profile", []forminfo.Field{f})
+			tags := forminfo.ParseTags(reflect.StructTag(fmt.Sprintf("form:%q value:%q", c.Input, c.Value)))
+			f := forminfo.NewField(0, c.Field, typeOf(t, c.Type), tags)
+			err := forminfo.Fields{f}.Check("profile")
 			switch {
 			case c.Rejects == "" && err != nil:
 				t.Fatalf("Check rejected the field: %v", err)
@@ -35,24 +38,57 @@ func TestCheckField(t *testing.T) {
 	}
 }
 
-// shapeOf reads a test case's type as written: a type name, maybe after * or [].
-func shapeOf(typ string) forminfo.Shape {
-	if rest, ok := strings.CutPrefix(typ, "*"); ok {
-		return forminfo.NewShape(rest, true, false)
+// typeOf returns the field type of a sample value of the written type.
+func typeOf(t *testing.T, typ string) forminfo.FieldType {
+	t.Helper()
+	samples := map[string]any{
+		"string": "", "*int": new(int), "[]string": []string{}, "bool": false,
+		"map[string]int": map[string]int{}, "uint": uint(0), "[]bool": []bool{}, "[]*string": []*string{},
 	}
-	if rest, ok := strings.CutPrefix(typ, "[]"); ok {
-		return forminfo.NewShape(rest, false, true)
+	sample, ok := samples[typ]
+	if !ok {
+		t.Fatalf("no sample value of type %s", typ)
 	}
-	return forminfo.NewShape(typ, false, false)
+	rt := reflect.TypeOf(sample)
+	elem := reflect.Invalid
+	if k := rt.Kind(); k == reflect.Pointer || k == reflect.Slice {
+		elem = rt.Elem().Kind()
+	}
+	return forminfo.NewFieldType(typ, rt.Kind(), elem)
 }
 
 // TestCheckRejectsANameReadTwoWays checks a [] name read into a slice and into bools.
 func TestCheckRejectsANameReadTwoWays(t *testing.T) {
-	fields := []forminfo.Field{
-		forminfo.NewField("Colors", true, "[]string", forminfo.NewShape("string", false, true), "finish[]", ""),
-		forminfo.NewField("Gloss", true, "bool", forminfo.NewShape("bool", false, false), "finish[]", "gloss"),
+	fields := forminfo.Fields{
+		forminfo.NewField(0, "Colors", typeOf(t, "[]string"), forminfo.ParseTags(`form:"finish[]"`)),
+		forminfo.NewField(1, "Gloss", typeOf(t, "bool"), forminfo.ParseTags(`form:"finish[]" value:"gloss"`)),
 	}
-	if err := forminfo.Check("profile", fields); err == nil || !strings.Contains(err.Error(), "both into a slice and into bools") {
+	if err := fields.Check("profile"); err == nil || !strings.Contains(err.Error(), "both into a slice and into bools") {
 		t.Fatalf("Check answered %v, want a rejection of finish[]", err)
+	}
+}
+
+// TestFromReflect describes a struct's tagged fields alone, each with its position.
+func TestFromReflect(t *testing.T) {
+	type profile struct {
+		Note   string
+		Name   string   `form:"name" validate:"required"`
+		Age    *int     `form:"age"`
+		Colors []string `form:"colors[]"`
+	}
+	fields, err := forminfo.FromReflect(reflect.TypeFor[profile]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := forminfo.Fields{
+		forminfo.NewField(1, "Name", forminfo.NewFieldType("string", reflect.String, reflect.Invalid), forminfo.ParseTags(`form:"name" validate:"required"`)),
+		forminfo.NewField(2, "Age", forminfo.NewFieldType("*int", reflect.Pointer, reflect.Int), forminfo.ParseTags(`form:"age"`)),
+		forminfo.NewField(3, "Colors", forminfo.NewFieldType("[]string", reflect.Slice, reflect.String), forminfo.ParseTags(`form:"colors[]"`)),
+	}
+	if !slices.Equal(fields, want) {
+		t.Fatalf("FromReflect gave %v, want %v", fields, want)
+	}
+	if _, err := forminfo.FromReflect(reflect.TypeFor[int]()); err == nil {
+		t.Fatal("an int was described as a struct")
 	}
 }

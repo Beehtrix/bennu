@@ -277,6 +277,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 	"github.com/bilus/bennu/internal/transform"
@@ -290,13 +291,14 @@ import (
 type livePackage struct {
 	index     gosrc.PackageIndex // the package names of the directory's imports
 	pkg       gosrc.Package
+	structs   formstruct.Structs // the package's form structs, each checked
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{index: index, pkg: pkg, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
@@ -317,9 +319,10 @@ func loadLivePackage(dir string) (livePackage, error) {
 	return analyse(dir, index, pkg, templates)
 }
 
-// analyse parses each live template, collects its handlers, and works out the package's tables.
+// analyse reads the form structs, parses each live template, and works out the package's tables.
 func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
-	if err := checkFormTypes(pkg); err != nil {
+	structs, err := formstruct.Read(pkg)
+	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	live := map[string]liveTempl{}
@@ -358,7 +361,7 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(index, pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, pkg, structs, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.
@@ -3534,14 +3537,11 @@ package generator
 
 import (
 	"fmt"
-	"go/token"
 	"maps"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/bilus/bennu/internal/forminfo"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -3885,6 +3885,12 @@ value: =string=, =int=, =int64=, =float64= or =bool=. A form field may
 also hold such a type behind a pointer, which =form.Decode= leaves nil for an
 empty input, so =fillable= admits the pointer and =bindable= does not.
 
+=fillable= uses =TypeRef.Kind= to get the kind of the type as written,
+or the element's kind for a pointer, and asks =read= whether it is
+readable. Named types and types from other packages have kind =Invalid=,
+so this check rejects them just as the check by name did. =parses= uses
+the same kind to check a literal.
+
 #+name: livegen-checks
 #+begin_src go :tangle internal/generator/bindings.go
 // bindable reports whether the bennu CLI can bind a parameter of this type.
@@ -3894,13 +3900,16 @@ func bindable(typ gosrc.TypeRef) bool {
 
 // fillable reports whether Decode reads a form field of this type, pointer or not.
 func fillable(typ gosrc.TypeRef) bool {
-	return read.Reads(typ.Name) && typ.Pkg == ""
+	if typ.Pointer {
+		typ, _ = typ.Elem() // a pointer has an element
+	}
+	return read.Reads(typ.Kind())
 }
 
 // parses reports whether a phx-value literal can be converted from a string to
 // the parameter's type.
 func parses(value string, typ gosrc.TypeRef) error {
-	return read.Check(typ.Name, value)
+	return read.Check(typ.Kind(), value)
 }
 #+end_src
 
@@ -10730,42 +10739,17 @@ func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarg
 }
 #+end_src
 
-Before it parses the templates, the bennu CLI checks every struct of the
-package that embeds =form.Form=, with a template bound to the form or without
-one. =checkFormTypes= rejects a form type unless =Decode= can read the type of
-every tagged field, by value or behind a pointer, so a form type of a package
-with templates never fails =readStructFields= at run time. A form type of a
-package without templates lies outside the scan, and so does a generic one.
-=New= panics on such a type with an internal error, and =Decode= returns the
-error.
+Before parsing the templates, the bennu CLI calls =formstruct.Read=
+to read every form struct in the package, whether or not a template binds
+to it (see [[file:implementation/FORMS.org::#formstruct][Form structs from source]]).
+=analyse= keeps these structs in the =livePackage=. =Read= rejects a form
+struct unless =Decode= can read every tagged field's type, by value or
+behind a pointer. A form struct in a package with templates therefore
+never fails =readStructFields= at run time.
 
-#+name: livegen-check-form-types
-#+begin_src go :tangle internal/generator/bindings.go
-// checkFormTypes checks the tagged fields of each struct embedding form.Form.
-func checkFormTypes(pkg gosrc.Package) error {
-	for _, t := range pkg.Types() {
-		if !t.Embeds(formPath, "Form") {
-			continue
-		}
-		var infos []forminfo.Field
-		for _, f := range t.Fields() {
-			input := f.Tag.Get("form")
-			var shape forminfo.Shape
-			if input != "" {
-				var err error
-				if shape, err = shapeOf(f.Type, pkg); err != nil {
-					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
-				}
-			}
-			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag.Get("value")))
-		}
-		if err := forminfo.Check(t.Name(), infos); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-#+end_src
+Form structs in packages without templates are outside the scan, as are
+generic form structs. For an unsupported type outside the scan, =New=
+panics with an internal error and =Decode= returns the error.
 
 =checkFill= rejects a decode target unless =Decode= can fill its form: the
 target's receiver is the state parameter, and the field's type embeds
@@ -10816,37 +10800,7 @@ func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 	}
 	return nil
 }
-
-// shapeOf resolves a field's type through named types to its shape.
-func shapeOf(ref gosrc.TypeRef, pkg gosrc.Package) (forminfo.Shape, error) {
-	typ, err := pkg.Underlying(ref)
-	if err != nil {
-		return forminfo.Shape{}, err
-	}
-	kind := typ.Kind()
-	pointer, slice := kind == reflect.Pointer, kind == reflect.Slice
-	if pointer || slice {
-		elem, _ := typ.Elem() // a pointer or a slice has an element
-		if typ, err = pkg.Underlying(elem); err != nil {
-			return forminfo.Shape{}, err
-		}
-		kind = typ.Kind()
-	}
-	return forminfo.NewShape(kind.String(), pointer, slice), nil
-}
 #+end_src
-
-DRAFT: =checkFormTypes= describes each field of a form type as a =forminfo.Field= and
-checks them with =forminfo.Check=, the rules that =readStructFields= applies at
-run time (see [[file:implementation/FORMS.org::#form-field-rules][The rules of a form's fields]]), so the two cannot disagree.
-=shapeOf= gives each tagged field its shape from gosrc's =Underlying=: the
-kind of the field's underlying type and, behind a pointer or in a slice, the
-kind of the element's underlying type, named as reflect prints it.
-=type shade string=, =type palette []color= and =type tone shade= all
-resolve to a basic kind, in the package or in another one, which the index
-parses on the first lookup. A struct, a map, a second pointer or slice, and
-a type the scan cannot see give a kind that =read= does not read, so
-=forminfo.Check= rejects them with the other unsupported types.
 
 =checkFill= also checks the form's markup. =consumeAttrs=
 lists checkboxes and radios with literal names inside a =form= element,

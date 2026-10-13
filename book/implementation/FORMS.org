@@ -498,6 +498,13 @@ keeps it, so a decode walks the fields and not the type. The benchmark behind
 that choice put the cached fields within a tenth of generated code, and the walk
 at half again as much.
 
+=readStructFields= gets the struct's model from =forminfo.FromReflect=:
+its tagged fields, their types and their tags. After checking the model
+with =Fields.Check=, it creates a =field= for each entry. This records the
+index into the struct, the input name, the kind to parse, whether the field
+holds a pointer or a slice, the =value:= tag and the rules. The decoder,
+encoder and validator all use this =field=.
+
 #+name: form-struct-fields
 #+caption: form/decode.go
 #+begin_src go :tangle no
@@ -548,48 +555,27 @@ func structFieldsOf(t reflect.Type) (structFields, error) {
 // readStructFields reads the type's tagged fields, with an error for an unusable field.
 func readStructFields(t reflect.Type) (structFields, error) {
 	form := -1
-	infos := make([]forminfo.Field, t.NumField())
 	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.Anonymous && f.Type == formType {
+		if f := t.Field(i); f.Anonymous && f.Type == formType {
 			form = i
 		}
-		infos[i] = forminfo.NewField(f.Name, f.IsExported(), f.Type.String(), shapeOf(f.Type), f.Tag.Get("form"), f.Tag.Get("value"))
 	}
-	if err := forminfo.Check("form: "+t.Name(), infos); err != nil {
+	infos, err := forminfo.FromReflect(t)
+	if err != nil {
+		return structFields{}, err
+	}
+	if err := infos.Check("form: " + t.Name()); err != nil {
 		return structFields{}, err
 	}
 	if form < 0 {
 		return structFields{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
 	}
 	var fields []field
-	for i, info := range infos {
-		if info.Input != "" {
-			f := t.Field(i)
-			fields = append(fields, newField(i, info.Input, elemKind(f.Type), info.Shape.Pointer, info.Shape.Slice, info.Value, f.Tag.Get("validate")))
-		}
+	for _, info := range infos {
+		pointer, list := info.Type.Kind() == reflect.Pointer, info.Type.Kind() == reflect.Slice
+		fields = append(fields, newField(info.Index, info.InputName, info.Type.Basic(), pointer, list, info.Value, info.Rules))
 	}
 	return newStructFields(form, fields), nil
-}
-
-// shapeOf returns the type's shape: a kind, behind a pointer or in a slice.
-func shapeOf(t reflect.Type) forminfo.Shape {
-	pointer, slice := t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice
-	if pointer || slice {
-		t = t.Elem()
-	}
-	if k := t.Kind(); k == reflect.Pointer || k == reflect.Slice {
-		return forminfo.NewShape("", pointer, slice) // a second pointer or slice
-	}
-	return forminfo.NewShape(t.Kind().String(), pointer, slice)
-}
-
-// elemKind returns the kind Decode parses: the element's, for a pointer or a slice.
-func elemKind(t reflect.Type) reflect.Kind {
-	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
-		return t.Elem().Kind()
-	}
-	return t.Kind()
 }
 #+end_src
 
@@ -988,7 +974,17 @@ func TestDecodeSkipsOnlyAnUntouchedEmptyInput(t *testing.T) {
 :CUSTOM_ID: form-field-rules
 :END:
 
-DRAFT: The rules for a form struct's tagged fields live in the internal package =forminfo=, which the =form= package and the bennu CLI share, so a struct that the CLI accepts is one that =Decode= reads. Each side describes a struct field as a =forminfo.Field=: its name, whether it is exported, its type as written, its shape, and its =form= and =value= tags. =readStructFields= builds the fields with =reflect=, and the bennu CLI builds them from the package's source (see [[file:../GENERATION.org::#forms-generation][the forms section of the generation chapter]]). =Check= skips a field without a =form= tag, and returns an error for the first rule that a tagged field breaks:
+The =form= package and the bennu CLI share the internal package
+=forminfo=, which defines the model of a form struct's tagged fields and
+the rules for those fields. Sharing these rules means that the server can
+fill a struct accepted by the bennu CLI. Both describe a struct as
+=forminfo.Fields=, with its tagged fields in declaration order. Each
+=Field= records the field's position in the struct, name, field type and
+tags. =FromReflect= builds this model from a =reflect.Type=. The bennu CLI
+uses the same constructors to build it from the package's source (see
+[[#formstruct][Form structs from source]]). =Fields.Check= skips fields
+without a =form= tag and returns an error for the first violation of these
+rules:
 
 - a tagged field is exported;
 - a =value:= tag sits on a =bool= field whose name ends in =[]=;
@@ -996,94 +992,261 @@ DRAFT: The rules for a form struct's tagged fields live in the internal package 
 - the type is =string=, =int=, =int64=, =float64= or =bool=, by value or behind a pointer, or a slice of one of them other than =bool=;
 - a =[]= name reads a slice or bools with =value:= tags, not both.
 
-DRAFT: Each side names its struct in the messages: =form: profile.Count= at run time, and =s.Profile.Count= in the bennu CLI.
+DRAFT: Each side names its struct in the messages: =form: profile.Count= at run time, and =Profile.Count= in the bennu CLI, behind the package's directory.
+
+=forminfo= imports only the standard library and =read=. Both the
+=form= package and the bennu CLI import =forminfo=, so both link its
+imports too. Keeping these dependencies in =forminfo= means that the server
+links neither =go/parser= nor =golang.org/x/tools= through it.
 
 #+begin_src go :tangle internal/forminfo/forminfo.go :exports none
-// Package forminfo holds the rules for a form struct's tagged fields.
+// Package forminfo models a form struct's tagged fields and encapsulates their rules.
 package forminfo
 
 import (
 	"fmt"
+	"reflect"
+)
+#+end_src
+
+=FromReflect= makes one pass over the struct type's fields and parses
+each field's tags. For every tagged field it records a =Field= with the
+field's index and type as reported by =reflect=: its kind and, for a
+pointer or slice, the element's kind.
+
+#+name: forminfo-from-reflect
+#+caption: internal/forminfo/forminfo.go
+#+begin_src go :tangle internal/forminfo/forminfo.go
+// FromReflect returns the struct type's tagged fields in declaration order.
+func FromReflect(t reflect.Type) (Fields, error) {
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("forminfo: want a struct type, not %v", t)
+	}
+	var fields Fields
+	for i := range t.NumField() {
+		sf := t.Field(i)
+		tags := ParseTags(sf.Tag)
+		if tags.InputName == "" {
+			continue
+		}
+		fields = append(fields, NewField(i, sf.Name, fieldTypeOf(sf.Type), tags))
+	}
+	return fields, nil
+}
+
+// fieldTypeOf returns t's field type as reflect reports it.
+func fieldTypeOf(t reflect.Type) FieldType {
+	elem := reflect.Invalid
+	if k := t.Kind(); k == reflect.Pointer || k == reflect.Slice {
+		elem = t.Elem().Kind()
+	}
+	return NewFieldType(t.String(), t.Kind(), elem)
+}
+#+end_src
+
+A field type describes the field in terms of =reflect=: its kind,
+the element's kind for a pointer or slice, and the type's text for error
+messages. The constructor keeps an element kind only for pointers and
+slices, so a value cannot describe a string with an element, and two
+descriptions of one type compare equal with ===.
+
+=Basic= returns the kind that a reader parses. For a second pointer or
+slice, this is =Pointer= or =Slice=. Neither is readable by =read=, so the
+readable-type rule rejects these types without a separate case.
+
+#+begin_src go :tangle internal/forminfo/fieldtype.go :exports none
+package forminfo
+
+import "reflect"
+#+end_src
+
+#+name: forminfo-field-type
+#+caption: internal/forminfo/fieldtype.go
+#+begin_src go :tangle internal/forminfo/fieldtype.go
+// FieldType is a field's type as the library reads it.
+type FieldType struct {
+	text string       // the type as written, for messages
+	kind reflect.Kind // the type's kind
+	elem reflect.Kind // the element's kind behind a pointer or in a slice, reflect.Invalid otherwise
+}
+
+// NewFieldType returns a field type, keeping elem for a pointer or a slice alone.
+func NewFieldType(text string, kind, elem reflect.Kind) FieldType {
+	if kind != reflect.Pointer && kind != reflect.Slice {
+		elem = reflect.Invalid
+	}
+	return FieldType{text: text, kind: kind, elem: elem}
+}
+
+// Text returns the type as written, for messages.
+func (t FieldType) Text() string { return t.text }
+
+// Kind returns the type's kind.
+func (t FieldType) Kind() reflect.Kind { return t.kind }
+
+// Elem returns the element's kind behind a pointer or in a slice, reflect.Invalid otherwise.
+func (t FieldType) Elem() reflect.Kind { return t.elem }
+
+// Basic returns the kind behind a pointer or a slice, or the type's kind.
+func (t FieldType) Basic() reflect.Kind {
+	if t.kind == reflect.Pointer || t.kind == reflect.Slice {
+		return t.elem
+	}
+	return t.kind
+}
+#+end_src
+
+The library reads three keys from a field's struct tag: =form:= gives
+the input name, =value:= gives the value represented by a bool in a group,
+and =validate:= gives the rules for =form= to interpret. =ParseTags= reads the
+keys for the model. The bennu CLI
+parses the tags before resolving the field's type, allowing it to skip
+untagged fields. An input name ending in =[]= denotes a list input.
+
+#+begin_src go :tangle internal/forminfo/tags.go :exports none
+package forminfo
+
+import (
+	"reflect"
 	"strings"
+)
+#+end_src
+
+#+name: forminfo-tags
+#+caption: internal/forminfo/tags.go
+#+begin_src go :tangle internal/forminfo/tags.go
+// Tags holds a field's tags under the library's three keys.
+type Tags struct {
+	InputName string // the form: tag
+	Value     string // the value: tag
+	Rules     string // the validate: tag
+}
+
+// ParseTags reads a field's tags from its struct tag.
+func ParseTags(tag reflect.StructTag) Tags {
+	return Tags{InputName: tag.Get("form"), Value: tag.Get("value"), Rules: tag.Get("validate")}
+}
+
+// IsList reports whether the input name ends in [], a list input.
+func (t Tags) IsList() bool { return strings.HasSuffix(t.InputName, "[]") }
+#+end_src
+
+A =Field= describes a tagged field of a form struct: its position
+among the struct's fields, name, field type and tags. It embeds the tags,
+so =IsList= is available on the field itself. =broken= names the first
+rule violated by that field alone. =Fields.Check= handles the rule that
+spans fields: one list input must be read in one way.
+
+#+begin_src go :tangle internal/forminfo/field.go :exports none
+package forminfo
+
+import (
+	"fmt"
+	"go/token"
+	"reflect"
 
 	"github.com/bilus/bennu/internal/read"
 )
 #+end_src
 
-#+name: forminfo-check
-#+caption: internal/forminfo/forminfo.go
-#+begin_src go :tangle internal/forminfo/forminfo.go
-// Shape is a field's type as Decode reads it.
-type Shape struct {
-	Basic   string // the basic type, or empty for a type of another kind
-	Pointer bool
-	Slice   bool
-}
-
-// NewShape returns a basic type's shape, maybe behind a pointer or in a slice.
-func NewShape(basic string, pointer, slice bool) Shape {
-	return Shape{Basic: basic, Pointer: pointer, Slice: slice}
-}
-
-// Field is a struct field with its tags, from reflect or the source.
+#+name: forminfo-field
+#+caption: internal/forminfo/field.go
+#+begin_src go :tangle internal/forminfo/field.go
+// Field is a tagged field of a form struct.
 type Field struct {
-	Name     string
-	Exported bool
-	Type     string // as written, for messages
-	Shape    Shape
-	Input    string // the form tag
-	Value    string // the value tag
+	Index int // the field's position among the struct's fields
+	Name  string
+	Type  FieldType
+	Tags
 }
 
-// NewField returns a field with its type's shape and its form and value tags.
-func NewField(name string, exported bool, typ string, shape Shape, input, value string) Field {
-	return Field{Name: name, Exported: exported, Type: typ, Shape: shape, Input: input, Value: value}
-}
-
-// Check returns an error naming the first broken rule of a tagged field.
-func Check(owner string, fields []Field) error {
-	readsSlice := map[string]bool{} // each [] name, true when a slice reads it
-	for _, f := range fields {
-		if f.Input == "" {
-			continue
-		}
-		if broken := f.broken(); broken != "" {
-			return fmt.Errorf("%s.%s %s", owner, f.Name, broken)
-		}
-		if !isList(f.Input) {
-			continue
-		}
-		slice := f.Value == ""
-		if was, ok := readsSlice[f.Input]; ok && was != slice {
-			return fmt.Errorf("%s reads %q both into a slice and into bools with value: tags", owner, f.Input)
-		}
-		readsSlice[f.Input] = slice
-	}
-	return nil
+// NewField returns a field from its position, its name, its type and its tags.
+func NewField(index int, name string, typ FieldType, tags Tags) Field {
+	return Field{Index: index, Name: name, Type: typ, Tags: tags}
 }
 
 // broken names the field's broken rule, or returns empty.
 func (f Field) broken() string {
-	list := isList(f.Input)
+	list := f.IsList()
 	switch {
-	case !f.Exported:
-		return "is unexported, and Decode sets only exported fields"
-	case f.Value != "" && (f.Shape != NewShape("bool", false, false) || !list):
+	case !token.IsExported(f.Name):
+		return "is unexported, so no input can fill it"
+	case f.Value != "" && (f.Type.Kind() != reflect.Bool || !list):
 		return fmt.Sprintf("has the tag value:%q, which needs a bool field and a name ending in []", f.Value)
 	case f.Value != "":
 		return ""
-	case f.Shape.Slice && !list:
-		return fmt.Sprintf("is a slice, so its input's name ends in [], not %q", f.Input)
-	case !f.Shape.Slice && list:
-		return fmt.Sprintf("reads %q, whose values need a slice or bools with value: tags", f.Input)
-	case !read.Reads(f.Shape.Basic) || f.Shape.Slice && f.Shape.Basic == "bool":
-		return fmt.Sprintf("has the unsupported field type %s", f.Type)
+	case f.Type.Kind() == reflect.Slice && !list:
+		return fmt.Sprintf("is a slice, so its input's name ends in [], not %q", f.InputName)
+	case f.Type.Kind() != reflect.Slice && list:
+		return fmt.Sprintf("reads %q, whose values need a slice or bools with value: tags", f.InputName)
+	case !read.Reads(f.Type.Basic()) || f.Type.Kind() == reflect.Slice && f.Type.Basic() == reflect.Bool:
+		return fmt.Sprintf("has the unsupported field type %s", f.Type.Text())
 	}
 	return ""
 }
+#+end_src
 
-// isList reports whether the input's name ends in [].
-func isList(input string) bool { return strings.HasSuffix(input, "[]") }
+=Fields= holds a form struct's tagged fields in declaration order.
+=Check= applies the rules and reports the first violation using the
+caller's struct name. The two lookups answer, in the model's own words,
+the questions the library's consumers ask: =ByInputName= gives the tagged
+fields an input name fills, for a check of a template's inputs, and
+=ByName= finds a field by its Go name, for a rewrite that holds a selector.
+
+#+begin_src go :tangle internal/forminfo/fields.go :exports none
+package forminfo
+
+import "fmt"
+#+end_src
+
+#+name: forminfo-fields
+#+caption: internal/forminfo/fields.go
+#+begin_src go :tangle internal/forminfo/fields.go
+// Fields is a form struct's tagged fields in declaration order.
+type Fields []Field
+
+// Check returns an error for the first broken rule among the fields.
+func (fs Fields) Check(structName string) error {
+	readsSlice := map[string]bool{} // each list input, true when a slice reads it
+	for _, f := range fs {
+		if f.InputName == "" {
+			continue
+		}
+		if broken := f.broken(); broken != "" {
+			return fmt.Errorf("%s.%s %s", structName, f.Name, broken)
+		}
+		if !f.IsList() {
+			continue
+		}
+		slice := f.Value == ""
+		if was, ok := readsSlice[f.InputName]; ok && was != slice {
+			return fmt.Errorf("%s reads %q both into a slice and into bools with value: tags", structName, f.InputName)
+		}
+		readsSlice[f.InputName] = slice
+	}
+	return nil
+}
+
+// ByName returns the field with the Go name.
+func (fs Fields) ByName(name string) (Field, bool) {
+	for _, f := range fs {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+// ByInputName returns the fields with the input name, in declaration order.
+func (fs Fields) ByInputName(name string) Fields {
+	var found Fields
+	for _, f := range fs {
+		if f.InputName == name {
+			found = append(found, f)
+		}
+	}
+	return found
+}
 #+end_src
 
 Each test case of =TestCheckField= gives a field alone, its type as written, its tags, and the part of the message that =Check= returns, or nothing for a field that follows the rules.
@@ -1111,7 +1274,9 @@ Each test case of =TestCheckField= gives a field alone, its type as written, its
 package forminfo_test
 
 import (
-	"go/token"
+	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1131,8 +1296,9 @@ func TestCheckField(t *testing.T) {
 	}
 	for _, c := range testcases.Read[fieldCase](t, "testdata/testcases/check-field.yaml") {
 		t.Run(c.Name, func(t *testing.T) {
-			f := forminfo.NewField(c.Field, token.IsExported(c.Field), c.Type, shapeOf(c.Type), c.Input, c.Value)
-			err := forminfo.Check("profile", []forminfo.Field{f})
+			tags := forminfo.ParseTags(reflect.StructTag(fmt.Sprintf("form:%q value:%q", c.Input, c.Value)))
+			f := forminfo.NewField(0, c.Field, typeOf(t, c.Type), tags)
+			err := forminfo.Fields{f}.Check("profile")
 			switch {
 			case c.Rejects == "" && err != nil:
 				t.Fatalf("Check rejected the field: %v", err)
@@ -1143,25 +1309,124 @@ func TestCheckField(t *testing.T) {
 	}
 }
 
-// shapeOf reads a test case's type as written: a type name, maybe after * or [].
-func shapeOf(typ string) forminfo.Shape {
-	if rest, ok := strings.CutPrefix(typ, "*"); ok {
-		return forminfo.NewShape(rest, true, false)
+// typeOf returns the field type of a sample value of the written type.
+func typeOf(t *testing.T, typ string) forminfo.FieldType {
+	t.Helper()
+	samples := map[string]any{
+		"string": "", "*int": new(int), "[]string": []string{}, "bool": false,
+		"map[string]int": map[string]int{}, "uint": uint(0), "[]bool": []bool{}, "[]*string": []*string{},
 	}
-	if rest, ok := strings.CutPrefix(typ, "[]"); ok {
-		return forminfo.NewShape(rest, false, true)
+	sample, ok := samples[typ]
+	if !ok {
+		t.Fatalf("no sample value of type %s", typ)
 	}
-	return forminfo.NewShape(typ, false, false)
+	rt := reflect.TypeOf(sample)
+	elem := reflect.Invalid
+	if k := rt.Kind(); k == reflect.Pointer || k == reflect.Slice {
+		elem = rt.Elem().Kind()
+	}
+	return forminfo.NewFieldType(typ, rt.Kind(), elem)
 }
 
 // TestCheckRejectsANameReadTwoWays checks a [] name read into a slice and into bools.
 func TestCheckRejectsANameReadTwoWays(t *testing.T) {
-	fields := []forminfo.Field{
-		forminfo.NewField("Colors", true, "[]string", forminfo.NewShape("string", false, true), "finish[]", ""),
-		forminfo.NewField("Gloss", true, "bool", forminfo.NewShape("bool", false, false), "finish[]", "gloss"),
+	fields := forminfo.Fields{
+		forminfo.NewField(0, "Colors", typeOf(t, "[]string"), forminfo.ParseTags(`form:"finish[]"`)),
+		forminfo.NewField(1, "Gloss", typeOf(t, "bool"), forminfo.ParseTags(`form:"finish[]" value:"gloss"`)),
 	}
-	if err := forminfo.Check("profile", fields); err == nil || !strings.Contains(err.Error(), "both into a slice and into bools") {
+	if err := fields.Check("profile"); err == nil || !strings.Contains(err.Error(), "both into a slice and into bools") {
 		t.Fatalf("Check answered %v, want a rejection of finish[]", err)
+	}
+}
+
+// TestFromReflect describes a struct's tagged fields alone, each with its position.
+func TestFromReflect(t *testing.T) {
+	type profile struct {
+		Note   string
+		Name   string   `form:"name" validate:"required"`
+		Age    *int     `form:"age"`
+		Colors []string `form:"colors[]"`
+	}
+	fields, err := forminfo.FromReflect(reflect.TypeFor[profile]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := forminfo.Fields{
+		forminfo.NewField(1, "Name", forminfo.NewFieldType("string", reflect.String, reflect.Invalid), forminfo.ParseTags(`form:"name" validate:"required"`)),
+		forminfo.NewField(2, "Age", forminfo.NewFieldType("*int", reflect.Pointer, reflect.Int), forminfo.ParseTags(`form:"age"`)),
+		forminfo.NewField(3, "Colors", forminfo.NewFieldType("[]string", reflect.Slice, reflect.String), forminfo.ParseTags(`form:"colors[]"`)),
+	}
+	if !slices.Equal(fields, want) {
+		t.Fatalf("FromReflect gave %v, want %v", fields, want)
+	}
+	if _, err := forminfo.FromReflect(reflect.TypeFor[int]()); err == nil {
+		t.Fatal("an int was described as a struct")
+	}
+}
+#+end_src
+
+#+begin_src go :tangle internal/forminfo/tags_test.go :exports none
+package forminfo_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/internal/forminfo"
+)
+
+// TestParseTags reads the three keys, and an absent key as empty.
+func TestParseTags(t *testing.T) {
+	tags := forminfo.ParseTags(`form:"colors[]" value:"red" validate:"required"`)
+	if tags.InputName != "colors[]" || tags.Value != "red" || tags.Rules != "required" {
+		t.Fatalf("ParseTags gave %+v", tags)
+	}
+	if bare := forminfo.ParseTags(`json:"x"`); bare != (forminfo.Tags{}) {
+		t.Fatalf("ParseTags read %+v from a tag without the keys", bare)
+	}
+}
+
+// TestIsList marks an input name ending in [] alone.
+func TestIsList(t *testing.T) {
+	if !forminfo.ParseTags(`form:"colors[]"`).IsList() || forminfo.ParseTags(`form:"color"`).IsList() {
+		t.Fatal("IsList misreads the [] suffix")
+	}
+}
+#+end_src
+
+#+begin_src go :tangle internal/forminfo/fields_test.go :exports none
+package forminfo_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/internal/forminfo"
+)
+
+// TestByName finds a tagged field by its Go name, and reports a missing one.
+func TestByName(t *testing.T) {
+	fields := forminfo.Fields{
+		forminfo.NewField(0, "Name", typeOf(t, "string"), forminfo.ParseTags(`form:"name"`)),
+	}
+	if f, ok := fields.ByName("Name"); !ok || f.InputName != "name" {
+		t.Fatalf("ByName gave %+v, %v", f, ok)
+	}
+	if _, ok := fields.ByName("Age"); ok {
+		t.Fatal("ByName found a field without a tag")
+	}
+}
+
+// TestByInputName lists every field of a list input, and none for an unknown name.
+func TestByInputName(t *testing.T) {
+	fields := forminfo.Fields{
+		forminfo.NewField(0, "Name", typeOf(t, "string"), forminfo.ParseTags(`form:"name"`)),
+		forminfo.NewField(1, "Red", typeOf(t, "bool"), forminfo.ParseTags(`form:"colors[]" value:"red"`)),
+		forminfo.NewField(2, "Blue", typeOf(t, "bool"), forminfo.ParseTags(`form:"colors[]" value:"blue"`)),
+	}
+	if got := fields.ByInputName("colors[]"); len(got) != 2 || got[0].Name != "Red" || got[1].Name != "Blue" {
+		t.Fatalf("ByInputName gave %v", got)
+	}
+	if got := fields.ByInputName("size"); len(got) != 0 {
+		t.Fatalf("ByInputName found %v for an unknown name", got)
 	}
 }
 #+end_src
@@ -2704,6 +2969,441 @@ func TestValidateReportsARuleItCannotRun(t *testing.T) {
 	}
 	if err := form.Validate(&f); err == nil {
 		t.Fatal("an unknown rule passed")
+	}
+}
+#+end_src
+
+** Form structs from source
+:PROPERTIES:
+:CUSTOM_ID: formstruct
+:END:
+
+The bennu CLI needs to read form structs from Go source before the
+user's program has a binary. The internal package =formstruct= does this
+work as the generation-time part of the forms library (see
+[[file:FORMS_LIBRARY.org::#forms-library][The forms library]]). The
+dependency rules from the overview apply here: =formstruct= imports only
+=gosrc= and =forminfo=, never =form=, because the bennu CLI links
+whatever =formstruct= imports, and =form= imports go-playground's
+validator.
+
+On the source side, the =form= package is identified by its import path.
+=ImportPath= names this path for =formstruct=. =IsFormStruct=
+recognises a form struct by its embedded =Form= from that package, which
+must be embedded by value.
+
+=Read= visits the package's types in name order and keeps the form
+structs. It parses each field's tags before resolving its type and skips
+untagged fields, so neither the embedded =form.Form= nor an untagged map
+causes a package load. For each tagged field, it resolves the type through
+=gosrc='s =Underlying= and builds a =forminfo.Field= using the same
+constructors as =FromReflect=. It then calls =Fields.Check= with the
+struct's name.
+
+=Read= stops at the first error. For an unresolvable type, it prefixes
+=gosrc='s message with =S.F has type T:=. It returns =forminfo='s messages
+unchanged. A zero package produces an empty =Structs=. Generic form
+structs are outside the scan because =gosrc= skips generics.
+
+#+begin_src go :tangle internal/formstruct/formstruct.go :exports none
+// Package formstruct reads the form.Form structs.
+package formstruct
+
+import "github.com/bilus/bennu/internal/gosrc"
+#+end_src
+
+#+name: formstruct-read
+#+caption: internal/formstruct/formstruct.go
+#+begin_src go :tangle internal/formstruct/formstruct.go
+// ImportPath is the import path of the form package.
+const ImportPath = "github.com/bilus/bennu/form"
+
+// IsFormStruct reports whether the type embeds form.Form by value.
+func IsFormStruct(t gosrc.Type) bool { return t.Embeds(ImportPath, "Form") }
+
+// Read returns the package's form structs, each checked by forminfo's rules.
+func Read(pkg gosrc.Package) (Structs, error) {
+	byName := map[string]Struct{}
+	for _, t := range pkg.Types() {
+		if !IsFormStruct(t) {
+			continue
+		}
+		s, err := readStruct(pkg, t)
+		if err != nil {
+			return Structs{}, err
+		}
+		byName[t.Name()] = s
+	}
+	return newStructs(pkg, byName), nil
+}
+#+end_src
+
+=Structs= holds the form structs from one scanned package. All have
+passed the rules, so a lookup after =Read= cannot fail a check. =Lookup=
+resolves a type reference in the same way as =Package.Type=: it accepts
+an unqualified name from the package and looks through a pointer, so
+=*profile= finds =profile=. Whether a field may hold a pointer to a form
+remains a rule for the bennu CLI. =Lookup= returns =false= for a reference
+to another package, a type that is not a form struct, or a zero =Structs=.
+
+#+begin_src go :tangle internal/formstruct/structs.go :exports none
+package formstruct
+
+import "github.com/bilus/bennu/internal/gosrc"
+#+end_src
+
+#+name: formstruct-structs
+#+caption: internal/formstruct/structs.go
+#+begin_src go :tangle internal/formstruct/structs.go
+// Structs is a scanned package's form structs, each checked by forminfo's rules.
+type Structs struct {
+	pkg    gosrc.Package
+	byName map[string]Struct
+}
+
+func newStructs(pkg gosrc.Package, byName map[string]Struct) Structs {
+	return Structs{pkg: pkg, byName: byName}
+}
+
+// Lookup returns the form struct named by the reference, as Package.Type finds a type.
+func (ss Structs) Lookup(ref gosrc.TypeRef) (Struct, bool) {
+	t, ok := ss.pkg.Type(ref)
+	if !ok {
+		return Struct{}, false
+	}
+	s, ok := ss.byName[t.Name()]
+	return s, ok
+}
+#+end_src
+
+A =Struct= combines the form struct's =gosrc= declaration, which
+provides its methods and field names, with its tagged fields as
+=forminfo.Fields=. The fields are in declaration order and retain their
+positions among all the struct's fields, just as in =FromReflect='s model
+of the same struct. The lookups =ByName= and =ByInputName= therefore work
+the same way on both models.
+
+=readStruct= builds this model. For each tagged field, =fieldType= uses
+=gosrc='s =Underlying= to find the kind of its underlying type and, for a
+pointer or slice, the kind of the element's underlying type. These are the
+kinds that =reflect= would report. Named types such as =type shade string=,
+=type palette []color= and =type tone shade= resolve to a basic kind,
+whether declared in this package or another. The index parses another
+package on its first lookup. Structs, maps, second pointers or slices,
+and types outside the scan produce kinds that =read= cannot read, so
+=Fields.Check= rejects them along with other unsupported types.
+
+#+begin_src go :tangle internal/formstruct/struct.go :exports none
+package formstruct
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+
+	"github.com/bilus/bennu/internal/forminfo"
+	"github.com/bilus/bennu/internal/gosrc"
+)
+#+end_src
+
+#+name: formstruct-struct
+#+caption: internal/formstruct/struct.go
+#+begin_src go :tangle internal/formstruct/struct.go
+// Struct is a form struct as the scan declares it, with its tagged fields.
+type Struct struct {
+	typ    gosrc.Type
+	fields forminfo.Fields
+}
+
+func newStruct(typ gosrc.Type, fields forminfo.Fields) Struct {
+	return Struct{typ: typ, fields: fields}
+}
+
+// Type returns the struct's declaration.
+func (s Struct) Type() gosrc.Type { return s.typ }
+
+// Fields returns the tagged fields in declaration order.
+func (s Struct) Fields() forminfo.Fields { return slices.Clone(s.fields) }
+
+// readStruct describes the form struct's tagged fields and checks them.
+func readStruct(pkg gosrc.Package, t gosrc.Type) (Struct, error) {
+	var fields forminfo.Fields
+	for i, f := range t.Fields() {
+		tags := forminfo.ParseTags(f.Tag)
+		if tags.InputName == "" {
+			continue
+		}
+		typ, err := fieldType(f.Type, pkg)
+		if err != nil {
+			return Struct{}, fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
+		}
+		fields = append(fields, forminfo.NewField(i, f.Name, typ, tags))
+	}
+	if err := fields.Check(t.Name()); err != nil {
+		return Struct{}, err
+	}
+	return newStruct(t, fields), nil
+}
+
+// fieldType resolves a field's type reference to its field type, through named types.
+func fieldType(ref gosrc.TypeRef, pkg gosrc.Package) (forminfo.FieldType, error) {
+	typ, err := pkg.Underlying(ref)
+	if err != nil {
+		return forminfo.FieldType{}, err
+	}
+	elem := reflect.Invalid
+	if kind := typ.Kind(); kind == reflect.Pointer || kind == reflect.Slice {
+		e, _ := typ.Elem() // a pointer or a slice has an element
+		if e, err = pkg.Underlying(e); err != nil {
+			return forminfo.FieldType{}, err
+		}
+		elem = e.Kind()
+	}
+	return forminfo.NewFieldType(ref.Text, typ.Kind(), elem), nil
+}
+#+end_src
+
+Each =TestReadRejects= case declares a form struct =S= with the
+fields in the table. When a case needs a named type, its =decls=
+declarations precede =S=. The expected result is part of the message from
+=Read=, or an empty entry for a form struct that satisfies the rules.
+Rule violations use =forminfo='s messages with the struct's name.
+Unresolvable types use =gosrc='s messages.
+
+#+name: formstruct-read-rejects-cases
+#+header: :tangle internal/formstruct/testdata/testcases/read-rejects.yaml
+#+caption: =TestReadRejects=
+| name | decls | fields | rejects |
+|---+---+---+---|
+| an unsupported field type | | ~Tags map[string]string `form:"tags"`~ | ~S.Tags has the unsupported field type map[string]string~ |
+| a slice without [] in its name | | ~Tags []string `form:"tags"`~ | ~its input's name ends in []~ |
+| a [] name on a string field | | ~Tag string `form:"tag[]"`~ | ~whose values need a slice~ |
+| a list of bools | | ~On []bool `form:"on[]"`~ | ~unsupported field type []bool~ |
+| a list of pointers | | ~Names []*string `form:"names[]"`~ | ~unsupported field type []*string~ |
+| an unexported field | | ~name string `form:"name"`~ | ~S.name is unexported~ |
+| a slice of slices | | ~Rows [][]string `form:"rows[]"`~ | ~unsupported field type [][]string~ |
+| a value: tag on a string | | ~Tint string `form:"tint[]" value:"dark"`~ | ~has the tag value:"dark"~ |
+| one name for a slice and a bool | | ~Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"`~ | ~both into a slice and into bools~ |
+| a type of a package without an import | | ~Item model.Item `form:"item"`~ | ~S.Item has type model.Item: no import declares model~ |
+| a cycle of named types | ~type a b; type b a~ | ~F a `form:"f"`~ | ~S.F has type a: gosrc: a cycle of named types~ |
+| a chain of named types | ~type tone shade; type shade string~ | ~Tone tone `form:"tone"`~ | |
+| a named slice behind a pointer | ~type palette []string~ | ~Picks *palette `form:"picks"`~ | ~unsupported field type *palette~ |
+
+=TestTwoReadingsAgree= checks the overview's claim that the bennu CLI
+and the server describe the same struct in the same way. The test both
+compiles =internal/fixture= into its binary and parses the package from
+its directory. The fixture's form struct covers every readable field
+type: the five basic types by value, behind a pointer and in a slice,
+named types from the same package and another package, and a group of
+bools. The test compares the descriptions field by field, excluding only
+the type's text. Each side renders that text differently: =reflect=
+writes =[]fixture.color= where the source has =[]color=.
+
+#+name: formstruct-fixture
+#+caption: internal/formstruct/internal/fixture/fixture.go
+#+begin_src go :tangle internal/formstruct/internal/fixture/fixture.go
+// Package fixture holds a form struct with a field of every readable field type.
+package fixture
+
+import (
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/formstruct/internal/fixture/model"
+)
+
+// Every is a form struct with a field of every readable field type.
+type Every struct {
+	form.Form
+	Name   string        `form:"name" validate:"required"`
+	Age    int           `form:"age"`
+	Big    int64         `form:"big"`
+	Score  float64       `form:"score"`
+	Agree  bool          `form:"agree"`
+	Nick   *string       `form:"nick"`
+	Rank   *int          `form:"rank"`
+	Opt    *bool         `form:"opt"`
+	Tags   []string      `form:"tags[]"`
+	Sizes  []int         `form:"sizes[]"`
+	Shade  shade         `form:"shade"`
+	Tone   tone          `form:"tone"`
+	Colors []color       `form:"colors[]"`
+	Picks  palette       `form:"picks[]"`
+	Hue    model.Tone    `form:"hue"`
+	Swatch model.Colors  `form:"swatch[]"`
+	Pens   []model.Color `form:"pens[]"`
+	Gloss  bool          `form:"finish[]" value:"gloss"`
+	Matte  bool          `form:"finish[]" value:"matte"`
+	Note   string
+	Extra  map[string]int
+}
+
+// Plain is a struct without an embedded form.Form.
+type Plain struct{ Name string }
+
+// shade is a named string.
+type shade string
+
+// tone is a named shade.
+type tone shade
+
+// color is a named string.
+type color string
+
+// palette is a named slice of color.
+type palette []color
+#+end_src
+
+#+name: formstruct-fixture-model
+#+caption: internal/formstruct/internal/fixture/model/model.go
+#+begin_src go :tangle internal/formstruct/internal/fixture/model/model.go
+// Package model holds named types of another package for the fixture's form struct.
+package model
+
+// Color is a named string.
+type Color string
+
+// Tone is a named Color.
+type Tone Color
+
+// Colors is a named slice of Color.
+type Colors []Color
+#+end_src
+
+#+begin_src go :tangle internal/formstruct/formstruct_test.go :exports none
+package formstruct_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/form"
+	"github.com/bilus/bennu/internal/forminfo"
+	"github.com/bilus/bennu/internal/formstruct"
+	"github.com/bilus/bennu/internal/formstruct/internal/fixture"
+	"github.com/bilus/bennu/internal/gosrc"
+	"github.com/bilus/bennu/internal/testcases"
+)
+
+// TestReadRejects checks the message of Read for each test case's form struct.
+func TestReadRejects(t *testing.T) {
+	type readCase struct{ Name, Decls, Fields, Rejects string }
+	for _, c := range testcases.Read[readCase](t, "testdata/testcases/read-rejects.yaml") {
+		t.Run(c.Name, func(t *testing.T) {
+			_, err := formstruct.Read(parseStruct(t, c.Decls, c.Fields))
+			switch {
+			case c.Rejects == "" && err != nil:
+				t.Fatalf("Read rejected the form struct: %v", err)
+			case c.Rejects != "" && (err == nil || !strings.Contains(err.Error(), c.Rejects)):
+				t.Fatalf("Read answered %v, want a rejection naming %q", err, c.Rejects)
+			}
+		})
+	}
+}
+
+// parseStruct scans a package declaring decls and S, a form struct with the fields.
+func parseStruct(t *testing.T, decls, fields string) gosrc.Package {
+	t.Helper()
+	dir := t.TempDir()
+	src := "package fixture\n\nimport \"github.com/bilus/bennu/form\"\n\n" + decls + "\n\ntype S struct {\n\tform.Form\n\t" + fields + "\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "s.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return parse(t, dir)
+}
+
+// parse scans the directory with its index.
+func parse(t *testing.T, dir string) gosrc.Package {
+	t.Helper()
+	index, err := gosrc.NewPackageIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := gosrc.Parse(dir, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+// TestTwoReadingsAgree compares the fixture's fields read from source and through reflect, texts aside.
+func TestTwoReadingsAgree(t *testing.T) {
+	structs, err := formstruct.Read(parse(t, "internal/fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := structs.Lookup(gosrc.TypeRef{Text: "Every", Name: "Every"})
+	if !ok {
+		t.Fatal("Read did not find Every")
+	}
+	want, err := forminfo.FromReflect(reflect.TypeFor[fixture.Every]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.Fields()
+	if len(got) == 0 {
+		t.Fatal("the source gives no tagged fields")
+	}
+	for i := range got {
+		got[i] = withoutText(got[i])
+	}
+	for i := range want {
+		want[i] = withoutText(want[i])
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the source gives %v, and reflect gives %v", got, want)
+	}
+}
+
+// withoutText returns the field with its type's text cleared.
+func withoutText(f forminfo.Field) forminfo.Field {
+	return forminfo.NewField(f.Index, f.Name, forminfo.NewFieldType("", f.Type.Kind(), f.Type.Elem()), f.Tags)
+}
+
+// TestImportPathNamesTheFormPackage checks ImportPath against form.Form's package path.
+func TestImportPathNamesTheFormPackage(t *testing.T) {
+	if got := reflect.TypeFor[form.Form]().PkgPath(); got != formstruct.ImportPath {
+		t.Fatalf("ImportPath is %q, and form.Form lives in %q", formstruct.ImportPath, got)
+	}
+}
+#+end_src
+
+#+begin_src go :tangle internal/formstruct/structs_test.go :exports none
+package formstruct_test
+
+import (
+	"testing"
+
+	"github.com/bilus/bennu/internal/formstruct"
+	"github.com/bilus/bennu/internal/gosrc"
+)
+
+// TestLookupFindsAFormStruct checks Lookup by name and through a pointer, and four misses.
+func TestLookupFindsAFormStruct(t *testing.T) {
+	structs, err := formstruct.Read(parse(t, "internal/fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := structs.Lookup(gosrc.TypeRef{Text: "Every", Name: "Every"})
+	if !ok || s.Type().Name() != "Every" || len(s.Fields()) != 19 {
+		t.Fatalf("Lookup gave %v, %v for Every", s, ok)
+	}
+	if _, ok := structs.Lookup(gosrc.TypeRef{Text: "*Every", Pointer: true, Name: "Every"}); !ok {
+		t.Fatal("a pointer reference did not find Every")
+	}
+	if _, ok := structs.Lookup(gosrc.TypeRef{Text: "Plain", Name: "Plain"}); ok {
+		t.Fatal("Plain, which embeds no form.Form, was found")
+	}
+	if _, ok := structs.Lookup(gosrc.TypeRef{Text: "model.Tone", Pkg: "model", Name: "Tone"}); ok {
+		t.Fatal("a qualified name found a form struct")
+	}
+	if _, ok := structs.Lookup(gosrc.TypeRef{Text: "Missing", Name: "Missing"}); ok {
+		t.Fatal("an undeclared name found a form struct")
+	}
+	if _, ok := (formstruct.Structs{}).Lookup(gosrc.TypeRef{Text: "Every", Name: "Every"}); ok {
+		t.Fatal("a zero Structs found a form struct")
 	}
 }
 #+end_src

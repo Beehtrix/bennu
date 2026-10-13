@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	parser "github.com/a-h/templ/parser/v2"
+	"github.com/bilus/bennu/internal/formstruct"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 	"github.com/bilus/bennu/internal/transform"
@@ -17,13 +18,14 @@ import (
 type livePackage struct {
 	index     gosrc.PackageIndex // the package names of the directory's imports
 	pkg       gosrc.Package
+	structs   formstruct.Structs // the package's form structs, each checked
 	templates templsrc.Package
 	live      map[string]liveTempl // the parsed live templates, by name
 	tables    []dispatchTable      // state types' tables first
 }
 
-func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
-	return livePackage{index: index, pkg: pkg, templates: templates, live: live, tables: tables}
+func newLivePackage(index gosrc.PackageIndex, pkg gosrc.Package, structs formstruct.Structs, templates templsrc.Package, live map[string]liveTempl, tables []dispatchTable) livePackage {
+	return livePackage{index: index, pkg: pkg, structs: structs, templates: templates, live: live, tables: tables}
 }
 
 // loadLivePackage indexes dir's imports, scans its Go package, loads its templ files
@@ -44,9 +46,10 @@ func loadLivePackage(dir string) (livePackage, error) {
 	return analyse(dir, index, pkg, templates)
 }
 
-// analyse parses each live template, collects its handlers, and works out the package's tables.
+// analyse reads the form structs, parses each live template, and works out the package's tables.
 func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates templsrc.Package) (livePackage, error) {
-	if err := checkFormTypes(pkg); err != nil {
+	structs, err := formstruct.Read(pkg)
+	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	live := map[string]liveTempl{}
@@ -85,7 +88,7 @@ func analyse(dir string, index gosrc.PackageIndex, pkg gosrc.Package, templates 
 	if err != nil {
 		return livePackage{}, fmt.Errorf("%s: %w", dir, err)
 	}
-	return newLivePackage(index, pkg, templates, live, append(states, receiverTables(groups, recorded)...)), nil
+	return newLivePackage(index, pkg, structs, templates, live, append(states, receiverTables(groups, recorded)...)), nil
 }
 
 // checkFormTargets checks each for target outside a loop, with handlers or without.

@@ -79,48 +79,27 @@ func structFieldsOf(t reflect.Type) (structFields, error) {
 // readStructFields reads the type's tagged fields, with an error for an unusable field.
 func readStructFields(t reflect.Type) (structFields, error) {
 	form := -1
-	infos := make([]forminfo.Field, t.NumField())
 	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.Anonymous && f.Type == formType {
+		if f := t.Field(i); f.Anonymous && f.Type == formType {
 			form = i
 		}
-		infos[i] = forminfo.NewField(f.Name, f.IsExported(), f.Type.String(), shapeOf(f.Type), f.Tag.Get("form"), f.Tag.Get("value"))
 	}
-	if err := forminfo.Check("form: "+t.Name(), infos); err != nil {
+	infos, err := forminfo.FromReflect(t)
+	if err != nil {
+		return structFields{}, err
+	}
+	if err := infos.Check("form: " + t.Name()); err != nil {
 		return structFields{}, err
 	}
 	if form < 0 {
 		return structFields{}, fmt.Errorf("form: %s does not embed form.Form", t.Name())
 	}
 	var fields []field
-	for i, info := range infos {
-		if info.Input != "" {
-			f := t.Field(i)
-			fields = append(fields, newField(i, info.Input, elemKind(f.Type), info.Shape.Pointer, info.Shape.Slice, info.Value, f.Tag.Get("validate")))
-		}
+	for _, info := range infos {
+		pointer, list := info.Type.Kind() == reflect.Pointer, info.Type.Kind() == reflect.Slice
+		fields = append(fields, newField(info.Index, info.InputName, info.Type.Basic(), pointer, list, info.Value, info.Rules))
 	}
 	return newStructFields(form, fields), nil
-}
-
-// shapeOf returns the type's shape: a kind, behind a pointer or in a slice.
-func shapeOf(t reflect.Type) forminfo.Shape {
-	pointer, slice := t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice
-	if pointer || slice {
-		t = t.Elem()
-	}
-	if k := t.Kind(); k == reflect.Pointer || k == reflect.Slice {
-		return forminfo.NewShape("", pointer, slice) // a second pointer or slice
-	}
-	return forminfo.NewShape(t.Kind().String(), pointer, slice)
-}
-
-// elemKind returns the kind Decode parses: the element's, for a pointer or a slice.
-func elemKind(t reflect.Type) reflect.Kind {
-	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
-		return t.Elem().Kind()
-	}
-	return t.Kind()
 }
 
 // decode reads every tagged field and replaces the embedded Form.

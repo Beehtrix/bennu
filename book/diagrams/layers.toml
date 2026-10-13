@@ -18,6 +18,9 @@
 #
 # generator sits beside transform, and gosrc beside templsrc, by request. Each of
 # those pairs is an import within a layer, which is why peers are allowed.
+#
+# forminfo and read are the forms library's shared packages: form at run time
+# and the generator at generation time import both, so they sit at the bottom.
 
 title = "bennu packages"
 allow_peer_imports = true
@@ -25,7 +28,7 @@ hide_same_row = true
 
 [[layer]]
 name = "Shared Primitives"
-packages = ["internal/wire", "internal/token", "internal/message", "internal/tree"]
+packages = ["internal/wire", "internal/token", "internal/message", "internal/tree", "internal/forminfo", "internal/read"]
 
 [[layer]]
 name = "Node Engine"
@@ -39,7 +42,7 @@ rows = 1
 
 [[layer]]
 name = "Codegen"
-packages = ["internal/generator", "internal/transform", "internal/gosrc", "internal/templsrc"]
+packages = ["internal/generator", "internal/transform", "internal/formstruct", "internal/gosrc", "internal/templsrc"]
 
 [[layer]]
 name = "CLI Entrypoint"

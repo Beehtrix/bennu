@@ -1,0 +1,106 @@
+# Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+- name: |-
+    an unsupported field type
+  decls: |-
+
+  fields: |-
+    Tags map[string]string `form:"tags"`
+  rejects: |-
+    S.Tags has the unsupported field type map[string]string
+- name: |-
+    a slice without [] in its name
+  decls: |-
+
+  fields: |-
+    Tags []string `form:"tags"`
+  rejects: |-
+    its input's name ends in []
+- name: |-
+    a [] name on a string field
+  decls: |-
+
+  fields: |-
+    Tag string `form:"tag[]"`
+  rejects: |-
+    whose values need a slice
+- name: |-
+    a list of bools
+  decls: |-
+
+  fields: |-
+    On []bool `form:"on[]"`
+  rejects: |-
+    unsupported field type []bool
+- name: |-
+    a list of pointers
+  decls: |-
+
+  fields: |-
+    Names []*string `form:"names[]"`
+  rejects: |-
+    unsupported field type []*string
+- name: |-
+    an unexported field
+  decls: |-
+
+  fields: |-
+    name string `form:"name"`
+  rejects: |-
+    S.name is unexported
+- name: |-
+    a slice of slices
+  decls: |-
+
+  fields: |-
+    Rows [][]string `form:"rows[]"`
+  rejects: |-
+    unsupported field type [][]string
+- name: |-
+    a value: tag on a string
+  decls: |-
+
+  fields: |-
+    Tint string `form:"tint[]" value:"dark"`
+  rejects: |-
+    has the tag value:"dark"
+- name: |-
+    one name for a slice and a bool
+  decls: |-
+
+  fields: |-
+    Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"`
+  rejects: |-
+    both into a slice and into bools
+- name: |-
+    a type of a package without an import
+  decls: |-
+
+  fields: |-
+    Item model.Item `form:"item"`
+  rejects: |-
+    S.Item has type model.Item: no import declares model
+- name: |-
+    a cycle of named types
+  decls: |-
+    type a b; type b a
+  fields: |-
+    F a `form:"f"`
+  rejects: |-
+    S.F has type a: gosrc: a cycle of named types
+- name: |-
+    a chain of named types
+  decls: |-
+    type tone shade; type shade string
+  fields: |-
+    Tone tone `form:"tone"`
+  rejects: |-
+
+- name: |-
+    a named slice behind a pointer
+  decls: |-
+    type palette []string
+  fields: |-
+    Picks *palette `form:"picks"`
+  rejects: |-
+    unsupported field type *palette

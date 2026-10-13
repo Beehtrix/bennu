@@ -4,14 +4,11 @@ package generator
 
 import (
 	"fmt"
-	"go/token"
 	"maps"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/bilus/bennu/internal/forminfo"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/read"
 	"github.com/bilus/bennu/internal/templsrc"
@@ -193,13 +190,16 @@ func bindable(typ gosrc.TypeRef) bool {
 
 // fillable reports whether Decode reads a form field of this type, pointer or not.
 func fillable(typ gosrc.TypeRef) bool {
-	return read.Reads(typ.Name) && typ.Pkg == ""
+	if typ.Pointer {
+		typ, _ = typ.Elem() // a pointer has an element
+	}
+	return read.Reads(typ.Kind())
 }
 
 // parses reports whether a phx-value literal can be converted from a string to
 // the parameter's type.
 func parses(value string, typ gosrc.TypeRef) error {
-	return read.Check(typ.Name, value)
+	return read.Check(typ.Kind(), value)
 }
 
 // valueBindings pairs a handler's value parameters with the values in its scope.
@@ -419,31 +419,6 @@ func (r handlerRef) formSteps(state gosrc.Param) ([]string, error) {
 	return nil, fmt.Errorf("want a field of %s, the state parameter", state.Name)
 }
 
-// checkFormTypes checks the tagged fields of each struct embedding form.Form.
-func checkFormTypes(pkg gosrc.Package) error {
-	for _, t := range pkg.Types() {
-		if !t.Embeds(formPath, "Form") {
-			continue
-		}
-		var infos []forminfo.Field
-		for _, f := range t.Fields() {
-			input := f.Tag.Get("form")
-			var shape forminfo.Shape
-			if input != "" {
-				var err error
-				if shape, err = shapeOf(f.Type, pkg); err != nil {
-					return fmt.Errorf("%s.%s has type %s: %w", t.Name(), f.Name, f.Type.Text, err)
-				}
-			}
-			infos = append(infos, forminfo.NewField(f.Name, token.IsExported(f.Name), f.Type.Text, shape, input, f.Tag.Get("value")))
-		}
-		if err := forminfo.Check(t.Name(), infos); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // checkFill checks that Decode can fill the handler's form and that the form's inputs match its tags.
 func checkFill(state gosrc.Param, pkg gosrc.Package, ref handlerRef, inputs []groupInput) error {
 	target := ref.target
@@ -483,22 +458,4 @@ func checkGroupInputs(inputs []groupInput, formType gosrc.Type) error {
 		}
 	}
 	return nil
-}
-
-// shapeOf resolves a field's type through named types to its shape.
-func shapeOf(ref gosrc.TypeRef, pkg gosrc.Package) (forminfo.Shape, error) {
-	typ, err := pkg.Underlying(ref)
-	if err != nil {
-		return forminfo.Shape{}, err
-	}
-	kind := typ.Kind()
-	pointer, slice := kind == reflect.Pointer, kind == reflect.Slice
-	if pointer || slice {
-		elem, _ := typ.Elem() // a pointer or a slice has an element
-		if typ, err = pkg.Underlying(elem); err != nil {
-			return forminfo.Shape{}, err
-		}
-		kind = typ.Kind()
-	}
-	return forminfo.NewShape(kind.String(), pointer, slice), nil
 }
