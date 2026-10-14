@@ -62,7 +62,7 @@ func NewCtx(
 	session map[string]string,
 	connected bool,
 ) Ctx {
-	return newCtx(ctx, u, matchPath(pattern, u.Path), session, target.View(), connected)
+	return newCtx(ctx, u, pathValues(pattern, u.Path), session, target.View(), connected)
 }
 
 // Connect returns a connected context for lv's request, with tables of its own.
@@ -91,13 +91,13 @@ func newCtx(
 	}
 }
 
-// matchPath matches path against a route pattern: names come from the
+// pathValues matches path against a route pattern: names come from the
 // pattern's wildcards, values from the path. A {name...} tail takes the
 // joined rest, and {$} takes nothing.
-func matchPath(pattern, path string) map[string]string {
+func pathValues(pattern, path string) map[string]string {
 	values := map[string]string{}
-	segs := strings.Split(strings.Trim(path, "/"), "/")
-	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
+	segs := segments(path)
+	for i, part := range segments(pattern) {
 		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
 			continue
 		}
@@ -113,6 +113,11 @@ func matchPath(pattern, path string) map[string]string {
 		}
 	}
 	return values
+}
+
+// segments splits a path or a route pattern at its inner slashes.
+func segments(path string) []string {
+	return strings.Split(strings.Trim(path, "/"), "/")
 }
 
 // WithID returns the Ctx of the nested component with the id.

@@ -39,7 +39,7 @@ func stateText(state any) string {
 func NewInternalCrash(err error) effect.Crash { return effect.NewCrashOf(PhaseInternal, err) }
 
 // crashKey names the session's crash report entry.
-const crashKey = "crash"
+const crashKey = "_bennu_crash"
 
 // CrashSession returns a session containing report as JSON for devtools' mount.
 func CrashSession(report effect.CrashReport) map[string]string {

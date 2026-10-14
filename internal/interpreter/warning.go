@@ -44,12 +44,12 @@ func (c Ctx) Warn(msg string, args ...any) {
 }
 
 // attrsOf converts slog arguments to textual key-value pairs.
-func attrsOf(args []any) [][2]string {
+func attrsOf(args []any) []effect.Attr {
 	r := slog.NewRecord(time.Time{}, slog.LevelWarn, "", 0)
 	r.Add(args...)
-	var attrs [][2]string
+	var attrs []effect.Attr
 	r.Attrs(func(a slog.Attr) bool {
-		attrs = append(attrs, [2]string{a.Key, a.Value.String()})
+		attrs = append(attrs, effect.NewAttr(a.Key, a.Value.String()))
 		return true
 	})
 	return attrs

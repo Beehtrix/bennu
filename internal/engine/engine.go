@@ -66,6 +66,9 @@ func viewID(name string) string {
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
 
+// topicOf returns the channel topic of the named view.
+func topicOf(name string) string { return "lv:" + viewID(name) }
+
 // RegisterDevTools registers v and records name as the devtools view.
 // A later call replaces the recorded name; RegisterView still requires
 // a nonempty name that has not already been registered.
@@ -79,29 +82,27 @@ func (e *Engine) RegisterDevTools(name string, v interpreter.View) {
 // viewMonitors names registered devtools as the view's monitor.
 // Devtools itself, or a view without devtools, gets no monitors.
 func (e *Engine) viewMonitors(name string) []string {
-	topic, ok := e.devtoolsTopic(name)
-	if !ok {
+	devToolsTopic, devToolsEnabled := e.devtoolsTopic()
+	if !devToolsEnabled || topicOf(name) == devToolsTopic {
 		return nil
 	}
-	return []string{topic}
+	return []string{devToolsTopic}
 }
 
 // suppressJoinCrash reports whether a failed join on topic gets an empty
 // page instead of an error: in development mode, on every topic but
 // devtools' own.
 func (e *Engine) suppressJoinCrash(topic string) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.devtools != "" && topic != "lv:"+viewID(e.devtools)
+	devToolsTopic, devToolsEnabled := e.devtoolsTopic()
+	return devToolsEnabled && topic != devToolsTopic
 }
 
-// devtoolsTopic derives the registered devtools topic from viewID.
-// It returns false if devtools is absent or name identifies devtools.
-func (e *Engine) devtoolsTopic(name string) (string, bool) {
+// devtoolsTopic names the topic for devtools unless they are absent.
+func (e *Engine) devtoolsTopic() (string, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.devtools == "" || name == e.devtools {
+	if e.devtools == "" {
 		return "", false
 	}
-	return "lv:" + viewID(e.devtools), true
+	return topicOf(e.devtools), true
 }

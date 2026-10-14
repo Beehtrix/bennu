@@ -42,9 +42,9 @@ type Warn struct{ List []Warning }
 // Warning records a Warn message with its attributes and call site.
 type Warning struct {
 	Message   string
-	Attrs     [][2]string // attribute keys and values formatted as text
-	Component string      // component ID from the calling Ctx
-	Source    string      // Warn caller's file and line
+	Attrs     []Attr // attribute keys and values formatted as text
+	Component string // component ID from the calling Ctx
+	Source    string // Warn caller's file and line
 }
 
 func NewRender(t *tree.Tree) Render { return Render{Tree: t} }
@@ -64,7 +64,7 @@ func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload
 func NewWarn(list []Warning) Warn { return Warn{List: list} }
 
 // NewWarning assembles a warning from its message and source details.
-func NewWarning(message string, attrs [][2]string, component, source string) Warning {
+func NewWarning(message string, attrs []Attr, component, source string) Warning {
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 

@@ -32,7 +32,16 @@ type DispatchTable = interpreter.DispatchTable
 
 // Param reads a handler parameter from the event, for the generated table.
 func Param[T read.Readable](e Event, name string) (T, error) {
-	return interpreter.Param[T](e, name)
+	s, ok := e.Value(name)
+	if !ok {
+		var none T
+		return none, fmt.Errorf("event %s: no value for %s", e.Method, name)
+	}
+	v, err := read.FromString[T](s)
+	if err != nil {
+		return v, fmt.Errorf("event %s: %s: %w", e.Method, name, err)
+	}
+	return v, nil
 }
 
 // Arg is the compile-time witness of a phx-value expression type;

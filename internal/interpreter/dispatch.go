@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/read"
 )
 
 // Handler runs one method of the state with the event's values.
@@ -51,23 +50,6 @@ func entry(state any, name string) (Handler, bool) {
 	}
 	handler, ok := table.DispatchTable()[name]
 	return handler, ok
-}
-
-// Param reads the event's value for a handler parameter as T, through
-// the read package. The bennu CLI calls it from the dispatch table, once per
-// parameter, with the parameter's name taken from the key of the phx-
-// value attribute.
-func Param[T read.Readable](e message.Event, name string) (T, error) {
-	s, ok := e.Value(name)
-	if !ok {
-		var none T
-		return none, fmt.Errorf("event %s: no value for %s", e.Method, name)
-	}
-	v, err := read.FromString[T](s)
-	if err != nil {
-		return v, fmt.Errorf("event %s: %s: %w", e.Method, name, err)
-	}
-	return v, nil
 }
 
 // dispatchNested runs the recorded component's entry, and ignores an unrecorded one.

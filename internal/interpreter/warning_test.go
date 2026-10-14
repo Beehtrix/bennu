@@ -42,7 +42,7 @@ func TestWarnReachesTheEffects(t *testing.T) {
 	if !ok || len(w.List) != 1 {
 		t.Fatalf("the second effect is %#v, want one warning", effects[1])
 	}
-	if got := w.List[0]; got.Message != "low stock" || !reflect.DeepEqual(got.Attrs, [][2]string{{"left", "2"}}) || got.Source == "" {
+	if got := w.List[0]; got.Message != "low stock" || !reflect.DeepEqual(got.Attrs, []effect.Attr{effect.NewAttr("left", "2")}) || got.Source == "" {
 		t.Fatalf("the warning is %+v", got)
 	}
 }

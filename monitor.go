@@ -16,6 +16,9 @@ type Warnings = message.Warnings
 // Warning is one warning, as lv.Warn recorded it.
 type Warning = effect.Warning
 
+// Attr is one attribute of a Warning.
+type Attr = effect.Attr
+
 // CrashReport is the report of a process's crash, which a Down may carry.
 type CrashReport = effect.CrashReport
 

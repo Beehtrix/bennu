@@ -98,7 +98,7 @@ func NewCtx(
 	session map[string]string,
 	connected bool,
 ) Ctx {
-	return newCtx(ctx, u, matchPath(pattern, u.Path), session, target.View(), connected)
+	return newCtx(ctx, u, pathValues(pattern, u.Path), session, target.View(), connected)
 }
 
 // Connect returns a connected context for lv's request, with tables of its own.
@@ -139,20 +139,20 @@ A process instead gets its connected context from the join message through
 
 Names come from the pattern, values from the URL: each ={name}= segment
 takes the segment at its position, and a ={name...}= tail takes the joined
-rest. =matchPath= lives in the interpreter, because the interpreter builds
+rest. =pathValues= lives in the interpreter, because the interpreter builds
 the =Ctx=, and the dead render calls the same constructor, so both runs derive
 the values one way. Nothing else calls it, so it stays unexported.
 
 #+name: path-values
 #+caption: internal/interpreter/ctx.go
 #+begin_src go :tangle no
-// matchPath matches path against a route pattern: names come from the
+// pathValues matches path against a route pattern: names come from the
 // pattern's wildcards, values from the path. A {name...} tail takes the
 // joined rest, and {$} takes nothing.
-func matchPath(pattern, path string) map[string]string {
+func pathValues(pattern, path string) map[string]string {
 	values := map[string]string{}
-	segs := strings.Split(strings.Trim(path, "/"), "/")
-	for i, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
+	segs := segments(path)
+	for i, part := range segments(pattern) {
 		if len(part) < 2 || part[0] != '{' || part[len(part)-1] != '}' {
 			continue
 		}
@@ -168,6 +168,11 @@ func matchPath(pattern, path string) map[string]string {
 		}
 	}
 	return values
+}
+
+// segments splits a path or a route pattern at its inner slashes.
+func segments(path string) []string {
+	return strings.Split(strings.Trim(path, "/"), "/")
 }
 #+end_src
 
@@ -930,9 +935,9 @@ type Warn struct{ List []Warning }
 // Warning records a Warn message with its attributes and call site.
 type Warning struct {
 	Message   string
-	Attrs     [][2]string // attribute keys and values formatted as text
-	Component string      // component ID from the calling Ctx
-	Source    string      // Warn caller's file and line
+	Attrs     []Attr // attribute keys and values formatted as text
+	Component string // component ID from the calling Ctx
+	Source    string // Warn caller's file and line
 }
 
 func NewRender(t *tree.Tree) Render { return Render{Tree: t} }
@@ -952,7 +957,7 @@ func NewCast(to string, payload any) Cast { return Cast{To: to, Payload: payload
 func NewWarn(list []Warning) Warn { return Warn{List: list} }
 
 // NewWarning assembles a warning from its message and source details.
-func NewWarning(message string, attrs [][2]string, component, source string) Warning {
+func NewWarning(message string, attrs []Attr, component, source string) Warning {
 	return Warning{Message: message, Attrs: attrs, Component: component, Source: source}
 }
 
@@ -967,6 +972,23 @@ func (Morph) isEffect()  {}
 func (Crash) isEffect()  {}
 func (Cast) isEffect()   {}
 func (Warn) isEffect()   {}
+#+end_src
+
+Each attribute of a warning is an =Attr=, which holds a key and its value as text.
+
+#+name: interp-effect-attr
+#+caption: internal/effect/attr.go
+#+begin_src go :tangle no
+package effect
+
+// Attr is an attribute of a warning, with its value as text.
+type Attr struct {
+	Key   string
+	Value string
+}
+
+// NewAttr creates an attribute from its key and value.
+func NewAttr(key, value string) Attr { return Attr{Key: key, Value: value} }
 #+end_src
 
 

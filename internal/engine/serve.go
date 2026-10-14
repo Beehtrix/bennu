@@ -241,13 +241,14 @@ func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims se
 	})
 	// Bind the topic to the signed view name through the same ID
 	// that identifies the dead render's container.
-	if f.Topic != "lv:"+viewID(claims.View) {
+	if f.Topic != topicOf(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
 	v, err := e.BootView(claims.View)
 	if err != nil {
 		return err
 	}
+
 	procs.Spawn(v, join, e.viewMonitors(claims.View)...)
 	return nil
 }

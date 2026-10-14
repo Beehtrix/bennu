@@ -353,7 +353,11 @@ type Conn[T any] struct {
 
 // Replies returns the shared channel of process replies after encoding.
 func (c *Conn[T]) Replies() <-chan T { return c.replies }
+#+end_src
 
+#+name: native-worker-type
+#+caption: internal/native/native.go
+#+begin_src go :tangle no
 // topicWorker holds a topic's interpreter, mailbox and lifecycle channels.
 type topicWorker struct {
 	interp  *interpreter.Interpreter
@@ -371,6 +375,28 @@ type topicWorker struct {
 names. It starts a worker, replaces any worker already at the topic, and
 delivers the join. A message other than a join is a wiring bug: =Spawn= logs
 it and closes the interpreter.
+
+#+name: native-spawn
+#+caption: internal/native/native.go
+#+begin_src go :tangle no
+// Spawn starts an interpreter for the message's topic and delivers m as its
+// join message. The monitor topics receive a Down event when the process ends.
+// If m is not a Join, Spawn fails without starting a worker.
+func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
+	if _, ok := m.Msg.(message.Join); !ok {
+		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
+		interp.Close()
+		return
+	}
+	w := c.startTopic(interp, m, monitors)
+	c.mu.Lock()
+	// rejoin replaces the crashed or stale process
+	c.deleteTopic(m.Topic)
+	c.topics[m.Topic] = w
+	c.mu.Unlock()
+	w.mbox <- m
+}
+#+end_src
 
 The worker's loop, =loop=, handles one message at a time through =Handle=.
 It removes =Cast= and =Warn= effects before replying with the remaining
@@ -417,7 +443,7 @@ process is running. The event has a =Down= payload. The payload holds the crash 
 crash and nil otherwise. Delivery waits for room in the monitor's mailbox,
 for the monitor's end, or for the connection's close.
 
-#+name: native-spawn
+#+name: native-worker
 #+caption: internal/native/native.go
 #+begin_src go :tangle no
 // startTopic starts the join's worker through safe.Go.
@@ -583,25 +609,6 @@ func (c *Conn[T]) reply(r message.Reply) (bool, error) {
 		return false, nil
 	}
 }
-
-// Spawn starts interp for m's topic and delivers m as its join message.
-// The monitor topics receive a Down event when the process ends.
-// If m is not a Join, Spawn logs the invalid message and closes interp
-// without starting a worker.
-func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
-	if _, ok := m.Msg.(message.Join); !ok {
-		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
-		interp.Close()
-		return
-	}
-	w := c.startTopic(interp, m, monitors)
-	c.mu.Lock()
-	// rejoin replaces the crashed or stale process
-	c.deleteTopic(m.Topic)
-	c.topics[m.Topic] = w
-	c.mu.Unlock()
-	w.mbox <- m
-}
 #+end_src
 
 =Deliver= enqueues messages without waiting for mailbox space: blocking on
@@ -623,7 +630,11 @@ func (c *Conn[T]) Deliver(m message.Message) bool {
 	}
 	return false
 }
+#+end_src
 
+#+name: native-worker-lookup
+#+caption: internal/native/native.go
+#+begin_src go :tangle no
 // worker looks up the registered worker for topic.
 func (c *Conn[T]) worker(topic string) (*topicWorker, bool) {
 	c.mu.Lock()
@@ -648,16 +659,6 @@ the socket's side reads a closed channel.
 #+name: native-close
 #+caption: internal/native/native.go
 #+begin_src go :tangle no
-// deleteTopic cancels the interpreter, signals its worker and removes it.
-// The caller must hold c.mu.
-func (c *Conn[T]) deleteTopic(topic string) {
-	if w, ok := c.topics[topic]; ok {
-		w.interp.Close()
-		close(w.stop)
-		delete(c.topics, topic)
-	}
-}
-
 // CloseSession discards topic's process, if any.
 func (c *Conn[T]) CloseSession(topic string) {
 	c.mu.Lock()
@@ -678,6 +679,20 @@ func (c *Conn[T]) Close() {
 		c.workers.Wait()
 		close(c.replies)
 	})
+}
+#+end_src
+
+#+name: native-delete-topic
+#+caption: internal/native/native.go
+#+begin_src go :tangle no
+// deleteTopic cancels the interpreter, signals its worker and removes it.
+// The caller must hold c.mu.
+func (c *Conn[T]) deleteTopic(topic string) {
+	if w, ok := c.topics[topic]; ok {
+		w.interp.Close()
+		close(w.stop)
+		delete(c.topics, topic)
+	}
 }
 #+end_src
 

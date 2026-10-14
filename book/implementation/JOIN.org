@@ -370,13 +370,14 @@ func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims se
 	})
 	// Bind the topic to the signed view name through the same ID
 	// that identifies the dead render's container.
-	if f.Topic != "lv:"+viewID(claims.View) {
+	if f.Topic != topicOf(claims.View) {
 		return fmt.Errorf("topic %s is not the token's view", f.Topic)
 	}
 	v, err := e.BootView(claims.View)
 	if err != nil {
 		return err
 	}
+
 	procs.Spawn(v, join, e.viewMonitors(claims.View)...)
 	return nil
 }
@@ -1756,7 +1757,7 @@ templ clickerPage(lv bennu.Ctx, c *Clicker) {
 #+name: source-live-internal-fixtures-fixtures-go-35
 #+caption: internal/fixtures/fixtures.go
 #+begin_src go :tangle no
-// Clicker is a page state that counts its handler's runs.
+// Clicker holds page state and counts calls to its Ping handler.
 type Clicker struct {
 	Pings   int
 	clicked chan string
@@ -1764,13 +1765,13 @@ type Clicker struct {
 
 func NewClicker(clicked chan string) *Clicker { return &Clicker{clicked: clicked} }
 
-// Ping counts the click and sends on the channel.
+// Ping increments Pings and sends "Ping" on the clicker's channel.
 func (c *Clicker) Ping(lv bennu.Ctx) {
 	c.Pings++
 	c.clicked <- "Ping"
 }
 
-// ClickerPage exports the Clicker page's tree function for the tests.
+// ClickerPage makes the Clicker page's tree function available to tests.
 func ClickerPage(lv bennu.Ctx, c *Clicker) (*tree.Tree, error) { return clickerPageTree(lv, c) }
 #+end_src
 

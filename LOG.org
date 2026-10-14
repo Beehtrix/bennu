@@ -397,3 +397,10 @@
 - *Removed bennu.For: a form names its field alone, as in for={ s.Profile }.*
 - Decided to reject a form whose for names a field without form.Form.
 - Fixed a template file that imports bennu under an alias losing its live templates.
+- Minor refactorings
+  - Replaced the string pairs of a warning's attributes with bennu.Attr.
+  - Renamed matchPath to pathValues and extracted its path splitting into segments.
+  - Moved the reader of handler parameters from the interpreter into livegen.
+  - Renamed the crash report's session entry to _bennu_crash.
+  - Simplified how the engine finds devtools' topic.
+  - Rewrote the comments of the test fixtures.

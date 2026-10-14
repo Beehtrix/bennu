@@ -51,6 +51,56 @@ type Conn[T any] struct {
 // Replies returns the shared channel of process replies after encoding.
 func (c *Conn[T]) Replies() <-chan T { return c.replies }
 
+// Spawn starts an interpreter for the message's topic and delivers m as its
+// join message. The monitor topics receive a Down event when the process ends.
+// If m is not a Join, Spawn fails without starting a worker.
+func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
+	if _, ok := m.Msg.(message.Join); !ok {
+		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
+		interp.Close()
+		return
+	}
+	w := c.startTopic(interp, m, monitors)
+	c.mu.Lock()
+	// rejoin replaces the crashed or stale process
+	c.deleteTopic(m.Topic)
+	c.topics[m.Topic] = w
+	c.mu.Unlock()
+	w.mbox <- m
+}
+
+// Deliver returns true when m enters its topic's mailbox without waiting.
+// It returns false and drops m when the topic is unknown or its mailbox
+// is full.
+func (c *Conn[T]) Deliver(m message.Message) bool {
+	if w, ok := c.worker(m.Topic); ok {
+		return w.offer(m)
+	}
+	return false
+}
+
+// CloseSession discards topic's process, if any.
+func (c *Conn[T]) CloseSession(topic string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deleteTopic(topic)
+}
+
+// Close discards every process of this connection and ends the replies.
+// Closing twice is harmless.
+func (c *Conn[T]) Close() {
+	c.closing.Do(func() {
+		c.mu.Lock()
+		for t := range c.topics {
+			c.deleteTopic(t)
+		}
+		c.mu.Unlock()
+		close(c.done)
+		c.workers.Wait()
+		close(c.replies)
+	})
+}
+
 // topicWorker holds a topic's interpreter, mailbox and lifecycle channels.
 type topicWorker struct {
 	interp  *interpreter.Interpreter
@@ -227,35 +277,6 @@ func (c *Conn[T]) reply(r message.Reply) (bool, error) {
 	}
 }
 
-// Spawn starts interp for m's topic and delivers m as its join message.
-// The monitor topics receive a Down event when the process ends.
-// If m is not a Join, Spawn logs the invalid message and closes interp
-// without starting a worker.
-func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
-	if _, ok := m.Msg.(message.Join); !ok {
-		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
-		interp.Close()
-		return
-	}
-	w := c.startTopic(interp, m, monitors)
-	c.mu.Lock()
-	// rejoin replaces the crashed or stale process
-	c.deleteTopic(m.Topic)
-	c.topics[m.Topic] = w
-	c.mu.Unlock()
-	w.mbox <- m
-}
-
-// Deliver returns true when m enters its topic's mailbox without waiting.
-// It returns false and drops m when the topic is unknown or its mailbox
-// is full.
-func (c *Conn[T]) Deliver(m message.Message) bool {
-	if w, ok := c.worker(m.Topic); ok {
-		return w.offer(m)
-	}
-	return false
-}
-
 // worker looks up the registered worker for topic.
 func (c *Conn[T]) worker(topic string) (*topicWorker, bool) {
 	c.mu.Lock()
@@ -272,26 +293,4 @@ func (c *Conn[T]) deleteTopic(topic string) {
 		close(w.stop)
 		delete(c.topics, topic)
 	}
-}
-
-// CloseSession discards topic's process, if any.
-func (c *Conn[T]) CloseSession(topic string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.deleteTopic(topic)
-}
-
-// Close discards every process of this connection and ends the replies.
-// Closing twice is harmless.
-func (c *Conn[T]) Close() {
-	c.closing.Do(func() {
-		c.mu.Lock()
-		for t := range c.topics {
-			c.deleteTopic(t)
-		}
-		c.mu.Unlock()
-		close(c.done)
-		c.workers.Wait()
-		close(c.replies)
-	})
 }

@@ -8,8 +8,8 @@ a boolean. =read.FromString= performs that conversion for a fixed set of
 types. A conversion error is a value for the caller to handle; this package
 does not choose whether an event should fail.
 
-=livegen= and the interpreter use the typed function to read handler
-parameters for event dispatch. Other callers have different information
+=livegen= uses the typed function to read handler parameters for event
+dispatch. Other callers have different information
 available. The bennu CLI has a =reflect.Kind= but no value, so =Reads= and
 =Check= let it make the same checks by kind. =form= holds a =reflect.Value= of
 each field, so =Set= and =Format= serve it. All these functions work with

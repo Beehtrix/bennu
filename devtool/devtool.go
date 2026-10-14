@@ -91,10 +91,10 @@ func (d *devtools) count() string {
 }
 
 // attrsText joins warning attributes as space-separated key=value pairs.
-func attrsText(attrs [][2]string) string {
+func attrsText(attrs []bennu.Attr) string {
 	pairs := make([]string, 0, len(attrs))
 	for _, a := range attrs {
-		pairs = append(pairs, a[0]+"="+a[1])
+		pairs = append(pairs, a.Key+"="+a.Value)
 	}
 	return strings.Join(pairs, " ")
 }

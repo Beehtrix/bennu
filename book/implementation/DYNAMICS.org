@@ -703,7 +703,7 @@ its nested targets. A parent can route to a nested target without its own
 table. An unknown name or a failed value conversion returns an error to the
 interpreter, which ends the page evaluation.
 
-=Param= reads a value as the parameter's type, through the =read= package of
+=livegen.Param= reads a value as the parameter's type, through the =read= package of
 [[file:implementation/READ.org::#read][Supporting packages]], which fixes the types a
 parameter can have. The generated entry calls it once per parameter, with the
 parameter's own name, and returns its error, which crashes the process, since
@@ -726,9 +726,9 @@ the id among the components recorded during the last render.
 lookup reaches the handler. Routing belongs to the interpreter because it
 uses the interpreter's =Event=, =Ctx= and target table. The render records
 state through =Target=, and dispatch retrieves it through =targetOf=, so
-both operations belong to the same package. The =livegen= package exposes the interpreter's types and
-parameter reader to generated code as =livegen.Event=,
-=livegen.DispatchTable= and =livegen.Param=. The generated file imports
+both operations belong to the same package. The =livegen= package exposes the interpreter's types to
+generated code as =livegen.Event= and =livegen.DispatchTable=, and
+provides =livegen.Param=, the parameter reader. The generated file imports
 =livegen=, so a template file imports =bennu= alone for =bennu.Ctx= and
 =bennu.On=. The =bennu= package provides the names a person writes in a
 template or handler, and =livegen= provides the names used only by generated
@@ -742,7 +742,6 @@ import (
 	"fmt"
 
 	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/read"
 )
 #+end_src
 
@@ -792,23 +791,6 @@ func entry(state any, name string) (Handler, bool) {
 	handler, ok := table.DispatchTable()[name]
 	return handler, ok
 }
-
-// Param reads the event's value for a handler parameter as T, through
-// the read package. The bennu CLI calls it from the dispatch table, once per
-// parameter, with the parameter's name taken from the key of the phx-
-// value attribute.
-func Param[T read.Readable](e message.Event, name string) (T, error) {
-	s, ok := e.Value(name)
-	if !ok {
-		var none T
-		return none, fmt.Errorf("event %s: no value for %s", e.Method, name)
-	}
-	v, err := read.FromString[T](s)
-	if err != nil {
-		return v, fmt.Errorf("event %s: %s: %w", e.Method, name, err)
-	}
-	return v, nil
-}
 #+end_src
 
 DRAFT: Dispatch first calls traceBookmark with the event's label: the event's name, and the form input that sent it when the event says so. traceBookmark has an empty body, and the compiler removes the call. A drille build finds the //drille:bookmark directive and gives the function a body that adds a bookmark, so a trace of any bennu program holds one bookmark per event, with no bookmark calls in the program's own code.
@@ -824,7 +806,16 @@ type DispatchTable = interpreter.DispatchTable
 
 // Param reads a handler parameter from the event, for the generated table.
 func Param[T read.Readable](e Event, name string) (T, error) {
-	return interpreter.Param[T](e, name)
+	s, ok := e.Value(name)
+	if !ok {
+		var none T
+		return none, fmt.Errorf("event %s: no value for %s", e.Method, name)
+	}
+	v, err := read.FromString[T](s)
+	if err != nil {
+		return v, fmt.Errorf("event %s: %s: %w", e.Method, name, err)
+	}
+	return v, nil
 }
 
 // Arg is the compile-time witness of a phx-value expression type;
@@ -836,7 +827,7 @@ func Arg[T read.Readable](v T) T { return v }
 
 #+name: source-live-internal-fixtures-fixtures-go-14
 #+begin_src go :tangle no :exports none
-// Package fixtures is the bennu package's test pages.
+// Package fixtures provides test pages for Bennu.
 package fixtures
 
 import (
@@ -868,15 +859,15 @@ templ probePage(lv bennu.Ctx, p *CtxProbe) {
 #+name: source-live-internal-fixtures-fixtures-go-17
 #+caption: internal/fixtures/fixtures.go
 #+begin_src go :tangle no
-// CtxProbe is a page state whose handler records the Ctx it received.
+// CtxProbe holds page state for a handler that reports a value from its Bennu context.
 type CtxProbe struct{ saw chan string }
 
 func NewCtxProbe(saw chan string) *CtxProbe { return &CtxProbe{saw: saw} }
 
-// Right sends the house path value of the Ctx.
+// Right sends the "house" path value from lv on the probe's channel.
 func (p *CtxProbe) Right(lv bennu.Ctx) { p.saw <- lv.PathValue("house") }
 
-// ProbePage exports the CtxProbe page's tree function for the tests.
+// ProbePage makes the CtxProbe page's tree function available to tests.
 func ProbePage(lv bennu.Ctx, p *CtxProbe) (*tree.Tree, error) { return probePageTree(lv, p) }
 #+end_src
 
@@ -990,7 +981,7 @@ templ setterPage(lv bennu.Ctx, s *Setter) {
 #+name: source-live-internal-fixtures-fixtures-go-22
 #+caption: internal/fixtures/fixtures.go
 #+begin_src go :tangle no
-// Setter is a page state with one handler that takes a parameter.
+// Setter holds page state with a single handler that accepts an integer parameter.
 type Setter struct {
 	N   int
 	set chan int
@@ -998,13 +989,13 @@ type Setter struct {
 
 func NewSetter(set chan int) *Setter { return &Setter{set: set} }
 
-// Set stores n and sends it on the channel.
+// Set stores n in N and sends it on the setter's channel.
 func (s *Setter) Set(lv bennu.Ctx, n int) {
 	s.N = n
 	s.set <- n
 }
 
-// SetterPage exports the Setter page's tree function for the tests.
+// SetterPage makes the Setter page's tree function available to tests.
 func SetterPage(lv bennu.Ctx, s *Setter) (*tree.Tree, error) { return setterPageTree(lv, s) }
 #+end_src
 

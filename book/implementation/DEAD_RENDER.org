@@ -45,6 +45,10 @@ events, the leave. =viewID= lives in =internal/engine/engine.go=; =containerOf=,
 =spawnJoin= and =devtoolsTopic= use the same function. Both =container=
 and =containerOf= live in =internal/engine/deadrender.go=.
 
+=topicOf= builds a view's channel topic by putting =lv:= before the id
+returned by =viewID= for the view's name. Both =spawnJoin= and
+=devtoolsTopic= call it, so the prefix is written in one place.
+
 #+name: page-id
 #+caption: internal/engine/engine.go
 #+begin_src go :tangle no
@@ -54,6 +58,9 @@ func viewID(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return "phx-" + hex.EncodeToString(sum[:4])
 }
+
+// topicOf returns the channel topic of the named view.
+func topicOf(name string) string { return "lv:" + viewID(name) }
 #+end_src
 
 #+begin_aside

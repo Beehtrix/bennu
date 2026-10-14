@@ -75,9 +75,8 @@ behind it. Changes to the library must preserve these rules.
   =formstruct.ImportPath=, the one place that names it.
 - forminfo imports the standard library and =read= alone. Both sides
   import forminfo, so both sides link whatever it imports.
-- =read= imports nothing of bennu. Event dispatch, in =livegen= and the
-  interpreter, reads handler parameters through it too, so it belongs
-  to neither side.
+- =read= imports nothing of bennu. Event dispatch, in =livegen=, reads
+  handler parameters through it too, so it belongs to neither side.
 - gosrc knows nothing of forms: no tag key, no =form.Form=, no field
   type. formstruct is the only package of the library that imports it.
 - The generator and the transforms, the library's consumers, import
