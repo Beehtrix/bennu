@@ -35,11 +35,11 @@ func TestByName(t *testing.T) {
 	if !read.Reads(reflect.Int) || read.Reads(reflect.Uint) {
 		t.Fatal("Reads knows the wrong kinds")
 	}
-	if err := read.Check(reflect.Int, "5"); err != nil {
-		t.Fatal(err)
+	if !read.Can(reflect.Int, "5") {
+		t.Fatal("Can rejected 5 as an int")
 	}
-	if read.Check(reflect.Int, "five") == nil || read.Check(reflect.Uint, "1") == nil {
-		t.Fatal("Check accepted what it should reject")
+	if read.Can(reflect.Int, "five") || read.Can(reflect.Uint, "1") {
+		t.Fatal("Can accepted what it should reject")
 	}
 }
 

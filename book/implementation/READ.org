@@ -11,7 +11,7 @@ does not choose whether an event should fail.
 =livegen= uses the typed function to read handler parameters for event
 dispatch. Other callers have different information
 available. The bennu CLI has a =reflect.Kind= but no value, so =Reads= and
-=Check= let it make the same checks by kind. =form= holds a =reflect.Value= of
+=Can= let it make the same checks by kind. =form= holds a =reflect.Value= of
 each field, so =Set= and =Format= serve it. All these functions work with
 the same set of kinds: =string=, =int=, =int64=, =float64= and =bool=.
 =read= imports no Bennu package, so it belongs to neither side of the
@@ -101,7 +101,7 @@ func TestFromString(t *testing.T) {
 A caller with a =reflect.Kind= selects its reader from a table. Each
 entry instantiates =FromString= for its type, so the compiler rejects any
 entry outside =Readable=. The table defines the complete set of readable
-kinds for =Reads=, =Check= and =Set=, all of which use it.
+kinds for =Reads=, =Can= and =Set=, all of which use it.
 
 #+name: read-by-kind
 #+caption: internal/read/read.go
@@ -132,17 +132,17 @@ func Reads(k reflect.Kind) bool {
 }
 #+end_src
 
-#+name: read-check
+#+name: read-can
 #+caption: internal/read/read.go
 #+begin_src go :tangle no
-// Check reads s as a value of kind k and reports the reader's verdict.
-func Check(k reflect.Kind, s string) error {
+// Can returns true if s can be read into a value of kind k.
+func Can(k reflect.Kind, s string) bool {
 	reader, ok := byKind[k]
 	if !ok {
-		return fmt.Errorf("read: no reader for %s", k)
+		return false
 	}
 	_, err := reader(s)
-	return err
+	return err == nil
 }
 #+end_src
 
@@ -203,11 +203,11 @@ func TestByName(t *testing.T) {
 	if !read.Reads(reflect.Int) || read.Reads(reflect.Uint) {
 		t.Fatal("Reads knows the wrong kinds")
 	}
-	if err := read.Check(reflect.Int, "5"); err != nil {
-		t.Fatal(err)
+	if !read.Can(reflect.Int, "5") {
+		t.Fatal("Can rejected 5 as an int")
 	}
-	if read.Check(reflect.Int, "five") == nil || read.Check(reflect.Uint, "1") == nil {
-		t.Fatal("Check accepted what it should reject")
+	if read.Can(reflect.Int, "five") || read.Can(reflect.Uint, "1") {
+		t.Fatal("Can accepted what it should reject")
 	}
 }
 #+end_src

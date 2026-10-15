@@ -3958,8 +3958,8 @@ func fillable(typ gosrc.TypeRef) bool {
 
 // parses reports whether a phx-value literal can be converted from a string to
 // the parameter's type.
-func parses(value string, typ gosrc.TypeRef) error {
-	return read.Check(typ.Kind(), value)
+func parses(value string, typ gosrc.TypeRef) bool {
+	return read.Can(typ.Kind(), value)
 }
 #+end_src
 
@@ -4003,7 +4003,7 @@ func valueBindings(element string, values map[string]phxValue, method string, si
 			return nil, fmt.Errorf("<%s>: %s wants phx-value-%s", element, method, p.Name)
 		}
 		if !v.dynamic {
-			if err := parses(v.literal, p.Type); err != nil {
+			if !parses(v.literal, p.Type) {
 				return nil, fmt.Errorf("<%s phx-value-%s=%q>: %s wants %s", element, p.Name, v.literal, method, p.Type.Text)
 			}
 		}

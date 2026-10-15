@@ -111,14 +111,14 @@ Its interface, messages and purpose must not use terms from another
 context. A consumer that spans two contexts translates between them.
 The table lists the language of each context.
 
-| package | its language |
-|---|---|
-| gosrc | the Go spec and reflect: package, declaration, named type, underlying type, type reference, kind, element, field, struct tag, method, signature, import, import path, package index, the scan |
-| forminfo | form struct, tagged field, field type, tags, input name, list input, value tag, group bool, rules, readable type, struct name |
-| read | readable kind, read, format, verdict |
-| form | form, form event, values, input as the client sends it, text, parse error, added error, used, blank and missing input, baseline, decode, validate, update, sync |
-| formstruct | the scan's form structs, lookup, declaration, tagged fields, the form package's import path |
-| the generator and the transforms | templ file, element, attribute, input, handler, event, binding, generated code |
+| package                          | its language                                                                                                                                                                                  |
+|----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| gosrc                            | the Go spec and reflect: package, declaration, named type, underlying type, type reference, kind, element, field, struct tag, method, signature, import, import path, package index, the scan |
+| forminfo                         | form struct, tagged field, field type, tags, input name, list input, value tag, group bool, rules, readable type, struct name                                                                 |
+| read                             | readable kind, read, format                                                                                                                                                                   |
+| form                             | form, form event, values, input as the client sends it, text, parse error, added error, used, blank and missing input, baseline, decode, validate, update, sync                               |
+| formstruct                       | the scan's form structs, lookup, declaration, tagged fields, the form package's import path                                                                                                   |
+| the generator and the transforms | templ file, element, attribute, input, handler, event, binding, generated code                                                                                                                |
 
 Two words have reserved meanings. "Kind" means a type's category in
 =reflect=, and "source" means Go source. That is why =form= calls its

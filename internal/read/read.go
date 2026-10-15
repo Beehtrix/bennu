@@ -54,14 +54,14 @@ func Reads(k reflect.Kind) bool {
 	return ok
 }
 
-// Check reads s as a value of kind k and reports the reader's verdict.
-func Check(k reflect.Kind, s string) error {
+// Can returns true if s can be read into a value of kind k.
+func Can(k reflect.Kind, s string) bool {
 	reader, ok := byKind[k]
 	if !ok {
-		return fmt.Errorf("read: no reader for %s", k)
+		return false
 	}
 	_, err := reader(s)
-	return err
+	return err == nil
 }
 
 // Set reads s into v, a settable value of a readable kind.
