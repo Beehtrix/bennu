@@ -408,3 +408,15 @@
 
 * 2026-10-15
 - Replaced read.Check with read.Can.
+- Extracted the view's context into livectx and event routing into dispatch.
+- Moved the events, their names and their routing into an event package.
+- Dispatch refactor.
+- *Removed bennu.On* (only syntax sugar from now on).
+- Moved event naming from run time into the bennu CLI.
+- Compile-time check of each handler's signature.
+
+* 2026-10-17
+- Generator test cases add drille bookmarks with their full subtest names.
+  The bookmark function has an empty body in ordinary builds.
+- Generation passes module update flags to child Go commands, so an example
+  needing dependency updates no longer stops generation before tidy.

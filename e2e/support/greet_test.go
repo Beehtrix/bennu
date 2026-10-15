@@ -8,15 +8,14 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // TestGreetTreeMatchesRender compares the greet page's tree with templ's render
 // for both names. The first button writes =greet='s function, and the plain call
 // =@greet("page")= reuses it from the render's record.
 func TestGreetTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/greet", &url.URL{Path: "/greet"}, nil, false)
+	lv := livectx.New(t.Context(), "/greet", &url.URL{Path: "/greet"}, nil, false)
 	for _, name := range []string{"alice", "bob"} {
 		g := &greeter{Name: name}
 		var b strings.Builder

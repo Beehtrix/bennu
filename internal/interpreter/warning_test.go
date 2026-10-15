@@ -7,34 +7,35 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // warningPage records a warning during mount.
 type warningPage struct{}
 
-func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
+func (warningPage) Mount(lv livectx.Ctx) (any, error) {
 	lv.Warn("low stock", "left", 2)
 	return struct{}{}, nil
 }
 
-func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (warningPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestWarnReachesTheEffects checks the contents of the mount's Warn effect.
 func TestWarnReachesTheEffects(t *testing.T) {
-	effects, _ := interpreter.New(warningPage{}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	effects, _ := interpreter.New(warningPage{}).Handle(event.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
 	}

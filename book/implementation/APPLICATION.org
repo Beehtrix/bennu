@@ -26,32 +26,31 @@ import (
 	"context"
 	"net/url"
 
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // Ctx is the interpreter's context, containing additional information
 // about the live page's process, in addition to the state struct.
-type Ctx = interpreter.Ctx
+type Ctx = livectx.Ctx
 
 // ComponentID is a component's id, the path WithID builds and Ctx.ID returns.
-type ComponentID = target.ID
+type ComponentID = livectx.ID
 
 // NewCtx creates a context for a dead render or a connected process.
 func NewCtx(ctx context.Context, pattern string, u *url.URL, session map[string]string, connected bool) Ctx {
-	return interpreter.NewCtx(ctx, pattern, u, session, connected)
+	return livectx.New(ctx, pattern, u, session, connected)
 }
 #+end_src
 
 =bennu.NewCtx= passes the context, route pattern, URL, session and connected
-flag to the interpreter's =NewCtx= and returns the resulting context. The
+flag to =livectx.New= and returns the resulting context. The
 interpreter lives under =internal/=, so code in another module cannot import
 it. An example's test or an application's test that calls its tree functions
 directly can build its =lv= with =bennu.NewCtx=.
 
 =bennu.ComponentID= names the type of a component's id, returned by =lv.ID()=
 and extended by =lv.WithID(...)=. The application can name this type without
-importing the runtime's internal =target= package. The =generator= package
+importing the runtime's internal =livectx= package. The =generator= package
 reads a template's component ids as =bennu.ComponentID= too, so the application
 and the generator share one name for the type.
 

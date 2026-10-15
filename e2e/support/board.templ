@@ -6,7 +6,7 @@ import "github.com/bilus/bennu"
 
 templ cellPanel(lv bennu.Ctx, c *cell) {
 	<span class="count">{ c.Count }</span>
-	<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
+	<button phx-click={ c.Inc }>+</button>
 }
 
 templ boardPage(lv bennu.Ctx, b *board) {

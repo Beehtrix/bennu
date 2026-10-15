@@ -26,8 +26,7 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/tree"
 )
 #+end_src
@@ -108,7 +107,7 @@ func (v *view) Render(lv Ctx, state any) (*tree.Tree, error) {
 
 ** Handling its events
 
-The adapter delegates the event to =dispatch=. The handler mutates the view
+The adapter delegates the event to =event.DispatchClientEvent=. The handler mutates the view
 state, which the interpreter then passes to =Render= for the next render.
 
 #+name: live-page-handle-event
@@ -116,8 +115,8 @@ state, which the interpreter then passes to =Render= for the next render.
 #+begin_src go :tangle no
 // HandleClientEvent dispatches the event to a handler on state and
 // returns that state for rendering.
-func (v *view) HandleClientEvent(lv Ctx, state any, e message.Event) (any, error) {
-	return state, interpreter.Dispatch(lv, state, e)
+func (v *view) HandleClientEvent(lv Ctx, state any, e event.ClientEvent) (any, error) {
+	return state, event.DispatchClientEvent(lv, state, e)
 }
 #+end_src
 
@@ -131,7 +130,7 @@ the next render. A state without =serverEventHandler= ignores the event.
 #+caption: view.go
 #+begin_src go :tangle no
 // ServerEvent is a message from another view process on this connection.
-type ServerEvent = message.ServerEvent
+type ServerEvent = event.ServerEvent
 
 // serverEventHandler lets a view's state receive messages from other
 // processes through HandleServerEvent.

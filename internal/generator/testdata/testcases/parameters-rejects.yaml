@@ -5,7 +5,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add }>hi</b> }
   rejects: |-
     Add wants phx-value-n
 - name: |-
@@ -13,7 +13,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5" phx-value-x="1">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="5" phx-value-x="1">hi</b> }
   rejects: |-
     no handler takes phx-value-x
 - name: |-
@@ -21,7 +21,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="five">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="five">hi</b> }
   rejects: |-
     Add wants int
 - name: |-
@@ -29,7 +29,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n []int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="5">hi</b> }
   rejects: |-
     cannot bind
 - name: |-
@@ -37,7 +37,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, n string) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-keyup={ c.Key } phx-value-n={ c.N }>hi</b> }
   rejects: |-
     Add wants int, Key wants string
 - name: |-
@@ -45,7 +45,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="abc" phx-value-n="5">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="abc" phx-value-n="5">hi</b> }
   rejects: |-
     phx-value-n has two values
 - name: |-
@@ -61,6 +61,6 @@
   state: |-
     type C struct{ On bool }; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n="1" phx-value-n="2" }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Add } phx-value-n="1" phx-value-n="2" }>hi</b> }
   rejects: |-
     phx-value-n has two values

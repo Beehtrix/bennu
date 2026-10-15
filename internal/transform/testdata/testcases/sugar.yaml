@@ -7,7 +7,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
 - name: |-
     lv by another name
   state: |-
@@ -15,7 +17,9 @@
   template: |-
     templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>x</b> }
   want: |-
-    templ p(l bennu.Ctx, c *C) { <b phx-click={ bennu.On(l, c.Inc) }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(l bennu.Ctx, c *C) { <b phx-click={ livegen.On(l, c.Inc) }>x</b> }
 - name: |-
     a handler on a form field gains lv
   state: |-
@@ -23,15 +27,9 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }
   want: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
-- name: |-
-    an explicit bennu.On stays as written
-  state: |-
+    import "github.com/bilus/bennu/livegen"
 
-  template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
-  want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ livegen.On(lv, s.MyForm.Validate) }></form> }
 - name: |-
     a phx-value attribute stays as written
   state: |-
@@ -207,7 +205,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv) }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
 - name: |-
     a call in a loop gets a row id
   state: |-
@@ -266,9 +266,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ bennu.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
     }
 - name: |-
     a second handler on the field reuses its lv
@@ -277,9 +279,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b><i phx-click={ b.Stats.Reset }>y</i> }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ bennu.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ bennu.On(_lv_Stats, b.Stats.Reset) }>y</i>
+    	<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b><i phx-click={ livegen.On(_lv_Stats, b.Stats.Reset) }>y</i>
     }
 - name: |-
     a handler in a branch records in the branch
@@ -293,12 +297,14 @@
     	<i phx-click={ b.Stats.Hit }>y</i>
     }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ _lv_Stats := lv.WithID("Stats") }}
     	if b.On {
-    		<b phx-click={ bennu.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
+    		<b phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>x</b>
     	}
-    	<i phx-click={ bennu.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
+    	<i phx-click={ livegen.On(_lv_Stats.Target(&b.Stats), b.Stats.Hit) }>y</i>
     }
 - name: |-
     a pointer field records its value
@@ -307,9 +313,11 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <b phx-click={ b.Stats.Hit }>x</b> }
   want: |-
+    import "github.com/bilus/bennu/livegen"
+
     templ p(lv bennu.Ctx, b *B) {
     	{{ _lv_Stats := lv.WithID("Stats") }}
-    	<b phx-click={ bennu.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>
+    	<b phx-click={ livegen.On(_lv_Stats.Target(b.Stats), b.Stats.Hit) }>x</b>
     }
 - name: |-
     a handler on a loop's element
@@ -330,7 +338,7 @@
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Bump) }>x</li>
+    		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Bump) }>x</li>
     	}
     }
 - name: |-
@@ -353,7 +361,7 @@
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
     		{{ /* row lv */ _lv_Items_Owner := _lv_Items.WithID("Owner") }}
-    		<li phx-click={ bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
+    		<li phx-click={ livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote) }>x</li>
     	}
     }
 - name: |-
@@ -375,7 +383,7 @@
     		{{ _key3_5 := it.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<li phx-click={ bennu.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
+    		<li phx-click={ livegen.On(_lv_Items.Target(it), it.Add) } phx-value-n={ 2 }>x</li>
     	}
     }
 - name: |-
@@ -400,13 +408,25 @@
     	}
     }
 - name: |-
+    a method named On gets the sugar
+  state: |-
+    type C struct{}; func (c *C) On(lv bennu.Ctx, n int) {}
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.On(1) }>x</b> }
+  want: |-
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.On) } phx-value-n={ 1 }>x</b> }
+- name: |-
     a call without arguments is the method
   state: |-
 
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc() }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
 - name: |-
     an argument becomes a phx-value attribute
   state: |-
@@ -414,7 +434,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(lv, 345) }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
 - name: |-
     an argument may be an expression
   state: |-
@@ -422,7 +444,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc(lv, c.By) }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) } phx-value-by={ c.By }>x</b> }
 - name: |-
     two arguments name two parameters
   state: |-
@@ -430,7 +454,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move(lv, 1, 2) }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Move) } phx-value-x={ 1 } phx-value-y={ 2 }>x</b> }
 - name: |-
     a handler without lv takes its values the same way
   state: |-
@@ -438,7 +464,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Set(345) }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 }>x</b> }
 - name: |-
     a handler on a form field takes a value
   state: |-
@@ -446,7 +474,9 @@
   template: |-
     templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.MyForm.Save(lv, 1) }></form> }
   want: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ livegen.On(lv, s.MyForm.Save) } phx-value-n={ 1 }></form> }
 - name: |-
     a call in a conditional attribute gives its branch the value
   state: |-
@@ -454,7 +484,9 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Set(lv, 345) } } else { class="off" }>x</b> }
   want: |-
-    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }
+    import "github.com/bilus/bennu/livegen"
+
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ livegen.On(lv, c.Set) } phx-value-n={ 345 } } else { class="off" }>x</b> }
 - name: |-
     a form's for gets its field's id, and so do its handlers
   state: |-
@@ -466,7 +498,7 @@
 
     import _form "github.com/bilus/bennu/form"
 
-    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) } phx-submit={ bennu.On(lv.WithID("Profile"), s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ livegen.For(lv.WithID("Profile"), &s.Profile, _form.Sync) } phx-submit={ livegen.On(lv.WithID("Profile"), s.Save) }></form> }
 - name: |-
     an input's value reads the form's text
   state: |-
@@ -514,7 +546,7 @@
     		{{ _key3_5 := r.ID }}
     		{{ /* dead render only */ if err := _keys3_5.Add(_key3_5); err != nil { return err } }}
     		{{ /* row lv */ _lv_Items := lv.WithID(livegen.RowID("Items", _key3_5)) }}
-    		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ bennu.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
+    		<form for={ livegen.For(lv, &r.Edit, _form.Sync) } phx-submit={ livegen.On(_lv_Items.Target(r), r.Save) }><input name="title" value={ r.Edit.Text("title") }/></form>
     	}
     }
 - name: |-

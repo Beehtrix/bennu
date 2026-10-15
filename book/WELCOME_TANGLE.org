@@ -177,7 +177,7 @@ func (t *Thermostat) IncTemperature(lv bennu.Ctx) {
 
 #+name: thermostat-click
 #+begin_src templ :tangle no :exports none
-<button phx-click={ bennu.On(lv, t.IncTemperature) }>+</button>
+<button phx-click={ t.IncTemperature }>+</button>
 #+end_src
 
 #+name: thermostat-set-temperature
@@ -189,8 +189,8 @@ func (t *Thermostat) SetTemperature(lv bennu.Ctx, degrees int) {
 
 #+name: thermostat-preset
 #+begin_src templ :tangle no :exports none
-<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
-<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
+<button phx-click={ t.SetTemperature } phx-value-degrees="68">68</button>
+<button phx-click={ t.SetTemperature } phx-value-degrees="72">72</button>
 #+end_src
 
 #+name: thermostat-mount

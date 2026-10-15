@@ -7,28 +7,29 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // lifetimePage records the Ctx its mount received, and its handler fails.
-type lifetimePage struct{ lv interpreter.Ctx }
+type lifetimePage struct{ lv livectx.Ctx }
 
-func (p *lifetimePage) Mount(lv interpreter.Ctx) (any, error) {
+func (p *lifetimePage) Mount(lv livectx.Ctx) (any, error) {
 	p.lv = lv
 	return p, nil
 }
 
-func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *lifetimePage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *lifetimePage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
-func (p *lifetimePage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *lifetimePage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -46,7 +47,7 @@ func crashed(effects []effect.Effect) bool {
 func TestCloseCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(event.Join{}); dead {
 		t.Fatal("the join crashed")
 	}
 	if p.lv.Err() != nil {
@@ -56,7 +57,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(message.Event{}); !dead {
+	if _, dead := s.Handle(event.ClientEvent{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -65,8 +66,8 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	s.Handle(message.Join{})
-	effects, dead := s.Handle(message.Event{})
+	s.Handle(event.Join{})
+	effects, dead := s.Handle(event.ClientEvent{})
 	if !dead || !crashed(effects) {
 		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}

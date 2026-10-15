@@ -83,14 +83,14 @@ warning in a list held by =lv=. It reads the attributes through a slog
 record and stores them as text, together with the component's id and the
 caller's file and line.
 
-Only a view process's =lv= has this list; =NewCtx= gives none to the dead
+Only a view process's =lv= has this list; =livectx.New= gives none to the dead
 render. During the dead render, a warning goes to the log alone. =lv=
 holds a pointer to the list, so copies made by =WithID=
 for nested components record into the same list. A mutex guards the list
 because a handler may start goroutines that warn.
 
 After each message, =withWarnings= takes the recorded warnings from =lv=
-through =resetWarnings=. That method returns the list and clears it while
+through =livectx.ResetWarnings=. That function returns the list and clears it while
 holding its mutex, so the interpreter never accesses the list directly.
 If there are warnings, =withWarnings= appends them as one =Warn= effect
 after the message's other effects, including after a crash. The interpreter
@@ -101,8 +101,8 @@ without monitors loses no warnings from the log: =Ctx.Warn= has already
 logged each one. =Warn= and =Warnings= are separate types for the effect
 and the event payload, just as =Crash= and =Down= are for a crash.
 
-#+begin_src go :tangle internal/interpreter/warning.go :noweb yes :exports none
-package interpreter
+#+begin_src go :tangle internal/livectx/warning.go :noweb yes :exports none
+package livectx
 
 import (
 	"fmt"
@@ -118,7 +118,7 @@ import (
 #+end_src
 
 #+name: interp-warning
-#+caption: internal/interpreter/warning.go
+#+caption: internal/livectx/warning.go
 #+begin_src go :tangle no
 // warnings collects a process's warnings between resets.
 type warnings struct {
@@ -176,12 +176,27 @@ func (c Ctx) resetWarnings() []effect.Warning {
 	return list
 }
 
-// ResetWarnings drops lv's collected warnings, as the end of each message does.
-func ResetWarnings(lv Ctx) { lv.resetWarnings() }
+// ResetWarnings takes lv's collected warnings and empties the collection.
+func ResetWarnings(lv Ctx) []effect.Warning { return lv.resetWarnings() }
+#+end_src
 
+#+begin_src go :tangle internal/interpreter/warning.go :noweb yes :exports none
+package interpreter
+
+import (
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/livectx"
+)
+
+<<interp-with-warnings>>
+#+end_src
+
+#+name: interp-with-warnings
+#+caption: internal/interpreter/warning.go
+#+begin_src go :tangle no
 // withWarnings appends the message's warnings as one Warn effect after its others.
 func (s *Interpreter) withWarnings(effects []effect.Effect) []effect.Effect {
-	list := s.lv.resetWarnings()
+	list := livectx.ResetWarnings(s.lv)
 	if len(list) == 0 {
 		return effects
 	}
@@ -241,15 +256,25 @@ as app frames.
 package interpreter
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
 )
 
 <<interp-report>>
+#+end_src
+
+#+begin_src go :tangle internal/livectx/crash.go :noweb yes :exports none
+package livectx
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/bilus/bennu/internal/effect"
+)
 
 <<interp-crash-session>>
 #+end_src
@@ -389,13 +414,13 @@ const stateLimit = 8 << 10
 
 // newCrashReport records the phase, error and state of a failure,
 // including client event values and recovered panic frames when available.
-func newCrashReport(phase string, m message.Msg, err error, state any) effect.CrashReport {
-	var event string
+func newCrashReport(phase string, m event.Event, err error, state any) effect.CrashReport {
+	var name string
 	var values map[string]string
-	if e, ok := m.(message.Event); ok {
-		event, values = e.Method.String(), e.Values()
+	if e, ok := m.(event.ClientEvent); ok {
+		name, values = e.Method.String(), e.Values()
 	}
-	return effect.NewCrashReport(phase, event, values, err, stateText(state))
+	return effect.NewCrashReport(phase, name, values, err, stateText(state))
 }
 
 // stateText formats state with %+v and truncates it to stateLimit bytes.
@@ -461,7 +486,7 @@ package. It receives =bennu.Down= when a monitored view ends and
 =bennu.Warnings= for its warnings. A =bennu.Down= may contain a
 =bennu.CrashReport= with =bennu.StackFrame= entries, and each warning in
 =bennu.Warnings= is a =bennu.Warning=. These five types are aliases of the
-=message= and =effect= types, just as =bennu.Ctx= and =livegen.Event= are
+=event= and =effect= types, just as =bennu.Ctx= and =livegen.Event= are
 aliases. For a failed dead render, =lv.LookupCrash()= reads the crash
 report from the session. Devtools can therefore use the same =bennu= API
 as an application view, without importing packages beneath =bennu=.
@@ -473,14 +498,14 @@ package bennu
 
 import (
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
 )
 
 // Down is the payload a monitor receives when a process it watches ends.
-type Down = message.Down
+type Down = event.Down
 
 // Warnings is the payload a monitor receives with a process's warnings.
-type Warnings = message.Warnings
+type Warnings = event.Warnings
 
 // Warning is one warning, as lv.Warn recorded it.
 type Warning = effect.Warning
@@ -653,7 +678,7 @@ templ devtoolsPage(lv bennu.Ctx, d *devtools) {
 			#bennu-devtools-crash .bennu-devtools-crash-body { padding: 8px; }
 			#bennu-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ bennu.On(lv, d.Toggle) }>{ d.count() }</button>
+		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ d.Toggle }>{ d.count() }</button>
 		<div id="bennu-devtools-warnings" phx-update="stream" class={ templ.KV("bennu-devtools-open", d.Open) }>
 			for id, w := range d.Warnings.Items() {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>
@@ -752,9 +777,9 @@ func (e *Engine) devtoolsTopic() (string, bool) {
 The engine's =renderDevtools(ctx, pageURL, crash)= renders devtools with
 the page's crash report, or nil when there is no crash. Outside development
 mode no devtools view is registered, so it returns an empty string. For a
-crash, =interpreter.CrashSession(*crash)= supplies devtools' session. The
+crash, =livectx.CrashSession(*crash)= supplies devtools' session. The
 helper passes that session and the page's URL in a disconnected
-=interpreter.Ctx= to =interpreter.DeadRender=. Devtools' mount reads the
+=livectx.Ctx= to =interpreter.DeadRender=. Devtools' mount reads the
 report with =lv.LookupCrash()= and calls =newDevtools(url, &crash)=
 with the session's report, or =newDevtools(url, nil)= without one. If devtools' own dead render fails,
 =renderDevtools= returns an error. Otherwise =containerOf= wraps the markup
@@ -798,9 +823,9 @@ func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *ef
 	}
 	var session map[string]string
 	if crash != nil {
-		session = interpreter.CrashSession(*crash)
+		session = livectx.CrashSession(*crash)
 	}
-	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	inner, report := interpreter.DeadRender(v, livectx.New(ctx, name, pageURL, session, false))
 	if report != nil {
 		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}
@@ -815,15 +840,15 @@ func (e *Engine) devtoolsName() string {
 }
 #+end_src
 
-=interpreter.CrashSession(report)= returns a session with one entry,
+=livectx.CrashSession(report)= returns a session with one entry,
 =_bennu_crash=, containing the report as JSON. =Ctx.LookupCrash= reads it back,
 returning false if the entry is absent and an error if it is not a report.
-Both stay in the interpreter, next to =Ctx=, so the entry's name and
+Both live in =livectx=, next to =Ctx=, so the entry's name and
 encoding have one owner. Marshalling a =CrashReport=
 cannot fail: its fields contain only strings, ints, bools and string maps.
 
 #+name: interp-crash-session
-#+caption: internal/interpreter/report.go
+#+caption: internal/livectx/crash.go
 #+begin_src go :tangle no
 // crashKey names the session's crash report entry.
 const crashKey = "_bennu_crash"
@@ -874,8 +899,8 @@ handler warns "low stock" with the items left; its =Boom= handler panics.
 #+name: dev-probe-fixture
 #+begin_src go :tangle no
 templ devProbePage(lv bennu.Ctx, p *DevProbe) {
-	<button phx-click={ bennu.On(lv, p.Warn) }>warn</button>
-	<button phx-click={ bennu.On(lv, p.Boom) }>boom</button>
+	<button phx-click={ p.Warn }>warn</button>
+	<button phx-click={ p.Boom }>boom</button>
 }
 #+end_src
 
@@ -1230,34 +1255,35 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // warningPage records a warning during mount.
 type warningPage struct{}
 
-func (warningPage) Mount(lv interpreter.Ctx) (any, error) {
+func (warningPage) Mount(lv livectx.Ctx) (any, error) {
 	lv.Warn("low stock", "left", 2)
 	return struct{}{}, nil
 }
 
-func (warningPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (warningPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (warningPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (warningPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (warningPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (warningPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestWarnReachesTheEffects checks the contents of the mount's Warn effect.
 func TestWarnReachesTheEffects(t *testing.T) {
-	effects, _ := interpreter.New(warningPage{}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	effects, _ := interpreter.New(warningPage{}).Handle(event.Join{URL: "/p", ClientURL: "/p"})
 	if len(effects) != 2 {
 		t.Fatalf("the join returned %d effects, want the render and the warnings", len(effects))
 	}
@@ -1305,39 +1331,39 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/safe"
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // panicPage supplies a client event handler that panics for the test.
 type panicPage struct{ Left int }
 
-func (p *panicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *panicPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *panicPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, message.Event) (any, error) {
+func (p *panicPage) HandleClientEvent(livectx.Ctx, any, event.ClientEvent) (any, error) {
 	panic("boom")
 }
 
-func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *panicPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestCrashReportDescribesAPanic checks the event, state, error and application stack frame.
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	method, err := target.ParseMethod("panicPage:Boom")
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	method, err := event.TargetMethod("panicPage:Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effects, _ := s.Handle(message.NewEvent(method, map[string][]string{"id": {"7"}}))
+	effects, _ := s.Handle(event.NewClientEvent(method, map[string][]string{"id": {"7"}}))
 	c, ok := effects[0].(effect.Crash)
 	if !ok {
 		t.Fatalf("the event replied %#v, want a crash", effects)
@@ -1362,8 +1388,8 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 func TestAnInternalCrashReportsItsFrames(t *testing.T) {
 	err := safe.Run(func() error { panic("boom") })
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	failed, _ := s.Handle(message.NewFailure(interpreter.PhaseInternal, err))
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	failed, _ := s.Handle(event.NewFailure(interpreter.PhaseInternal, err))
 	if len(failed) != 1 {
 		t.Fatalf("the failure replied %#v, want one crash", failed)
 	}
@@ -1386,41 +1412,41 @@ func TestAnInternalCrashReportsItsFrames(t *testing.T) {
 // is set. Until then, it renders a tree.
 type treelessPage struct{ Treeless bool }
 
-func (p *treelessPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *treelessPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *treelessPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	if p.Treeless {
 		return nil, nil
 	}
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *treelessPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	p.Treeless = true
 	return state, nil
 }
 
-func (p *treelessPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *treelessPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestRenderWithoutATreeCrashes requires the nil tree's error and the matching
 // phase for a nil tree from Render during a dead render, join or client event.
 func TestRenderWithoutATreeCrashes(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
 	if _, r := interpreter.DeadRender(&treelessPage{Treeless: true}, lv); r == nil ||
 		r.Phase != interpreter.PhaseDeadRender || r.Message != noTree {
 		t.Fatalf("the dead render reported %+v", r)
 	}
-	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(event.Join{URL: "/p", ClientURL: "/p"})
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	method, err := target.ParseMethod("treelessPage:Clear")
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	method, err := event.TargetMethod("treelessPage:Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handled, _ := s.Handle(message.NewEvent(method, nil))
+	handled, _ := s.Handle(event.NewClientEvent(method, nil))
 	wantNoTree(t, handled, interpreter.PhaseClientEvent)
 }
 
@@ -1442,8 +1468,8 @@ func wantNoTree(t *testing.T, effects []effect.Effect, phase string) {
 // phase, error text and mounted state, followed by no reply to a server event.
 func TestAFailureCrashesTheProcess(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	effects, ended := s.Handle(message.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	effects, ended := s.Handle(event.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
 	if len(effects) != 1 || !ended {
 		t.Fatalf("the failure replied %#v, %v, want one crash that ends the process", effects, ended)
 	}
@@ -1452,7 +1478,7 @@ func TestAFailureCrashesTheProcess(t *testing.T) {
 		!strings.Contains(c.Report.State, "Left:2") {
 		t.Fatalf("the failure replied %#v, want a client event crash with the state", effects[0])
 	}
-	if effects, ended := s.Handle(message.NewServerEvent("x", nil)); effects != nil || !ended {
+	if effects, ended := s.Handle(event.NewServerEvent("x", nil)); effects != nil || !ended {
 		t.Fatalf("the dead process replied %#v, %v", effects, ended)
 	}
 }
@@ -1467,21 +1493,21 @@ state and stack frames.
 // renderPanicPage mounts successfully and panics during Render.
 type renderPanicPage struct{ Left int }
 
-func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *renderPanicPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
+func (p *renderPanicPage) Render(livectx.Ctx, any) (*tree.Tree, error) { panic("boom") }
 
-func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *renderPanicPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (p *renderPanicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *renderPanicPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestDeadRenderReportsAPanic checks the phase, panic text, mounted state and frames.
 func TestDeadRenderReportsAPanic(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
 	html, r := interpreter.DeadRender(&renderPanicPage{Left: 2}, lv)
 	if html != "" || r == nil || r.Phase != interpreter.PhaseDeadRender || r.Message != "panic: boom" ||
 		!strings.Contains(r.State, "Left:2") || len(r.Frames) == 0 {
@@ -1519,8 +1545,8 @@ package main
 import "github.com/bilus/bennu"
 
 templ devProbePage(lv bennu.Ctx, p *devProbe) {
-	<button id="probe-warn" phx-click={ bennu.On(lv, p.Warn) }>warn</button>
-	<button id="probe-boom" phx-click={ bennu.On(lv, p.Boom) }>boom</button>
+	<button id="probe-warn" phx-click={ p.Warn }>warn</button>
+	<button id="probe-boom" phx-click={ p.Boom }>boom</button>
 }
 #+end_src
 

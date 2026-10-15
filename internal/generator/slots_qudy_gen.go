@@ -42,23 +42,33 @@ func (s argSlot) write(g *liveGenerator) {
 //line slots_qudy.go:24
 }
 
-func (s urlSlot) write(g *liveGenerator) {
+func (s handlerSlot) write(g *liveGenerator) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
 //line slots_qudy.go:27
-	url := g.marked(s.excerpt)
-//line slots_qudy.go:28
-	qudyOut(`livegen.Text(livegen.URL(%v))`, url)
+	lv, key, sig := s.call.lv, s.call.key, s.call.sig
+	method := g.marked(s.call.method)
 //line slots_qudy.go:29
+	qudyOut(`livegen.Text(livegen.On(%v, %q, livegen.Method[%v](%v)))`, lv, fmt.Sprint(key), sig, method)
+//line slots_qudy.go:30
+}
+
+func (s urlSlot) write(g *liveGenerator) {
+	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
+//line slots_qudy.go:33
+	url := g.marked(s.excerpt)
+//line slots_qudy.go:34
+	qudyOut(`livegen.Text(livegen.URL(%v))`, url)
+//line slots_qudy.go:35
 }
 
 func (s boolAttrSlot) write(g *liveGenerator) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:32
+//line slots_qudy.go:38
 	cond := g.marked(s.excerpt)
 	attr := " " + s.name
-//line slots_qudy.go:34
+//line slots_qudy.go:40
 	qudyOut(`livegen.If(%v, %q)`, cond, fmt.Sprint(attr))
-//line slots_qudy.go:35
+//line slots_qudy.go:41
 }
 
 // set writes the class list once, for the style slot and the attribute's slot.
@@ -70,32 +80,32 @@ func (s boolAttrSlot) write(g *liveGenerator) {
 //	t_qd1.Set(1, livegen.Text(names_qd3))
 func (s classSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:45
+//line slots_qudy.go:51
 	classes := g.marked(s.excerpt)
 	style_qd := qudyGensym("style")
 	names_qd := qudyGensym("names")
-//line slots_qudy.go:46
+//line slots_qudy.go:52
 	qudyOut(`%v, %v := livegen.ClassAttr(%v, []any{%v}...)
 %v.Set(%v, %v)
 %v.Set(%v, livegen.Text(%v))
-`, /*line slots_qudy.go:46*/ style_qd, names_qd, s.lv, classes /*line slots_qudy.go:47*/, tree, s.style, style_qd /*line slots_qudy.go:48*/, tree, i, names_qd)
-//line slots_qudy.go:49
+`, /*line slots_qudy.go:52*/ style_qd, names_qd, s.lv, classes /*line slots_qudy.go:53*/, tree, s.style, style_qd /*line slots_qudy.go:54*/, tree, i, names_qd)
+//line slots_qudy.go:55
 }
 
 func (s styleAttrSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:52
+//line slots_qudy.go:58
 	values := g.marked(s.excerpt)
 	style_qd := qudyGensym("style")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:53
+//line slots_qudy.go:59
 	qudyOut(`%v, %v := livegen.Style(%v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, livegen.Text(%v))
-`, /*line slots_qudy.go:53*/ style_qd, err_qd, values /*line slots_qudy.go:54*/, err_qd /*line slots_qudy.go:55*/, err_qd /*line slots_qudy.go:57*/, tree, i, style_qd)
-//line slots_qudy.go:58
+`, /*line slots_qudy.go:59*/ style_qd, err_qd, values /*line slots_qudy.go:60*/, err_qd /*line slots_qudy.go:61*/, err_qd /*line slots_qudy.go:63*/, tree, i, style_qd)
+//line slots_qudy.go:64
 }
 
 // set writes the scripts' slot before the element and each call's slot.
@@ -108,135 +118,135 @@ if %v != nil {
 //	t_qd1.Set(1, livegen.Raw(script_qd2.Call))
 func (s scriptsSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:69
+//line slots_qudy.go:75
 	names := make([]string, len(s.calls))
 	for k, c := range s.calls {
 		names[k] = qudyGensym("script")
 		name, value := names[k], g.marked(c.excerpt)
-//line slots_qudy.go:72
+//line slots_qudy.go:78
 		qudyOut(`%v := templ.ComponentScript(%v)
 `, name, value)
-//line slots_qudy.go:74
+//line slots_qudy.go:80
 	}
-//line slots_qudy.go:75
+//line slots_qudy.go:81
 	qudyOut(`%v.Set(%v, livegen.Scripts(%v, `, tree, i, s.lv)
-//line slots_qudy.go:75
+//line slots_qudy.go:81
 	for qudyI, qudyX := range names {
 		if qudyI > 0 {
 			qudyOut(", ")
 		}
 		qudyOut("%v", qudyX)
 	}
-//line slots_qudy.go:74
+//line slots_qudy.go:80
 	qudyOut(`))
 `)
-//line slots_qudy.go:76
+//line slots_qudy.go:82
 	for k, c := range s.calls {
 		name := names[k]
-//line slots_qudy.go:77
+//line slots_qudy.go:83
 		qudyOut(`%v.Set(%v, livegen.Raw(%v.Call))
 `, tree, c.at, name)
-//line slots_qudy.go:79
+//line slots_qudy.go:85
 	}
 }
 
 func (s componentSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:83
+//line slots_qudy.go:89
 	renderTree := renderTreeFuncName(s.callee)
 	args := g.marked(s.excerpt)
 	child_qd := qudyGensym("child")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:85
+//line slots_qudy.go:91
 	qudyOut(`%v, %v := %v(%v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:85*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:86*/, err_qd /*line slots_qudy.go:87*/, err_qd /*line slots_qudy.go:89*/, tree, i, child_qd)
-//line slots_qudy.go:90
+`, /*line slots_qudy.go:91*/ child_qd, err_qd, renderTree, args /*line slots_qudy.go:92*/, err_qd /*line slots_qudy.go:93*/, err_qd /*line slots_qudy.go:95*/, tree, i, child_qd)
+//line slots_qudy.go:96
 }
 
 func (s plainSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:93
+//line slots_qudy.go:99
 	call := g.marked(s.excerpt)
 	markup_qd := qudyGensym("markup")
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:94
+//line slots_qudy.go:100
 	qudyOut(`%v, %v := livegen.Markup(%v, %v)
 if %v != nil {
 	return nil, %v
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:94*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:95*/, err_qd /*line slots_qudy.go:96*/, err_qd /*line slots_qudy.go:98*/, tree, i, markup_qd)
-//line slots_qudy.go:99
+`, /*line slots_qudy.go:100*/ markup_qd, err_qd, s.lv, call /*line slots_qudy.go:101*/, err_qd /*line slots_qudy.go:102*/, err_qd /*line slots_qudy.go:104*/, tree, i, markup_qd)
+//line slots_qudy.go:105
 }
 
 func (s loopSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:102
+//line slots_qudy.go:108
 	row, rows := qudyGensym("row"), qudyGensym("rows")
 	header := g.marked(s.excerpt)
 	statics := g.statics.ref(s.statics)
 	if s.stream != "" {
 		batch := qudyGensym("batch")
 		header = s.header(header, batch)
-//line slots_qudy.go:108
+//line slots_qudy.go:114
 		qudyOut(`%v := %v.Consume(%v)
 %v := livegen.NewStreamList(%v, %v.Ops())
-`, /*line slots_qudy.go:108*/ batch, s.stream, s.lv /*line slots_qudy.go:109*/, rows, statics, batch)
-//line slots_qudy.go:110
+`, /*line slots_qudy.go:114*/ batch, s.stream, s.lv /*line slots_qudy.go:115*/, rows, statics, batch)
+//line slots_qudy.go:116
 	} else {
-//line slots_qudy.go:110
+//line slots_qudy.go:116
 		qudyOut(`%v := livegen.NewList(%v)
 `, rows, statics)
-//line slots_qudy.go:112
+//line slots_qudy.go:118
 	}
-//line slots_qudy.go:113
+//line slots_qudy.go:119
 	qudyOut(`for %v {
 	%v := livegen.NewRow(%v)
-`, /*line slots_qudy.go:113*/ header /*line slots_qudy.go:114*/, row, rows)
-//line slots_qudy.go:115
+`, /*line slots_qudy.go:119*/ header /*line slots_qudy.go:120*/, row, rows)
+//line slots_qudy.go:121
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, row, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
 	err_qd := qudyGensym("err")
-//line slots_qudy.go:120
+//line slots_qudy.go:126
 	qudyOut(`	if %v := %v.Add(%v); %v != nil {
 		return nil, %v
 	}
 }
 %v.Set(%v, %v)
-`, /*line slots_qudy.go:120*/ err_qd, row, s.key, err_qd /*line slots_qudy.go:121*/, err_qd /*line slots_qudy.go:124*/, tree, i, rows)
-//line slots_qudy.go:125
+`, /*line slots_qudy.go:126*/ err_qd, row, s.key, err_qd /*line slots_qudy.go:127*/, err_qd /*line slots_qudy.go:130*/, tree, i, rows)
+//line slots_qudy.go:131
 }
 
 func (s rootSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:128
+//line slots_qudy.go:134
 	root := qudyGensym("root")
 	statics := g.statics.ref(s.statics)
-//line slots_qudy.go:129
+//line slots_qudy.go:135
 	qudyOut(`%v := livegen.NewRoot(%v)
 `, root, statics)
-//line slots_qudy.go:131
+//line slots_qudy.go:137
 	for j, slot := range s.slots {
 		g.writeCodeBlocks(s.codes, j)
 		slot.set(g, root, j)
 	}
 	g.writeCodeBlocks(s.codes, len(s.slots))
-//line slots_qudy.go:135
+//line slots_qudy.go:141
 	qudyOut(`%v.Set(%v, %v)
 `, tree, i, root)
-//line slots_qudy.go:137
+//line slots_qudy.go:143
 }
 
 func (s condSlot) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:140
+//line slots_qudy.go:146
 	if s.switched {
 		s.setSwitch(g, tree, i)
 		return
@@ -244,72 +254,72 @@ func (s condSlot) set(g *liveGenerator, tree string, i int) {
 	for k, b := range s.branches {
 		cond := g.marked(b.excerpt)
 		if k == 0 {
-//line slots_qudy.go:146
+//line slots_qudy.go:152
 			qudyOut(`if %v {
 `, cond)
-//line slots_qudy.go:148
+//line slots_qudy.go:154
 		} else {
-//line slots_qudy.go:148
+//line slots_qudy.go:154
 			qudyOut(`} else if %v {
 `, cond)
-//line slots_qudy.go:150
+//line slots_qudy.go:156
 		}
 		b.set(g, tree, i)
 	}
-//line slots_qudy.go:152
+//line slots_qudy.go:158
 	qudyOut(`} else {
 `)
-//line slots_qudy.go:154
+//line slots_qudy.go:160
 	s.orElse.set(g, tree, i)
-//line slots_qudy.go:154
+//line slots_qudy.go:160
 	qudyOut(`}
 `)
-//line slots_qudy.go:156
+//line slots_qudy.go:162
 }
 
 func (s condSlot) setSwitch(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:159
+//line slots_qudy.go:165
 	header := g.marked(s.header)
-//line slots_qudy.go:159
+//line slots_qudy.go:165
 	qudyOut(`switch %v {
 `, header)
-//line slots_qudy.go:161
+//line slots_qudy.go:167
 	for _, b := range s.branches {
 		list := g.marked(b.excerpt)
-//line slots_qudy.go:162
+//line slots_qudy.go:168
 		qudyOut(`case %v:
 `, list)
-//line slots_qudy.go:164
+//line slots_qudy.go:170
 		b.set(g, tree, i)
 	}
-//line slots_qudy.go:165
+//line slots_qudy.go:171
 	qudyOut(`default:
 `)
-//line slots_qudy.go:167
+//line slots_qudy.go:173
 	s.orElse.set(g, tree, i)
-//line slots_qudy.go:167
+//line slots_qudy.go:173
 	qudyOut(`}
 `)
-//line slots_qudy.go:169
+//line slots_qudy.go:175
 }
 
 func (b condBranch) set(g *liveGenerator, tree string, i int) {
 	qudyOut := qudyDispatch(func(format string, args ...any) { g.generate(format, args...) })
-//line slots_qudy.go:172
+//line slots_qudy.go:178
 	branch := qudyGensym("branch")
 	statics := g.statics.ref(b.statics)
-//line slots_qudy.go:173
+//line slots_qudy.go:179
 	qudyOut(`%v := livegen.New(%v)
 `, branch, statics)
-//line slots_qudy.go:175
+//line slots_qudy.go:181
 	for j, slot := range b.slots {
 		g.writeCodeBlocks(b.codes, j)
 		slot.set(g, branch, j)
 	}
 	g.writeCodeBlocks(b.codes, len(b.slots))
-//line slots_qudy.go:179
+//line slots_qudy.go:185
 	qudyOut(`%v.Set(%v, %v)
 `, tree, i, branch)
-//line slots_qudy.go:181
+//line slots_qudy.go:187
 }

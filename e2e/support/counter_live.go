@@ -15,8 +15,8 @@ func counterPageTree(lv bennu.Ctx, c *counter) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(counterPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line counter.templ:11:25*/c.Count/*line counter_live.go:17:93*/))
-	t_qd1.Set(1, livegen.Text(/*line counter.templ:12:23*/bennu.On(lv, c.Dec)/*line counter_live.go:18:106*/))
-	t_qd1.Set(2, livegen.Text(/*line counter.templ:13:23*/bennu.On(lv, c.Inc)/*line counter_live.go:19:106*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "counter:Dec", livegen.Method[func(bennu.Ctx)](/*line counter.templ:12:23*/c.Dec/*line counter_live.go:18:154*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "counter:Inc", livegen.Method[func(bennu.Ctx)](/*line counter.templ:13:23*/c.Inc/*line counter_live.go:19:154*/))))
 	return t_qd1, nil
 }
 

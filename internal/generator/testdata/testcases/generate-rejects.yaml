@@ -5,13 +5,13 @@
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(c.Inc) }>hi</b> }
   rejects: |-
-    want a bennu.On(lv, method) call
+    On belongs to generated code
 - name: |-
     On with another lv
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(other, c.Inc) }>hi</b> }
   rejects: |-
-    the template's first parameter
+    On belongs to generated code
 - name: |-
     an event attribute that is not a method
   template: |-
@@ -19,9 +19,9 @@
   rejects: |-
     want a method of the template's state
 - name: |-
-    bennu.On around something else
+    livegen.On around something else
   template: |-
-    templ p(lv bennu.Ctx) { <b phx-click={ "x" + bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx) { <b phx-click={ "x" + c.Inc }>hi</b> }
   rejects: |-
     want a method of the template's state
 - name: |-
@@ -33,25 +33,25 @@
 - name: |-
     On around something that is not a method
   template: |-
-    templ p(lv bennu.Ctx) { <b phx-click={ bennu.On(lv, inc) }>hi</b> }
+    templ p(lv bennu.Ctx) { <b phx-click={ inc }>hi</b> }
   rejects: |-
     want a method
 - name: |-
     a handler not on the state parameter
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, lv.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ lv.Inc }>hi</b> }
   rejects: |-
     want a method of c
 - name: |-
     a handler on a field
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Sub.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Sub.Inc }>hi</b> }
   rejects: |-
     embeds form.Form
 - name: |-
     handlers without a state parameter
   template: |-
-    templ p(lv bennu.Ctx) { <b phx-click={ bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx) { <b phx-click={ c.Inc }>hi</b> }
   rejects: |-
     need a state parameter
 - name: |-
@@ -108,6 +108,12 @@
     templ p(lv bennu.Ctx, b *B) { <div>@x.ui.child(lv, &b.Left)</div> }
   rejects: |-
     maybe of another package
+- name: |-
+    a handler inside a live call's children
+  template: |-
+    templ child(lv bennu.Ctx, c *C) { <b>x</b> } templ p(lv bennu.Ctx, b *B) { <div>@child(lv, &b.Left) { <button phx-click={ b.Reset }>x</button> }</div> }
+  rejects: |-
+    inside the children of @child
 - name: |-
     a plain call with children
   template: |-

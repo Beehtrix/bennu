@@ -5,7 +5,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="5">hi</b> }
   want: |-
     n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
 - name: |-
@@ -13,7 +13,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="5">hi</b> }
   want: |-
     c.Add(lv, n_qd2)
 - name: |-
@@ -21,7 +21,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-value-n="5" phx-click={ bennu.On(lv, c.Add) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-value-n="5" phx-click={ c.Add }>hi</b> }
   want: |-
     c.Add(lv, n_qd2)
 - name: |-
@@ -29,7 +29,7 @@
   state: |-
     type C struct{}; func (c *C) Move(lv bennu.Ctx, x int, y string) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Move) } phx-value-x="1" phx-value-y="a">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Move } phx-value-x="1" phx-value-y="a">hi</b> }
   want: |-
     c.Move(lv, x_qd2, y_qd4)
 - name: |-
@@ -37,7 +37,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, k string) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n="5" phx-value-k="x">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-keyup={ c.Key } phx-value-n="5" phx-value-k="x">hi</b> }
   want: |-
     c.Key(lv, k_qd2)
 - name: |-
@@ -45,7 +45,7 @@
   state: |-
     type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
     "C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
@@ -78,7 +78,7 @@
   state: |-
     type B struct{}; func (b *B) Reset(lv bennu.Ctx) {}; type C struct{ B }
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Reset) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Reset }>hi</b> }
   want: |-
     c.Reset(lv)
 - name: |-
@@ -86,7 +86,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }
   want: |-
     var pTreeStatics = [][]string{
     	{"<b phx-click=\"", "\" phx-value-n=\"", "\">hi</b>"},
@@ -95,7 +95,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }
   want: |-
     livegen.Text(livegen.Arg[int](/*line
 - name: |-
@@ -103,7 +103,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ c.N }>hi</b> }
   want: |-
     c.N/*line
 - name: |-
@@ -119,7 +119,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n={ "five" }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n={ "five" }>hi</b> }
   want: |-
     livegen.Arg[int](
 - name: |-
@@ -127,7 +127,7 @@
   state: |-
     type C struct{}; func (c *C) Inc(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Inc) } }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Inc } }>hi</b> }
   want: |-
     "C:Inc": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
@@ -135,7 +135,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ bennu.On(lv, c.Add) } phx-value-n={ c.N } }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b if c.On { phx-click={ c.Add } phx-value-n={ c.N } }>hi</b> }
   want: |-
     livegen.Text(livegen.Arg[int](/*line
 - name: |-

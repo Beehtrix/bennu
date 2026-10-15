@@ -897,15 +897,7 @@ func TestTypeAt(t *testing.T) {
 }
 #+end_src
 
-A handler's event name carries the type that declares the method, since
-=bennu.On= reads it from the method value, and a promoted method's value runs
-the declaring type's method. =DeclaringType= finds that type in the scan, as
-Go's selector rules do. It looks at one depth at a time: the type's own
-methods and fields, then those of its embedded fields, then theirs. The first
-depth with the name settles it: a single method there gives the declaring
-type, and a field there, or two methods, gives none. At a depth without the
-name, a type outside the scan may declare the method itself, so the answer
-stays unknown.
+The bennu CLI uses the type that declares a handler's method both to construct the handler's key and to read the method's signature. It writes that key into the handler's =livegen.On= call. =DeclaringType= searches the scan for the declaring type according to Go's selector rules, examining one depth at a time: first the type's own methods and fields, then those of its embedded fields, and so on. The first depth containing the name determines the result. A single method identifies the declaring type; a field or two methods yields none. If a depth contains no match but includes a type outside the scan, the answer remains unknown because that type may declare the method itself.
 
 DeclaringType returns the type that declares a method of t, through embedded fields.
 
@@ -956,7 +948,7 @@ reaches a type.
 
 #+caption: internal/gosrc/internal/methodcases/methodcases.go
 #+begin_src go :tangle internal/gosrc/internal/methodcases/methodcases.go
-// Package methodcases holds method declarations for the comparison of DeclaringType with the runtime.
+// Package methodcases holds method declarations for the tests of DeclaringType.
 package methodcases
 
 import "github.com/bilus/bennu/internal/gosrc/internal/methodcases/other"
@@ -1056,74 +1048,42 @@ func (b *Base) Clear() { b.N = 0 }
 package gosrc_test
 
 import (
-	"reflect"
-	"runtime"
 	"testing"
 
 	"github.com/bilus/bennu/internal/gosrc"
-	"github.com/bilus/bennu/internal/gosrc/internal/methodcases"
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
 
-Each test case of =TestDeclaringTypeMatchesTheRuntime= names the receiver of a
-method value twice: =runtime= through =target.NewMethodFromFunc=, and
-=static= through =DeclaringType=. =selected= is the state's type, as a template
-writes it. An empty =static= marks a test case beyond the scan, where the bennu CLI
-keeps the selected type.
+Each =TestDeclaringType= case specifies the declaring type that =DeclaringType= should find for a method of =selected=. The =selected= value is the state's type as written in a template. An empty =static= marks a case beyond the scan, for which the bennu CLI retains the selected type.
 
 #+name: gosrc-declaring-type-cases
 #+header: :tangle internal/gosrc/testdata/testcases/declaring-type.yaml
-#+caption: =TestDeclaringTypeMatchesTheRuntime=
-| description                          | selected    | method | runtime | static |
-|--------------------------------------+-------------+--------+---------+--------|
-| a pointer method                     | ~*Plain~    | Inc    | Plain   | Plain  |
-| a value method                       | ~*Value~    | Get    | Value   | Value  |
-| promoted from a field by value       | ~*Outer~    | Clear  | Base    | Base   |
-| promoted from a field by pointer     | ~*OuterPtr~ | Clear  | Base    | Base   |
-| promoted two levels down             | ~*Deep~     | Clear  | Base    | Base   |
-| a method that hides the promoted one | ~*Shadow~   | Clear  | Shadow  | Shadow |
-| a named integer                      | ~*Count~    | Inc    | Count   | Count  |
-| an embedded interface                | ~*Holder~   | Do     | Doer    | Doer   |
-| a generic type                       | ~*Box[int]~ | Inc    | Box     |        |
-| a type embedded from another package | ~*Wrapped~  | Clear  | Base    |        |
+#+caption: =TestDeclaringType=
+| description                          | selected    | method | static |
+|--------------------------------------+-------------+--------+--------|
+| a pointer method                     | ~*Plain~    | Inc    | Plain  |
+| a value method                       | ~*Value~    | Get    | Value  |
+| promoted from a field by value       | ~*Outer~    | Clear  | Base   |
+| promoted from a field by pointer     | ~*OuterPtr~ | Clear  | Base   |
+| promoted two levels down             | ~*Deep~     | Clear  | Base   |
+| a method that hides the promoted one | ~*Shadow~   | Clear  | Shadow |
+| a named integer                      | ~*Count~    | Inc    | Count  |
+| an embedded interface                | ~*Holder~   | Do     | Doer   |
+| a generic type                       | ~*Box[int]~ | Inc    |        |
+| a type embedded from another package | ~*Wrapped~  | Clear  |        |
 
-#+name: TestDeclaringTypeMatchesTheRuntime
+#+name: TestDeclaringType
 #+begin_src go :tangle internal/gosrc/declaring_test.go :exports none
-// TestDeclaringTypeMatchesTheRuntime checks both names for the receiver of each method value.
-func TestDeclaringTypeMatchesTheRuntime(t *testing.T) {
+// TestDeclaringType checks the type that declares each method of a selected type.
+func TestDeclaringType(t *testing.T) {
 	pkg, err := gosrc.Parse("internal/methodcases", indexOf(t, "internal/methodcases"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// values holds the method value of each test case, by selected type and method.
-	values := map[string]any{
-		"*Plain.Inc":      (&methodcases.Plain{}).Inc,
-		"*Value.Get":      methodcases.Value{}.Get,
-		"*Outer.Clear":    (&methodcases.Outer{}).Clear,
-		"*OuterPtr.Clear": (&methodcases.OuterPtr{Base: &methodcases.Base{}}).Clear,
-		"*Deep.Clear":     (&methodcases.Deep{}).Clear,
-		"*Shadow.Clear":   (&methodcases.Shadow{}).Clear,
-		"*Count.Inc":      new(methodcases.Count).Inc,
-		"*Holder.Do":      methodcases.Holder{Doer: methodcases.Impl{}}.Do,
-		"*Box[int].Inc":   (&methodcases.Box[int]{}).Inc,
-		"*Wrapped.Clear":  (&methodcases.Wrapped{}).Clear,
-	}
-	type testCase struct{ Description, Selected, Method, Runtime, Static string }
+	type testCase struct{ Description, Selected, Method, Static string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/declaring-type.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			value, ok := values[c.Selected+"."+c.Method]
-			if !ok {
-				t.Fatalf("no method value for %s.%s", c.Selected, c.Method)
-			}
-			m, err := target.NewMethodFromFunc(target.View(), runtime.FuncForPC(reflect.ValueOf(value).Pointer()).Name())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if m.BaseType.String() != c.Runtime {
-				t.Errorf("the runtime names %s, want %s", m.BaseType, c.Runtime)
-			}
 			selected, err := gosrc.ParseType(c.Selected)
 			if err != nil {
 				t.Fatal(err)
@@ -1698,7 +1658,7 @@ printer for the syntax tree could replace the source text of a literal.
 #+caption: =TestParseCall=
 | description                       | expr                                      | expectedFun | expectedArgs                            |
 |-----------------------------------+-------------------------------------------+-------------+-----------------------------------------|
-| a method value                    | ~bennu.On(c.Inc)~                          | ~bennu.On~   | ~c.Inc~                                 |
+| a method value                    | ~livegen.On(c.Inc)~                        | ~livegen.On~ | ~c.Inc~                                 |
 | an argument as written            | ~f(a, b+1)~                               | ~f~         | ~a; b+1~                                |
 | arguments without their spaces    | ~f( a ,  b+1 )~                           | ~f~         | ~a; b+1~                                |
 | a function literal as written     | ~child(lv, pick(func() *C { return x }))~ | ~child~     | ~lv; pick(func() *C { return x })~      |

@@ -18,9 +18,9 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 	lv.Target(u)
 	t_qd1 := livegen.New(usersPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line users.templ:13:24*/livegen.For(lv.WithID("NewUser"), &u.NewUser, _form.Sync)/*line users_live.go:20:140*/))
-	t_qd1.Set(1, livegen.Text(/*line users.templ:13:49*/bennu.On(lv.WithID("NewUser"), u.Add)/*line users_live.go:21:120*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("NewUser"), "users:Add", livegen.Method[func(bennu.Ctx)](/*line users.templ:13:49*/u.Add/*line users_live.go:21:166*/))))
 	t_qd1.Set(2, livegen.Text(/*line users.templ:17:24*/livegen.For(lv.WithID("Script"), &u.Script, _form.Sync)/*line users_live.go:22:138*/))
-	t_qd1.Set(3, livegen.Text(/*line users.templ:17:48*/bennu.On(lv.WithID("Script"), u.Run)/*line users_live.go:23:119*/))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv.WithID("Script"), "users:Run", livegen.Method[func(bennu.Ctx)](/*line users.templ:17:48*/u.Run/*line users_live.go:23:165*/))))
 	t_qd1.Set(4, livegen.Text(/*line users.templ:21:19*/strconv.Itoa(u.Count)/*line users_live.go:24:104*/))
 	batch_qd4 := u.Users.Consume(lv)
 	rows_qd3 := livegen.NewStreamList(usersPageTreeStatics[1], batch_qd4.Ops())
@@ -31,9 +31,9 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 		root_qd5.Set(0, livegen.Text(/*line users.templ:25:15*/id/*line users_live.go:31:88*/))
 		root_qd5.Set(1, livegen.Text(/*line users.templ:26:26*/user.Name/*line users_live.go:32:95*/))
 		root_qd5.Set(2, livegen.Text(/*line users.templ:27:28*/status(user)/*line users_live.go:33:98*/))
-		root_qd5.Set(3, livegen.Text(/*line users.templ:29:43*/bennu.On(lv, u.Toggle)/*line users_live.go:34:109*/))
+		root_qd5.Set(3, livegen.Text(livegen.On(lv, "users:Toggle", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:29:43*/u.Toggle/*line users_live.go:34:163*/))))
 		root_qd5.Set(4, livegen.Text(livegen.Arg[int](/*line users.templ:29:52*/user.ID/*line users_live.go:35:111*/)))
-		root_qd5.Set(5, livegen.Text(/*line users.templ:30:43*/bennu.On(lv, u.Remove)/*line users_live.go:36:109*/))
+		root_qd5.Set(5, livegen.Text(livegen.On(lv, "users:Remove", livegen.Method[func(bennu.Ctx, int)](/*line users.templ:30:43*/u.Remove/*line users_live.go:36:163*/))))
 		root_qd5.Set(6, livegen.Text(livegen.Arg[int](/*line users.templ:30:52*/user.ID/*line users_live.go:37:111*/)))
 		row_qd2.Set(0, root_qd5)
 		if err_qd6 := row_qd2.Add(_key23_8); err_qd6 != nil {
@@ -41,10 +41,10 @@ func usersPageTree(lv bennu.Ctx, u *users) (*livegen.Tree, error) {
 		}
 	}
 	t_qd1.Set(5, rows_qd3)
-	t_qd1.Set(6, livegen.Text(/*line users.templ:36:38*/bennu.On(lv, u.AddAt)/*line users_live.go:44:104*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "users:AddAt", livegen.Method[func(bennu.Ctx, string, int)](/*line users.templ:36:38*/u.AddAt/*line users_live.go:44:165*/))))
 	t_qd1.Set(7, livegen.Text(livegen.Arg[string](/*line users.templ:36:46*/"zed"/*line users_live.go:45:108*/)))
 	t_qd1.Set(8, livegen.Text(livegen.Arg[int](/*line users.templ:36:53*/0/*line users_live.go:46:101*/)))
-	t_qd1.Set(9, livegen.Text(/*line users.templ:37:35*/bennu.On(lv, u.Reload)/*line users_live.go:47:105*/))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "users:Reload", livegen.Method[func(bennu.Ctx)](/*line users.templ:37:35*/u.Reload/*line users_live.go:47:154*/))))
 	return t_qd1, nil
 }
 

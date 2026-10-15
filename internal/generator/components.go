@@ -48,6 +48,9 @@ func (mp *markupParser) consumeComponentCall(n *parser.TemplElementExpression) e
 		mp.openSlot(newPlainSlot(mp.lv, newExcerpt(expr, n.Expression.Range.From)))
 		return nil
 	}
+	if handler, ok := childHandler(n.Children); ok {
+		return fmt.Errorf("@%s: %s inside the children of @%s: the tree never renders a live call's children, so the handler gets no entry", expr, handler, call.Fun)
+	}
 	if mp.row {
 		return mp.consumeRowCall(n, call, expr)
 	}
@@ -164,14 +167,15 @@ func (mp *markupParser) isLoopVar(name string) bool {
 
 // handlerRef parses a handler attribute and resolves a recorded receiver's type path.
 //
-//	bennu.On(lv, r.Reverse)                                        the state's method, no type path
+//	livegen.On(lv, r.Reverse)                                        the state's method, no type path
 //	            ^^^^^^^^^
-//	bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)              recorded, type path Stats
+//	livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)              recorded, type path Stats
 //	                                    ^^^^^^^^^^^
-//	bennu.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote)   recorded, type path Items [] Owner
+//	livegen.On(_lv_Items_Owner.Target(it.Owner), it.Owner.Promote)   recorded, type path Items [] Owner
 //	                                          ^^^^^^^^^^^^^^^^
-func (mp *markupParser) handlerRef(element, event, expr string, target *decodeTarget) (handlerRef, error) {
-	ref, err := handlerRefOf(element, event, expr, mp.lv, target)
+func (mp *markupParser) handlerRef(element, event string, attr *parser.ExpressionAttribute, target *decodeTarget) (handlerRef, error) {
+	expr := attr.Expression.Value
+	ref, err := handlerRefOf(element, event, attr, mp.lv, target)
 	if err != nil || !ref.recorded {
 		return ref, err
 	}
@@ -260,4 +264,36 @@ func componentID(arg, lv string) (bennu.ComponentID, string, error) {
 	}
 	parsed, err := livegen.NewComponentID(id)
 	return parsed, "", err
+}
+
+// childHandler names a handler attribute among the children, as <button> phx-click.
+func childHandler(nodes []parser.Node) (string, bool) {
+	found := ""
+	templsrc.Elements(nodes, true, func(e *parser.Element) {
+		if key, ok := handlerKey(e.Attributes); ok && found == "" {
+			found = "<" + e.Name + "> " + key
+		}
+	})
+	return found, found != ""
+}
+
+// handlerKey returns the key of a handler attribute in the list or its branches.
+func handlerKey(attrs []parser.Attribute) (string, bool) {
+	for _, a := range attrs {
+		switch a := a.(type) {
+		case *parser.ExpressionAttribute:
+			key := a.Key.String()
+			if strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-") {
+				return key, true
+			}
+		case *parser.ConditionalAttribute:
+			if key, ok := handlerKey(a.Then); ok {
+				return key, true
+			}
+			if key, ok := handlerKey(a.Else); ok {
+				return key, true
+			}
+		}
+	}
+	return "", false
 }

@@ -24,7 +24,7 @@ func barPageTree(lv bennu.Ctx, b *bar) (*livegen.Tree, error) {
 		return nil, err_qd5
 	}
 	t_qd1.Set(3, livegen.Text(style_qd4))
-	t_qd1.Set(4, livegen.Text(/*line bar.templ:19:23*/bennu.On(lv, b.Grow)/*line bar_live.go:27:98*/))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "bar:Grow", livegen.Method[func(bennu.Ctx)](/*line bar.templ:19:23*/b.Grow/*line bar_live.go:27:144*/))))
 	return t_qd1, nil
 }
 

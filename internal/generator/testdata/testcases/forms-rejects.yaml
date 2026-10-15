@@ -3,79 +3,89 @@
 - name: |-
     a field whose type does not embed form.Form
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Notes.Add) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Notes.Add }></form> }
   rejects: |-
     embeds form.Form
 - name: |-
     a field missing from the state
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Missing.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Missing.Validate }></form> }
   rejects: |-
     embeds form.Form
 - name: |-
     a method past a form field
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Inner.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Inner.Validate }></form> }
   rejects: |-
     whose type embeds form.Form
 - name: |-
     two form fields of one type
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv, s.Other.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <form id="form2" phx-change={ s.Other.Validate }></form> }
   rejects: |-
     two form fields of type Profile
 - name: |-
     a box whose name no field tags
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="sizes[]" value="s"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="sizes[]" value="s"/></form> }
   rejects: |-
     no field has the tag form:"sizes[]"
 - name: |-
     a box whose value no value: tag declares
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="satin"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value="satin"/></form> }
   rejects: |-
     no field has the tag value:"satin"
 - name: |-
     a radio whose name no field tags
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Groups } phx-submit={ bennu.On(lv, s.Save) }><label><input type="radio" name="tint" value="x"/></label></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Groups } phx-submit={ s.Save }><label><input type="radio" name="tint" value="x"/></label></form> }
   rejects: |-
     no field has the tag form:"tint"
 - name: |-
     for naming a field that is not a form
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Notes } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Notes } phx-submit={ s.Save }></form> }
   rejects: |-
     embeds form.Form
 - name: |-
     for naming another form than the handler's
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.Other } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.Other } phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
     for names Other
 - name: |-
     for on another receiver
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &x.MyForm) } phx-submit={ s.Save }></form> }
   rejects: |-
     reference an object with embedded form.Form, for={ x.MyForm }
 - name: |-
     for without lv
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(s.MyForm) } phx-submit={ s.Save }></form> }
   rejects: |-
     reference an object with embedded form.Form, for={ s.MyForm }
 - name: |-
-    one method bound on two forms
+    one method bound on two forms of a row
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv, s.Save) }></form> <form for={ s.Other } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) {
+    	for _, r := range s.Items {
+    		<div key={ r.ID }><form for={ r.Edit } phx-submit={ r.Save }></form><form for={ r.Draft } phx-submit={ r.Save }></form></div>
+    	}
+    }
   rejects: |-
     bound on two forms
 - name: |-
+    a hand-written On with a form's id
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> }
+  rejects: |-
+    On belongs to generated code
+- name: |-
     one method bound on a form and on a button
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }
   rejects: |-
     bound on a form and on another element
 - name: |-

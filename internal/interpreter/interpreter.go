@@ -11,7 +11,8 @@ import (
 	"net/url"
 
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
@@ -20,10 +21,10 @@ import (
 // HandleClientEvent and HandleServerEvent return the state to render
 // after handling a browser event or a server event, respectively.
 type View interface {
-	Mount(lv Ctx) (any, error)
-	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleClientEvent(lv Ctx, state any, e message.Event) (any, error)
-	HandleServerEvent(lv Ctx, state any, e message.ServerEvent) (any, error)
+	Mount(lv livectx.Ctx) (any, error)
+	Render(lv livectx.Ctx, state any) (*tree.Tree, error)
+	HandleClientEvent(lv livectx.Ctx, state any, e event.ClientEvent) (any, error)
+	HandleServerEvent(lv livectx.Ctx, state any, e event.ServerEvent) (any, error)
 }
 
 // Interpreter handles messages for one live view process. Calls to Handle
@@ -35,7 +36,7 @@ type Interpreter struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// lv is built at the join over ctx and reused by every event.
-	lv    Ctx
+	lv    livectx.Ctx
 	state any
 	tree  *tree.Tree
 }
@@ -48,7 +49,7 @@ func New(v View) *Interpreter {
 
 // Handle processes m and returns its effects, along with a flag indicating
 // whether the process has ended.
-func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool) {
+func (s *Interpreter) Handle(m event.Event) (effects []effect.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
@@ -58,17 +59,17 @@ func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool
 		}
 	}()
 	switch m := m.(type) {
-	case message.Join:
+	case event.Join:
 		return s.withWarnings(s.join(m)), s.dead()
-	case message.Event:
+	case event.ClientEvent:
 		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
 			return s.view.HandleClientEvent(s.lv, state, m)
 		})), s.dead()
-	case message.ServerEvent:
+	case event.ServerEvent:
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
-	case message.Failure:
+	case event.Failure:
 		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
@@ -77,7 +78,7 @@ func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool
 }
 
 // join mounts the connected view and returns its rendered tree.
-func (s *Interpreter) join(j message.Join) []effect.Effect {
+func (s *Interpreter) join(j event.Join) []effect.Effect {
 	var effects []effect.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
@@ -87,7 +88,7 @@ func (s *Interpreter) join(j message.Join) []effect.Effect {
 		if err := checkClientURL(u, j.ClientURL); err != nil {
 			return err
 		}
-		s.lv = NewCtx(s.ctx, j.View, u, j.Session, true)
+		s.lv = livectx.New(s.ctx, j.View, u, j.Session, true)
 		state, err := s.view.Mount(s.lv)
 		if err != nil {
 			return err
@@ -133,7 +134,7 @@ const (
 
 // crash logs the error and any panic stack, cancels the process context,
 // and returns a Crash effect containing the report.
-func (s *Interpreter) crash(during string, m message.Msg, err error) []effect.Effect {
+func (s *Interpreter) crash(during string, m event.Event, err error) []effect.Effect {
 	log.Printf("interpreter: %s crashed the process: %v%s", during, err, effect.StackText(err))
 	s.cancel()
 	return []effect.Effect{effect.NewCrash(newCrashReport(during, m, err, s.state))}
@@ -161,7 +162,7 @@ func (s *Interpreter) dead() bool { return s.ctx.Err() != nil }
 // It compares the new tree with the previous tree and returns a Morph
 // effect. A handler or render error, including a recovered panic,
 // ends the process with a crash report for the given phase.
-func (s *Interpreter) handle(during string, m message.Msg, handler func(state any) (any, error)) []effect.Effect {
+func (s *Interpreter) handle(during string, m event.Event, handler func(state any) (any, error)) []effect.Effect {
 	var effects []effect.Effect
 	err := guard(func() error {
 		state, err := handler(s.state)
@@ -186,8 +187,8 @@ func (s *Interpreter) handle(during string, m message.Msg, handler func(state an
 
 // render clears targets, calls v.Render and prefixes its errors with "render:".
 // It rejects a nil tree with an error naming the state's type before any tree visitor dereferences it.
-func render(v View, lv Ctx, state any) (*tree.Tree, error) {
-	lv.resetTargets()
+func render(v View, lv livectx.Ctx, state any) (*tree.Tree, error) {
+	livectx.ResetTargets(lv)
 	t, err := v.Render(lv, state)
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)

@@ -20,12 +20,12 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 	t_qd1 := livegen.New(dashboardPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line dashboard.templ:62:41*/d.Org/*line dashboard_live.go:21:95*/))
 	t_qd1.Set(1, livegen.Text(/*line dashboard.templ:63:28*/livegen.For(lv.WithID("Filter"), &d.Filter, _form.Sync)/*line dashboard_live.go:22:146*/))
-	t_qd1.Set(2, livegen.Text(/*line dashboard.templ:63:52*/bennu.On(lv.WithID("Filter"), d.Search)/*line dashboard_live.go:23:130*/))
-	t_qd1.Set(3, livegen.Text(/*line dashboard.templ:63:76*/bennu.On(lv.WithID("Filter"), d.Search)/*line dashboard_live.go:24:130*/))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv.WithID("Filter"), "Dashboard:Search", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:63:52*/d.Search/*line dashboard_live.go:23:183*/))))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv.WithID("Filter"), "Dashboard:Search", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:63:76*/d.Search/*line dashboard_live.go:24:183*/))))
 	style_qd2, names_qd3 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:67:32*/templ.KV("unread", d.Unread() > 0)/*line dashboard_live.go:25:151*/}...)
 	t_qd1.Set(4, style_qd2)
 	t_qd1.Set(5, livegen.Text(names_qd3))
-	t_qd1.Set(6, livegen.Text(/*line dashboard.templ:67:81*/bennu.On(lv, d.ToggleInbox)/*line dashboard_live.go:28:118*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "Dashboard:ToggleInbox", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:67:81*/d.ToggleInbox/*line dashboard_live.go:28:176*/))))
 	t_qd1.Set(7, livegen.Text(/*line dashboard.templ:67:99*/strconv.Itoa(d.Unread())/*line dashboard_live.go:29:115*/))
 	style_qd4, names_qd5 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:68:36*/templ.KV("open", d.InboxOpen)/*line dashboard_live.go:30:146*/}...)
 	t_qd1.Set(8, style_qd4)
@@ -92,7 +92,7 @@ func dashboardPageTree(lv bennu.Ctx, d *Dashboard) (*livegen.Tree, error) {
 		style_qd29, names_qd30 := livegen.ClassAttr(lv, []any{/*line dashboard.templ:99:39*/templ.KV("active", t.Active)/*line dashboard_live.go:92:148*/}...)
 		root_qd28.Set(0, style_qd29)
 		root_qd28.Set(1, livegen.Text(names_qd30))
-		root_qd28.Set(2, livegen.Text(/*line dashboard.templ:99:82*/bennu.On(lv, d.ShowStatus)/*line dashboard_live.go:95:122*/))
+		root_qd28.Set(2, livegen.Text(livegen.On(lv, "Dashboard:ShowStatus", livegen.Method[func(bennu.Ctx, string)](/*line dashboard.templ:99:82*/d.ShowStatus/*line dashboard_live.go:95:187*/))))
 		root_qd28.Set(3, livegen.Text(livegen.Arg[string](/*line dashboard.templ:99:95*/t.Status/*line dashboard_live.go:96:124*/)))
 		root_qd28.Set(4, livegen.Text(/*line dashboard.templ:99:109*/t.Label/*line dashboard_live.go:97:104*/))
 		root_qd28.Set(5, livegen.Text(/*line dashboard.templ:99:121*/strconv.Itoa(t.Count)/*line dashboard_live.go:98:118*/))
@@ -246,8 +246,8 @@ func issueRowTree(lv bennu.Ctx, it *issue) (*livegen.Tree, error) {
 	}
 	t_qd1.Set(13, rows_qd9)
 	t_qd1.Set(14, livegen.Text(/*line dashboard.templ:142:20*/it.Due/*line dashboard_live.go:248:99*/))
-	t_qd1.Set(15, livegen.Text(/*line dashboard.templ:144:38*/bennu.On(lv, it.Select)/*line dashboard_live.go:249:117*/))
-	t_qd1.Set(16, livegen.Text(/*line dashboard.templ:145:39*/bennu.On(lv, it.Archive)/*line dashboard_live.go:250:118*/))
+	t_qd1.Set(15, livegen.Text(livegen.On(lv, "issue:Select", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:144:38*/it.Select/*line dashboard_live.go:249:166*/))))
+	t_qd1.Set(16, livegen.Text(livegen.On(lv, "issue:Archive", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:145:39*/it.Archive/*line dashboard_live.go:250:168*/))))
 	return t_qd1, nil
 }
 
@@ -286,7 +286,7 @@ func activityItemTree(lv bennu.Ctx, e *event) (*livegen.Tree, error) {
 	t_qd1.Set(5, livegen.Text(livegen.URL(/*line dashboard.templ:151:50*/"/dashboard?issue="+e.Target/*line dashboard_live.go:286:133*/)))
 	t_qd1.Set(6, livegen.Text(/*line dashboard.templ:151:85*/e.Target/*line dashboard_live.go:287:101*/))
 	t_qd1.Set(7, livegen.Text(/*line dashboard.templ:152:10*/e.Ago/*line dashboard_live.go:288:97*/))
-	t_qd1.Set(8, livegen.Text(/*line dashboard.templ:153:36*/bennu.On(lv, e.React)/*line dashboard_live.go:289:114*/))
+	t_qd1.Set(8, livegen.Text(livegen.On(lv, "event:React", livegen.Method[func(bennu.Ctx)](/*line dashboard.templ:153:36*/e.React/*line dashboard_live.go:289:162*/))))
 	t_qd1.Set(9, livegen.Text(/*line dashboard.templ:153:48*/"+"+strconv.Itoa(e.Reactions)/*line dashboard_live.go:290:122*/))
 	return t_qd1, nil
 }

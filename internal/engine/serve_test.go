@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/bilus/bennu/internal/engine"
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 )
@@ -27,17 +27,17 @@ import (
 // hello supplies the fixed paragraph for the join test.
 type hello struct{}
 
-func (hello) Mount(interpreter.Ctx) (any, error) { return struct{}{}, nil }
+func (hello) Mount(livectx.Ctx) (any, error) { return struct{}{}, nil }
 
-func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (hello) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (hello) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (hello) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -139,10 +139,10 @@ func TestServeRepliesToAJoin(t *testing.T) {
 // recorder hands each client event to its channel.
 type recorder struct {
 	hello
-	events chan message.Event
+	events chan event.ClientEvent
 }
 
-func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Event) (any, error) {
+func (r recorder) HandleClientEvent(_ livectx.Ctx, state any, e event.ClientEvent) (any, error) {
 	r.events <- e
 	return state, nil
 }
@@ -151,7 +151,7 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Even
 // for a repeated form key and can read the last value of each key.
 func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	e := newEngine()
-	events := make(chan message.Event, 1)
+	events := make(chan event.ClientEvent, 1)
 	e.RegisterView("/recorder", recorder{events: events})
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)

@@ -3,7 +3,7 @@
 - name: |-
     an entry under the form's type fills the form and calls the method on the field
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> }
   want: |-
     "Profile:Validate": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
@@ -19,9 +19,9 @@
 - name: |-
     a page handler fills the form for names
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }></form> }
   want: |-
-    "S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+    "MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
     				return err_qd2
     			}
@@ -34,14 +34,14 @@
 - name: |-
     a page handler without for fills nothing
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.Save }></form> }
   want: |-
     "S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.Save(lv)
 - name: |-
     the generated file imports form for the fill
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> }
   want: |-
     "github.com/bilus/bennu/form"
 - name: |-
@@ -54,63 +54,51 @@
 - name: |-
     a click on a form field's handler fills nothing
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }
+    templ p(lv bennu.Ctx, s *S) { <button phx-click={ s.MyForm.Validate }>check</button> }
   want: |-
     "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.MyForm.Validate(lv)
 - name: |-
     a blur on an input inside a form runs its handler without a decode
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ bennu.On(lv, s.MyForm.Validate) }><input name="name" phx-blur={ bennu.On(lv, s.Save) }/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }><input name="name" phx-blur={ s.Save }/></form> }
   want: |-
     "S:Save": func(lv bennu.Ctx, _ livegen.Event) error {
     			s.Save(lv)
 - name: |-
     a bool per value fills
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Finish.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Finish.Validate }></form> }
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
     a box with a value: tag's value fills
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value="gloss"/></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value="gloss"/></form> }
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
     a box with a value from an expression fills
   template: |-
-    templ p(lv bennu.Ctx, s *S, v string) { <form for={ s.Finish } phx-submit={ bennu.On(lv, s.Save) }><input type="checkbox" name="finish[]" value={ v }/></form> }
+    templ p(lv bennu.Ctx, s *S, v string) { <form for={ s.Finish } phx-submit={ s.Save }><input type="checkbox" name="finish[]" value={ v }/></form> }
   want: |-
     form.Decode(&s.Finish, e_qd1)
 - name: |-
-    two forms of one type with their ids get entries of their own
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }
-  want: |-
-    "Other/Profile:Validate"
-- name: |-
-    the second form with its id decodes into its own field
-  template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <form id="form2" phx-change={ bennu.On(lv.WithID("Other"), s.Other.Validate) }></form> }
-  want: |-
-    form.Decode(&s.Other, e_qd1)
-- name: |-
     one method on two forms with their ids
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ bennu.On(lv.WithID("MyForm"), s.Save) }></form> <form for={ s.Other } phx-submit={ bennu.On(lv.WithID("Other"), s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.Save }></form> <form for={ s.Other } phx-submit={ s.Save }></form> }
   want: |-
     "Other/S:Save"
 - name: |-
     one method on a form with its id and on a button
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv.WithID("MyForm"), s.MyForm.Validate) }></form> <button phx-click={ bennu.On(lv, s.MyForm.Validate) }>check</button> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" for={ s.MyForm } phx-change={ s.MyForm.Validate }></form> <button phx-click={ s.MyForm.Validate }>check</button> }
   want: |-
     "Profile:Validate": func(lv bennu.Ctx, _ livegen.Event) error {
 - name: |-
     a form on a field path decodes into it
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Query.Editor } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Query.Editor } phx-submit={ s.Save }></form> }
   want: |-
     form.Decode(&s.Query.Editor, e_qd1)
 - name: |-
@@ -136,19 +124,19 @@
 - name: |-
     named types of the package fill
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Swatch.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Swatch.Validate }></form> }
   want: |-
     form.Decode(&s.Swatch, e_qd1)
 - name: |-
     a field behind a pointer fills
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Optional.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Optional.Validate }></form> }
   want: |-
     form.Decode(&s.Optional, e_qd1)
 - name: |-
     a checkbox group and a radio of a named type fill
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Groups.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Groups.Validate }></form> }
   want: |-
     form.Decode(&s.Groups, e_qd1)
 - name: |-
@@ -158,6 +146,19 @@
   want: |-
     "MyForm/S:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
     			if err_qd2 := form.Decode(&s.MyForm, e_qd1); err_qd2 != nil {
+- name: |-
+    a form field's method takes a value
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }
+  want: |-
+    "MyForm/Profile:Submit": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+    			n_qd2, err_qd3 := livegen.Param[int](e_qd1, "n")
+- name: |-
+    a form field's method with a value has its witness
+  template: |-
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.MyForm } phx-submit={ s.MyForm.Submit(lv, 5) }></form> }
+  want: |-
+    livegen.On(lv.WithID("MyForm"), "Profile:Submit", livegen.Method[func(bennu.Ctx, int)](
 - name: |-
     the sugar of two forms of one type keeps their events apart
   template: |-

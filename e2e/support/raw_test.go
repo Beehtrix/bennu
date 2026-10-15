@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // TestRawTreeMatchesRender compares both raw page states and the doctype page
 // with templ's render.
 func TestRawTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/raw", &url.URL{Path: "/raw"}, nil, false)
+	lv := livectx.New(t.Context(), "/raw", &url.URL{Path: "/raw"}, nil, false)
 	for _, r := range []*raw{{Media: "all"}, {Media: "not all", Count: 3}} {
 		var b strings.Builder
 		if err := rawPage(lv, r).Render(lv, &b); err != nil {

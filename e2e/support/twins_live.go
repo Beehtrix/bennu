@@ -42,7 +42,7 @@ func twinsPageTree(lv bennu.Ctx, t *twins) (*livegen.Tree, error) {
 		}
 	}
 	t_qd1.Set(1, rows_qd8)
-	t_qd1.Set(2, livegen.Text(/*line twins.templ:19:40*/bennu.On(lv, t.ResetFirst)/*line twins_live.go:45:109*/))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "twins:ResetFirst", livegen.Method[func(bennu.Ctx)](/*line twins.templ:19:40*/t.ResetFirst/*line twins_live.go:45:162*/))))
 	return t_qd1, nil
 }
 

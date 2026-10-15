@@ -12,10 +12,10 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// desugarOnCall returns the bennu.On call for a method value, under the file's name for bennu.
-func desugarOnCall(bennu, lv, method string) string {
+// desugarOnCall returns the livegen.On call for a method value.
+func desugarOnCall(lv, method string) string {
 	return qudyCapture(func() {
-		//`~{bennu}.On(~lv, ~method)\
+		//`~{templsrc.LivegenPkgName}.On(~lv, ~method)\
 	})
 }
 

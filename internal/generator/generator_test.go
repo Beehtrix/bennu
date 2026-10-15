@@ -299,7 +299,7 @@ func TestCompileContract(t *testing.T) {
 // TestPromotedHandlerCompiles compiles the promoted fixture. Its handler =Reset=
 // takes no =lv= and reaches =T= from the embedded =base=, so the bennu CLI finds the
 // method on =base=, calls it without =lv=, and keys the entry =base:Reset=, the
-// name =bennu.On= renders.
+// name =livegen.On= renders.
 func TestPromotedHandlerCompiles(t *testing.T) {
 	if out := compileFixture(t, "promoted"); out != "" {
 		t.Fatalf("the compiler said %q", out)

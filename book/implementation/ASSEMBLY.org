@@ -26,7 +26,7 @@
 <<live-ctx>>
 #+end_src
 
-#+begin_src go :tangle internal/interpreter/ctx.go :noweb yes :exports none
+#+begin_src go :tangle internal/livectx/ctx.go :noweb yes :exports none
 <<source-interpreter-ctx-go-12>>
 
 <<interp-ctx>>
@@ -36,33 +36,27 @@
 <<ctx-with-id>>
 #+end_src
 
-#+begin_src go :tangle internal/target/id.go :noweb yes :exports none
+#+begin_src go :tangle internal/livectx/id.go :noweb yes :exports none
 <<component-id-imports>>
 
 <<component-id>>
 #+end_src
 
-#+begin_src go :tangle internal/target/method.go :noweb yes :exports none
+#+begin_src go :tangle internal/event/method.go :noweb yes :exports none
 <<component-method-imports>>
 
 <<component-method>>
-
-<<component-method-from-func>>
 #+end_src
 
-#+begin_src go :tangle internal/target/method_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/event/method_test.go :noweb yes :exports none
 <<component-method-test-imports>>
 
 <<TestParseMethodReadsTheParts>>
 
 <<TestParseMethodRejects>>
-
-<<TestNewMethodFromFuncReadsTheName>>
-
-<<TestNewMethodFromFuncRejects>>
 #+end_src
 
-#+begin_src go :tangle internal/target/id_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/livectx/id_test.go :noweb yes :exports none
 <<component-id-test-imports>>
 
 <<TestPlusNestsTheRightID>>
@@ -430,7 +424,7 @@ package tree
 <<ws-writer>>
 #+end_src
 
-#+begin_src go :tangle internal/interpreter/ctx_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/livectx/ctx_test.go :noweb yes :exports none
 <<source-interpreter-ctx-test-go-16>>
 
 <<TestPathValue>>
@@ -496,12 +490,6 @@ package tree
 <<TestMetaOverridesTheQueryString>>
 #+end_src
 
-#+begin_src go :tangle event.go :noweb yes :exports none
-<<source-live-event-go-1>>
-
-<<live-on>>
-#+end_src
-
 #+begin_src go :tangle livegen/form.go :noweb yes :exports none
 <<livegen-form-imports>>
 
@@ -514,22 +502,16 @@ package tree
 <<live-url>>
 
 <<live-dispatch>>
+
+<<live-on>>
 #+end_src
 
-#+begin_src go :tangle internal/interpreter/dispatch.go :noweb yes :exports none
+#+begin_src go :tangle internal/event/dispatch.go :noweb yes :exports none
 <<interp-dispatch-imports>>
 
 <<interp-dispatch>>
 
 <<dispatch-lookup>>
-#+end_src
-
-#+begin_src go :tangle name_test.go :noweb yes :exports none
-<<source-live-name-test-go-3>>
-
-<<TestOnNamesTheReceiverType>>
-
-<<TestOnRejectsAFunction>>
 #+end_src
 
 #+begin_src go :tangle for_test.go :noweb yes :exports none
@@ -646,11 +628,11 @@ package tree
 <<native-delete-topic>>
 #+end_src
 
-#+begin_src go :tangle internal/message/msg.go :noweb yes :exports none
+#+begin_src go :tangle internal/event/event.go :noweb yes :exports none
 <<interp-msg>>
 #+end_src
 
-#+begin_src go :tangle internal/message/msg_test.go :noweb yes :exports none
+#+begin_src go :tangle internal/event/event_test.go :noweb yes :exports none
 <<source-internal-message-msg-test-go>>
 
 <<TestNewEventDropsAKeyWithoutValues>>
@@ -770,6 +752,8 @@ package tree
 <<TestURLWritesWhatTemplWrites>>
 
 <<TestParamReadsWhatTheTreeRenders>>
+
+<<TestOnNamesTheReceiverType>>
 #+end_src
 
 #+begin_src go :tangle internal/interpreter/interpreter_test.go :noweb yes :exports none
@@ -1118,6 +1102,30 @@ package tree
 <<source-e2e-tests-chores-spec-js>>
 
 <<chores-spec>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/form_value.go :noweb yes :exports none
+<<source-e2e-support-form-value-go>>
+
+<<form-value-state>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/form_value.templ :noweb yes :exports none
+<<source-e2e-support-form-value-templ>>
+
+<<form-value-templ>>
+#+end_src
+
+#+begin_src go :tangle e2e/support/form_value_test.go :noweb yes :exports none
+<<source-e2e-support-form-value-test-go>>
+
+<<TestFormValueTreeMatchesRender>>
+#+end_src
+
+#+begin_src js :tangle e2e/tests/form-value.spec.js :noweb yes :exports none
+<<source-e2e-tests-form-value-spec-js>>
+
+<<form-value-spec>>
 #+end_src
 
 #+begin_src go :tangle internal/read/read.go :noweb yes :exports none

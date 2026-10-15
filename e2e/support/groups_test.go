@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // groupsEvent supplies every input value from a form event to decoding tests.
@@ -32,7 +32,7 @@ func (e groupsEvent) List(name string) ([]string, bool) {
 // TestGroupsTreeMatchesRender checks that the stitched tree matches templ's
 // render for both the mounted form and the filled form.
 func TestGroupsTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/groups", &url.URL{Path: "/groups"}, nil, false)
+	lv := livectx.New(t.Context(), "/groups", &url.URL{Path: "/groups"}, nil, false)
 	mounted, err := mountGroups(lv)
 	if err != nil {
 		t.Fatal(err)

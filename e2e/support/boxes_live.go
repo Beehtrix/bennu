@@ -18,7 +18,7 @@ func checkboxPlacesPageTree(lv bennu.Ctx, s *checkboxPlaces) (*livegen.Tree, err
 	lv.Target(s)
 	t_qd1 := livegen.New(checkboxPlacesPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line boxes.templ:12:25*/livegen.For(lv.WithID("Prefs"), &s.Prefs, _form.Sync)/*line boxes_live.go:20:136*/))
-	t_qd1.Set(1, livegen.Text(/*line boxes.templ:12:48*/bennu.On(lv.WithID("Prefs"), s.Prefs.Changed)/*line boxes_live.go:21:128*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Prefs"), "prefs:Changed", livegen.Method[func(bennu.Ctx)](/*line boxes.templ:12:48*/s.Prefs.Changed/*line boxes_live.go:21:178*/))))
 	t_qd1.Set(2, livegen.Text(/*line boxes.templ:13:42*/s.Prefs.Text("note")/*line boxes_live.go:22:103*/))
 	if/*line boxes.templ:14:76*/s.Locked/*line boxes_live.go:23:66*/{
 		branch_qd2 := livegen.New(checkboxPlacesPageTreeStatics[1])

@@ -15,7 +15,7 @@ func PanelTree(lv bennu.Ctx, h *Hand) (*livegen.Tree, error) {
 	lv.Target(h)
 	t_qd1 := livegen.New(PanelTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line remote.templ:8:24*/h.Count/*line remote_live.go:17:90*/))
-	t_qd1.Set(1, livegen.Text(/*line remote.templ:8:61*/bennu.On(lv, h.Inc)/*line remote_live.go:18:103*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Hand:Inc", livegen.Method[func(bennu.Ctx)](/*line remote.templ:8:61*/h.Inc/*line remote_live.go:18:148*/))))
 	return t_qd1, nil
 }
 

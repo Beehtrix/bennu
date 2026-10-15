@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // TestChoresTreeMatchesRender checks that stitching the tree gives templ's render, mounted and filled.
 func TestChoresTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/chores", &url.URL{Path: "/chores"}, nil, false)
+	lv := livectx.New(t.Context(), "/chores", &url.URL{Path: "/chores"}, nil, false)
 	mounted, err := mountChores(lv)
 	if err != nil {
 		t.Fatal(err)

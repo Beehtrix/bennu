@@ -1,6 +1,6 @@
 // Code generated from BOOK.org by make tangle. DO NOT EDIT.
 
-// Package methodcases holds method declarations for the comparison of DeclaringType with the runtime.
+// Package methodcases holds method declarations for the tests of DeclaringType.
 package methodcases
 
 import "github.com/bilus/bennu/internal/gosrc/internal/methodcases/other"

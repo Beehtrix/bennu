@@ -17,7 +17,7 @@ func radioPlacesPageTree(lv bennu.Ctx, s *radioPlaces) (*livegen.Tree, error) {
 	lv.Target(s)
 	t_qd1 := livegen.New(radioPlacesPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line places.templ:8:26*/livegen.For(lv.WithID("Choice"), &s.Choice, _form.Sync)/*line places_live.go:19:139*/))
-	t_qd1.Set(1, livegen.Text(/*line places.templ:8:50*/bennu.On(lv.WithID("Choice"), s.Choice.Changed)/*line places_live.go:20:131*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Choice"), "places:Changed", livegen.Method[func(bennu.Ctx)](/*line places.templ:8:50*/s.Choice.Changed/*line places_live.go:20:182*/))))
 	t_qd1.Set(2, livegen.Text(/*line places.templ:9:42*/s.Choice.Text("note")/*line places_live.go:21:105*/))
 	if/*line places.templ:10:6*/s.Show/*line places_live.go:22:65*/{
 		branch_qd2 := livegen.New(radioPlacesPageTreeStatics[1])

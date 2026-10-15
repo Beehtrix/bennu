@@ -10,6 +10,7 @@ import (
 
 	"github.com/bilus/bennu/internal/effect"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // DeadRender returns the initial body for the registered view name.
@@ -21,7 +22,7 @@ func (e *Engine) DeadRender(ctx context.Context, name string, pageURL *url.URL, 
 	if !ok {
 		return "", e.failed(name, fmt.Errorf("unknown view %q", name))
 	}
-	inner, crash := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	inner, crash := interpreter.DeadRender(v, livectx.New(ctx, name, pageURL, session, false))
 	devtools, err := e.renderDevtools(ctx, pageURL, crash)
 	if err != nil {
 		return "", e.failed(name, err)
@@ -87,9 +88,9 @@ func (e *Engine) renderDevtools(ctx context.Context, pageURL *url.URL, crash *ef
 	}
 	var session map[string]string
 	if crash != nil {
-		session = interpreter.CrashSession(*crash)
+		session = livectx.CrashSession(*crash)
 	}
-	inner, report := interpreter.DeadRender(v, interpreter.NewCtx(ctx, name, pageURL, session, false))
+	inner, report := interpreter.DeadRender(v, livectx.New(ctx, name, pageURL, session, false))
 	if report != nil {
 		return "", fmt.Errorf("devtools crashed: %s", report.Message)
 	}

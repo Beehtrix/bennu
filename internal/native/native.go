@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/safe"
@@ -150,7 +151,7 @@ func (c *Conn[T]) loop(w *topicWorker) (*effect.CrashReport, error) {
 		case <-w.stop:
 			return nil, nil
 		case m := <-w.mbox:
-			effects, ended := w.interp.Handle(m.Msg)
+			effects, ended := w.interp.Handle(m.Event)
 			effects, casts := splitCasts(effects, w.monitors)
 			if len(effects) > 0 {
 				queued, err := c.reply(m.Reply(effects))
@@ -188,7 +189,7 @@ func splitCasts(effects []effect.Effect, monitors []string) (rest []effect.Effec
 			casts = append(casts, e)
 		case effect.Warn:
 			for _, to := range monitors {
-				casts = append(casts, effect.NewCast(to, message.NewWarnings(e.List)))
+				casts = append(casts, effect.NewCast(to, event.NewWarnings(e.List)))
 			}
 		default:
 			rest = append(rest, e)
@@ -217,7 +218,7 @@ func (c *Conn[T]) down(w *topicWorker, crash *effect.CrashReport) {
 			continue
 		}
 		select {
-		case mon.mbox <- mon.serverEvent(w.topic, message.NewDown(crash)):
+		case mon.mbox <- mon.serverEvent(w.topic, event.NewDown(crash)):
 		case <-mon.done:
 		case <-c.done:
 		}
@@ -236,7 +237,7 @@ func crashOf(effects []effect.Effect) *effect.CrashReport {
 
 // serverEvent wraps a payload for this worker with the sender's topic.
 func (w *topicWorker) serverEvent(from string, payload any) message.AnyMessage {
-	return message.NewMessage(w.topic, w.joinRef, "", message.NewServerEvent(from, payload))
+	return message.NewMessage(w.topic, w.joinRef, "", event.NewServerEvent(from, payload))
 }
 
 // offer reports whether m entered the mailbox without waiting for space.
@@ -246,7 +247,7 @@ func (w *topicWorker) offer(m message.AnyMessage) bool {
 	case w.mbox <- m:
 		return true
 	default:
-		log.Printf("native: mailbox full on %s, dropping %T", w.topic, m.Msg)
+		log.Printf("native: mailbox full on %s, dropping %T", w.topic, m.Event)
 		return false
 	}
 }

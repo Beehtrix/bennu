@@ -9,8 +9,8 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/read"
 )
 
@@ -25,10 +25,10 @@ func URL[T ~string](s T) string {
 }
 
 // Event is a browser event, delivered to the handler it names.
-type Event = message.Event
+type Event = event.ClientEvent
 
-// DispatchTable names the interpreter's table for the generated code.
-type DispatchTable = interpreter.DispatchTable
+// DispatchTable names the dispatch table for the generated code.
+type DispatchTable = event.Table
 
 // Param reads a handler parameter from the event, for the generated table.
 func Param[T read.Readable](e Event, name string) (T, error) {
@@ -49,3 +49,15 @@ func Param[T read.Readable](e Event, name string) (T, error) {
 // tree rendering function, so an expression of another type is a
 // compile error.
 func Arg[T read.Readable](v T) T { return v }
+
+// On returns the event name of the key under lv's id.
+// The bennu CLI writes the key; the compiler alone reads the method.
+func On(lv livectx.Ctx, key string, method any) string {
+	return event.Name(lv.ID(), key)
+}
+
+// Method is the compile-time witness of a handler's signature; the bennu CLI
+// wraps the method in Method for the signature its dispatch entry calls, in
+// the tree rendering function, so a method of another signature is a
+// compile error.
+func Method[F any](f F) F { return f }

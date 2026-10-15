@@ -31,9 +31,7 @@ function to create the initial state; a click will eventually call =Inc= or
 <<counter-state-and-handlers>>
 #+end_src
 
-The template describes the page for a particular count. It also connects each
-button to a method. =bennu.On= gives the method an event name, which becomes
-the button's =phx-click= attribute.
+The template describes the page for a particular count and binds each button to a method, as in =phx-click={ c.Inc }=. The bennu CLI assigns the method an event name, which appears in the rendered button's =phx-click= attribute.
 
 #+caption: The same state in a templ template.
 #+begin_src go :tangle no :noweb yes inline

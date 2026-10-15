@@ -5,35 +5,38 @@
 // interfaces to live types.
 package message
 
-import "github.com/bilus/bennu/internal/effect"
+import (
+	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
+)
 
-// Envelope is a payload with the ids of the frame that carried it.
-type Envelope[T Msg] struct {
-	Msg     T
+// Envelope is an event with the ids of the frame that carried it.
+type Envelope[T event.Event] struct {
+	Event   T
 	Topic   string
 	JoinRef string
 	Ref     string
 }
 
-// AnyMessage is an envelope of any payload, as a mailbox holds it.
-type AnyMessage = Envelope[Msg]
+// AnyMessage is an envelope of any event, as a mailbox holds it.
+type AnyMessage = Envelope[event.Event]
 
 // JoinMessage is an envelope of a join, a process's first message.
-type JoinMessage = Envelope[Join]
+type JoinMessage = Envelope[event.Join]
 
-// NewEnvelope addresses a payload with a frame's ids.
-func NewEnvelope[T Msg](topic, joinRef, ref string, m T) Envelope[T] {
-	return Envelope[T]{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+// NewEnvelope addresses an event with a frame's ids.
+func NewEnvelope[T event.Event](topic, joinRef, ref string, e T) Envelope[T] {
+	return Envelope[T]{Event: e, Topic: topic, JoinRef: joinRef, Ref: ref}
 }
 
-// NewMessage addresses a payload of any kind with a frame's ids.
-func NewMessage(topic, joinRef, ref string, m Msg) AnyMessage {
-	return NewEnvelope(topic, joinRef, ref, m)
+// NewMessage addresses an event of any kind with a frame's ids.
+func NewMessage(topic, joinRef, ref string, e event.Event) AnyMessage {
+	return NewEnvelope(topic, joinRef, ref, e)
 }
 
-// Any returns the envelope with its payload as a Msg.
+// Any returns the envelope with its event as an event.Event.
 func (e Envelope[T]) Any() AnyMessage {
-	return NewEnvelope[Msg](e.Topic, e.JoinRef, e.Ref, e.Msg)
+	return NewEnvelope[event.Event](e.Topic, e.JoinRef, e.Ref, e.Event)
 }
 
 // Reply pairs the process's effects with this message's ids.

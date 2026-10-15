@@ -74,7 +74,7 @@ Rendering the component produces the same markup you saw in the template.
 
 The GET starts with the registered handler reading the session and
 calling =app.engine.DeadRender=. The engine looks up the registered view
-and constructs a disconnected =interpreter.Ctx= from the request's
+and constructs a disconnected =livectx.Ctx= from the request's
 context, URL and session. =interpreter.DeadRender= takes that view and
 context. It calls the view's =Mount=, which calls
 =mountHello=, then =Render=, which builds the tree through =helloTree=
@@ -243,10 +243,7 @@ logic.
 
 *** The template and its state
 
-The template displays =Count= between two buttons. Each =bennu.On= expression
-names a method on the counter state; the resulting =phx-click= attribute tells
-the client which event to send. The =bennu.Ctx= argument describes the current
-page request or connection.
+The template places =Count= before two buttons, each with a =phx-click= attribute naming a method on the counter state. The bennu CLI converts each method into an event name for the client to send. The =bennu.Ctx= argument describes the current page request or connection.
 
 #+name: counter-templ
 #+caption: e2e/support/counter.templ
@@ -266,8 +263,8 @@ import (
 templ counterPage(lv bennu.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ bennu.On(lv, c.Dec) }>-</button>
-		<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
+		<button phx-click={ c.Dec }>-</button>
+		<button phx-click={ c.Inc }>+</button>
 	</div>
 }
 #+end_src
@@ -359,7 +356,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/livegen"
 )
 #+end_src
@@ -464,7 +461,7 @@ the client.
 // TestCounterTreeMatchesRender checks the hand-written tree against templ's
 // render: stitching the tree must reproduce the render's bytes for the same count.
 func TestCounterTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
+	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
 	c := &counter{Count: 3}
 	var b strings.Builder
 	if err := counterPage(lv, c).Render(lv, &b); err != nil {
@@ -488,7 +485,7 @@ func TestCounterTreeMatchesRender(t *testing.T) {
 // handlers and reaches them: =Inc= through the table moves the count.
 func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
+	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
 	table := c.DispatchTable()
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))
@@ -634,7 +631,7 @@ import (
 #+name: signup-templ
 #+begin_src go :tangle no
 templ signupPage(lv bennu.Ctx, s *signup) {
-	<form id="signup" for={ s.Profile } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-change={ s.Profile.Changed } phx-submit={ s.Save }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -745,7 +742,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // signupEvent is a form event's values, for a decode.
@@ -771,7 +768,7 @@ func (e signupEvent) List(name string) ([]string, bool) {
 #+begin_src go :tangle no
 // TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
 func TestSignupTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	lv := livectx.New(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
 	empty, err := mountSignup(lv)
 	if err != nil {
 		t.Fatal(err)
@@ -993,7 +990,7 @@ func mountSignupOnSubmit(bennu.Ctx) (*signupOnSubmit, error) { return &signupOnS
 #+name: source-e2e-support-signup-templ-53
 #+begin_src go :tangle no :exports none
 templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ s.Profile } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-submit={ s.Save }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -1413,7 +1410,7 @@ import (
 #+caption: e2e/support/groups.templ
 #+begin_src go :tangle no
 templ groupsPage(lv bennu.Ctx, g *groups) {
-	<form id="groups" for={ g.Choice } phx-change={ bennu.On(lv, g.Choice.Changed) } phx-submit={ bennu.On(lv, g.Save) }>
+	<form id="groups" for={ g.Choice } phx-change={ g.Choice.Changed } phx-submit={ g.Save }>
 		for _, c := range palette {
 			<input key={ string(c) } type="checkbox" name="colors[]" value={ string(c) } checked?={ slices.Contains(g.Choice.Colors, c) }/> { string(c) }
 		}
@@ -1424,7 +1421,7 @@ templ groupsPage(lv bennu.Ctx, g *groups) {
 		<label><input type="checkbox" name="finish[]" value="matte" checked?={ g.Choice.Matte }/> Matte</label>
 		<button type="submit">Save</button>
 	</form>
-	<button id="pick" phx-click={ bennu.On(lv, g.Pick) }>Pick blue</button>
+	<button id="pick" phx-click={ g.Pick }>Pick blue</button>
 	<p id="saved">{ g.Saved }</p>
 }
 #+end_src
@@ -1443,7 +1440,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // groupsEvent supplies every input value from a form event to decoding tests.
@@ -1471,7 +1468,7 @@ func (e groupsEvent) List(name string) ([]string, bool) {
 // TestGroupsTreeMatchesRender checks that the stitched tree matches templ's
 // render for both the mounted form and the filled form.
 func TestGroupsTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/groups", &url.URL{Path: "/groups"}, nil, false)
+	lv := livectx.New(t.Context(), "/groups", &url.URL{Path: "/groups"}, nil, false)
 	mounted, err := mountGroups(lv)
 	if err != nil {
 		t.Fatal(err)
@@ -2056,7 +2053,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 #+end_src
 
@@ -2065,7 +2062,7 @@ import (
 #+begin_src go :tangle no
 // TestChoresTreeMatchesRender checks that stitching the tree gives templ's render, mounted and filled.
 func TestChoresTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/chores", &url.URL{Path: "/chores"}, nil, false)
+	lv := livectx.New(t.Context(), "/chores", &url.URL{Path: "/chores"}, nil, false)
 	mounted, err := mountChores(lv)
 	if err != nil {
 		t.Fatal(err)
@@ -2222,3 +2219,128 @@ test('chores: a reconnect keeps a row\'s draft', async ({ page }) => {
 });
 #+end_src
 
+
+** Form value: a form field's handler with a value
+:PROPERTIES:
+:CUSTOM_ID: form-value-example
+:END:
+
+The form value fixture at /form-value binds form submission to a method of the form's own field, passing a value from the template with =phx-submit={ s.Top.Submit(lv, 5) }=. The sugar adds =phx-value-n={ 5 }= to the form element, so submission sends =n= alongside the form's inputs. The dispatch entry reads =n=, decodes the form into =s.Top=, and calls =s.Top.Submit=, which stores the typed name with the number. The spec types a name, submits the form, and reads the saved text.
+
+#+name: source-e2e-support-form-value-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"strconv"
+
+	"github.com/bilus/bennu"
+	"github.com/bilus/bennu/form"
+)
+#+end_src
+
+#+name: form-value-state
+#+caption: e2e/support/form_value.go
+#+begin_src go :tangle no
+// formValue is the page state: a form whose own method takes a value.
+type formValue struct {
+	Top stamp
+}
+
+// stamp is a form whose Submit takes a number from the template.
+type stamp struct {
+	form.Form
+	Name  string `form:"name"`
+	Saved string
+}
+
+// Submit keeps the name and the template's number.
+func (s *stamp) Submit(lv bennu.Ctx, n int) { s.Saved = s.Name + " " + strconv.Itoa(n) }
+
+// mountFormValue starts with an empty form.
+func mountFormValue(bennu.Ctx) (*formValue, error) { return &formValue{}, nil }
+#+end_src
+
+#+name: source-e2e-support-form-value-templ
+#+begin_src go :tangle no :exports none
+package main
+
+import "github.com/bilus/bennu"
+#+end_src
+
+#+name: form-value-templ
+#+caption: e2e/support/form_value.templ
+#+begin_src go :tangle no
+templ formValuePage(lv bennu.Ctx, s *formValue) {
+	<form id="top" for={ s.Top } phx-submit={ s.Top.Submit(lv, 5) }>
+		<input name="name" value={ s.Top.Name }/>
+	</form>
+	<p id="top-saved">{ s.Top.Saved }</p>
+}
+#+end_src
+
+#+name: source-e2e-support-form-value-test-go
+#+begin_src go :tangle no :exports none
+package main
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bilus/bennu/internal/livectx"
+)
+#+end_src
+
+#+name: TestFormValueTreeMatchesRender
+#+caption: e2e/support/form_value_test.go
+#+begin_src go :tangle no
+// TestFormValueTreeMatchesRender checks that stitching the tree gives templ's render.
+func TestFormValueTreeMatchesRender(t *testing.T) {
+	lv := livectx.New(t.Context(), "/form-value", &url.URL{Path: "/form-value"}, nil, false)
+	s, err := mountFormValue(lv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w strings.Builder
+	if err := formValuePage(lv, s).Render(lv, &w); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := formValuePageTree(lv, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(tr.MarshalHTML()); got != w.String() {
+		t.Fatalf("tree stitches to %q, templ renders %q", got, w.String())
+	}
+}
+#+end_src
+
+#+name: source-e2e-tests-form-value-spec-js
+#+begin_src js :tangle no :exports none
+const { test, expect } = require('Bennu-e2e/test-fixtures');
+const { syncLV } = require('Bennu-e2e/utils');
+
+// Feature: A form field's handler with a value
+//   A form's submit calls a method of the form's own field with a value from the template.
+
+test.beforeEach(async ({ page }) => {
+  // Given the form value page is open
+  const resp = await page.goto('/form-value');
+  expect(resp.status()).toBe(200);
+  await syncLV(page);
+});
+#+end_src
+
+#+name: form-value-spec
+#+caption: e2e/tests/form-value.spec.js
+#+begin_src js :tangle no
+test('form value: a form field\'s method gets the form and the value', async ({ page }) => {
+  // When the user types "Ada" and submits the form
+  await page.fill('#top input[name=name]', 'Ada');
+  await page.press('#top input[name=name]', 'Enter');
+  await syncLV(page);
+  // Then the page reads "Ada 5"
+  await expect(page.locator('#top-saved')).toHaveText('Ada 5');
+});
+#+end_src

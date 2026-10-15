@@ -2,17 +2,20 @@
 # pinned here, minimising how far the arrows reach, and reports where the code
 # disagrees. Bottom layer first.
 #
-# The bottom layer is what codegen and the runtime share. target is an event's
-# address: livegen builds the dispatch tables' keys and the component ids with
-# it for the generator, bennu writes event names with it at render time, and
-# engine parses them back. tree is the type the generated code builds and the
-# runtime encodes. The generator imports bennu and livegen alone of the runtime.
+# The bottom layer is what codegen and the runtime share. tree is the type the
+# generated code builds and the runtime encodes. The generator imports bennu and livegen alone of the runtime.
 # The ignore below hides an import that fetches a name alone.
 #
-# effect is what a process produces, message what it consumes, and a connection
-# speaks both: they are the contract a second process backend would meet.
-# interpreter owns the dispatch and the target table, so routing an event never
-# leaves the Node Engine layer. bennu above it is the public face: what a person
+# effect is what a process produces, event what it receives, and message the
+# frame's ids around an event. A connection speaks all three: they are the
+# contract a second process backend would meet. livectx holds the context a
+# view's code receives, with the component id and the target table. event also
+# holds the rest of an event's address and routes a client event through that
+# table, and interpreter runs a view's lifecycle. All of them sit in the Node
+# Engine layer, so routing an event never leaves it. livegen builds the dispatch
+# tables' keys and the component ids with event and livectx for the generator,
+# bennu writes event names with them at render time, and engine parses them
+# back. bennu above them is the public face: what a person
 # writes in a template, a handler or main. livegen beside it is what the generated
 # code writes, and nothing a person types: a template file imports bennu alone.
 #
@@ -28,11 +31,11 @@ hide_same_row = true
 
 [[layer]]
 name = "Shared Primitives"
-packages = ["internal/wire", "internal/token", "internal/message", "internal/tree", "internal/forminfo", "internal/read"]
+packages = ["internal/wire", "internal/token", "internal/tree", "internal/forminfo", "internal/read"]
 
 [[layer]]
 name = "Node Engine"
-packages = ["internal/native", "internal/engine", "internal/interpreter", "internal/target", "internal/effect"]
+packages = ["internal/native", "internal/engine", "internal/interpreter", "internal/event", "internal/livectx", "internal/message", "internal/effect"]
 rows = 1
 
 [[layer]]

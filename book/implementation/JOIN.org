@@ -20,7 +20,7 @@ through a shared writer.
 
 The view process returns effects, but the client expects frames. The =engine=
 package translates between the two beside its read loop. On input it
-constructs =Join= and =Event= messages; on output it turns effects into
+constructs =Join= and =ClientEvent= messages; on output it turns effects into
 replies or error frames. Package =wire= defines the frame format and its JSON
 encoding. The interpreter needs neither package to manage view state.
 
@@ -29,8 +29,8 @@ decode events, while =framesOf= and the =translator= encode replies beside
 the =liveviewVersion= constant.
 
 On the way in, =spawnJoin= builds a =Join= from the verified token, and
-=messageOf= reads an event frame's payload into an =Event=: the
-handler's name under =event=, which =target.ParseMethod= reads into a
+=messageOf= reads an event frame's payload into a =ClientEvent=: the
+handler's name under =event=, which =event.TargetMethod= reads into a
 =Method=, and the phx-value attributes as the object under
 =value=. The client sends attribute values as strings. A JavaScript hook can
 push a number or a boolean instead, and =messageOf= keeps the JSON text of such a
@@ -50,9 +50,9 @@ inputs, such as the id of the edited record. The template puts that data in
 =phx-value= attributes on the =<form>= element, and the client sends those
 attributes as a JSON object under another key, =meta=. For a =phx-change= event,
 the client also puts the name of the changed input in =meta=, under =_target=.
-=messageOf= decodes the query string into the =Event='s values. It then
+=messageOf= decodes the query string into the =ClientEvent='s values. It then
 copies each entry of =meta= into those values. A handler reads each value from
-the =Event=, whether the client sent it in =meta= or in the query string
+the =ClientEvent=, whether the client sent it in =meta= or in the query string
 (see [[file:implementation/FORMS.org::#forms][Forms]]).
 
 #+begin_aside
@@ -72,9 +72,9 @@ import (
 	"strconv"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 )
@@ -117,11 +117,11 @@ func messageOf(f wire.Frame) (message.AnyMessage, error) {
 	for k, v := range body.Meta {
 		values[k] = []string{valueText(v)}
 	}
-	method, err := target.ParseMethod(body.Event)
+	method, err := event.TargetMethod(body.Event)
 	if err != nil {
 		return message.AnyMessage{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewEvent(method, values)), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, event.NewClientEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.
@@ -365,7 +365,7 @@ the token's view name in =Join.View=, its URL and session and the client's URL.
 // spawnJoin validates the topic against viewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
-	join := message.NewEnvelope(f.Topic, f.JoinRef, f.Ref, message.Join{
+	join := message.NewEnvelope(f.Topic, f.JoinRef, f.Ref, event.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// Bind the topic to the signed view name through the same ID
@@ -543,6 +543,7 @@ import (
 	"log"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/native"
@@ -674,7 +675,7 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 // failed delivery, crashTopic closes the topic and writes the reply itself.
 // That direct reply produces no monitor report.
 func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
-	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewFailure(phase, err))) {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, event.NewFailure(phase, err))) {
 		return nil
 	}
 	procs.CloseSession(f.Topic)
@@ -722,7 +723,7 @@ error with the stack. =Serve= returns that error and ends the connection's
 processes. This outer recovery covers failures that cannot be confined to
 one frame's handling. Other connections keep running.
 
-=crashTopic(procs, out, f, phase, err)= delivers an =message.Failure=
+=crashTopic(procs, out, f, phase, err)= delivers an =event.Failure=
 with the phase and error to the process on =f='s topic. Using the process's
 usual crash path gives the client its =phx_error= and the monitors,
 including devtools, their crash report. A join frame, or a topic with no
@@ -846,8 +847,8 @@ import (
 	"time"
 
 	"github.com/bilus/bennu/internal/engine"
-	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 )
@@ -859,17 +860,17 @@ import (
 // hello supplies the fixed paragraph for the join test.
 type hello struct{}
 
-func (hello) Mount(interpreter.Ctx) (any, error) { return struct{}{}, nil }
+func (hello) Mount(livectx.Ctx) (any, error) { return struct{}{}, nil }
 
-func (hello) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (hello) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>hello</p>"}), nil
 }
 
-func (hello) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (hello) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (hello) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (hello) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -986,10 +987,10 @@ and the other key. =List= must return both values of the =[]= key in order.
 // recorder hands each client event to its channel.
 type recorder struct {
 	hello
-	events chan message.Event
+	events chan event.ClientEvent
 }
 
-func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Event) (any, error) {
+func (r recorder) HandleClientEvent(_ livectx.Ctx, state any, e event.ClientEvent) (any, error) {
 	r.events <- e
 	return state, nil
 }
@@ -998,7 +999,7 @@ func (r recorder) HandleClientEvent(_ interpreter.Ctx, state any, e message.Even
 // for a repeated form key and can read the last value of each key.
 func TestServeKeepsEveryValueOfAFormKey(t *testing.T) {
 	e := newEngine()
-	events := make(chan message.Event, 1)
+	events := make(chan event.ClientEvent, 1)
 	e.RegisterView("/recorder", recorder{events: events})
 	sock, sink := newFakeSocket(), newFrameSink()
 	served := make(chan error, 1)
@@ -1320,7 +1321,7 @@ func TestMountConnectedOnJoin(t *testing.T) {
 }
 #+end_src
 
-The same closure reads the value twice: =NewCtx= fills it on both runs, from the
+The same closure reads the value twice: =livectx.New= fills it on both runs, from the
 mux's request URL and from the token's, and the reads must agree.
 
 #+name: TestMountPathValuesOnJoin
@@ -1750,7 +1751,7 @@ the count after the event name, so a click changes the second slot.
 #+caption: internal/fixtures/fixtures.templ
 #+begin_src go :tangle no
 templ clickerPage(lv bennu.Ctx, c *Clicker) {
-	<button phx-click={ bennu.On(lv, c.Ping) }>{ c.Pings }</button>
+	<button phx-click={ c.Ping }>{ c.Pings }</button>
 }
 #+end_src
 

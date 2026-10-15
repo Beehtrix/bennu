@@ -9,7 +9,7 @@ import (
 )
 
 templ signupPage(lv bennu.Ctx, s *signup) {
-	<form id="signup" for={ s.Profile } phx-change={ bennu.On(lv, s.Profile.Changed) } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-change={ s.Profile.Changed } phx-submit={ s.Save }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>
@@ -23,7 +23,7 @@ templ signupPage(lv bennu.Ctx, s *signup) {
 }
 
 templ signupOnSubmitPage(lv bennu.Ctx, s *signupOnSubmit) {
-	<form id="signup" for={ s.Profile } phx-submit={ bennu.On(lv, s.Save) }>
+	<form id="signup" for={ s.Profile } phx-submit={ s.Save }>
 		<label>Email <input name="email" value={ s.Profile.Text("email") }/></label>
 		<span class="error" data-for="email" style="color: red">{ s.Profile.Error("email") }</span>
 		<label>Age <input name="age" value={ s.Profile.Text("age") }/></label>

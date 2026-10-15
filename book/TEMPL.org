@@ -62,9 +62,9 @@ range over pointers, such as =[]*Item=, because a value element is a
 copy. Its collection must be a field rather than a method's result so
 the sugar can determine the element's type. A stream row cannot have a
 handler on its element because the server keeps no state for the row.
-Form fields keep their entries in the page's table. Write the method
-without =bennu.On= so the sugar can record the receiver, since a hand-written
-=bennu.On(lv, r.Stats.Hit)= is rejected.
+Form fields keep their entries in the page's table.
+
+A handler attribute contains only the method, as in =phx-click={ r.Stats.Hit }=. The bennu CLI generates the call that converts the method into an event name; it rejects that call if it appears in the template itself.
 
 ** Every loop gives its rows a key
 

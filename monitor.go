@@ -4,14 +4,14 @@ package bennu
 
 import (
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
 )
 
 // Down is the payload a monitor receives when a process it watches ends.
-type Down = message.Down
+type Down = event.Down
 
 // Warnings is the payload a monitor receives with a process's warnings.
-type Warnings = message.Warnings
+type Warnings = event.Warnings
 
 // Warning is one warning, as lv.Warn recorded it.
 type Warning = effect.Warning

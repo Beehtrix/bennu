@@ -31,6 +31,8 @@ type Profile struct {
 
 func (p *Profile) Validate(lv bennu.Ctx) {}
 
+func (p *Profile) Submit(lv bennu.Ctx, n int) {}
+
 // Notes is a field of the state that is not a form.
 type Notes struct{}
 
@@ -87,10 +89,11 @@ func (f *Finish) Validate(lv bennu.Ctx) {}
 // Query holds a form one field down.
 type Query struct{ Editor Profile }
 
-// Row is a loop's element with a form of its own.
+// Row is a loop's element with forms of its own.
 type Row struct {
-	ID   string
-	Edit Profile
+	ID    string
+	Edit  Profile
+	Draft Profile
 }
 
 func (r *Row) Save(lv bennu.Ctx) {}

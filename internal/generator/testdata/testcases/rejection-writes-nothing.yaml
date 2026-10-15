@@ -17,7 +17,7 @@
   state: |-
     type C struct{}; func (c *C) Add(lv bennu.Ctx, n int) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-value-n="5" phx-value-x="1">hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-value-n="5" phx-value-x="1">hi</b> }
   rejects: |-
     no handler takes phx-value-x
 - name: |-
@@ -25,6 +25,6 @@
   state: |-
     type C struct{ N int }; func (c *C) Add(lv bennu.Ctx, n int) {}; func (c *C) Key(lv bennu.Ctx, n string) {}
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Add) } phx-keyup={ bennu.On(lv, c.Key) } phx-value-n={ c.N }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Add } phx-keyup={ c.Key } phx-value-n={ c.N }>hi</b> }
   rejects: |-
     Add wants int, Key wants string

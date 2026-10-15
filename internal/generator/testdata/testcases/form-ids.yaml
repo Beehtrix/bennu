@@ -3,7 +3,7 @@
 - name: |-
     a form with phx-change and no id
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
     has no id
 - name: |-
@@ -19,48 +19,48 @@
 - name: |-
     a phx-change in a conditional attribute
   template: |-
-    templ p(lv bennu.Ctx, s *S, on bool) { <form if on { phx-change={ bennu.On(lv, s.MyForm.Validate) } }></form> }
+    templ p(lv bennu.Ctx, s *S, on bool) { <form if on { phx-change={ s.MyForm.Validate } }></form> }
   rejects: |-
     has no id
 - name: |-
     a phx-auto-recover handler
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-change={ bennu.On(lv, s.MyForm.Validate) } phx-auto-recover={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-change={ s.MyForm.Validate } phx-auto-recover={ s.Save }></form> }
   rejects: |-
     has no id
 - name: |-
     a constant id
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
 
 - name: |-
     an id from an expression
   template: |-
-    templ p(lv bennu.Ctx, s *S, id string) { <form id={ id } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S, id string) { <form id={ id } phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
 
 - name: |-
     an id in a conditional attribute
   template: |-
-    templ p(lv bennu.Ctx, s *S, on bool) { <form if on { id="form1" } phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S, on bool) { <form if on { id="form1" } phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
 
 - name: |-
     phx-ignore-missing-id
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-ignore-missing-id phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-ignore-missing-id phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
 
 - name: |-
     phx-auto-recover="ignore"
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-auto-recover="ignore" phx-change={ bennu.On(lv, s.MyForm.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-auto-recover="ignore" phx-change={ s.MyForm.Validate }></form> }
   rejects: |-
 
 - name: |-
     a form with no phx-change
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form phx-submit={ s.Save }></form> }
   rejects: |-
 

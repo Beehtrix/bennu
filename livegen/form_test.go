@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/livegen"
 )
 
@@ -27,7 +27,7 @@ type profile struct{}
 
 // TestForSyncsTheForm checks a field set outside the form's events.
 func TestForSyncsTheForm(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	p := form.New(person{Name: "Ada"})
 	p.Name = "Grace"
 	livegen.For(lv, &p, form.Sync)
@@ -42,7 +42,7 @@ func TestForWarnsWhenItCannotSync(t *testing.T) {
 	defaultLogger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(defaultLogger) })
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var p person
 	var f profile
 	failing := func(form.Struct) error { return errors.New("no reader") }
@@ -67,7 +67,7 @@ type box[T any] struct {
 
 // TestForDropsTheTypeArguments checks a form of a generic type.
 func TestForDropsTheTypeArguments(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var b box[int]
 	if got := livegen.For(lv, &b, form.Sync); got != "box" {
 		t.Fatalf("For gave %q, want box", got)
@@ -76,7 +76,7 @@ func TestForDropsTheTypeArguments(t *testing.T) {
 
 // TestForGivesAnUnnamedTypeTheID checks a form of an unnamed struct type.
 func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var anon struct{ form.Form }
 	if got := livegen.For(lv.WithID("form1"), &anon, form.Sync); got != "form1" {
 		t.Fatalf("For gave %q, want form1", got)
@@ -85,7 +85,7 @@ func TestForGivesAnUnnamedTypeTheID(t *testing.T) {
 
 // TestForNamesTheFieldType checks =For= names a field by its type.
 func TestForNamesTheFieldType(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
+	lv := livectx.New(t.Context(), "/", &url.URL{Path: "/"}, nil, false)
 	var f profile
 	noSync := func(*profile) error { return nil }
 	if got := livegen.For(lv, &f, noSync); got != "profile" {

@@ -3,9 +3,9 @@
 - description: |-
     a method value
   expr: |-
-    bennu.On(c.Inc)
+    livegen.On(c.Inc)
   expectedFun: |-
-    bennu.On
+    livegen.On
   expectedArgs: |-
     c.Inc
 - description: |-

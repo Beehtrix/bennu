@@ -18,8 +18,8 @@ func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	lv.Target(g)
 	t_qd1 := livegen.New(groupsPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line groups.templ:12:26*/livegen.For(lv.WithID("Choice"), &g.Choice, _form.Sync)/*line groups_live.go:20:140*/))
-	t_qd1.Set(1, livegen.Text(/*line groups.templ:12:50*/bennu.On(lv, g.Choice.Changed)/*line groups_live.go:21:115*/))
-	t_qd1.Set(2, livegen.Text(/*line groups.templ:12:96*/bennu.On(lv, g.Save)/*line groups_live.go:22:105*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv.WithID("Choice"), "choice:Changed", livegen.Method[func(bennu.Ctx)](/*line groups.templ:12:50*/g.Choice.Changed/*line groups_live.go:21:183*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv.WithID("Choice"), "groups:Save", livegen.Method[func(bennu.Ctx)](/*line groups.templ:12:82*/g.Save/*line groups_live.go:22:170*/))))
 	rows_qd3 := livegen.NewList(groupsPageTreeStatics[1])
 	for/*line groups.templ:13:7*/_, c := range palette/*line groups_live.go:24:81*/{
 		row_qd2 := livegen.NewRow(rows_qd3)
@@ -37,7 +37,7 @@ func groupsPageTree(lv bennu.Ctx, g *groups) (*livegen.Tree, error) {
 	t_qd1.Set(6, livegen.If(/*line groups.templ:18:67*/g.Choice.Shade == dark/*line groups_live.go:37:105*/, " checked"))
 	t_qd1.Set(7, livegen.If(/*line groups.templ:19:74*/g.Choice.Gloss/*line groups_live.go:38:96*/, " checked"))
 	t_qd1.Set(8, livegen.If(/*line groups.templ:20:74*/g.Choice.Matte/*line groups_live.go:39:96*/, " checked"))
-	t_qd1.Set(9, livegen.Text(/*line groups.templ:23:32*/bennu.On(lv, g.Pick)/*line groups_live.go:40:105*/))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "groups:Pick", livegen.Method[func(bennu.Ctx)](/*line groups.templ:23:32*/g.Pick/*line groups_live.go:40:153*/))))
 	t_qd1.Set(10, livegen.Text(/*line groups.templ:24:18*/g.Saved/*line groups_live.go:41:92*/))
 	return t_qd1, nil
 }
@@ -53,7 +53,7 @@ var groupsPageTreeStatics = [][]string{
 // bind their values and call their methods.
 func (g *groups) DispatchTable() livegen.DispatchTable {
 	return livegen.DispatchTable{
-		"choice:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Choice/choice:Changed": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&g.Choice, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -64,11 +64,7 @@ func (g *groups) DispatchTable() livegen.DispatchTable {
 				g.Choice.Changed(lv)
 			})
 		},
-		"groups:Pick": func(lv bennu.Ctx, _ livegen.Event) error {
-			g.Pick(lv)
-			return nil
-		},
-		"groups:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
+		"Choice/groups:Save": func(lv bennu.Ctx, e_qd1 livegen.Event) error {
 			if err_qd2 := form.Decode(&g.Choice, e_qd1); err_qd2 != nil {
 				return err_qd2
 			}
@@ -78,6 +74,10 @@ func (g *groups) DispatchTable() livegen.DispatchTable {
 			return form.Update(&g.Choice, func() {
 				g.Save(lv)
 			})
+		},
+		"groups:Pick": func(lv bennu.Ctx, _ livegen.Event) error {
+			g.Pick(lv)
+			return nil
 		},
 	}
 }

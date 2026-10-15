@@ -9,12 +9,11 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 func TestAttrsTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	lv := livectx.New(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
 	next := func() string { return "n" }
 	style := func() (string, error) { return "margin: 0 <1>", nil }
 	for _, checked := range []bool{true, false} {
@@ -37,7 +36,7 @@ func TestAttrsTreeMatchesRender(t *testing.T) {
 // TestAClassExpressionRunsOnce counts the runs of a class expression in one
 // render of the tree. templ runs it once, and so does the class slot.
 func TestAClassExpressionRunsOnce(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	lv := livectx.New(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
 	runs := 0
 	next := func() string {
 		runs++
@@ -55,7 +54,7 @@ func TestAClassExpressionRunsOnce(t *testing.T) {
 // TestAStyleErrorFailsTheTree gives the style attribute a function that
 // fails. templ's render fails with its error, and so does the tree.
 func TestAStyleErrorFailsTheTree(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
+	lv := livectx.New(t.Context(), "/attrs", &url.URL{Path: "/attrs"}, nil, false)
 	next := func() string { return "n" }
 	failed := errors.New("no style")
 	style := func() (string, error) { return "", failed }

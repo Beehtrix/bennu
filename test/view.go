@@ -10,7 +10,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/bilus/bennu"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 	"github.com/bilus/bennu/livegen"
@@ -33,7 +33,7 @@ func NewView[T any](tb testing.TB, lv bennu.Ctx, page func(lv bennu.Ctx, state *
 		tb.Helper()
 		tb.Fatal("test: NewView has no page")
 	}
-	v := newView(interpreter.Connect(lv), func(lv bennu.Ctx) (*livegen.Tree, error) { return page(lv, state) })
+	v := newView(livectx.Connect(lv), func(lv bennu.Ctx) (*livegen.Tree, error) { return page(lv, state) })
 	v.Join(tb)
 	return v
 }
@@ -49,7 +49,7 @@ func (v *View) Join(tb testing.TB) {
 	if err == nil {
 		_, err = wire.Rendered(t)
 	}
-	interpreter.ResetWarnings(v.lv)
+	livectx.ResetWarnings(v.lv)
 	if err != nil {
 		tb.Helper()
 		tb.Fatal(err)
@@ -71,7 +71,7 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 		c, changed = tree.Compare(v.last, t)
 		_, err = wire.Diff(c)
 	}
-	interpreter.ResetWarnings(v.lv)
+	livectx.ResetWarnings(v.lv)
 	if err != nil {
 		tb.Helper()
 		tb.Fatal(err)
@@ -82,7 +82,7 @@ func (v *View) Event(tb testing.TB, handler func(lv bennu.Ctx)) bool {
 
 // render renders the page over a fresh templ context, after clearing recorded components.
 func (v *View) render() (*livegen.Tree, error) {
-	interpreter.ResetTargets(v.lv)
+	livectx.ResetTargets(v.lv)
 	t, err := v.page(v.lv.WithContext(templ.InitializeContext(v.lv)))
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)

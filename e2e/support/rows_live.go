@@ -37,8 +37,8 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		}
 		root_qd4.Set(2, markup_qd7)
 		root_qd4.Set(3, livegen.Text(/*line rows.templ:18:24*/strconv.Itoa(it.N)/*line rows_live.go:39:103*/))
-		root_qd4.Set(4, livegen.Text(/*line rows.templ:19:39*/bennu.On(_lv_Items.Target(it), it.Bump)/*line rows_live.go:40:124*/))
-		root_qd4.Set(5, livegen.Text(/*line rows.templ:20:38*/bennu.On(_lv_Items, it.Add)/*line rows_live.go:41:112*/))
+		root_qd4.Set(4, livegen.Text(livegen.On(_lv_Items.Target(it), "item:Bump", livegen.Method[func(bennu.Ctx)](/*line rows.templ:19:39*/it.Bump/*line rows_live.go:40:170*/))))
+		root_qd4.Set(5, livegen.Text(livegen.On(_lv_Items, "item:Add", livegen.Method[func(bennu.Ctx, int)](/*line rows.templ:20:38*/it.Add/*line rows_live.go:41:162*/))))
 		root_qd4.Set(6, livegen.Text(livegen.Arg[int](/*line rows.templ:20:45*/2/*line rows_live.go:42:103*/)))
 		row_qd2.Set(0, root_qd4)
 		if err_qd9 := row_qd2.Add(_key13_7); err_qd9 != nil {
@@ -78,7 +78,7 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		}
 		root_qd18.Set(0, child_qd19)
 		root_qd18.Set(1, livegen.Text(/*line rows.templ:34:27*/strconv.Itoa(it.Owner.Rank)/*line rows_live.go:80:113*/))
-		root_qd18.Set(2, livegen.Text(/*line rows.templ:35:42*/bennu.On(_lv_Items_3_Owner.Target(it.Owner), it.Owner.Promote)/*line rows_live.go:81:148*/))
+		root_qd18.Set(2, livegen.Text(livegen.On(_lv_Items_3_Owner.Target(it.Owner), "owner:Promote", livegen.Method[func(bennu.Ctx)](/*line rows.templ:35:42*/it.Owner.Promote/*line rows_live.go:81:198*/))))
 		row_qd16.Set(0, root_qd18)
 		if err_qd21 := row_qd16.Add(_key29_7); err_qd21 != nil {
 			return nil, err_qd21
@@ -121,12 +121,12 @@ func rowsPageTree(lv bennu.Ctx, r *rows) (*livegen.Tree, error) {
 		return nil, err_qd33
 	}
 	t_qd1.Set(5, child_qd32)
-	t_qd1.Set(6, livegen.Text(/*line rows.templ:51:34*/bennu.On(lv, r.MoreLimit)/*line rows_live.go:124:107*/))
-	t_qd1.Set(7, livegen.Text(/*line rows.templ:52:36*/bennu.On(lv, r.Reverse)/*line rows_live.go:125:105*/))
-	t_qd1.Set(8, livegen.Text(/*line rows.templ:53:40*/bennu.On(lv, r.RemoveLast)/*line rows_live.go:126:108*/))
-	t_qd1.Set(9, livegen.Text(/*line rows.templ:54:35*/bennu.On(lv, r.ToggleFilter)/*line rows_live.go:127:110*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "rows:MoreLimit", livegen.Method[func(bennu.Ctx)](/*line rows.templ:51:34*/r.MoreLimit/*line rows_live.go:124:158*/))))
+	t_qd1.Set(7, livegen.Text(livegen.On(lv, "rows:Reverse", livegen.Method[func(bennu.Ctx)](/*line rows.templ:52:36*/r.Reverse/*line rows_live.go:125:154*/))))
+	t_qd1.Set(8, livegen.Text(livegen.On(lv, "rows:RemoveLast", livegen.Method[func(bennu.Ctx)](/*line rows.templ:53:40*/r.RemoveLast/*line rows_live.go:126:160*/))))
+	t_qd1.Set(9, livegen.Text(livegen.On(lv, "rows:ToggleFilter", livegen.Method[func(bennu.Ctx)](/*line rows.templ:54:35*/r.ToggleFilter/*line rows_live.go:127:164*/))))
 	t_qd1.Set(10, livegen.Text(/*line rows.templ:57:30*/strconv.Itoa(r.Stats.Hits)/*line rows_live.go:128:109*/))
-	t_qd1.Set(11, livegen.Text(/*line rows.templ:58:38*/bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)/*line rows_live.go:129:132*/))
+	t_qd1.Set(11, livegen.Text(livegen.On(_lv_Stats.Target(&r.Stats), "stats:Hit", livegen.Method[func(bennu.Ctx)](/*line rows.templ:58:38*/r.Stats.Hit/*line rows_live.go:129:178*/))))
 	return t_qd1, nil
 }
 
@@ -244,7 +244,7 @@ func rowCounterTree(lv bennu.Ctx, c *counter) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(rowCounterTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line rows.templ:71:24*/c.Count/*line rows_live.go:246:88*/))
-	t_qd1.Set(1, livegen.Text(/*line rows.templ:72:34*/bennu.On(lv, c.Inc)/*line rows_live.go:247:101*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "counter:Inc", livegen.Method[func(bennu.Ctx)](/*line rows.templ:72:34*/c.Inc/*line rows_live.go:247:149*/))))
 	return t_qd1, nil
 }
 

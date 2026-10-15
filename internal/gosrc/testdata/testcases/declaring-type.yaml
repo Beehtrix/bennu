@@ -6,8 +6,6 @@
     *Plain
   method: |-
     Inc
-  runtime: |-
-    Plain
   static: |-
     Plain
 - description: |-
@@ -16,8 +14,6 @@
     *Value
   method: |-
     Get
-  runtime: |-
-    Value
   static: |-
     Value
 - description: |-
@@ -26,8 +22,6 @@
     *Outer
   method: |-
     Clear
-  runtime: |-
-    Base
   static: |-
     Base
 - description: |-
@@ -36,8 +30,6 @@
     *OuterPtr
   method: |-
     Clear
-  runtime: |-
-    Base
   static: |-
     Base
 - description: |-
@@ -46,8 +38,6 @@
     *Deep
   method: |-
     Clear
-  runtime: |-
-    Base
   static: |-
     Base
 - description: |-
@@ -56,8 +46,6 @@
     *Shadow
   method: |-
     Clear
-  runtime: |-
-    Shadow
   static: |-
     Shadow
 - description: |-
@@ -66,8 +54,6 @@
     *Count
   method: |-
     Inc
-  runtime: |-
-    Count
   static: |-
     Count
 - description: |-
@@ -76,8 +62,6 @@
     *Holder
   method: |-
     Do
-  runtime: |-
-    Doer
   static: |-
     Doer
 - description: |-
@@ -86,8 +70,6 @@
     *Box[int]
   method: |-
     Inc
-  runtime: |-
-    Box
   static: |-
 
 - description: |-
@@ -96,7 +78,5 @@
     *Wrapped
   method: |-
     Clear
-  runtime: |-
-    Base
   static: |-
 

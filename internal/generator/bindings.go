@@ -61,7 +61,7 @@ func (h handlerBinding) formPtr(recv string) string {
 func (h handlerBinding) event() string { return h.key }
 
 // handlerBindings lists the handlers of the template's element with their signatures and fills.
-func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
+func (at sourceElement) handlerBindings(template, bennuName string, state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) ([]handlerBinding, error) {
 	var list []handlerBinding
 	for _, ref := range at.handlers() {
 		base, typ, err := ref.receiverType(state, pkg, structs)
@@ -74,9 +74,14 @@ func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg 
 		sig, found := typ.Method(ref.method)
 		key, err := ref.entryKey(base)
 		if err != nil {
-			return nil, fmt.Errorf("bennu.On(lv, %s): %w", ref, err)
+			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
 		}
 		passLv := !found || templsrc.LeadsWithCtx(sig.Params)
+		callKey, err := livegen.EntryKey(base, ref.method)
+		if err != nil {
+			return nil, fmt.Errorf("phx-%s={ %s }: %w", ref.event, ref, err)
+		}
+		ref.call.complete(callKey, witnessSig(bennuName, sig, found, passLv))
 		if ref.recorded {
 			list = append(list, newRecordedHandlerBinding(template, key, base, ref.method, sig, passLv, ref.recordedFill()))
 			continue
@@ -88,6 +93,26 @@ func (at sourceElement) handlerBindings(template string, state gosrc.Param, pkg 
 		list = append(list, newHandlerBinding(template, key, base, ref.method, ref.field, sig, passLv, fill))
 	}
 	return list, nil
+}
+
+// witnessSig is the method's type for livegen.Method: the dispatch entry's arguments.
+//
+//	Set(lv bennu.Ctx, n int)   func(bennu.Ctx, int)
+//	Set(n int)                 func(int)
+//	missing from the scan      func(bennu.Ctx), as the entry assumes
+func witnessSig(bennuName string, sig gosrc.Signature, found, passLv bool) string {
+	if !found {
+		return "func(" + bennuName + ".Ctx)"
+	}
+	var types []string
+	params := sig.Params
+	if passLv {
+		types, params = []string{bennuName + ".Ctx"}, params[1:]
+	}
+	for _, p := range params {
+		types = append(types, p.Type.Text)
+	}
+	return "func(" + strings.Join(types, ", ") + ")"
 }
 
 // entryKey is the handler's table key: the WithID segments, then the receiver's type and the method.
@@ -129,7 +154,7 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.S
 	seen := map[string]handlerBinding{}
 	var list []handlerBinding
 	for _, at := range t.sources {
-		bindings, err := at.handlerBindings(t.Name, state, pkg, structs)
+		bindings, err := at.handlerBindings(t.Name, t.BennuName(), state, pkg, structs)
 		if err != nil {
 			return nil, err
 		}
@@ -140,13 +165,13 @@ func collectHandlerBindings(t liveTempl, pkg gosrc.Package, structs formstruct.S
 			}
 			prev, ok := seen[table]
 			if ok && prev.field != h.field {
-				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so write lv.WithID(%q) in one form's bennu.On calls", state.Name, prev.field, state.Name, h.field, h.typ, h.field)
+				return nil, fmt.Errorf("%s.%s and %s.%s: two form fields of type %s give one event name, so call one field's method from a method of the state", state.Name, prev.field, state.Name, h.field, h.typ)
 			}
 			if ok && prev.fill != h.fill && prev.fill != "" && h.fill != "" {
-				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so write lv.WithID(%q) in one of them", h.event(), prev.fill, h.fill, h.fill)
+				return nil, fmt.Errorf("%s is bound on two forms, %s and %s, so bind another method on one of them", h.event(), prev.fill, h.fill)
 			}
 			if ok && prev.fill != h.fill {
-				return nil, fmt.Errorf("%s is bound on a form and on another element, so write lv.WithID with the form's field in the form's bennu.On call", h.event())
+				return nil, fmt.Errorf("%s is bound on a form and on another element, so bind another method on the other element", h.event())
 			}
 			if ok {
 				continue
@@ -206,7 +231,7 @@ func parses(value string, typ gosrc.TypeRef) bool {
 
 // valueBindings pairs a handler's value parameters with the values in its scope.
 //
-//	<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
+//	<button phx-click={ livegen.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
 //	                                                              ^^^^^^^  ^^
 //	                                                              key      the literal, which must parse as the parameter's type
 //	func (t *Thermostat) SetTemperature(lv bennu.Ctx, degrees int)
@@ -318,7 +343,7 @@ func collectValueBindings(t liveTempl, pkg gosrc.Package, structs formstruct.Str
 // receiverType returns the handler method's receiver base type name and the type's declarations.
 func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs formstruct.Structs) (string, gosrc.Type, error) {
 	if !r.recorded && r.receiver != state.Name {
-		return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): want a method of %s, the state parameter", r, state.Name)
+		return "", gosrc.Type{}, fmt.Errorf("phx-%s={ %s }: want a method of %s, the state parameter", r.event, r, state.Name)
 	}
 	selected := state.Type
 	if r.recorded {
@@ -330,7 +355,7 @@ func (r handlerRef) receiverType(state gosrc.Param, pkg gosrc.Package, structs f
 	} else if r.field != "" {
 		field, _, err := formTypeOf(state, pkg, structs, fieldPath(r.field))
 		if err != nil {
-			return "", gosrc.Type{}, fmt.Errorf("bennu.On(lv, %s): %w, or write %s without bennu.On for a handler on another field", r, err, r)
+			return "", gosrc.Type{}, fmt.Errorf("phx-%s={ %s }: %w", r.event, r, err)
 		}
 		selected = field
 	}

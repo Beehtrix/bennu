@@ -5,8 +5,8 @@ package interpreter_test
 import (
 	"testing"
 
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/testcases"
 )
 
@@ -17,7 +17,7 @@ type joinCase struct{ Token, Client string }
 func TestJoinAcceptsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		if _, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client}); dead {
+		if _, dead := s.Handle(event.Join{URL: c.Token, ClientURL: c.Client}); dead {
 			t.Errorf("join with token %q and client %q was rejected", c.Token, c.Client)
 		}
 	}
@@ -27,7 +27,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 func TestJoinRejectsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/rejected-joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		effects, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client})
+		effects, dead := s.Handle(event.Join{URL: c.Token, ClientURL: c.Client})
 		if !dead || !crashed(effects) {
 			t.Errorf("join with token %q and client %q replied %+v, want a crash", c.Token, c.Client, effects)
 		}

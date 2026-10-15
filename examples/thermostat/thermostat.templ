@@ -6,7 +6,7 @@ import "github.com/bilus/bennu"
 
 templ thermostatPage(lv bennu.Ctx, t *Thermostat) {
     Current temperature: { t.Temperature }°F
-	<button phx-click={ bennu.On(lv, t.IncTemperature) }>+</button>
-	<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="68">68</button>
-	<button phx-click={ bennu.On(lv, t.SetTemperature) } phx-value-degrees="72">72</button>
+	<button phx-click={ t.IncTemperature }>+</button>
+	<button phx-click={ t.SetTemperature } phx-value-degrees="68">68</button>
+	<button phx-click={ t.SetTemperature } phx-value-degrees="72">72</button>
 }

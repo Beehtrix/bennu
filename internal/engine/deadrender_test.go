@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
@@ -37,17 +37,17 @@ func TestDeadRenderRejectsAnUnknownView(t *testing.T) {
 // crasher supplies a view whose Mount panics.
 type crasher struct{ hello }
 
-func (crasher) Mount(interpreter.Ctx) (any, error) { panic("boom") }
+func (crasher) Mount(livectx.Ctx) (any, error) { panic("boom") }
 
 // crashPanel reads and renders a session's crash message like devtools.
 type crashPanel struct{ hello }
 
-func (crashPanel) Mount(lv interpreter.Ctx) (any, error) {
+func (crashPanel) Mount(lv livectx.Ctx) (any, error) {
 	crash, _, err := lv.LookupCrash()
 	return crash.Message, err
 }
 
-func (crashPanel) Render(_ interpreter.Ctx, state any) (*tree.Tree, error) {
+func (crashPanel) Render(_ livectx.Ctx, state any) (*tree.Tree, error) {
 	t := tree.New([]string{"<b>", "</b>"})
 	t.Set(0, tree.Text(state.(string)))
 	return t, nil
@@ -66,7 +66,7 @@ func TestDeadRenderShowsACrashInDevtools(t *testing.T) {
 // failing supplies a view whose Mount returns an error.
 type failing struct{ hello }
 
-func (failing) Mount(interpreter.Ctx) (any, error) { return nil, errors.New("db down") }
+func (failing) Mount(livectx.Ctx) (any, error) { return nil, errors.New("db down") }
 
 func TestDeadRenderFailsWithoutDevtools(t *testing.T) {
 	e := newEngine()

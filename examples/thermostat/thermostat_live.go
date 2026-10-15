@@ -15,9 +15,9 @@ func thermostatPageTree(lv bennu.Ctx, t *Thermostat) (*livegen.Tree, error) {
 	lv.Target(t)
 	t_qd1 := livegen.New(thermostatPageTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line thermostat.templ:8:28*/t.Temperature/*line thermostat_live.go:17:105*/))
-	t_qd1.Set(1, livegen.Text(/*line thermostat.templ:9:22*/bennu.On(lv, t.IncTemperature)/*line thermostat_live.go:18:122*/))
-	t_qd1.Set(2, livegen.Text(/*line thermostat.templ:10:22*/bennu.On(lv, t.SetTemperature)/*line thermostat_live.go:19:123*/))
-	t_qd1.Set(3, livegen.Text(/*line thermostat.templ:11:22*/bennu.On(lv, t.SetTemperature)/*line thermostat_live.go:20:123*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "Thermostat:IncTemperature", livegen.Method[func(bennu.Ctx)](/*line thermostat.templ:9:22*/t.IncTemperature/*line thermostat_live.go:18:184*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "Thermostat:SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:10:22*/t.SetTemperature/*line thermostat_live.go:19:190*/))))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv, "Thermostat:SetTemperature", livegen.Method[func(bennu.Ctx, int)](/*line thermostat.templ:11:22*/t.SetTemperature/*line thermostat_live.go:20:190*/))))
 	return t_qd1, nil
 }
 

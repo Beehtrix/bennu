@@ -1,0 +1,12 @@
+// Code generated from BOOK.org by make tangle. DO NOT EDIT.
+
+package main
+
+import "github.com/bilus/bennu"
+
+templ formValuePage(lv bennu.Ctx, s *formValue) {
+	<form id="top" for={ s.Top } phx-submit={ s.Top.Submit(lv, 5) }>
+		<input name="name" value={ s.Top.Name }/>
+	</form>
+	<p id="top-saved">{ s.Top.Saved }</p>
+}

@@ -7,15 +7,19 @@
 - fixture: |-
     mismatch
   want: |-
-    p.templ:8:59: cannot use t.Name (variable of type string) as int value in argument to livegen.Arg[int]
+    p.templ:8:45: cannot use t.Name (variable of type string) as int value in argument to livegen.Arg[int]
 - fixture: |-
     mismatch
   want: |-
-    p.templ:9:37: t.Missing undefined
+    p.templ:9:24: t.Missing undefined
 - fixture: |-
     mismatch
   want: |-
-    p_live.go:34:6: t.Missing undefined
+    p.templ:10:22: cannot use t.Done (value of type func(lv bennu.Ctx) error) as func(bennu.Ctx) value in argument to livegen.Method[func(bennu.Ctx)]
+- fixture: |-
+    mismatch
+  want: |-
+    p_live.go:39:6: t.Missing undefined
 - fixture: |-
     cases
   want: |-

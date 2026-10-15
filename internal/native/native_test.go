@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/native"
 	"github.com/bilus/bennu/internal/tree"
@@ -23,7 +25,7 @@ import (
 type page struct {
 	mu      sync.Mutex
 	urls    []string
-	lv      interpreter.Ctx
+	lv      livectx.Ctx
 	inUse   atomic.Int32
 	gate    chan struct{} // non-nil: Mount waits until closed
 	panics  bool
@@ -32,10 +34,10 @@ type page struct {
 	tree    *tree.Tree
 	wait    bool                         // wait for context cancellation in HandleClientEvent
 	entered chan struct{}                // signal entry to HandleClientEvent
-	infos   chan message.ServerEvent // receive forwarded server events
+	infos   chan event.ServerEvent // receive forwarded server events
 }
 
-func (p *page) Mount(lv interpreter.Ctx) (any, error) {
+func (p *page) Mount(lv livectx.Ctx) (any, error) {
 	p.inUse.Add(1)
 	defer p.inUse.Add(-1)
 	if p.gate != nil {
@@ -57,7 +59,7 @@ func (p *page) Mount(lv interpreter.Ctx) (any, error) {
 	return p, nil
 }
 
-func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *page) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	t := p.tree
 	if t == nil {
 		t = tree.New([]string{"<p>x</p>"})
@@ -65,7 +67,7 @@ func (p *page) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 	return t, nil
 }
 
-func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *page) HandleClientEvent(lv livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	if p.entered != nil {
 		select {
 		case p.entered <- struct{}{}:
@@ -78,7 +80,7 @@ func (p *page) HandleClientEvent(lv interpreter.Ctx, state any, _ message.Event)
 	return state, nil
 }
 
-func (p *page) HandleServerEvent(_ interpreter.Ctx, state any, e message.ServerEvent) (any, error) {
+func (p *page) HandleServerEvent(_ livectx.Ctx, state any, e event.ServerEvent) (any, error) {
 	if p.infos != nil {
 		p.infos <- e
 	}
@@ -92,20 +94,20 @@ func (p *page) joins() int {
 }
 
 // mountCtx is the Ctx the last mount received.
-func (p *page) mountCtx() interpreter.Ctx {
+func (p *page) mountCtx() livectx.Ctx {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lv
 }
 
 // joinOf addresses a join the way the socket does.
-func joinOf(topic, joinRef, ref string, j message.Join) message.JoinMessage {
+func joinOf(topic, joinRef, ref string, j event.Join) message.JoinMessage {
 	return message.NewEnvelope(topic, joinRef, ref, j)
 }
 
 // eventOf addresses a client event on topic, without refs.
 func eventOf(topic string) message.AnyMessage {
-	return message.NewMessage(topic, "", "", message.Event{})
+	return message.NewMessage(topic, "", "", event.ClientEvent{})
 }
 
 // inbox collects a connection's replies as they arrive.
@@ -161,10 +163,10 @@ func TestOneProcessRepliesInDeliveryOrder(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "1", "1", event.Join{View: "p"}))
 	const n = 50
 	for i := range n {
-		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), message.Event{}))
+		c.Deliver(message.NewMessage("t", "1", strconv.Itoa(100+i), event.ClientEvent{}))
 	}
 
 	waitFor(t, "all replies", func() bool { return len(in.got()) == n+1 })
@@ -186,7 +188,7 @@ func TestDeliverDoesNotWaitForHandle(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", event.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	returned := make(chan struct{})
@@ -207,7 +209,7 @@ func TestDeliverAfterCloseSessionDrops(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", event.Join{View: "p"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 
 	c.CloseSession("t")
@@ -230,7 +232,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 // closes the reply channel after its workers stop.
 func TestCloseEndsTheReplies(t *testing.T) {
 	c := native.NewConn(keepReply)
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "", "", event.Join{View: "p"}))
 	c.Close()
 
 	ended := make(chan struct{})
@@ -252,7 +254,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "7", "7", event.Join{View: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	if _, ok := r.Effects[0].(effect.Crash); !ok || r.Topic != "t" || r.JoinRef != "7" {
@@ -272,7 +274,7 @@ func TestCrashedMountRepliesWithACrashAndGoesDead(t *testing.T) {
 // interpreter.
 func TestAPanicInTheLoopCrashesTheProcess(t *testing.T) {
 	c, in := newConn(t)
-	c.Spawn(nil, joinOf("t", "7", "7", message.Join{View: "p"}))
+	c.Spawn(nil, joinOf("t", "7", "7", event.Join{View: "p"}))
 	waitFor(t, "the crash", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	crash, ok := r.Effects[0].(effect.Crash)
@@ -288,7 +290,7 @@ func TestJoinRepliesWithTheRenderedTree(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", message.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", event.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
 	r := in.got()[0]
 	rendered, ok := r.Effects[0].(effect.Render)
@@ -311,9 +313,9 @@ func TestLeaveUnblocksAHandler(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", message.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", event.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", message.Event{}))
+	c.Deliver(message.NewMessage("t", "4", "5", event.ClientEvent{}))
 	<-p.entered
 	if p.mountCtx().Err() != nil {
 		t.Fatal("the Ctx ended before the leave")
@@ -327,9 +329,9 @@ func TestCloseUnblocksAHandler(t *testing.T) {
 	p := &page{wait: true, entered: make(chan struct{}, 1)}
 	c, in := newConn(t)
 
-	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", message.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "4", "4", event.Join{View: "p", URL: "http://x/hello", ClientURL: "http://x/hello"}))
 	waitFor(t, "the join's reply", func() bool { return len(in.got()) == 1 })
-	c.Deliver(message.NewMessage("t", "4", "5", message.Event{}))
+	c.Deliver(message.NewMessage("t", "4", "5", event.ClientEvent{}))
 	<-p.entered
 	c.Close()
 	waitFor(t, "the handler to return", func() bool { return len(in.got()) == 2 })
@@ -341,9 +343,9 @@ func TestSpawnReplacesTheProcessOnRejoin(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p1), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(p1), joinOf("t", "", "", event.Join{View: "p"}))
 	waitFor(t, "the first join", func() bool { return p1.joins() == 1 })
-	c.Spawn(interpreter.New(p2), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(p2), joinOf("t", "", "", event.Join{View: "p"}))
 	waitFor(t, "the second join", func() bool { return p2.joins() == 1 })
 
 	if p1.joins() != 1 {
@@ -368,12 +370,12 @@ func TestMonitorGetsTheCrashReport(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	monitor := &page{infos: make(chan message.ServerEvent, 1)}
-	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", message.Join{View: "m"}))
-	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "2", "2", message.Join{View: "p"}), "m")
+	monitor := &page{infos: make(chan event.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", event.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{panics: true}), joinOf("t", "2", "2", event.Join{View: "p"}), "m")
 	select {
 	case e := <-monitor.infos:
-		d, ok := e.Payload.(message.Down)
+		d, ok := e.Payload.(event.Down)
 		if !ok || e.From != "t" || d.Crash == nil || !strings.Contains(d.Crash.Message, "scripted page panic") {
 			t.Fatalf("the monitor got %+v, want a down message with t's crash report", e)
 		}
@@ -388,12 +390,12 @@ func TestMonitorGetsTheWarnings(t *testing.T) {
 	c, _ := newConn(t)
 	defer c.Close()
 
-	monitor := &page{infos: make(chan message.ServerEvent, 1)}
-	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", message.Join{View: "m"}))
-	c.Spawn(interpreter.New(&page{warns: true}), joinOf("t", "2", "2", message.Join{View: "p"}), "m")
+	monitor := &page{infos: make(chan event.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", event.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{warns: true}), joinOf("t", "2", "2", event.Join{View: "p"}), "m")
 	select {
 	case e := <-monitor.infos:
-		w, ok := e.Payload.(message.Warnings)
+		w, ok := e.Payload.(event.Warnings)
 		if !ok || e.From != "t" || len(w.List) != 1 || w.List[0].Message != "scripted page warning" {
 			t.Fatalf("the monitor got %+v, want t's warning", e)
 		}
@@ -415,12 +417,12 @@ func TestAPanicWhileEncodingCrashesTheProcess(t *testing.T) {
 	in := collect(c)
 	defer c.Close()
 
-	monitor := &page{infos: make(chan message.ServerEvent, 1)}
-	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", message.Join{View: "m"}))
-	c.Spawn(interpreter.New(&page{}), joinOf("t", "2", "2", message.Join{View: "p"}), "m")
+	monitor := &page{infos: make(chan event.ServerEvent, 1)}
+	c.Spawn(interpreter.New(monitor), joinOf("m", "1", "1", event.Join{View: "m"}))
+	c.Spawn(interpreter.New(&page{}), joinOf("t", "2", "2", event.Join{View: "p"}), "m")
 	select {
 	case e := <-monitor.infos:
-		d, ok := e.Payload.(message.Down)
+		d, ok := e.Payload.(event.Down)
 		if !ok || e.From != "t" || d.Crash == nil || d.Crash.Phase != interpreter.PhaseInternal ||
 			!strings.Contains(d.Crash.Message, "encoder panic") {
 			t.Fatalf("the monitor got %+v, want t's internal crash", e)
@@ -445,13 +447,13 @@ func TestFullMailboxDropsRatherThanBlocks(t *testing.T) {
 	c, in := newConn(t)
 	defer c.Close()
 
-	c.Spawn(interpreter.New(p), joinOf("t", "", "", message.Join{View: "p"}))
+	c.Spawn(interpreter.New(p), joinOf("t", "", "", event.Join{View: "p"}))
 	waitFor(t, "the join to start", func() bool { return p.inUse.Load() == 1 })
 
 	done := make(chan struct{})
 	go func() {
 		for i := range 80 {
-			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), message.Event{}))
+			c.Deliver(message.NewMessage("t", "", strconv.Itoa(i), event.ClientEvent{}))
 		}
 		close(done)
 	}()

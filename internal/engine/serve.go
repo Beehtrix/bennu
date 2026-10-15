@@ -11,6 +11,7 @@ import (
 	"log"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/native"
@@ -138,7 +139,7 @@ func (e *Engine) handleFrame(procs *native.Conn[[][]byte], out io.Writer, f wire
 // failed delivery, crashTopic closes the topic and writes the reply itself.
 // That direct reply produces no monitor report.
 func (e *Engine) crashTopic(procs *native.Conn[[][]byte], out io.Writer, f wire.Frame, phase string, err error) error {
-	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewFailure(phase, err))) {
+	if f.Event != "phx_join" && procs.Deliver(message.NewMessage(f.Topic, f.JoinRef, f.Ref, event.NewFailure(phase, err))) {
 		return nil
 	}
 	procs.CloseSession(f.Topic)
@@ -236,7 +237,7 @@ func joinClaims(
 // spawnJoin validates the topic against viewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
-	join := message.NewEnvelope(f.Topic, f.JoinRef, f.Ref, message.Join{
+	join := message.NewEnvelope(f.Topic, f.JoinRef, f.Ref, event.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// Bind the topic to the signed view name through the same ID

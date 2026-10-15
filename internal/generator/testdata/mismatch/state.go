@@ -9,3 +9,6 @@ import "github.com/bilus/bennu"
 type T struct{ Name string }
 
 func (t *T) Pick(lv bennu.Ctx, n int) {}
+
+// Done returns an error, which a handler may not yet do.
+func (t *T) Done(lv bennu.Ctx) error { return nil }

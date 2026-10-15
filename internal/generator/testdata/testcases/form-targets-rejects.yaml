@@ -7,7 +7,7 @@
 
     type box[T any] struct{ form.Form }; type S struct{ Box box[int] }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Box } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Box } phx-submit={ s.Save }></form> }
   rejects: |-
     has the generic type box[int]
 - name: |-
@@ -17,7 +17,7 @@
 
     type S struct{ Anon struct{ form.Form } }; func (s *S) Save(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Anon } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Anon } phx-submit={ s.Save }></form> }
   rejects: |-
     has an unnamed struct type
 - name: |-
@@ -35,7 +35,7 @@
 
     type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ bennu.On(lv, s.Save) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form for={ s.Profile } phx-submit={ s.Save }></form> }
   rejects: |-
     holds a pointer to a form
 - name: |-
@@ -45,7 +45,7 @@
 
     type profile struct{ form.Form }; type S struct{ Profile *profile }; func (s *S) Save(lv bennu.Ctx) {}; func (p *profile) Changed(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Profile.Changed) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Profile.Changed }></form> }
   rejects: |-
     holds a pointer to a form
 - name: |-

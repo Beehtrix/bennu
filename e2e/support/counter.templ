@@ -9,7 +9,7 @@ import (
 templ counterPage(lv bennu.Ctx, c *counter) {
 	<div id="counter">
 		<span class="count">{ c.Count }</span>
-		<button phx-click={ bennu.On(lv, c.Dec) }>-</button>
-		<button phx-click={ bennu.On(lv, c.Inc) }>+</button>
+		<button phx-click={ c.Dec }>-</button>
+		<button phx-click={ c.Inc }>+</button>
 	</div>
 }

@@ -195,7 +195,7 @@ func walkedTemplate(n *parser.HTMLTemplate, imports []gosrc.Import) liveTemplate
 	return newLiveTemplate(lv, t.BennuName(), t.Params)
 }
 
-// desugarHandlers rewrites the element's handler attributes to bennu.On calls with lv,
+// desugarHandlers rewrites the element's handler attributes to livegen.On calls with lv,
 // or with a recorded receiver's lv.
 func desugarHandlers(e *parser.Element, lv string, t liveTemplate, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) error {
 	attrs, err := desugarAttrs(e.Attributes, lv, t, pkg, recv, loops)
@@ -236,8 +236,11 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 			continue
 		}
 		x, ok := a.(*parser.ExpressionAttribute)
-		if !ok || !isHandlerKey(x.Key.String()) || isOnCall(x.Expression.Value) {
+		if !ok || !isHandlerKey(x.Key.String()) {
 			continue
+		}
+		if isOnCall(x.Expression.Value, t.bennu) {
+			return nil, onCallError(x.Key.String(), x.Expression.Value)
 		}
 		call, err := gosrc.ParseCall(x.Expression.Value)
 		if err != nil || !t.usesTemplateParam(call.Fun) && !t.usesLoopVar(call.Fun, loops) {
@@ -245,7 +248,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 			if err != nil {
 				return nil, err
 			}
-			x.Expression.Value = desugarOnCall(t.bennu, on, x.Expression.Value)
+			x.Expression.Value = desugarOnCall(on, x.Expression.Value)
 			continue
 		}
 		args := call.Args
@@ -265,7 +268,7 @@ func desugarAttrs(list []parser.Attribute, lv string, t liveTemplate, pkg gosrc.
 		if err != nil {
 			return nil, err
 		}
-		x.Expression.Value = desugarOnCall(t.bennu, on, call.Fun)
+		x.Expression.Value = desugarOnCall(on, call.Fun)
 		for _, v := range values {
 			attrs = append(attrs, v)
 		}
@@ -280,7 +283,7 @@ func desugarAttrsInScope(list []parser.Attribute, lv string, t liveTemplate, pkg
 	return desugarAttrs(list, lv, t, pkg, recv, loops)
 }
 
-// handlerLv selects a recorded receiver's context for a handler's bennu.On call, or lv.
+// handlerLv selects a recorded receiver's context for a handler's livegen.On call, or lv.
 func (t liveTemplate) handlerLv(method, lv string, pkg gosrc.Package, recv *receivers, loops []*parser.ForExpression) (string, error) {
 	rec, ok, err := t.recordedReceiver(method, pkg, loops)
 	if err != nil {
@@ -419,10 +422,19 @@ func isHandlerKey(key string) bool {
 	return strings.HasPrefix(key, "phx-") && !strings.HasPrefix(key, "phx-value-")
 }
 
-// isOnCall reports whether an expression is a bennu.On call.
-func isOnCall(expr string) bool {
+// isOnCall reports whether an expression calls On of bennu or of livegen.
+func isOnCall(expr, bennu string) bool {
 	call, err := gosrc.ParseCall(expr)
-	return err == nil && strings.HasSuffix(call.Fun, ".On")
+	return err == nil && (call.Fun == bennu+".On" || call.Fun == templsrc.LivegenPkgName+".On")
+}
+
+// onCallError rejects a hand-written On call and names the attribute to write.
+func onCallError(key, expr string) error {
+	call, err := gosrc.ParseCall(expr)
+	if err != nil || len(call.Args) == 0 {
+		return fmt.Errorf("%s={ %s }: On belongs to generated code, so name the handler's method alone", key, expr)
+	}
+	return fmt.Errorf("%s={ %s }: On belongs to generated code, so write %s={ %s }", key, expr, key, call.Args[len(call.Args)-1])
 }
 
 // formScope is a form element's field, its form struct and its handlers' lv.

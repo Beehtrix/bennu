@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/form"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // signupEvent is a form event's values, for a decode.
@@ -30,7 +30,7 @@ func (e signupEvent) List(name string) ([]string, bool) {
 
 // TestSignupTreeMatchesRender checks that stitching the tree gives templ's render, empty and filled.
 func TestSignupTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
+	lv := livectx.New(t.Context(), "/signup", &url.URL{Path: "/signup"}, nil, false)
 	empty, err := mountSignup(lv)
 	if err != nil {
 		t.Fatal(err)

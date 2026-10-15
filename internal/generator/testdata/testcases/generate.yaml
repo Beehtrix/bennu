@@ -81,30 +81,30 @@
   want: |-
     var _ = bennu_p
 - name: |-
-    bennu.On opens a slot for the event name
+    livegen.On opens a slot for the event name
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
     var pTreeStatics = [][]string{
     	{"<b phx-click=\"", "\">hi</b>"},
 - name: |-
     the event name slot calls On with the template's lv
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(bennu.On(lv, c.Inc))
+    livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     lv by another name
   template: |-
-    templ p(l bennu.Ctx, c *C) { <b phx-click={ bennu.On(l, c.Inc) }>hi</b> }
+    templ p(l bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(bennu.On(l, c.Inc))
+    livegen.Text(livegen.On(l, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     a sugared handler gets lv
   template: |-
     templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
-    livegen.Text(bennu.On(lv, c.Inc))
+    livegen.Text(livegen.On(lv, "C:Inc", livegen.Method[func(bennu.Ctx)](c.Inc)))
 - name: |-
     a component call gets the field's id
   template: |-
@@ -114,13 +114,13 @@
 - name: |-
     the dispatch table
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>hi</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>hi</b> }
   want: |-
     func (c *C) DispatchTable() livegen.DispatchTable
 - name: |-
     each handler once, sorted
   template: |-
-    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>a</b><b phx-click={ bennu.On(lv, c.Dec) }>b</b><b phx-click={ bennu.On(lv, c.Inc) }>c</b> }
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ c.Inc }>a</b><b phx-click={ c.Dec }>b</b><b phx-click={ c.Inc }>c</b> }
   want: |-
     "C:Dec": func(lv bennu.Ctx, _ livegen.Event) error {
     			c.Dec(lv)

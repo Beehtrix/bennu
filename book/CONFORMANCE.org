@@ -131,8 +131,8 @@ Current versions of the JS packages:
 #+end_src
 
 The thermostat spec is the smoke test for the welcome guide's example. It
-loads a page over one route, clicks the button the template wires with
-=bennu.On=, and reads the temperature back. The spec lives in the example's
+loads a page over one route, clicks the button bound to
+=IncTemperature=, and reads the temperature back. The spec lives in the example's
 =tests= directory and runs in the thermostat project. That project's =baseURL=
 points to the example's server, so the spec uses paths relative to that address.
 
@@ -271,6 +271,7 @@ mux.Handle(app.Handler("/radio-places", radioPlacesPageTree, mountRadioPlaces))
 mux.Handle(app.Handler("/checkbox-places", checkboxPlacesPageTree, mountCheckboxPlaces))
 mux.Handle(app.Handler("/input-events", inputEventsPageTree, mountInputEvents))
 mux.Handle(app.Handler("/chores", choresPageTree, mountChores))
+mux.Handle(app.Handler("/form-value", formValuePageTree, mountFormValue))
 mux.Handle(app.Handler("/dev/probe", devProbePageTree, mountDevProbe))
 mux.Handle(app.Handler("/dev/crash", devProbePageTree, mountDevCrash))
 mux.Handle(app.Handler("/dev/join-crash", devProbePageTree, mountDevJoinCrash))

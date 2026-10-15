@@ -98,3 +98,19 @@
     templ p(lv bennu.Ctx, s *S) { <form for={ bennu.For(lv, &s.Profile) } phx-submit={ s.Save }><input name="age"/></form> }
   expectedError: |-
     reference an object with embedded form.Form, for={ s.Profile }
+- name: |-
+    a hand-written bennu.On names the attribute to write
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ bennu.On(lv, c.Inc) }>x</b> }
+  expectedError: |-
+    On belongs to generated code, so write phx-click={ c.Inc }
+- name: |-
+    a hand-written livegen.On names the attribute to write
+  state: |-
+
+  template: |-
+    templ p(lv bennu.Ctx, c *C) { <b phx-click={ livegen.On(lv, c.Inc) }>x</b> }
+  expectedError: |-
+    On belongs to generated code, so write phx-click={ c.Inc }

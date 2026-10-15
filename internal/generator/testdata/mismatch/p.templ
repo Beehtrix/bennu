@@ -5,6 +5,7 @@ package fixture
 import "github.com/bilus/bennu"
 
 templ p(lv bennu.Ctx, t *T) {
-	<button phx-click={ bennu.On(lv, t.Pick) } phx-value-n={ t.Name }>go</button>
-	<button phx-click={ bennu.On(lv, t.Missing) }>go</button>
+	<button phx-click={ t.Pick } phx-value-n={ t.Name }>go</button>
+	<button phx-click={ t.Missing }>go</button>
+	<button phx-click={ t.Done }>done</button>
 }

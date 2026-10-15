@@ -7,7 +7,7 @@
 
     type S struct{ Draft Draft }; type Draft struct{ form.Form; Tags map[string]string `form:"tags"` }; func (d *Draft) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Draft.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Draft.Validate }></form> }
   rejects: |-
     unsupported field type
 - name: |-
@@ -17,7 +17,7 @@
 
     type S struct{ Labels Labels }; type Labels struct{ form.Form; Tags []string `form:"tags"` }; func (l *Labels) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Labels.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Labels.Validate }></form> }
   rejects: |-
     its input's name ends in []
 - name: |-
@@ -27,7 +27,7 @@
 
     type S struct{ Single Single }; type Single struct{ form.Form; Tag string `form:"tag[]"` }; func (s *Single) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Single.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Single.Validate }></form> }
   rejects: |-
     whose values need a slice
 - name: |-
@@ -37,7 +37,7 @@
 
     type S struct{ Flags Flags }; type Flags struct{ form.Form; On []bool `form:"on[]"` }; func (f *Flags) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Flags.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Flags.Validate }></form> }
   rejects: |-
     unsupported field type []bool
 - name: |-
@@ -47,7 +47,7 @@
 
     type S struct{ Refs Refs }; type Refs struct{ form.Form; Names []*string `form:"names[]"` }; func (r *Refs) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Refs.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Refs.Validate }></form> }
   rejects: |-
     unsupported field type []*string
 - name: |-
@@ -57,7 +57,7 @@
 
     type S struct{ Hidden Hidden }; type Hidden struct{ form.Form; name string `form:"name"` }; func (h *Hidden) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Hidden.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Hidden.Validate }></form> }
   rejects: |-
     is unexported
 - name: |-
@@ -67,7 +67,7 @@
 
     type S struct{ Grid Grid }; type Grid struct{ form.Form; Rows [][]string `form:"rows[]"` }; func (g *Grid) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Grid.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Grid.Validate }></form> }
   rejects: |-
     unsupported field type [][]string
 - name: |-
@@ -77,7 +77,7 @@
 
     type S struct{ Misvalued Misvalued }; type Misvalued struct{ form.Form; Tint string `form:"tint[]" value:"dark"` }; func (m *Misvalued) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Misvalued.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Misvalued.Validate }></form> }
   rejects: |-
     has the tag value:"dark"
 - name: |-
@@ -87,7 +87,7 @@
 
     type S struct{ Mixed Mixed }; type Mixed struct{ form.Form; Colors []string `form:"colors[]"`; Red bool `form:"colors[]" value:"red"` }; func (m *Mixed) Validate(lv bennu.Ctx) {}
   template: |-
-    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ bennu.On(lv, s.Mixed.Validate) }></form> }
+    templ p(lv bennu.Ctx, s *S) { <form id="form1" phx-change={ s.Mixed.Validate }></form> }
   rejects: |-
     both into a slice and into bools
 - name: |-

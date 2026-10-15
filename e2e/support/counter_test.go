@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/livegen"
 )
 
 // TestCounterTreeMatchesRender checks the hand-written tree against templ's
 // render: stitching the tree must reproduce the render's bytes for the same count.
 func TestCounterTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
+	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, false)
 	c := &counter{Count: 3}
 	var b strings.Builder
 	if err := counterPage(lv, c).Render(lv, &b); err != nil {
@@ -34,7 +34,7 @@ func TestCounterTreeMatchesRender(t *testing.T) {
 // handlers and reaches them: =Inc= through the table moves the count.
 func TestCounterHandlers(t *testing.T) {
 	c := &counter{}
-	lv := interpreter.NewCtx(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
+	lv := livectx.New(t.Context(), "/counter", &url.URL{Path: "/counter"}, nil, true)
 	table := c.DispatchTable()
 	if len(table) != 2 || table["counter:Inc"] == nil || table["counter:Dec"] == nil {
 		t.Fatalf("the table holds %d handlers, want Inc and Dec", len(table))

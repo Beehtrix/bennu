@@ -31,7 +31,7 @@ The [[https://hexdocs.pm/phoenix_live_view/Phoenix.LiveView.html][Phoenix.LiveVi
   a Go state type, a mount function, a templ template and methods on the state.
   Handlers can mutate that state through a pointer receiver.
 - *Event dispatch.* A LiveView event callback receives the event name and
-  parameters. In Bennu, =bennu.On= names a Go method. Generated dispatch
+  parameters. In Bennu, a =phx-*= attribute names a Go method. Generated dispatch
   code converts event values to the method's parameter types before the call.
 - *Rendering.* LiveView templates use HEEx. Bennu uses templ and the bennu CLI
   to generate HTML rendering, tree rendering and dispatch code. The caller

@@ -15,7 +15,7 @@ func cellPanelTree(lv bennu.Ctx, c *cell) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(cellPanelTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line board.templ:8:24*/c.Count/*line board_live.go:17:88*/))
-	t_qd1.Set(1, livegen.Text(/*line board.templ:9:22*/bennu.On(lv, c.Inc)/*line board_live.go:18:101*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "cell:Inc", livegen.Method[func(bennu.Ctx)](/*line board.templ:9:22*/c.Inc/*line board_live.go:18:146*/))))
 	return t_qd1, nil
 }
 

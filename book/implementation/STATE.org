@@ -8,7 +8,7 @@ of results. The interpreter uses =tree.Compare= to describe a changed
 render, but leaves encoding and delivery to its caller.
 
 Four contracts make that possible: =Ctx= supplies information for callbacks;
-=Msg= describes an input; =Effect= describes a result; and =View= supplies
+=Event= describes an input; =Effect= describes a result; and =View= supplies
 mounting, rendering, client event handling and server event handling. With
 these contracts in place, the
 interpreter can implement the view lifecycle without knowing the concrete
@@ -19,12 +19,15 @@ view type or opening a connection.
 A callback receives a =Ctx= with the page's URL, route values and session
 data. Its =Connected= flag distinguishes the initial HTML request from a
 connected evaluation. The caller can construct either form of the context
-with =NewCtx=; this constructor does not open a socket.
+with =livectx.New=; this constructor does not open a socket.
 
 The embedded Go context controls callback cancellation. The interpreter will
 cancel it when the view ends, allowing a handler to stop associated I/O.
 
-The interpreter defines this context as part of its callback contract.
+The context is defined in =livectx=, a separate package from the
+interpreter. The interpreter, =event= and =livegen= all import
+=livectx=; generated code calls =livegen=. The public name, =bennu.Ctx=,
+is an alias of =livectx.Ctx=.
 
 
 The context also contains a component id. =WithID= derives a context for a
@@ -32,20 +35,19 @@ nested component while retaining the same request and cancellation data.
 
 #+name: source-interpreter-ctx-go-12
 #+begin_src go :tangle no :exports none
-package interpreter
+// Package livectx holds the context a view's code receives, lv.
+package livectx
 
 import (
 	"context"
 	"net/url"
 	"strconv"
 	"strings"
-
-	"github.com/bilus/bennu/internal/target"
 )
 #+end_src
 
 #+name: interp-ctx
-#+caption: internal/interpreter/ctx.go
+#+caption: internal/livectx/ctx.go
 #+begin_src go :tangle no
 // Ctx supplies callbacks with the process context and page information
 // alongside their state.
@@ -65,7 +67,7 @@ type Ctx struct {
 	connected bool
 
 	// id is the component id, built by WithID.
-	id target.ID
+	id ID
 
 	// refs counts the refs of the page's streams.
 	refs *int
@@ -88,17 +90,17 @@ func (c Ctx) PathValue(name string) string { return c.pathValues[name] }
 // no such key. A page has a session once WithSession registers its read.
 func (c Ctx) Session(key string) string { return c.session[key] }
 
-// NewCtx creates a context for a dead render or a connected process.
+// New creates a context for a dead render or a connected process.
 // A dead render supplies the request URL and session; a connected
 // process uses the URL and session from its join message.
-func NewCtx(
+func New(
 	ctx context.Context,
 	pattern string,
 	u *url.URL,
 	session map[string]string,
 	connected bool,
 ) Ctx {
-	return newCtx(ctx, u, pathValues(pattern, u.Path), session, target.View(), connected)
+	return newCtx(ctx, u, pathValues(pattern, u.Path), session, PageID(), connected)
 }
 
 // Connect returns a connected context for lv's request, with tables of its own.
@@ -111,7 +113,7 @@ func newCtx(
 	ctx context.Context,
 	u *url.URL,
 	pathValues, session map[string]string,
-	id target.ID,
+	id ID,
 	connected bool,
 ) Ctx {
 	return Ctx{
@@ -128,23 +130,25 @@ func newCtx(
 }
 #+end_src
 
-=NewCtx= and =Connect= both call =newCtx=, the only place that constructs a
+=New= and =Connect= both call =newCtx=, the only place that constructs a
 =Ctx= literal. =Connect= gives the =test= package's view the context of a
 join for =lv='s request. It retains =lv='s URL, path values, session and
 component id, with its own stream refs, warnings and recorded components.
 A process instead gets its connected context from the join message through
-=NewCtx=.
+=New=.
 
 
 
 Names come from the pattern, values from the URL: each ={name}= segment
 takes the segment at its position, and a ={name...}= tail takes the joined
-rest. =pathValues= lives in the interpreter, because the interpreter builds
-the =Ctx=, and the dead render calls the same constructor, so both runs derive
-the values one way. Nothing else calls it, so it stays unexported.
+rest.
+
+=pathValues= lives beside =New=. Both the dead render and a process's
+join call =New=, so they derive path values in the same way. Since =New=
+is its only caller, =pathValues= stays unexported.
 
 #+name: path-values
-#+caption: internal/interpreter/ctx.go
+#+caption: internal/livectx/ctx.go
 #+begin_src go :tangle no
 // pathValues matches path against a route pattern: names come from the
 // pattern's wildcards, values from the path. A {name...} tail takes the
@@ -178,14 +182,14 @@ func segments(path string) []string {
 
 #+name: source-interpreter-ctx-test-go-16
 #+begin_src go :tangle no :exports none
-package interpreter_test
+package livectx_test
 
 import (
 	"net/url"
 	"slices"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/testcases"
 )
 
@@ -201,7 +205,7 @@ has no test case: through the accessor, a =$= key with an empty value and no
 key read the same.
 
 #+name: path-value-cases
-#+header: :tangle internal/interpreter/testdata/testcases/path-values.yaml
+#+header: :tangle internal/livectx/testdata/testcases/path-values.yaml
 #+caption: =TestPathValue=
 | pattern                      | path                      | name  | want |
 |------------------------------+---------------------------+-------+------|
@@ -215,7 +219,7 @@ key read the same.
 // TestPathValue checks PathValue's answer for each test case.
 func TestPathValue(t *testing.T) {
 	for _, c := range testcases.Read[pathCase](t, "testdata/testcases/path-values.yaml") {
-		lv := interpreter.NewCtx(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
+		lv := livectx.New(t.Context(), c.Pattern, &url.URL{Path: c.Path}, nil, true)
 		if got := lv.PathValue(c.Name); got != c.Want {
 			t.Errorf("PathValue(%q) over %q and %q = %q, want %q", c.Name, c.Pattern, c.Path, got, c.Want)
 		}
@@ -235,15 +239,15 @@ separate nested ids; the event naming operations described later reserve the
 colon for a method name. This gives those operations an unambiguous component
 id.
 
-The =target= package holds every part of an event's address. =ID= identifies
-the component, =BaseType= names the receiver's base type, =Receiver= combines
-the two, and =Method= adds a method name. Its =String= is the event name,
-such as =Left/Counter:Inc=. The package is named after the dispatch target,
-the state named by a component id. Three packages need these address types:
-the interpreter for =Ctx=, =bennu= for event names during rendering, and
-livegen for the keys of its generated dispatch tables. Keeping the types in
-their own package lets all three use them. =target= imports none of those
-packages and contains only the parts of the address.
+An event's address is split between two packages. =livectx.ID= identifies
+the component and belongs alongside =Ctx=, which stores it. The =event=
+package defines the rest: =BaseType= names the receiver's base type,
+=Receiver= pairs an =ID= with a base type, and =Method= adds the method
+name. =Method.String= returns the event name, such as =Left/Counter:Inc=.
+=ID= cannot belong to =event= because =event= already imports =livectx=
+for the =Ctx= argument of =Handler=. =bennu= writes event names during
+rendering, =livegen= uses them to build keys for its generated dispatch
+tables, and =event= reads them back to route an event.
 
 An =ID= is a list of segments that starts at the innermost one. Each element
 points to the id of the component around it, and =Plus= creates new elements
@@ -270,8 +274,7 @@ inside the list. =String= joins them by slashes.
 
 #+name: component-id-imports
 #+begin_src go :tangle no :exports none
-// Package component identifies the components nested in a live page.
-package target
+package livectx
 
 import (
 	"fmt"
@@ -280,7 +283,7 @@ import (
 #+end_src
 
 #+name: component-id
-#+caption: internal/target/id.go
+#+caption: internal/livectx/id.go
 #+begin_src go :tangle no
 // ID is a component id, innermost segment first. The zero ID is empty.
 type ID struct {
@@ -288,14 +291,14 @@ type ID struct {
 	outer   *ID
 }
 
-// View returns the view's own id, the empty id the component path starts at.
-func View() ID { return ID{} }
+// PageID returns the page's own id, the empty id the component path starts at.
+func PageID() ID { return ID{} }
 
 // NewID returns the id with the segments, from the page inward.
 func NewID(segments ...string) (ID, error) {
-	id := View()
+	id := PageID()
 	for _, segment := range segments {
-		if err := checkPart("an id", segment); err != nil {
+		if err := CheckPart("an id", segment); err != nil {
 			return ID{}, err
 		}
 		id = id.Plus(ID{segment: segment})
@@ -303,8 +306,8 @@ func NewID(segments ...string) (ID, error) {
 	return id, nil
 }
 
-// checkPart rejects a part that is empty or holds a slash or a colon.
-func checkPart(what, part string) error {
+// CheckPart rejects a part of an event name that is empty or holds a slash or a colon.
+func CheckPart(what, part string) error {
 	if part == "" {
 		return fmt.Errorf("%s cannot be empty", what)
 	}
@@ -363,13 +366,13 @@ func (id ID) String() string {
 
 #+name: component-id-test-imports
 #+begin_src go :tangle no :exports none
-package target_test
+package livectx_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/testcases"
 )
 #+end_src
@@ -381,7 +384,7 @@ last two test cases, =Plus= could drop all but the last segment of its right
 side.
 
 #+name: component-id-plus-cases
-#+header: :tangle internal/target/testdata/testcases/id-plus.yaml
+#+header: :tangle internal/livectx/testdata/testcases/id-plus.yaml
 #+caption: =TestPlusNestsTheRightID=
 | description                        | left       | right        | expectedText      |
 |------------------------------------+------------+--------------+-------------------|
@@ -396,12 +399,12 @@ side.
 #+name: TestPlusNestsTheRightID
 #+begin_src go :tangle no :exports none
 // idOf returns the id of a slash-joined string, the view's for an empty one.
-func idOf(t *testing.T, joined string) target.ID {
+func idOf(t *testing.T, joined string) livectx.ID {
 	t.Helper()
 	if joined == "" {
-		return target.View()
+		return livectx.PageID()
 	}
-	id, err := target.NewID(strings.Split(joined, "/")...)
+	id, err := livectx.NewID(strings.Split(joined, "/")...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +434,7 @@ func TestPlusNestsTheRightID(t *testing.T) {
 empty segment would make an id that reads as the page's.
 
 #+name: component-id-rejects
-#+header: :tangle internal/target/testdata/testcases/id-rejects.yaml
+#+header: :tangle internal/livectx/testdata/testcases/id-rejects.yaml
 #+caption: =TestNewIDRejects=
 | description        | segment | expectedError   |
 |--------------------+---------+-----------------|
@@ -445,7 +448,7 @@ func TestNewIDRejects(t *testing.T) {
 	type testCase struct{ Description, Segment, ExpectedError string }
 	for _, c := range testcases.Read[testCase](t, "testdata/testcases/id-rejects.yaml") {
 		t.Run(c.Description, func(t *testing.T) {
-			_, err := target.NewID("Left", c.Segment)
+			_, err := livectx.NewID("Left", c.Segment)
 			if err == nil || !strings.Contains(err.Error(), c.ExpectedError) {
 				t.Fatalf("NewID answered %v, want a rejection naming %q", err, c.ExpectedError)
 			}
@@ -460,20 +463,20 @@ it to give each live render a fresh templ context. =NextStreamRef= counts
 the refs of the page's streams from zero, see
 [[file:implementation/STREAMS.org::#streams-package][Streams]]. The count
 is behind a pointer, so the =Ctx= of a nested component counts on the page's
-counter. A =Ctx= built without =NewCtx= has no counter and returns an empty
+counter. A =Ctx= built without =New= has no counter and returns an empty
 ref.
 
 #+name: ctx-with-id
-#+caption: internal/interpreter/ctx.go
+#+caption: internal/livectx/ctx.go
 #+begin_src go :tangle no
 // WithID returns the Ctx of the nested component with the id.
 func (c Ctx) WithID(id string) Ctx {
-	c.id = c.id.Plus(target.MustID(id))
+	c.id = c.id.Plus(MustID(id))
 	return c
 }
 
 // ID returns the component id, the page's own for a Ctx without WithID.
-func (c Ctx) ID() target.ID { return c.id }
+func (c Ctx) ID() ID { return c.id }
 
 // WithContext returns a copy of the Ctx over ctx.
 func (c Ctx) WithContext(ctx context.Context) Ctx {
@@ -496,12 +499,12 @@ func (c Ctx) NextStreamRef() string {
 #+begin_src go :tangle no
 // TestNextStreamRefCountsPerPage counts a page's refs across its nested components.
 func TestNextStreamRefCountsPerPage(t *testing.T) {
-	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	refs := []string{page.NextStreamRef(), page.WithID("Left").NextStreamRef(), page.NextStreamRef()}
 	if want := []string{"0", "1", "2"}; !slices.Equal(refs, want) {
 		t.Errorf("the page's refs are %v, want %v", refs, want)
 	}
-	other := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	other := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	if got := other.NextStreamRef(); got != "0" {
 		t.Errorf("another page's first ref is %q, want 0", got)
 	}
@@ -514,7 +517,7 @@ func TestNextStreamRefCountsPerPage(t *testing.T) {
 // TestWithIDJoinsTheIDs checks a nested component's id is the ids joined by slashes,
 // the page's is empty, and =WithID= leaves its receiver as it was.
 func TestWithIDJoinsTheIDs(t *testing.T) {
-	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
 	if got := left.WithID("Inner").ID().String(); got != "Left/Inner" {
 		t.Fatalf("WithID twice gave %q, want Left/Inner", got)
@@ -531,7 +534,7 @@ func TestWithIDJoinsTheIDs(t *testing.T) {
 // TestWithIDKeepsSiblingsApart checks two components nested in one Ctx keep
 // their own ids.
 func TestWithIDKeepsSiblingsApart(t *testing.T) {
-	page := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
+	page := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, true)
 	left := page.WithID("Left")
 	inner, other := left.WithID("Inner"), left.WithID("Other")
 	if inner.ID().String() != "Left/Inner" || other.ID().String() != "Left/Other" {
@@ -551,7 +554,7 @@ func TestWithIDRejectsAnEmptyID(t *testing.T) {
 			t.Fatal("WithID accepted an empty id")
 		}
 	}()
-	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("")
+	livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("")
 }
 #+end_src
 
@@ -566,7 +569,7 @@ func TestWithIDRejectsASeparator(t *testing.T) {
 			t.Fatal("WithID accepted an id with a slash")
 		}
 	}()
-	interpreter.NewCtx(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
+	livectx.New(t.Context(), "/b", &url.URL{Path: "/b"}, nil, true).WithID("a/b")
 }
 #+end_src
 
@@ -591,7 +594,7 @@ brackets, as in =Items[]=. =RowID= and =keySegment= belong to the =livegen=
 package, in =livegen/keys.go=. The sugar transform emits =livegen.RowID(...)=
 into a template, and the generator adds the package's import to the
 transformed file. These helpers have no other callers. Escaping the slash and
-colon keeps keys from introducing the separators that =target.NewID= rejects
+colon keeps keys from introducing the separators that =livectx.NewID= rejects
 inside a segment.
 
 #+name: live-keys-imports
@@ -626,7 +629,7 @@ func keySegment(key any) string {
 
 // keyEscaper encodes the characters component's names give a meaning: the
 // slash between an id's segments and the colon before a method's name,
-// which target.NewID rejects inside a segment, and the percent sign of
+// which livectx.NewID rejects inside a segment, and the percent sign of
 // an escape. Brackets stay as they are.
 var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A")
 #+end_src
@@ -687,23 +690,25 @@ func TestRowIDFormatsAnInt(t *testing.T) {
 }
 #+end_src
 
-** The messages
+** The events
 
-The =message= package defines the messages a process consumes and the
-envelopes a connection puts around them (see Running page processes). It
-imports =effect= and =target=, so the connection can build messages without
-importing the interpreter. Both use the same vocabulary. The view interpreter accepts =Join= for the initial connected mount and
-render. An =Event= is a client's event: the handler method that the client
-named and the values it sent. =livegen.Event= is an alias of =message.Event=. =NewEvent= copies the
-values, so a handler cannot write into the map of the socket's read loop.
-=Value= returns one named value and whether the client sent it, and =Values=
-returns a copy of them all. Neither input needs a socket or a
-goroutine: the caller passes the value to =Handle= and receives its effects.
+The =event= package defines the events a process receives. The =message=
+package pairs an event with the ids of the frame that carried it (see
+Running page processes). Because =event= imports =effect= and =livectx=,
+the connection can construct events without importing the interpreter.
+The view interpreter accepts =Join= for the initial connected mount and
+render. A =ClientEvent= contains the handler method named by the client
+and the values it sent; =livegen.Event= is an alias of =event.ClientEvent=.
+=NewClientEvent= copies those values so a handler cannot modify the
+socket read loop's map. =Value= returns a named value and reports whether
+the client sent it; =Values= returns a copy of all the values. Neither
+=Join= nor =ClientEvent= requires a socket or a goroutine: the caller
+passes the event to =Handle= and receives its effects.
 
-A third message, =ServerEvent=, comes from another process of the same
+A third event, =ServerEvent=, comes from another process of the same
 connection and carries the sender's topic and a payload. The connection
 itself sends two payloads to a process's monitors, both defined in
-=message=. =Down= reports that a process ended and includes its crash report
+=event=. =Down= reports that a process ended and includes its crash report
 if it crashed. =Warnings= contains the warnings recorded while handling one
 message. See [[#development-mode][Development mode]] and
 [[#page-processes][Running page processes]]. The view interpreter passes a
@@ -719,20 +724,20 @@ sends one value per checked box under a single name ending in =[]=. The
 =form= package reads the group's values through =List=.
 
 #+name: interp-msg
-#+caption: internal/message/msg.go
+#+caption: internal/event/event.go
 #+begin_src go :tangle no
-package message
+// Package event defines what a process receives, and routes a client event to its handler.
+package event
 
 import (
 	"slices"
 
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/target"
 )
 
-// Msg is an interpreter input. Its implementations define the process
+// Event is an interpreter input. Its implementations define the process
 // message protocol.
-type Msg interface{ isMsg() }
+type Event interface{ isEvent() }
 
 // Join requests a connected mount and the resulting tree.
 // View names a registered view. View, URL and Session come from the
@@ -747,26 +752,26 @@ type Join struct {
 	Session   map[string]string
 }
 
-// Event delivers a client's event, with the method it named and its values.
-type Event struct {
-	Method target.Method
+// ClientEvent delivers a client's event, with the method it named and its values.
+type ClientEvent struct {
+	Method Method
 	values map[string][]string
 }
 
-// NewEvent creates an event for m, copying each list of values.
+// NewClientEvent creates a client event for m, copying each list of values.
 // Keys with empty lists are omitted.
-func NewEvent(m target.Method, values map[string][]string) Event {
+func NewClientEvent(m Method, values map[string][]string) ClientEvent {
 	copied := make(map[string][]string, len(values))
 	for key, list := range values {
 		if len(list) > 0 {
 			copied[key] = slices.Clone(list)
 		}
 	}
-	return Event{Method: m, values: copied}
+	return ClientEvent{Method: m, values: copied}
 }
 
 // Value returns the last value for key and reports whether the client sent it.
-func (e Event) Value(key string) (string, bool) {
+func (e ClientEvent) Value(key string) (string, bool) {
 	list := e.values[key]
 	if len(list) == 0 {
 		return "", false
@@ -776,13 +781,13 @@ func (e Event) Value(key string) (string, bool) {
 
 // List returns a copy of all values for key in the order the client sent them.
 // The boolean reports whether the client sent the key.
-func (e Event) List(key string) ([]string, bool) {
+func (e ClientEvent) List(key string) ([]string, bool) {
 	list := e.values[key]
 	return slices.Clone(list), len(list) > 0
 }
 
 // Values returns a map from each sent key to its last value.
-func (e Event) Values() map[string]string {
+func (e ClientEvent) Values() map[string]string {
 	last := make(map[string]string, len(e.values))
 	for key := range e.values {
 		last[key], _ = e.Value(key)
@@ -826,24 +831,23 @@ type Failure struct {
 // NewFailure creates a failure message with the operation's phase and error.
 func NewFailure(phase string, err error) Failure { return Failure{Phase: phase, Err: err} }
 
-func (Join) isMsg()        {}
-func (Event) isMsg()       {}
-func (ServerEvent) isMsg() {}
-func (Failure) isMsg()     {}
+func (Join) isEvent()        {}
+func (ClientEvent) isEvent() {}
+func (ServerEvent) isEvent() {}
+func (Failure) isEvent()     {}
 #+end_src
 
-=NewEvent= omits keys with empty lists of values. This keeps =Value=,
+=NewClientEvent= omits keys with empty lists of values. This keeps =Value=,
 =List= and =Values= in agreement about which keys the client sent.
 
 #+name: source-internal-message-msg-test-go
 #+begin_src go :tangle no :exports none
-package message_test
+package event_test
 
 import (
 	"testing"
 
-	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/target"
+	"github.com/bilus/bennu/internal/event"
 )
 #+end_src
 
@@ -853,7 +857,7 @@ import (
 // TestNewEventDropsAKeyWithoutValues checks that Value reports an empty list
 // as absent and Values omits its key.
 func TestNewEventDropsAKeyWithoutValues(t *testing.T) {
-	e := message.NewEvent(target.Method{}, map[string][]string{"id": {}, "name": {"Ada"}})
+	e := event.NewClientEvent(event.Method{}, map[string][]string{"id": {}, "name": {"Ada"}})
 	if _, ok := e.Value("id"); ok {
 		t.Fatal("an empty list has a value")
 	}
@@ -886,7 +890,7 @@ without adding transport details to view evaluation. The =effect=
 package defines these effects, their visitor, and the crash report and
 warning record. It imports nothing from the interpreter, so the connection
 and devtools can read a process's results without depending on its
-implementation. The interpreter imports both =effect= and =message=.
+implementation. The interpreter imports both =effect= and =event=.
 Together, these packages define the contract for another process backend,
 such as one built on Ergo.
 
@@ -1021,7 +1025,8 @@ import (
 	"net/url"
 
 	"github.com/bilus/bennu/internal/effect"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/event"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
@@ -1030,10 +1035,10 @@ import (
 // HandleClientEvent and HandleServerEvent return the state to render
 // after handling a browser event or a server event, respectively.
 type View interface {
-	Mount(lv Ctx) (any, error)
-	Render(lv Ctx, state any) (*tree.Tree, error)
-	HandleClientEvent(lv Ctx, state any, e message.Event) (any, error)
-	HandleServerEvent(lv Ctx, state any, e message.ServerEvent) (any, error)
+	Mount(lv livectx.Ctx) (any, error)
+	Render(lv livectx.Ctx, state any) (*tree.Tree, error)
+	HandleClientEvent(lv livectx.Ctx, state any, e event.ClientEvent) (any, error)
+	HandleServerEvent(lv livectx.Ctx, state any, e event.ServerEvent) (any, error)
 }
 #+end_src
 
@@ -1063,7 +1068,7 @@ type Interpreter struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// lv is built at the join over ctx and reused by every event.
-	lv    Ctx
+	lv    livectx.Ctx
 	state any
 	tree  *tree.Tree
 }
@@ -1076,7 +1081,7 @@ func New(v View) *Interpreter {
 
 // Handle processes m and returns its effects, along with a flag indicating
 // whether the process has ended.
-func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool) {
+func (s *Interpreter) Handle(m event.Event) (effects []effect.Effect, ended bool) {
 	if s.dead() {
 		return nil, true
 	}
@@ -1086,17 +1091,17 @@ func (s *Interpreter) Handle(m message.Msg) (effects []effect.Effect, ended bool
 		}
 	}()
 	switch m := m.(type) {
-	case message.Join:
+	case event.Join:
 		return s.withWarnings(s.join(m)), s.dead()
-	case message.Event:
+	case event.ClientEvent:
 		return s.withWarnings(s.handle(PhaseClientEvent, m, func(state any) (any, error) {
 			return s.view.HandleClientEvent(s.lv, state, m)
 		})), s.dead()
-	case message.ServerEvent:
+	case event.ServerEvent:
 		return s.withWarnings(s.handle(PhaseServerEvent, m, func(state any) (any, error) {
 			return s.view.HandleServerEvent(s.lv, state, m)
 		})), s.dead()
-	case message.Failure:
+	case event.Failure:
 		return s.withWarnings(s.crash(m.Phase, m, m.Err)), true
 	default:
 		log.Printf("interpreter: unknown message %T", m)
@@ -1120,7 +1125,7 @@ client's last tree, and that tree lives here.
 #+caption: internal/interpreter/interpreter.go
 #+begin_src go :tangle no :noweb yes
 // join mounts the connected view and returns its rendered tree.
-func (s *Interpreter) join(j message.Join) []effect.Effect {
+func (s *Interpreter) join(j event.Join) []effect.Effect {
 	var effects []effect.Effect
 	err := guard(func() error {
 		u, err := url.Parse(j.URL)
@@ -1146,7 +1151,7 @@ tree. The Render effect leaves encoding to the connection adapter.
 #+name: join-mount-and-render
 #+caption: Mounting and rendering on join.
 #+begin_src go :tangle no
-s.lv = NewCtx(s.ctx, j.View, u, j.Session, true)
+s.lv = livectx.New(s.ctx, j.View, u, j.Session, true)
 state, err := s.view.Mount(s.lv)
 if err != nil {
 	return err
@@ -1189,8 +1194,8 @@ package interpreter_test
 import (
 	"testing"
 
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
 	"github.com/bilus/bennu/internal/testcases"
 )
 
@@ -1218,7 +1223,7 @@ mismatches.
 func TestJoinAcceptsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		if _, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client}); dead {
+		if _, dead := s.Handle(event.Join{URL: c.Token, ClientURL: c.Client}); dead {
 			t.Errorf("join with token %q and client %q was rejected", c.Token, c.Client)
 		}
 	}
@@ -1241,7 +1246,7 @@ func TestJoinAcceptsTheClientURL(t *testing.T) {
 func TestJoinRejectsTheClientURL(t *testing.T) {
 	for _, c := range testcases.Read[joinCase](t, "testdata/testcases/rejected-joins.yaml") {
 		s := interpreter.New(&lifetimePage{})
-		effects, dead := s.Handle(message.Join{URL: c.Token, ClientURL: c.Client})
+		effects, dead := s.Handle(event.Join{URL: c.Token, ClientURL: c.Client})
 		if !dead || !crashed(effects) {
 			t.Errorf("join with token %q and client %q replied %+v, want a crash", c.Token, c.Client, effects)
 		}
@@ -1282,7 +1287,7 @@ const (
 
 // crash logs the error and any panic stack, cancels the process context,
 // and returns a Crash effect containing the report.
-func (s *Interpreter) crash(during string, m message.Msg, err error) []effect.Effect {
+func (s *Interpreter) crash(during string, m event.Event, err error) []effect.Effect {
 	log.Printf("interpreter: %s crashed the process: %v%s", during, err, effect.StackText(err))
 	s.cancel()
 	return []effect.Effect{effect.NewCrash(newCrashReport(during, m, err, s.state))}
@@ -1324,28 +1329,29 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // lifetimePage records the Ctx its mount received, and its handler fails.
-type lifetimePage struct{ lv interpreter.Ctx }
+type lifetimePage struct{ lv livectx.Ctx }
 
-func (p *lifetimePage) Mount(lv interpreter.Ctx) (any, error) {
+func (p *lifetimePage) Mount(lv livectx.Ctx) (any, error) {
 	p.lv = lv
 	return p, nil
 }
 
-func (p *lifetimePage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *lifetimePage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *lifetimePage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *lifetimePage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, errors.New("scripted failure")
 }
 
-func (p *lifetimePage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *lifetimePage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
@@ -1367,7 +1373,7 @@ func crashed(effects []effect.Effect) bool {
 func TestCloseCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(event.Join{}); dead {
 		t.Fatal("the join crashed")
 	}
 	if p.lv.Err() != nil {
@@ -1377,7 +1383,7 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 	if p.lv.Err() == nil {
 		t.Fatal("Close left the Ctx running")
 	}
-	if _, dead := s.Handle(message.Event{}); !dead {
+	if _, dead := s.Handle(event.ClientEvent{}); !dead {
 		t.Fatal("a closed interpreter handled a message")
 	}
 }
@@ -1390,8 +1396,8 @@ func TestCloseCancelsTheCtx(t *testing.T) {
 func TestCrashCancelsTheCtx(t *testing.T) {
 	p := &lifetimePage{}
 	s := interpreter.New(p)
-	s.Handle(message.Join{})
-	effects, dead := s.Handle(message.Event{})
+	s.Handle(event.Join{})
+	effects, dead := s.Handle(event.ClientEvent{})
 	if !dead || !crashed(effects) {
 		t.Fatalf("a failing handler replied %+v, dead=%v; want a crash and dead", effects, dead)
 	}
@@ -1425,7 +1431,7 @@ reaches no handler, and the client rejoins. Bennu does the same.
 // It compares the new tree with the previous tree and returns a Morph
 // effect. A handler or render error, including a recovered panic,
 // ends the process with a crash report for the given phase.
-func (s *Interpreter) handle(during string, m message.Msg, handler func(state any) (any, error)) []effect.Effect {
+func (s *Interpreter) handle(during string, m event.Event, handler func(state any) (any, error)) []effect.Effect {
 	var effects []effect.Effect
 	err := guard(func() error {
 		<<handle-and-render>>
@@ -1488,8 +1494,8 @@ internal crash, with the whole stack in devtools' header.
 #+begin_src go :tangle no
 // render clears targets, calls v.Render and prefixes its errors with "render:".
 // It rejects a nil tree with an error naming the state's type before any tree visitor dereferences it.
-func render(v View, lv Ctx, state any) (*tree.Tree, error) {
-	lv.resetTargets()
+func render(v View, lv livectx.Ctx, state any) (*tree.Tree, error) {
+	livectx.ResetTargets(lv)
 	t, err := v.Render(lv, state)
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
@@ -1508,7 +1514,7 @@ them through =Value=. For a form event, the engine's read loop uses
 described in
 [[file:implementation/FORMS.org::#forms][Forms]].
 
-=Event=, from [[file:implementation/STATE.org::#page-state][the page state chapter]],
+=ClientEvent=, from [[file:implementation/STATE.org::#page-state][the page state chapter]],
 wraps the event the handler gets, and the interpreter passes that event to
 the view unchanged.
 
@@ -1523,25 +1529,26 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // brokenPage renders one set of statics for the join and another after.
 type brokenPage struct{ renders int }
 
-func (p *brokenPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *brokenPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *brokenPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *brokenPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (p *brokenPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *brokenPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
-func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *brokenPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	p.renders++
 	statics := []string{"<p>", "</p>"}
 	if p.renders > 1 {
@@ -1554,11 +1561,11 @@ func (p *brokenPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
 
 func TestEventResendsTheTreeOnChangedStatics(t *testing.T) {
 	s := interpreter.New(&brokenPage{})
-	if _, dead := s.Handle(message.Join{}); dead {
+	if _, dead := s.Handle(event.Join{}); dead {
 		t.Fatal("the join went dead")
 	}
 
-	effects, dead := s.Handle(message.Event{})
+	effects, dead := s.Handle(event.ClientEvent{})
 	if dead {
 		t.Fatal("changed statics killed the process")
 	}

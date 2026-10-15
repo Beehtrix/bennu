@@ -9,9 +9,9 @@ import (
 	"strconv"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
 	"github.com/bilus/bennu/internal/message"
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/tree"
 	"github.com/bilus/bennu/internal/wire"
 )
@@ -50,11 +50,11 @@ func messageOf(f wire.Frame) (message.AnyMessage, error) {
 	for k, v := range body.Meta {
 		values[k] = []string{valueText(v)}
 	}
-	method, err := target.ParseMethod(body.Event)
+	method, err := event.TargetMethod(body.Event)
 	if err != nil {
 		return message.AnyMessage{}, err
 	}
-	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewEvent(method, values)), nil
+	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, event.NewClientEvent(method, values)), nil
 }
 
 // valueText is a JSON value as the text it was written as.

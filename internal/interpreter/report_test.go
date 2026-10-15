@@ -9,39 +9,39 @@ import (
 	"testing"
 
 	"github.com/bilus/bennu/internal/effect"
+	"github.com/bilus/bennu/internal/event"
 	"github.com/bilus/bennu/internal/interpreter"
-	"github.com/bilus/bennu/internal/message"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/safe"
-	"github.com/bilus/bennu/internal/target"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // panicPage supplies a client event handler that panics for the test.
 type panicPage struct{ Left int }
 
-func (p *panicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *panicPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *panicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *panicPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *panicPage) HandleClientEvent(interpreter.Ctx, any, message.Event) (any, error) {
+func (p *panicPage) HandleClientEvent(livectx.Ctx, any, event.ClientEvent) (any, error) {
 	panic("boom")
 }
 
-func (p *panicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *panicPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestCrashReportDescribesAPanic checks the event, state, error and application stack frame.
 func TestCrashReportDescribesAPanic(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	method, err := target.ParseMethod("panicPage:Boom")
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	method, err := event.TargetMethod("panicPage:Boom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effects, _ := s.Handle(message.NewEvent(method, map[string][]string{"id": {"7"}}))
+	effects, _ := s.Handle(event.NewClientEvent(method, map[string][]string{"id": {"7"}}))
 	c, ok := effects[0].(effect.Crash)
 	if !ok {
 		t.Fatalf("the event replied %#v, want a crash", effects)
@@ -66,8 +66,8 @@ func TestCrashReportDescribesAPanic(t *testing.T) {
 func TestAnInternalCrashReportsItsFrames(t *testing.T) {
 	err := safe.Run(func() error { panic("boom") })
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	failed, _ := s.Handle(message.NewFailure(interpreter.PhaseInternal, err))
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	failed, _ := s.Handle(event.NewFailure(interpreter.PhaseInternal, err))
 	if len(failed) != 1 {
 		t.Fatalf("the failure replied %#v, want one crash", failed)
 	}
@@ -90,41 +90,41 @@ func TestAnInternalCrashReportsItsFrames(t *testing.T) {
 // is set. Until then, it renders a tree.
 type treelessPage struct{ Treeless bool }
 
-func (p *treelessPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *treelessPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *treelessPage) Render(interpreter.Ctx, any) (*tree.Tree, error) {
+func (p *treelessPage) Render(livectx.Ctx, any) (*tree.Tree, error) {
 	if p.Treeless {
 		return nil, nil
 	}
 	return tree.New([]string{"<p>x</p>"}), nil
 }
 
-func (p *treelessPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *treelessPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	p.Treeless = true
 	return state, nil
 }
 
-func (p *treelessPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *treelessPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestRenderWithoutATreeCrashes requires the nil tree's error and the matching
 // phase for a nil tree from Render during a dead render, join or client event.
 func TestRenderWithoutATreeCrashes(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
 	if _, r := interpreter.DeadRender(&treelessPage{Treeless: true}, lv); r == nil ||
 		r.Phase != interpreter.PhaseDeadRender || r.Message != noTree {
 		t.Fatalf("the dead render reported %+v", r)
 	}
-	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(message.Join{URL: "/p", ClientURL: "/p"})
+	joined, _ := interpreter.New(&treelessPage{Treeless: true}).Handle(event.Join{URL: "/p", ClientURL: "/p"})
 	wantNoTree(t, joined, interpreter.PhaseJoin)
 	s := interpreter.New(&treelessPage{})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	method, err := target.ParseMethod("treelessPage:Clear")
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	method, err := event.TargetMethod("treelessPage:Clear")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handled, _ := s.Handle(message.NewEvent(method, nil))
+	handled, _ := s.Handle(event.NewClientEvent(method, nil))
 	wantNoTree(t, handled, interpreter.PhaseClientEvent)
 }
 
@@ -146,8 +146,8 @@ func wantNoTree(t *testing.T, effects []effect.Effect, phase string) {
 // phase, error text and mounted state, followed by no reply to a server event.
 func TestAFailureCrashesTheProcess(t *testing.T) {
 	s := interpreter.New(&panicPage{Left: 2})
-	s.Handle(message.Join{URL: "/p", ClientURL: "/p"})
-	effects, ended := s.Handle(message.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
+	s.Handle(event.Join{URL: "/p", ClientURL: "/p"})
+	effects, ended := s.Handle(event.NewFailure(interpreter.PhaseClientEvent, errors.New("bad payload")))
 	if len(effects) != 1 || !ended {
 		t.Fatalf("the failure replied %#v, %v, want one crash that ends the process", effects, ended)
 	}
@@ -156,7 +156,7 @@ func TestAFailureCrashesTheProcess(t *testing.T) {
 		!strings.Contains(c.Report.State, "Left:2") {
 		t.Fatalf("the failure replied %#v, want a client event crash with the state", effects[0])
 	}
-	if effects, ended := s.Handle(message.NewServerEvent("x", nil)); effects != nil || !ended {
+	if effects, ended := s.Handle(event.NewServerEvent("x", nil)); effects != nil || !ended {
 		t.Fatalf("the dead process replied %#v, %v", effects, ended)
 	}
 }
@@ -164,21 +164,21 @@ func TestAFailureCrashesTheProcess(t *testing.T) {
 // renderPanicPage mounts successfully and panics during Render.
 type renderPanicPage struct{ Left int }
 
-func (p *renderPanicPage) Mount(interpreter.Ctx) (any, error) { return p, nil }
+func (p *renderPanicPage) Mount(livectx.Ctx) (any, error) { return p, nil }
 
-func (p *renderPanicPage) Render(interpreter.Ctx, any) (*tree.Tree, error) { panic("boom") }
+func (p *renderPanicPage) Render(livectx.Ctx, any) (*tree.Tree, error) { panic("boom") }
 
-func (p *renderPanicPage) HandleClientEvent(_ interpreter.Ctx, state any, _ message.Event) (any, error) {
+func (p *renderPanicPage) HandleClientEvent(_ livectx.Ctx, state any, _ event.ClientEvent) (any, error) {
 	return state, nil
 }
 
-func (p *renderPanicPage) HandleServerEvent(_ interpreter.Ctx, state any, _ message.ServerEvent) (any, error) {
+func (p *renderPanicPage) HandleServerEvent(_ livectx.Ctx, state any, _ event.ServerEvent) (any, error) {
 	return state, nil
 }
 
 // TestDeadRenderReportsAPanic checks the phase, panic text, mounted state and frames.
 func TestDeadRenderReportsAPanic(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
+	lv := livectx.New(t.Context(), "/p", &url.URL{Path: "/p"}, nil, false)
 	html, r := interpreter.DeadRender(&renderPanicPage{Left: 2}, lv)
 	if html != "" || r == nil || r.Phase != interpreter.PhaseDeadRender || r.Message != "panic: boom" ||
 		!strings.Contains(r.State, "Left:2") || len(r.Frames) == 0 {

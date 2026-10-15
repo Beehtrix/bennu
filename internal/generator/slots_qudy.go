@@ -23,6 +23,12 @@ func (s argSlot) write(g *liveGenerator) {
 	//`livegen.Text(livegen.Arg[~s.typ.Text](~arg))\
 }
 
+func (s handlerSlot) write(g *liveGenerator) {
+	lv, key, sig := s.call.lv, s.call.key, s.call.sig
+	method := g.marked(s.call.method)
+	//`livegen.Text(livegen.On(~lv, ~"key, livegen.Method[~sig](~method)))\
+}
+
 func (s urlSlot) write(g *liveGenerator) {
 	url := g.marked(s.excerpt)
 	//`livegen.Text(livegen.URL(~url))\

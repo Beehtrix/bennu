@@ -16,13 +16,13 @@ import (
 	"github.com/bilus/bennu/internal/templsrc"
 )
 
-// desugarOnCall returns the bennu.On call for a method value, under the file's name for bennu.
-func desugarOnCall(bennu, lv, method string) string {
+// desugarOnCall returns the livegen.On call for a method value.
+func desugarOnCall(lv, method string) string {
 	qudyOut := qudyDispatch(func(format string, args ...any) { fmt.Printf(format, args...) })
 //line sugar_qudy.go:17
 	return qudyCapture(func() {
 //line sugar_qudy.go:18
-		qudyOut(`%v.On(%v, %v)`, bennu, lv, method)
+		qudyOut(`%v.On(%v, %v)`, templsrc.LivegenPkgName, lv, method)
 //line sugar_qudy.go:19
 	})
 }

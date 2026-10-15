@@ -42,10 +42,10 @@ func gridPageTree(lv bennu.Ctx, g *grid) (*livegen.Tree, error) {
 		}
 	}
 	t_qd1.Set(0, rows_qd3)
-	t_qd1.Set(1, livegen.Text(/*line grid.templ:24:36*/bennu.On(lv, g.AddRow)/*line grid_live.go:45:103*/))
-	t_qd1.Set(2, livegen.Text(/*line grid.templ:25:36*/bennu.On(lv, g.AddCol)/*line grid_live.go:46:103*/))
-	t_qd1.Set(3, livegen.Text(/*line grid.templ:26:33*/bennu.On(lv, g.Bump)/*line grid_live.go:47:101*/))
-	t_qd1.Set(4, livegen.Text(/*line grid.templ:27:41*/bennu.On(lv, g.ReverseRows)/*line grid_live.go:48:108*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "grid:AddRow", livegen.Method[func(bennu.Ctx)](/*line grid.templ:24:36*/g.AddRow/*line grid_live.go:45:151*/))))
+	t_qd1.Set(2, livegen.Text(livegen.On(lv, "grid:AddCol", livegen.Method[func(bennu.Ctx)](/*line grid.templ:25:36*/g.AddCol/*line grid_live.go:46:151*/))))
+	t_qd1.Set(3, livegen.Text(livegen.On(lv, "grid:Bump", livegen.Method[func(bennu.Ctx)](/*line grid.templ:26:33*/g.Bump/*line grid_live.go:47:147*/))))
+	t_qd1.Set(4, livegen.Text(livegen.On(lv, "grid:ReverseRows", livegen.Method[func(bennu.Ctx)](/*line grid.templ:27:41*/g.ReverseRows/*line grid_live.go:48:161*/))))
 	return t_qd1, nil
 }
 
@@ -86,7 +86,7 @@ func gridCellTree(lv bennu.Ctx, c *gcell) (*livegen.Tree, error) {
 	lv.Target(c)
 	t_qd1 := livegen.New(gridCellTreeStatics[0])
 	t_qd1.Set(0, livegen.Text(/*line grid.templ:32:20*/strconv.Itoa(c.N)/*line grid_live.go:88:97*/))
-	t_qd1.Set(1, livegen.Text(/*line grid.templ:33:34*/bennu.On(lv, c.Inc)/*line grid_live.go:89:99*/))
+	t_qd1.Set(1, livegen.Text(livegen.On(lv, "gcell:Inc", livegen.Method[func(bennu.Ctx)](/*line grid.templ:33:34*/c.Inc/*line grid_live.go:89:146*/))))
 	return t_qd1, nil
 }
 

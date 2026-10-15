@@ -16,15 +16,16 @@ before_tangle::
 # *_live.go are generated rather than tangled. The tangle leaves go.mod
 # without requires, so go run adds them back first.
 after_tangle::
-	go run -mod=mod ./cmd/bennu .
-	@for d in $$(find . \( -name .claude -o -name node_modules \) -prune -o -name go.mod -exec dirname {} \; | sort); do \
+	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./cmd/bennu .
+	@git ls-files -- go.mod '*/go.mod' | while IFS= read -r f; do \
+		d=$$(dirname "$$f"); \
 		echo "go mod tidy: $$d"; \
 		( cd "$$d" && go mod tidy ); \
 	done
 
 .PHONY: generate test
 generate:
-	go run ./cmd/bennu .
+	GOFLAGS='$(GOFLAGS) -mod=mod' go run ./cmd/bennu .
 
 # test runs the examples' tests too: each example is a module of its own,
 # which go test ./... leaves out. A directory that starts with _ holds a

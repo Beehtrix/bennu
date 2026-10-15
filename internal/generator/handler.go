@@ -8,12 +8,13 @@ import (
 	"slices"
 	"strings"
 
+	parser "github.com/a-h/templ/parser/v2"
 	"github.com/bilus/bennu/internal/gosrc"
 	"github.com/bilus/bennu/internal/templsrc"
 	"github.com/bilus/bennu/internal/transform"
 )
 
-// sourceElement is an element with bennu.On calls, or a conditional attribute's branch.
+// sourceElement is an element with livegen.On calls, or a conditional attribute's branch.
 type sourceElement struct {
 	name   string
 	values map[string]phxValue
@@ -73,22 +74,23 @@ func (vs phxValues) add(element, key string, v phxValue) error {
 	return nil
 }
 
-// handlerRef is a bennu.On call's method, with the path to its receiver.
+// handlerRef is a livegen.On call's method, with the path to its receiver.
 type handlerRef struct {
 	event, receiver, field, method string
 	target                         *decodeTarget
 	recorded                       bool     // receiver recorded by the sugar under its id
 	typePath                       []string // fields from the state, with [] for element steps
 	ids                            []string // the literal WithID segments on lv, which prefix the event
+	call                           *handlerCall
 }
 
-func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids}
+func newHandlerRef(event, receiver, field, method string, target *decodeTarget, ids []string, call *handlerCall) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: field, method: method, target: target, ids: ids, call: call}
 }
 
 // newRecordedHandlerRef creates a handler reference with a recorded receiver's field path and form.
-func newRecordedHandlerRef(event, receiver, path, method string, target *decodeTarget) handlerRef {
-	return handlerRef{event: event, receiver: receiver, field: path, method: method, target: target, recorded: true}
+func newRecordedHandlerRef(event, receiver, path, method string, target *decodeTarget, call *handlerCall) handlerRef {
+	return handlerRef{event: event, receiver: receiver, field: path, method: method, target: target, recorded: true, call: call}
 }
 
 // typed returns a handler reference with its receiver's type path from the state.
@@ -97,7 +99,7 @@ func (r handlerRef) typed(typePath []string) handlerRef {
 	return r
 }
 
-// String is the method expression from the bennu.On call.
+// String is the method expression from the livegen.On call.
 //
 //	s.Profile.Changed    receiver, field and method, with dots between
 //	^ ^^^^^^^ ^^^^^^^
@@ -110,31 +112,34 @@ func (r handlerRef) String() string {
 	return r.receiver + "." + r.field + "." + r.method
 }
 
-// parseHandlerCallArgs splits a bennu.On call's arguments: lv and
-// the method, false otherwise.
+// parseHandlerCallArgs splits a livegen.On call's arguments: lv and
+// the method, with the key between them in a completed call.
 //
-//	bennu.On(lv, c.Inc)
-//	        ^^  ^^^^^
-//	        lv  method
+//	livegen.On(lv, c.Inc)              livegen.On(lv, "C:Inc", c.Inc)
+//	           ^^  ^^^^^                          ^^           ^^^^^
+//	           lv  method                         lv           method
 func parseHandlerCallArgs(call gosrc.Call) (lv, method string, ok bool) {
-	if len(call.Args) != 2 {
-		return "", "", false
+	switch len(call.Args) {
+	case 2, 3:
+		return call.Args[0], call.Args[len(call.Args)-1], true
 	}
-	return call.Args[0], call.Args[1], true
+	return "", "", false
 }
 
-// handlerRefOf reads a bennu.On call's handler with its decode target.
+// handlerRefOf reads a livegen.On call's handler with its decode target.
 //
-//	bennu.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
+//	livegen.On(lv, s.Profile.Changed)                    lv first; receiver s, field Profile, method Changed
 //	        ^^  ^ ^^^^^^^ ^^^^^^^
-//	bennu.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
+//	livegen.On(_lv_Stats.Target(&r.Stats), r.Stats.Hit)  recorded: a receiver variable first; r, Stats, Hit
 //	        ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^
-func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handlerRef, error) {
+func handlerRefOf(element, event string, attr *parser.ExpressionAttribute, lv string, target *decodeTarget) (handlerRef, error) {
+	expr := attr.Expression.Value
 	call, err := gosrc.ParseCall(expr)
 	first, method, ok := parseHandlerCallArgs(call)
 	if err != nil || !strings.HasSuffix(call.Fun, ".On") || !ok {
-		return handlerRef{}, fmt.Errorf("%s: want a bennu.On(%s, method) call", expr, lv)
+		return handlerRef{}, fmt.Errorf("%s: internal error: want a livegen.On(%s, method) call", expr, lv)
 	}
+	on := newHandlerCall(attr, first, method)
 	first, ids := literalIDs(first)
 	if first != lv && (len(ids) > 0 || !transform.IsReceiverVar(first)) {
 		return handlerRef{}, fmt.Errorf("%s: want %s, the template's first parameter, first", expr, lv)
@@ -149,9 +154,9 @@ func handlerRefOf(element, event, expr, lv string, target *decodeTarget) (handle
 		return handlerRef{}, fmt.Errorf("%s: %w", expr, err)
 	}
 	if first != lv {
-		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto), nil
+		return newRecordedHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, on), nil
 	}
-	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids), nil
+	return newHandlerRef(event, own.receiver, own.field, sel.Sel, decodeInto, ids, on), nil
 }
 
 // literalIDs separates the WithID calls with a literal id from the lv they extend.
@@ -239,11 +244,11 @@ func (at sourceElement) valueKeys() (map[string]bool, error) {
 
 // decodeTargetFor is the field for a form event's inputs, nil for other events.
 //
-//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) } phx-submit={ bennu.On(lv, s.Save) }>   target, from for: s.MyForm
+//	<form for={ livegen.For(lv, &s.MyForm, _form.Sync) } phx-submit={ livegen.On(lv, s.Save) }>   target, from for: s.MyForm
 //	 ^^^^                                      ^^^^^^
-//	<form phx-change={ bennu.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
+//	<form phx-change={ livegen.On(lv, s.MyForm.Validate) }>                       own, the method's field: s.MyForm
 //	 ^^^^     ^^^^^^               ^^^^^^^^
-//	<button phx-click={ bennu.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
+//	<button phx-click={ livegen.On(lv, s.MyForm.Validate) }>                      nil, not a form's change or submit
 func decodeTargetFor(element, event string, own decodeTarget, target *decodeTarget) (*decodeTarget, error) {
 	if element != "form" || (event != "change" && event != "submit") {
 		return nil, nil

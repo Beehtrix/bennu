@@ -109,7 +109,7 @@
   template: |-
     templ p(lv bennu.Ctx, b *B) { <button phx-click={ bennu.On(lv, b.Stats.Hit) }>x</button> }
   rejects: |-
-    write b.Stats.Hit without bennu.On
+    so write phx-click={ b.Stats.Hit }
 - name: |-
     a continue after the row's markup
   state: |-

@@ -16,7 +16,7 @@ templ devtoolsPage(lv bennu.Ctx, d *devtools) {
 			#bennu-devtools-crash .bennu-devtools-crash-body { padding: 8px; }
 			#bennu-devtools-crash pre { white-space: pre-wrap; }
 		</style>
-		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ bennu.On(lv, d.Toggle) }>{ d.count() }</button>
+		<button id="bennu-devtools-badge" type="button" class={ templ.KV("bennu-devtools-warned", d.Seen > 0) } phx-click={ d.Toggle }>{ d.count() }</button>
 		<div id="bennu-devtools-warnings" phx-update="stream" class={ templ.KV("bennu-devtools-open", d.Open) }>
 			for id, w := range d.Warnings.Items() {
 				<div id={ id }>{ w.Message } { attrsText(w.Attrs) }</div>

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 )
 
 // TestBoardTreeMatchesRender checks the nested trees stitch to templ's render of
 // the board.
 func TestBoardTreeMatchesRender(t *testing.T) {
-	lv := interpreter.NewCtx(t.Context(), "/board", &url.URL{Path: "/board"}, nil, false)
+	lv := livectx.New(t.Context(), "/board", &url.URL{Path: "/board"}, nil, false)
 	b := &board{Left: cell{Count: 1}, Right: cell{Count: 2}}
 	var w strings.Builder
 	if err := boardPage(lv, b).Render(lv, &w); err != nil {

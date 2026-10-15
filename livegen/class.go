@@ -7,13 +7,13 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/bilus/bennu/internal/interpreter"
+	"github.com/bilus/bennu/internal/livectx"
 	"github.com/bilus/bennu/internal/tree"
 )
 
 // ClassAttr returns a class attribute's style elements and class names, by templ's rules.
 // It takes lv as a Ctx, not as a context.Context, so a call copies no lv to the heap.
-func ClassAttr(lv interpreter.Ctx, classes ...any) (tree.Markup, string) {
+func ClassAttr(lv livectx.Ctx, classes ...any) (tree.Markup, string) {
 	if len(classes) == 1 {
 		// A single plain or toggled class name needs no maps to produce
 		// the same result as templ.

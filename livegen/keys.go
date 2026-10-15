@@ -29,6 +29,6 @@ func keySegment(key any) string {
 
 // keyEscaper encodes the characters component's names give a meaning: the
 // slash between an id's segments and the colon before a method's name,
-// which target.NewID rejects inside a segment, and the percent sign of
+// which livectx.NewID rejects inside a segment, and the percent sign of
 // an escape. Brackets stay as they are.
 var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F", ":", "%3A")

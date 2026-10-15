@@ -28,7 +28,7 @@ func greetPageTree(lv bennu.Ctx, g *greeter) (*livegen.Tree, error) {
 		return nil, err_qd6
 	}
 	t_qd1.Set(5, markup_qd5)
-	t_qd1.Set(6, livegen.Text(/*line greet.templ:17:35*/bennu.On(lv, g.Rename)/*line greet_live.go:31:105*/))
+	t_qd1.Set(6, livegen.Text(livegen.On(lv, "greeter:Rename", livegen.Method[func(bennu.Ctx)](/*line greet.templ:17:35*/g.Rename/*line greet_live.go:31:156*/))))
 	return t_qd1, nil
 }
 
