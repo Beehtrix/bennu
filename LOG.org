@@ -404,3 +404,4 @@
   - Renamed the crash report's session entry to _bennu_crash.
   - Simplified how the engine finds devtools' topic.
   - Rewrote the comments of the test fixtures.
+  - Replaced message.Message with an Envelope typed by its payload.

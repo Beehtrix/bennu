@@ -99,12 +99,12 @@ func (p *page) mountCtx() interpreter.Ctx {
 }
 
 // joinOf addresses a join the way the socket does.
-func joinOf(topic, joinRef, ref string, j message.Join) message.Message {
-	return message.NewMessage(topic, joinRef, ref, j)
+func joinOf(topic, joinRef, ref string, j message.Join) message.JoinMessage {
+	return message.NewEnvelope(topic, joinRef, ref, j)
 }
 
 // eventOf addresses a client event on topic, without refs.
-func eventOf(topic string) message.Message {
+func eventOf(topic string) message.AnyMessage {
 	return message.NewMessage(topic, "", "", message.Event{})
 }
 

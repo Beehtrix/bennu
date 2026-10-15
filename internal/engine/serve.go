@@ -236,7 +236,7 @@ func joinClaims(
 // spawnJoin validates the topic against viewID of the verified view,
 // then boots and spawns its interpreter with the view's monitors.
 func (e *Engine) spawnJoin(procs *native.Conn[[][]byte], f wire.Frame, claims sessionToken, clientURL string) error {
-	join := message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.Join{
+	join := message.NewEnvelope(f.Topic, f.JoinRef, f.Ref, message.Join{
 		View: claims.View, URL: claims.URL, ClientURL: clientURL, Session: claims.Session,
 	})
 	// Bind the topic to the signed view name through the same ID

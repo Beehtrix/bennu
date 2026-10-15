@@ -28,6 +28,14 @@ ref. A reply is the effects under the ids of the message they answer. That
 addressing is the connection's, so it lives in a package of its own, which
 the interpreter does not import.
 
+=Envelope= has a type parameter for its payload. A process's mailbox
+accepts any kind of payload, so it holds =AnyMessage= values. =JoinMessage=
+holds a join, the first message of every process. The =Any= method converts
+any envelope to an =AnyMessage=; =Spawn= uses it to put the join in the
+mailbox. To construct an envelope, =NewMessage= accepts any kind of payload
+and returns an =AnyMessage=, while =NewEnvelope= preserves the payload's
+own type.
+
 #+name: message-vocabulary
 #+caption: internal/message/message.go
 #+begin_src go :tangle no
@@ -38,22 +46,38 @@ package message
 
 import "github.com/bilus/bennu/internal/effect"
 
-// Message is a Msg with the ids of the frame that carried it.
-type Message struct {
-	Msg
+// Envelope is a payload with the ids of the frame that carried it.
+type Envelope[T Msg] struct {
+	Msg     T
 	Topic   string
 	JoinRef string
 	Ref     string
 }
 
-// NewMessage addresses a payload with a frame's ids.
-func NewMessage(topic, joinRef, ref string, m Msg) Message {
-	return Message{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+// AnyMessage is an envelope of any payload, as a mailbox holds it.
+type AnyMessage = Envelope[Msg]
+
+// JoinMessage is an envelope of a join, a process's first message.
+type JoinMessage = Envelope[Join]
+
+// NewEnvelope addresses a payload with a frame's ids.
+func NewEnvelope[T Msg](topic, joinRef, ref string, m T) Envelope[T] {
+	return Envelope[T]{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+}
+
+// NewMessage addresses a payload of any kind with a frame's ids.
+func NewMessage(topic, joinRef, ref string, m Msg) AnyMessage {
+	return NewEnvelope(topic, joinRef, ref, m)
+}
+
+// Any returns the envelope with its payload as a Msg.
+func (e Envelope[T]) Any() AnyMessage {
+	return NewEnvelope[Msg](e.Topic, e.JoinRef, e.Ref, e.Msg)
 }
 
 // Reply pairs the process's effects with this message's ids.
-func (m Message) Reply(effects []effect.Effect) Reply {
-	return NewReply(m.Topic, m.JoinRef, m.Ref, effects)
+func (e Envelope[T]) Reply(effects []effect.Effect) Reply {
+	return NewReply(e.Topic, e.JoinRef, e.Ref, effects)
 }
 
 // Reply is a process's effects under the ids of the message they answer.
@@ -363,7 +387,7 @@ type topicWorker struct {
 	interp  *interpreter.Interpreter
 	topic   string
 	joinRef string // join reference used for server events to this process
-	mbox    chan message.Message
+	mbox    chan message.AnyMessage
 	stop    chan struct{} // deleteTopic closes this channel to stop the worker
 	done    <-chan error  // safe.Go sends run's result here, then closes the channel
 	// monitors lists the topics to notify when this process ends.
@@ -373,28 +397,23 @@ type topicWorker struct {
 
 =Spawn= takes the interpreter, the join and the monitors, which are topic
 names. It starts a worker, replaces any worker already at the topic, and
-delivers the join. A message other than a join is a wiring bug: =Spawn= logs
-it and closes the interpreter.
+delivers the join.
+
+=Spawn= requires a =JoinMessage=, so a process can only start with a join.
 
 #+name: native-spawn
 #+caption: internal/native/native.go
 #+begin_src go :tangle no
-// Spawn starts an interpreter for the message's topic and delivers m as its
-// join message. The monitor topics receive a Down event when the process ends.
-// If m is not a Join, Spawn fails without starting a worker.
-func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
-	if _, ok := m.Msg.(message.Join); !ok {
-		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
-		interp.Close()
-		return
-	}
-	w := c.startTopic(interp, m, monitors)
+// Spawn starts an interpreter for the join's topic and delivers join as its
+// first message. The monitor topics receive a Down event when the process ends.
+func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, join message.JoinMessage, monitors ...string) {
+	w := c.startTopic(interp, join, monitors)
 	c.mu.Lock()
 	// rejoin replaces the crashed or stale process
-	c.deleteTopic(m.Topic)
-	c.topics[m.Topic] = w
+	c.deleteTopic(join.Topic)
+	c.topics[join.Topic] = w
 	c.mu.Unlock()
-	w.mbox <- m
+	w.mbox <- join.Any()
 }
 #+end_src
 
@@ -447,12 +466,12 @@ for the monitor's end, or for the connection's close.
 #+caption: internal/native/native.go
 #+begin_src go :tangle no
 // startTopic starts the join's worker through safe.Go.
-func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
+func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.JoinMessage, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
 		topic:    join.Topic,
 		joinRef:  join.JoinRef,
-		mbox:     make(chan message.Message, mailboxSize),
+		mbox:     make(chan message.AnyMessage, mailboxSize),
 		stop:     make(chan struct{}),
 		monitors: monitors,
 	}
@@ -574,13 +593,13 @@ func crashOf(effects []effect.Effect) *effect.CrashReport {
 }
 
 // serverEvent wraps a payload for this worker with the sender's topic.
-func (w *topicWorker) serverEvent(from string, payload any) message.Message {
+func (w *topicWorker) serverEvent(from string, payload any) message.AnyMessage {
 	return message.NewMessage(w.topic, w.joinRef, "", message.NewServerEvent(from, payload))
 }
 
 // offer reports whether m entered the mailbox without waiting for space.
 // A full mailbox drops m, logs the drop and returns false.
-func (w *topicWorker) offer(m message.Message) bool {
+func (w *topicWorker) offer(m message.AnyMessage) bool {
 	select {
 	case w.mbox <- m:
 		return true
@@ -624,7 +643,7 @@ send the crash reply itself, since no process will handle that failure.
 // Deliver returns true when m enters its topic's mailbox without waiting.
 // It returns false and drops m when the topic is unknown or its mailbox
 // is full.
-func (c *Conn[T]) Deliver(m message.Message) bool {
+func (c *Conn[T]) Deliver(m message.AnyMessage) bool {
 	if w, ok := c.worker(m.Topic); ok {
 		return w.offer(m)
 	}
@@ -895,12 +914,12 @@ replies into an inbox, and the tests read the replies there.
 #+caption: internal/native/native_test.go
 #+begin_src go :tangle no
 // joinOf addresses a join the way the socket does.
-func joinOf(topic, joinRef, ref string, j message.Join) message.Message {
-	return message.NewMessage(topic, joinRef, ref, j)
+func joinOf(topic, joinRef, ref string, j message.Join) message.JoinMessage {
+	return message.NewEnvelope(topic, joinRef, ref, j)
 }
 
 // eventOf addresses a client event on topic, without refs.
-func eventOf(topic string) message.Message {
+func eventOf(topic string) message.AnyMessage {
 	return message.NewMessage(topic, "", "", message.Event{})
 }
 

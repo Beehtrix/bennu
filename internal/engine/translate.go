@@ -17,21 +17,21 @@ import (
 )
 
 // messageOf reads an event frame into the message its topic's process gets.
-func messageOf(f wire.Frame) (message.Message, error) {
+func messageOf(f wire.Frame) (message.AnyMessage, error) {
 	var body struct {
 		Event string          `json:"event"`
 		Value json.RawMessage `json:"value"`
 		Meta  map[string]any  `json:"meta"`
 	}
 	if err := json.Unmarshal(f.Payload, &body); err != nil {
-		return message.Message{}, fmt.Errorf("event payload: %w", err)
+		return message.AnyMessage{}, fmt.Errorf("event payload: %w", err)
 	}
 	values := map[string][]string{}
 	switch {
 	case len(body.Value) > 0 && body.Value[0] == '{':
 		var raw map[string]any
 		if err := json.Unmarshal(body.Value, &raw); err != nil {
-			return message.Message{}, fmt.Errorf("event value: %w", err)
+			return message.AnyMessage{}, fmt.Errorf("event value: %w", err)
 		}
 		for k, v := range raw {
 			values[k] = []string{valueText(v)}
@@ -39,11 +39,11 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	case len(body.Value) > 0 && body.Value[0] == '"':
 		var encoded string
 		if err := json.Unmarshal(body.Value, &encoded); err != nil {
-			return message.Message{}, fmt.Errorf("event value: %w", err)
+			return message.AnyMessage{}, fmt.Errorf("event value: %w", err)
 		}
 		sent, err := formValues(encoded)
 		if err != nil {
-			return message.Message{}, err
+			return message.AnyMessage{}, err
 		}
 		values = sent
 	}
@@ -52,7 +52,7 @@ func messageOf(f wire.Frame) (message.Message, error) {
 	}
 	method, err := target.ParseMethod(body.Event)
 	if err != nil {
-		return message.Message{}, err
+		return message.AnyMessage{}, err
 	}
 	return message.NewMessage(f.Topic, f.JoinRef, f.Ref, message.NewEvent(method, values)), nil
 }

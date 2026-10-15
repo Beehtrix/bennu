@@ -51,28 +51,22 @@ type Conn[T any] struct {
 // Replies returns the shared channel of process replies after encoding.
 func (c *Conn[T]) Replies() <-chan T { return c.replies }
 
-// Spawn starts an interpreter for the message's topic and delivers m as its
-// join message. The monitor topics receive a Down event when the process ends.
-// If m is not a Join, Spawn fails without starting a worker.
-func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, m message.Message, monitors ...string) {
-	if _, ok := m.Msg.(message.Join); !ok {
-		log.Printf("native: spawn %s: want a join, got %T", m.Topic, m.Msg)
-		interp.Close()
-		return
-	}
-	w := c.startTopic(interp, m, monitors)
+// Spawn starts an interpreter for the join's topic and delivers join as its
+// first message. The monitor topics receive a Down event when the process ends.
+func (c *Conn[T]) Spawn(interp *interpreter.Interpreter, join message.JoinMessage, monitors ...string) {
+	w := c.startTopic(interp, join, monitors)
 	c.mu.Lock()
 	// rejoin replaces the crashed or stale process
-	c.deleteTopic(m.Topic)
-	c.topics[m.Topic] = w
+	c.deleteTopic(join.Topic)
+	c.topics[join.Topic] = w
 	c.mu.Unlock()
-	w.mbox <- m
+	w.mbox <- join.Any()
 }
 
 // Deliver returns true when m enters its topic's mailbox without waiting.
 // It returns false and drops m when the topic is unknown or its mailbox
 // is full.
-func (c *Conn[T]) Deliver(m message.Message) bool {
+func (c *Conn[T]) Deliver(m message.AnyMessage) bool {
 	if w, ok := c.worker(m.Topic); ok {
 		return w.offer(m)
 	}
@@ -106,7 +100,7 @@ type topicWorker struct {
 	interp  *interpreter.Interpreter
 	topic   string
 	joinRef string // join reference used for server events to this process
-	mbox    chan message.Message
+	mbox    chan message.AnyMessage
 	stop    chan struct{} // deleteTopic closes this channel to stop the worker
 	done    <-chan error  // safe.Go sends run's result here, then closes the channel
 	// monitors lists the topics to notify when this process ends.
@@ -114,12 +108,12 @@ type topicWorker struct {
 }
 
 // startTopic starts the join's worker through safe.Go.
-func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.Message, monitors []string) *topicWorker {
+func (c *Conn[T]) startTopic(interp *interpreter.Interpreter, join message.JoinMessage, monitors []string) *topicWorker {
 	w := &topicWorker{
 		interp:   interp,
 		topic:    join.Topic,
 		joinRef:  join.JoinRef,
-		mbox:     make(chan message.Message, mailboxSize),
+		mbox:     make(chan message.AnyMessage, mailboxSize),
 		stop:     make(chan struct{}),
 		monitors: monitors,
 	}
@@ -241,13 +235,13 @@ func crashOf(effects []effect.Effect) *effect.CrashReport {
 }
 
 // serverEvent wraps a payload for this worker with the sender's topic.
-func (w *topicWorker) serverEvent(from string, payload any) message.Message {
+func (w *topicWorker) serverEvent(from string, payload any) message.AnyMessage {
 	return message.NewMessage(w.topic, w.joinRef, "", message.NewServerEvent(from, payload))
 }
 
 // offer reports whether m entered the mailbox without waiting for space.
 // A full mailbox drops m, logs the drop and returns false.
-func (w *topicWorker) offer(m message.Message) bool {
+func (w *topicWorker) offer(m message.AnyMessage) bool {
 	select {
 	case w.mbox <- m:
 		return true

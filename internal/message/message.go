@@ -7,22 +7,38 @@ package message
 
 import "github.com/bilus/bennu/internal/effect"
 
-// Message is a Msg with the ids of the frame that carried it.
-type Message struct {
-	Msg
+// Envelope is a payload with the ids of the frame that carried it.
+type Envelope[T Msg] struct {
+	Msg     T
 	Topic   string
 	JoinRef string
 	Ref     string
 }
 
-// NewMessage addresses a payload with a frame's ids.
-func NewMessage(topic, joinRef, ref string, m Msg) Message {
-	return Message{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+// AnyMessage is an envelope of any payload, as a mailbox holds it.
+type AnyMessage = Envelope[Msg]
+
+// JoinMessage is an envelope of a join, a process's first message.
+type JoinMessage = Envelope[Join]
+
+// NewEnvelope addresses a payload with a frame's ids.
+func NewEnvelope[T Msg](topic, joinRef, ref string, m T) Envelope[T] {
+	return Envelope[T]{Msg: m, Topic: topic, JoinRef: joinRef, Ref: ref}
+}
+
+// NewMessage addresses a payload of any kind with a frame's ids.
+func NewMessage(topic, joinRef, ref string, m Msg) AnyMessage {
+	return NewEnvelope(topic, joinRef, ref, m)
+}
+
+// Any returns the envelope with its payload as a Msg.
+func (e Envelope[T]) Any() AnyMessage {
+	return NewEnvelope[Msg](e.Topic, e.JoinRef, e.Ref, e.Msg)
 }
 
 // Reply pairs the process's effects with this message's ids.
-func (m Message) Reply(effects []effect.Effect) Reply {
-	return NewReply(m.Topic, m.JoinRef, m.Ref, effects)
+func (e Envelope[T]) Reply(effects []effect.Effect) Reply {
+	return NewReply(e.Topic, e.JoinRef, e.Ref, effects)
 }
 
 // Reply is a process's effects under the ids of the message they answer.
